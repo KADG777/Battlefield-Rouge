@@ -6,6 +6,7 @@ extends SlothRealmEnemy
 signal realm_defeated(realm_id: int)
 signal phase_changed(new_phase: int)
 const BASE_HEALTH := 1750.0
+const CLOCK_RAY_ORIGIN := Vector3(0.0, 3.34, -1.17)
 const PHASE_SHIELD_RATIO := 0.15
 ## The amber shell trades offence for 55% mitigation that true damage and the
 ## blade ignore; bullets still add up until the shell cracks.
@@ -33,7 +34,6 @@ var _pools: Array[SlothResinPool] = []
 func _enter_tree() -> void:
 	var visual_node := $Model as SlothRealmVisual
 	variant = Variant.RETREATER
-	visual_node.boss_form = true
 	visual_node.configure(variant)
 
 func _ready() -> void:
@@ -100,6 +100,9 @@ func _choose_next_attack() -> int:
 			continue
 		return kind
 	return 0
+
+func clock_ray_origin() -> Vector3:
+	return to_global(CLOCK_RAY_ORIGIN)
 
 func start_attack(kind: int) -> bool:
 	if state == State.DEAD or not is_instance_valid(target) or is_instance_valid(active_attack):

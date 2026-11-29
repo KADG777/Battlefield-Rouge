@@ -18,15 +18,28 @@ func _ready() -> void:
 	player.position = Vector3(0,0,8)
 	boss.realm_defeated.connect(func(_realm: int):death_events+=1)
 	check("colossus has boss Health and real crystal skeleton",boss.is_boss and boss.health.max_health==SlothColossus.BASE_HEALTH and boss.health.max_health==1750.0 and boss.visual.skeleton.get_bone_count()==24)
-	check("five solid-looking amber dorsal plates frame its curled silhouette",boss.visual.armor.size()==5 and boss.visual.boss_form)
+	var sculpture := boss.visual as SlothColossusVisual
+	check("stone colossus carries a clock, four hinged crystal shutters and a pendulum",
+		sculpture != null and sculpture._shutters.size() == 4 and sculpture._pendulum.visible
+		and not sculpture.model.visible and sculpture._closed < 0.01)
+	await frames(2)
+	var forearm_ray := PhysicsRayQueryParameters3D.create(
+		boss.to_global(Vector3(-1.70, 1.055, -5.0)), boss.to_global(Vector3(-1.70, 1.055, -0.79)),
+		CollisionLayers.HITBOXES)
+	var arm_hit := boss.get_world_3d().direct_space_state.intersect_ray(forearm_ray)
+	check("the planted stone forearm can be hit from the player side",
+		arm_hit.get("collider") == boss.get_node("PlantedArmHitbox"))
 	check("slam begins with its own visible windup",boss.start_attack(0))
 	var slam := boss.active_attack
 	await frames(50)
 	check("slam warning cannot deal damage early",player.health.health==100 and slam.phase==0)
+	check("the heavy pendulum raises during the real slam windup", sculpture._pendulum.rotation.x > 0.45)
 	var paused_elapsed := slam.elapsed
+	var frozen_pendulum := sculpture._pendulum.rotation.x
 	get_tree().paused = true
 	await frames(5)
 	check("pause freezes boss attack clocks",slam.elapsed==paused_elapsed)
+	check("the pause freezes the visible pendulum", sculpture._pendulum.rotation.x == frozen_pendulum)
 	get_tree().paused = false
 	await frames(100)
 	check("expanding slam hits the player's actual Health",player.health.health==78 and slam.hit_count==1)
@@ -63,8 +76,11 @@ func _ready() -> void:
 	check("pendulum ray activates after a long telegraph",is_instance_valid(boss.active_attack) and boss.active_attack.phase==1)
 	# Move the real player onto the current beam, then let its swept ray resolve.
 	var ray := boss.active_attack
+	var beam_length := (ray._beam.mesh as CylinderMesh).height
+	var beam_start := ray._beam.global_position - ray._beam.global_basis.y * beam_length * 0.5
+	check("ray geometry starts at the live chest clock hub", beam_start.distance_to(boss.clock_ray_origin()) < 0.01)
 	var heading := ray._aim.rotated(Vector3.UP,sin((ray.elapsed-ray.warning_time())*2.2)*0.80)
-	var at := boss._eye()+heading*8
+	var at := boss.clock_ray_origin()+heading*8
 	player.position = Vector3(at.x,at.y-1.0,at.z)
 	await frames(3)
 	check("uncovered gravity ray can hit real player Health",player.health.health<100)
@@ -95,6 +111,7 @@ func _ready() -> void:
 	boss.start_attack(4)
 	await frames(45)
 	check("amber hibernation pulls in and projects a 9m stasis dial",boss.hibernating and is_instance_valid(boss.active_attack) and is_equal_approx(boss.active_attack._field.reach,9.0))
+	check("hibernation closes all four yellow crystal shutters", sculpture._closed > 0.99 and sculpture._shutter_light.visible)
 	check("the dial blocks dash and drags movement to 65%",player.realm_effects.dash_blocked and is_equal_approx(player.realm_effects.move_multiplier,0.65))
 	player.position = Vector3(0,0,15)
 	await frames(2)
@@ -116,6 +133,8 @@ func _ready() -> void:
 	boss.health.apply_damage(100,Hitbox.BodyPart.BODY,player)
 	check("180 points of fire crack the shell into a 1.2s stagger",not boss.hibernating and is_equal_approx(boss.stagger_left,SlothColossus.STAGGER_TIME) and not is_instance_valid(boss.active_attack) and is_equal_approx(before_crack-boss.health.health,45))
 	check("a cracked shell drops the gravity dial immediately",not player.realm_effects.dash_blocked and is_equal_approx(player.realm_effects.move_multiplier,1.0))
+	await frames(12)
+	check("breaking the shell opens the clock and clears its seam light", sculpture._closed < 0.05 and not sculpture._shutter_light.visible)
 	boss.start_attack(4)
 	await frames(45)
 	boss.health.shield_points = 0
@@ -125,9 +144,11 @@ func _ready() -> void:
 	# Phase 2 follows the real half-health crossing, not a flag set by the test.
 	boss.health.apply_damage(boss.health.max_health*0.5,Hitbox.BodyPart.BODY,player,{"true_damage":true})
 	check("half health still opens phase 2 with the authored shield",boss.boss_phase==2 and boss.health.max_shield>=262.0 and boss.health.max_shield<=263.0)
+	boss.stagger_left = 0.0 # This bench disables the boss controller tick.
 	check("phase 2 barrage escalates to a nine-shot fan",boss.start_attack(1))
 	await frames(100)
 	check("nine real armour shards hang in phase 2",projectiles().size()==9)
+	check("phase two raises the sleeping head and lights the eyes", sculpture._rise > 0.99 and sculpture._eye_slots[0].material_override == sculpture._glow)
 	check("the phase 2 middle pair homes on the player",projectiles().filter(func(p):return is_instance_valid(p.homing_target)).size()==2)
 	clear_attack(boss)
 	for p in projectiles():
@@ -159,6 +180,7 @@ func _ready() -> void:
 	check("all Rest Zones become dark immediately",not bench.geometry.rest_enabled and bench.geometry.rest_lights.all(func(l):return l.light_energy==0))
 	check("the world clock accelerates beyond 140bpm",bench.geometry.clock_bpm==148)
 	check("the Colossus bursts into 56 authored rigid pieces",is_instance_valid(boss.visual.realm_shatter) and boss.visual.realm_shatter.pieces.size()==56)
+	check("death hides the procedural statue", not sculpture._sculpture.visible)
 	var ticks: int = bench.geometry.clock_ticks
 	await frames(122)
 	check("the running clock produces real timed ticks",bench.geometry.clock_ticks>=ticks+4)

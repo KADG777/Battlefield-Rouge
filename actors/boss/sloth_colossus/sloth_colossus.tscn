@@ -1,7 +1,7 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://actors/boss/sloth_colossus/sloth_colossus.gd" id="1"]
-[ext_resource type="Script" path="res://actors/enemy/sloth/sloth_realm_visual.gd" id="2"]
+[ext_resource type="Script" path="res://actors/boss/sloth_colossus/sloth_colossus_visual.gd" id="2"]
 [ext_resource type="Script" path="res://components/health.gd" id="3"]
 [ext_resource type="Script" path="res://components/hitbox.gd" id="4"]
 [sub_resource type="CapsuleShape3D" id="Body"]
@@ -10,10 +10,16 @@ height = 5.4
 [sub_resource type="CapsuleShape3D" id="Torso"]
 radius = 1.6
 height = 3.4
+[sub_resource type="CapsuleShape3D" id="PlantedArm"]
+radius = 0.43
+height = 1.96
+[sub_resource type="CapsuleShape3D" id="RaisedArm"]
+radius = 0.43
+height = 1.36
 [sub_resource type="SphereShape3D" id="Head"]
-radius = 0.7
+radius = 0.52
 [sub_resource type="SphereShape3D" id="Core"]
-radius = 0.16
+radius = 0.22
 [sub_resource type="AnimationLibrary" id="EmptyLibrary"]
 
 [node name="SlothEnemy" type="CharacterBody3D" groups=["enemy"]]
@@ -36,14 +42,28 @@ position = Vector3(0, 2.6, 0.2)
 script = ExtResource("4")
 [node name="Shape" type="CollisionShape3D" parent="TorsoHitbox"]
 shape = SubResource("Torso")
+[node name="PlantedArmHitbox" type="StaticBody3D" parent="."]
+position = Vector3(-1.70, 1.055, -0.84)
+rotation = Vector3(0.585, 0, -0.033)
+script = ExtResource("4")
+body_part = 2
+[node name="Shape" type="CollisionShape3D" parent="PlantedArmHitbox"]
+shape = SubResource("PlantedArm")
+[node name="RaisedArmHitbox" type="StaticBody3D" parent="."]
+position = Vector3(1.37, 1.94, -0.77)
+rotation = Vector3(0.877, 0, -0.608)
+script = ExtResource("4")
+body_part = 2
+[node name="Shape" type="CollisionShape3D" parent="RaisedArmHitbox"]
+shape = SubResource("RaisedArm")
 [node name="HeadHitbox" type="StaticBody3D" parent="."]
-position = Vector3(0, 4.8, -0.3)
+position = Vector3(0, 4.59, -0.57)
 script = ExtResource("4")
 body_part = 0
 [node name="Shape" type="CollisionShape3D" parent="HeadHitbox"]
 shape = SubResource("Head")
 [node name="CoreHitbox" type="StaticBody3D" parent="."]
-position = Vector3(0, 1.33, -0.31)
+position = Vector3(0, 3.34, -1.06)
 script = ExtResource("4")
 body_part = 0
 [node name="Shape" type="CollisionShape3D" parent="CoreHitbox"]

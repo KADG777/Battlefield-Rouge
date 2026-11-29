@@ -52,11 +52,12 @@ func _ready() -> void:
 	top_level = true
 	global_transform = Transform3D.IDENTITY
 	_center = caster.global_position
-	_aim = (target.global_position+Vector3.UP-caster._eye()).normalized()
+	var aim_origin := caster.clock_ray_origin() if kind == 2 else caster._eye()
+	_aim = (target.global_position + Vector3.UP - aim_origin).normalized()
 	_mat = SlothAttack._material(Color(1,0.62,0.2,0.55))
 	_ring = SlothRealm.torus(self,_center+Vector3.UP*0.08,0.8,0.06,_mat)
 	if kind == 2:
-		_beam = SlothRealm.line(self,caster._eye(),caster._eye()+_aim*28,0.055,_mat)
+		_beam = SlothRealm.line(self, aim_origin, aim_origin + _aim * 28, 0.055, _mat)
 	_audio = AudioStreamPlayer3D.new()
 	_audio.stream = SlothAttack._tone(false)
 	_audio.position = _center
@@ -191,7 +192,7 @@ func _barrage() -> void:
 			heading,caster,12*caster.realm_damage_scale,waiting,homing))
 
 func _update_ray(direction: Vector3) -> void:
-	var from := caster._eye()
+	var from := caster.clock_ray_origin()
 	var end := from+direction*30
 	var hit := get_world_3d().direct_space_state.intersect_ray(
 		PhysicsRayQueryParameters3D.create(from,end,CollisionLayers.WORLD|CollisionLayers.HITBOXES,caster._hitbox_rids))

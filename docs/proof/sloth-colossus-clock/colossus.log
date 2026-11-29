@@ -1,0 +1,58 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PASS colossus has boss Health and real crystal skeleton
+PASS stone colossus carries a clock, four hinged crystal shutters and a pendulum
+PASS the planted stone forearm can be hit from the player side
+PASS slam begins with its own visible windup
+PASS slam warning cannot deal damage early
+PASS the heavy pendulum raises during the real slam windup
+PASS pause freezes boss attack clocks
+PASS the pause freezes the visible pendulum
+PASS expanding slam hits the player's actual Health
+PASS slam ends and gives a recovery window
+PASS phase 1 recovery and cooldown tighten to 0.95/0.85
+PASS jumping above the low shock wave avoids damage
+PASS armour barrage releases seven suspended physical shots
+PASS armour shards release after their independent delays
+PASS WORLD cover blocks the rotating gravity ray
+PASS pendulum ray activates after a long telegraph
+PASS ray geometry starts at the live chest clock hub
+PASS uncovered gravity ray can hit real player Health
+PASS the ray's stasis is stronger than a slow walk
+PASS resin mortar marks the player's ground plus one flank
+PASS standing in landed resin actually costs Health
+PASS world time stop pauses landed resin age and damage
+PASS amber hibernation pulls in and projects a 9m stasis dial
+PASS hibernation closes all four yellow crystal shutters
+PASS the dial blocks dash and drags movement to 65%
+PASS stepping outside the 9m stasis dial restores dash and speed
+PASS the shell trickles a 45/s shield back
+PASS anti-regen boon blocks hibernation shield trickle
+PASS ordinary damage is cut to 45% while the shell holds
+PASS 180 points of fire crack the shell into a 1.2s stagger
+PASS a cracked shell drops the gravity dial immediately
+PASS breaking the shell opens the clock and clears its seam light
+PASS one blade hit cracks the amber outright and lands full damage
+PASS half health still opens phase 2 with the authored shield
+PASS phase 2 barrage escalates to a nine-shot fan
+PASS nine real armour shards hang in phase 2
+PASS phase two raises the sleeping head and lights the eyes
+PASS the phase 2 middle pair homes on the player
+PASS phase 2 slam adds a faster second wave (2 hits, 56 HP)
+PASS phase 2 mortar widens to three pools
+PASS boss death is emitted exactly once
+PASS repeat damage cannot repeat the realm-clear event
+PASS death cancels whatever attack was running
+PASS death takes every owned resin pool with it
+PASS death takes every suspended armour shard with it
+PASS all Rest Zones become dark immediately
+PASS the world clock accelerates beyond 140bpm
+PASS the Colossus bursts into 56 authored rigid pieces
+PASS death hides the procedural statue
+PASS the running clock produces real timed ticks
+PASS boss death creates a real unconsumed Slumber pickup
+PASS walking to the dropped shard acquires its independent ability
+PASS collecting Slumber does not relight lost Rest Zones
+PASS Slumber cannot heal before five seconds out of combat
+PASS Slumber heals after the actual combat timeout
+SLOTH COLOSSUS: ALL PASSED (55 checks, 0 failed)

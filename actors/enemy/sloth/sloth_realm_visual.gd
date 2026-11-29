@@ -3,8 +3,6 @@ extends SlothVisual
 ## Uses the original skinned body; only this instance's material and bone scales change.
 var realm_shatter: SlothRealmShatter
 var pulse: MeshInstance3D
-var armor: Array[MeshInstance3D] = []
-var boss_form := false
 
 func _build() -> void:
 	if _built:
@@ -41,14 +39,6 @@ func _build() -> void:
 		# CowerIdle folds the authored arms and knees inward rather than hiding the body.
 		play_motion("CowerIdle")
 		_plate(_outfit,Vector3(0,1.25,0.31),Vector3(0.60,0.58,0.22),amber)
-	if boss_form:
-		var spine := _follow("Spine", "TitanDorsalArmor")
-		for i in 5:
-			var plate := _plate(spine,Vector3(0,1.0+i*0.13,0.22+i*0.012),
-				Vector3(0.68-i*0.035,0.19,0.18),amber)
-			plate.rotation.x = -0.24
-			armor.append(plate)
-		play_motion("CowerIdle")
 	_apply_pose()
 
 func _prepare_shatter() -> void:
