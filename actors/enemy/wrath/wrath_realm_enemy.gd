@@ -8,6 +8,8 @@ const READER_COMBAT_SPEED := 4.5
 ## 射击距离区间：远了会靠近，进了区间就站定开火（不再后退）。
 
 const READER_KITE_MAX := 13.0
+
+
 const READER_SHOT_DAMAGE := 8.0
 const READER_SHOT_SPEED := 32.0
 const READER_SHOT_WINDUP := 0.5
@@ -111,7 +113,7 @@ func _physics_process(delta: float) -> void:
 	var flat := Vector3(offset.x, 0, offset.z)
 	var distance := flat.length()
 	if variant == Variant.READER:
-		_process_reader(delta, flat, offset.y)
+		_process_reader(delta, flat)
 		_boon_move_and_slide()
 		return
 	if variant == Variant.ACCUMULATOR:
@@ -195,7 +197,7 @@ func _pursue(flat: Vector3, speed: float) -> void:
 func chase_speed() -> float:
 	return run_speed + (frenzy * FRENZY_CHASE if variant == Variant.PIERCER else 0.0)
 
-func _process_reader(delta: float, flat: Vector3, height_delta: float) -> void:
+func _process_reader(delta: float, flat: Vector3) -> void:
 	attack_left -= delta * effective_attack_scale()
 	var distance := flat.length()
 	if attack_phase == Attack.RECOVER:
@@ -233,7 +235,9 @@ func _process_reader(delta: float, flat: Vector3, height_delta: float) -> void:
 	# 不再后退：进了射程就站定开火，玩家压上来它也不会跑。
 	_stop()
 	visual.play_motion("idle")
-	if absf(height_delta) < 1.25 and _line_clear(target.global_position + Vector3.UP):
+	# 不限制高度差：玩家跳到多高都要能锁到，否则高台就是无伤位。
+	# 遮挡仍然由视线判定负责，所以隔着楼板还是打不到。
+	if _line_clear(target.global_position + Vector3.UP):
 		attack_phase = Attack.WINDUP
 		attack_left = (READER_SHOT_WINDUP_TORN if paper_torn else READER_SHOT_WINDUP) * boon_windup_scale
 

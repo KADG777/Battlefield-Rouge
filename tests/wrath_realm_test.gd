@@ -211,6 +211,30 @@ func _test_reader() -> void:
 	# 弹丸可能在这段时间里已经飞到玩家身上并自我释放，所以同时接受"命中了"。
 	_check("the windup ends in a real travelling projectile",
 		_projectile_count() > bolts_before or player.health.health < health_before)
+	# 玩家站到它头顶也必须能锁到，否则头顶成了无伤安全位。
+	reader.attack_phase = WrathRealmEnemy.Attack.APPROACH
+	reader.attack_left = 0.0
+	player.position = reader.position + Vector3(0, 1.9, -0.6)
+	await _frames(2)
+	var overhead_phase := reader.attack_phase
+	var overhead_shots := _projectile_count()
+	await _frames(40)
+	print("[reader] overhead phase %d -> %d, bolts %d -> %d" % [
+		overhead_phase, reader.attack_phase, overhead_shots, _projectile_count()])
+	_check("a reader can still lock a player standing on its head",
+		reader.attack_phase != WrathRealmEnemy.Attack.APPROACH or _projectile_count() > overhead_shots)
+	# 高台也一样：高度差不设上限，只要视线通就锁。
+	reader.attack_phase = WrathRealmEnemy.Attack.APPROACH
+	reader.attack_left = 0.0
+	player.position = reader.position + Vector3(0, 9.0, -1.5)
+	await _frames(2)
+	var high_shots := _projectile_count()
+	await _frames(50)
+	print("[reader] high ledge phase -> %d, bolts %d -> %d" % [
+		reader.attack_phase, high_shots, _projectile_count()])
+	_check("a reader can also lock a player far above it",
+		reader.attack_phase != WrathRealmEnemy.Attack.APPROACH or _projectile_count() > high_shots)
+	player.position = reader.position + Vector3(0, 0.04, -10)
 	# 撕纸后的射速很快（0.18 秒），32 帧内可能已经进入下一轮前摇。
 	_check("firing keeps cycling through windup and recovery",
 		reader.attack_phase in [WrathRealmEnemy.Attack.RECOVER, WrathRealmEnemy.Attack.WINDUP])
