@@ -45,6 +45,19 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 	# Avoid an identical re-offer when the eligible pool has enough alternatives.
 	if fresh.size() >= count:
 		candidates = fresh
+	# 重抽时优先换领域：只排除同名卡的话，池子里同一领域的卡一多，
+	# 重抽十次还是同一类，玩家感觉"重抽没用"。
+	if not previous.is_empty():
+		var used: Array[int] = []
+		for card in previous:
+			if not used.has(card.sin):
+				used.append(card.sin)
+		var elsewhere: Array[BoonData] = []
+		for card in candidates:
+			if not used.has(card.sin):
+				elsewhere.append(card)
+		if elsewhere.size() >= count:
+			candidates = elsewhere
 	# 分层：一轮最多给一张"会替换现有构筑"的核心卡，其余名额留给特性。
 	# 这样既不会三张全替换，又保证玩家每轮都能看到一次换系的机会。
 	var swaps: Array[BoonData] = []
