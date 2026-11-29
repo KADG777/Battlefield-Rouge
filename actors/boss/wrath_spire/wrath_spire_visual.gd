@@ -58,11 +58,15 @@ func _build() -> void:
 	_fire = ShaderMaterial.new()
 	_fire.shader = FIRE
 
+	var crystal_cut := _profile_mesh(PackedVector2Array([
+		Vector2(0.025, -0.50), Vector2(0.74, -0.31), Vector2(1.0, -0.08),
+		Vector2(0.78, 0.23), Vector2(0.025, 0.50),
+	]), 5)
 	_hull = _pivot(self, "SpireHull", Vector3(0, 0.07, 0))
 	_build_spindle()
-	_build_crown()
+	_build_crown(crystal_cut)
 	_waist = _pivot(_hull, "RotatingWaist", Vector3.UP * WAIST_HEIGHT)
-	_build_waist()
+	_build_waist(crystal_cut)
 	_build_guns()
 	_build_sparks()
 
@@ -77,19 +81,23 @@ func _build_spindle() -> void:
 	for collar in [Vector3(0.49, 0.65, 0.09), Vector3(0.91, 1.12, 0.11), Vector3(1.37, 1.62, 0.13)]:
 		_piece(_hull, _cylinder(collar.x, collar.x - 0.06, collar.z, 12), _edge_iron, Vector3.UP * collar.y)
 
-func _build_crown() -> void:
+func _build_crown(crystal_cut: Mesh) -> void:
 	_piece(_hull, _cylinder(0.58, 0.92, 0.46, 8), _iron, Vector3.UP * 2.49)
 	_piece(_hull, _cylinder(0.65, 0.70, 0.12, 10), _edge_iron, Vector3.UP * 2.66)
 	_crown = _pivot(_hull, "BrokenCrown", Vector3.UP * 2.74)
 	_piece(_crown, _cylinder(0.69, 0.54, 0.26, 8), _iron, Vector3.ZERO)
 	for i in 5:
-		var angle := i * TAU / 5.0
 		var center := i == 0
-		var height := 1.11 if center else 0.48 + 0.12 * float(i % 3)
-		var size := 0.33 if center else 0.18
-		var crystal := _piece(_crown, _cylinder(0.0, size, height, 5), _crystal,
-			Vector3(sin(angle) * 0.39, height * 0.5 + 0.12, cos(angle) * 0.39))
-		crystal.rotation.z = 0.15 * sin(angle)
+		var angle := PI * 0.25 + float(i - 1) * PI * 0.5
+		var height := 1.12 if center else 0.49 + 0.10 * float(i % 3)
+		var radius := 0.37 if center else 0.17
+		var outward := Vector3(sin(angle), 0, cos(angle))
+		var offset := Vector3.UP * (height * 0.5 + 0.09)
+		if not center:
+			offset += outward * 0.39
+		var crystal := _piece(_crown, crystal_cut, _crystal, offset)
+		crystal.scale = Vector3(radius, height, radius)
+		crystal.rotation = Vector3(0.22 * outward.z, angle, -0.22 * outward.x)
 	for i in 3:
 		var height := [1.59, 1.20, 1.32][i] as float
 		var shard_profile := PackedVector2Array([
@@ -100,7 +108,7 @@ func _build_crown() -> void:
 			Vector3([-0.04, -0.63, 0.58][i], [0.53, 0.34, 0.31][i], [-0.23, 0.21, 0.13][i]))
 		shard.rotation = Vector3(-0.12, i * 0.88, [0.17, 0.31, -0.33][i])
 
-func _build_waist() -> void:
+func _build_waist(crystal_cut: Mesh) -> void:
 	var profile := PackedVector2Array([
 		Vector2(1.22, -0.46), Vector2(1.56, -0.46), Vector2(1.82, -0.24),
 		Vector2(1.82, 0.09), Vector2(1.60, 0.44), Vector2(1.25, 0.52), Vector2(1.18, 0.08),
@@ -119,6 +127,24 @@ func _build_waist() -> void:
 		_box(plate, Vector3(0, 0.26, -0.57), Vector3(0.30, 0.23, 0.10), _iron)
 		for groove in [-0.08, 0.0, 0.08]:
 			_box(plate, Vector3(groove, 0.27, -0.625), Vector3(0.027, 0.15, 0.025), _light)
+		# Three small iron settings leave most of the porcelain face exposed.
+		if i % 2 == 0:
+			var setting := _pivot(plate, "CrystalInlay", Vector3(0.29, 0.67, -0.465))
+			setting.rotation.x = 0.52
+			var bezel := _piece(setting, crystal_cut, _iron, Vector3.ZERO)
+			bezel.scale = Vector3(0.176, 0.39, 0.065)
+			var inlay := _piece(setting, crystal_cut, _crystal, Vector3(0, 0, -0.042))
+			inlay.scale = Vector3(0.138, 0.32, 0.075)
+		else:
+			# Each outer crystal spur grows from the seam between moving plates.
+			var seam := _pivot(plate, "OuterCrystalShards", Vector3(-0.60, 0.45, -0.465))
+			seam.rotation = Vector3(0.27, 0.323, 0)
+			var spur := _piece(seam, crystal_cut, _crystal, Vector3(0, 0.14, -0.14))
+			spur.scale = Vector3(0.125, 0.52, 0.105)
+			spur.rotation = Vector3(-0.82, 0.09, -0.27)
+			var chip := _piece(seam, crystal_cut, _crystal, Vector3(-0.13, -0.038, -0.013))
+			chip.scale = Vector3(0.048, 0.16, 0.035)
+			chip.rotation.z = -0.66
 		_plates.append(plate)
 		var tooth_node := _piece(socket, tooth, _edge_iron, Vector3.ZERO)
 		tooth_node.rotation = Vector3(-PI * 0.5, 0, PI * 0.25)
@@ -265,8 +291,8 @@ func _process(delta: float) -> void:
 	_fire.set_shader_parameter("heat", heat)
 	_fire.set_shader_parameter("curl", minf(_spin_speed / 20.0, 1.0))
 	_light.emission_energy_multiplier = 0.38 + heat * 1.75
-	_crystal.set_shader_parameter("emission_strength", 0.18 + heat * 1.28)
-	_crystal.set_shader_parameter("inner_glow", 0.07 + heat * 0.54)
+	_crystal.set_shader_parameter("emission_strength", 0.10 + heat * 0.60)
+	_crystal.set_shader_parameter("inner_glow", 0.06 + heat * 0.16)
 
 func die(point := Vector3.INF, direction := Vector3.FORWARD) -> void:
 	super.die(point, direction)

@@ -2,7 +2,7 @@
 
 ## 愤怒 Boss 裂瓷陀螺（2026-11-28）
 
-`wrath_spire_visual.gd` 构造六块裂瓷甲、分段黑铁尖轴、四个弹出式枪舱和火焰轮廓。`spire_surface.gdshader` 生成裂瓷、焦痕和底座火焰喷漆，`spire_flame.gdshader` 驱动外圈火苗。程序枪声和死亡红晶碎片复用项目已有资源。模型与着色器沿用仓库许可。概念图用于确定造型和动作，实机截图由 Godot 4.7.2 生成。[原生画面与验证](proof/wrath-spire-armor/README.md)
+`wrath_spire_visual.gd` 构造六块裂瓷甲、分段黑铁尖轴、四个弹出式枪舱和火焰轮廓。`spire_surface.gdshader` 生成裂瓷、焦痕和底座火焰喷漆，`spire_flame.gdshader` 驱动外圈火苗。程序枪声和死亡红晶碎片复用项目已有资源。2026-11-29 为内芯、甲片镶嵌和外沿接缝的短晶刺和碎晶增加红晶切面，复用愤怒普通敌人的红晶着色器和静态亮度。模型与着色器沿用仓库许可。概念图用于确定造型和动作，实机截图由 Godot 4.7.2 生成。[原生画面与验证](proof/wrath-spire-armor/README.md)
 
 ## Ultra-1 雕刻圣殿石与四域天空光学基线（2026-11-28）
 
