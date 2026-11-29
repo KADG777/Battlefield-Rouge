@@ -166,6 +166,7 @@ func _vault() -> void:
 				_rib(capital, Vector3(side * 8.8, 15.9, z - 5.5), 0.30, _frame)
 	for side: float in [-1.0, 1.0]:
 		_box(Vector3(side * 17.3, -1.4, -3), Vector3(1.0, 22.25, 54), _wall)
+		_wall_solid("NaveSideWall", Vector3(side * 17.3, -1.4, -3), Vector3(1.0, 22.25, 54))
 		for y: float in [-5.8, 1.0, 6.0]:
 			_box(Vector3(side * 16.64, y, -3), Vector3(0.34, 0.18, 53), _frame)
 		for bay in 4:
@@ -205,6 +206,7 @@ func _pane(base: Vector3, axis: Vector3, size: Vector2, edge: PackedVector2Array
 func _chancel() -> void:
 	_box(Vector3(0, 1.4, -28.3), Vector3(35.4, 40, 0.8), _wall)
 	_box(Vector3(0, 1.4, 23.5), Vector3(35.4, 40, 1.0), _wall)
+	_wall_solid("ChancelFrontWall", Vector3(0, 1.4, 23.5), Vector3(35.4, 40, 1.0))
 	var width := 13.2 if boss_room else 9.6
 	var center := Vector3(0, 11.7 if boss_room else 10.4, -27.79)
 	var profile := PackedVector2Array()
@@ -364,6 +366,27 @@ func _solid(label: String, point: Vector3, dimensions: Vector3, angles := Vector
 	var box := BoxMesh.new()
 	box.size = dimensions
 	_mesh(box, walk_stone if body.get_meta("walkable_surface") else _ashlar, Vector3.ZERO, label + "Mesh", body)
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = dimensions
+	collision.shape = shape
+	body.add_child(collision)
+
+
+## 只加碰撞、不再生成可见网格的方块。砌体墙本身是 _box() 批进一个合并网格里的，
+## 再 _solid() 会把同一块石头画两遍，所以墙用这个补碰撞。
+## 挂在自己的节点下：combat 是 Boss 房"战斗台"的容器（测试要求 Boss 房为空），
+## scenery 则要求不含任何物理体，两边都不能放。
+func _wall_solid(label: String, point: Vector3, dimensions: Vector3, angles := Vector3.ZERO) -> void:
+	var body := StaticBody3D.new()
+	body.name = label
+	body.position = point
+	body.rotation = angles
+	body.collision_layer = CollisionLayers.WORLD
+	body.collision_mask = 0
+	body.add_to_group("navigation_geometry")
+	body.set_meta("walkable_surface", false)
+	add_child(body, true)
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = dimensions
