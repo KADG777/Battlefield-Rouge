@@ -51,7 +51,25 @@ func _ready() -> void:
 		_floor("SideBridge", Vector3(side * 7, -0.25, 0), Vector3(2.7, 0.5, 16), stone)
 	if boss_arena:
 		_floor("OculusDais", Vector3(0, -0.45, -8), Vector3(18, 0.9, 11), stone)
+	_build_outer_walls(stone)
 	_install_void()
+
+
+## 场地四周原本只有一面后墙，玩家从平台两侧会直接走进虚空。
+## 这里补三面实体护墙，把可玩区域围起来（后墙已由 ChancelBackWall 提供）。
+func _build_outer_walls(stone: Material) -> void:
+	var height := 7.0
+	var half_width := 11.4
+	var north := 23.2
+	var south := -18.6
+	var mid := (north + south) * 0.5
+	for side in [-1.0, 1.0]:
+		var wall := _floor("BoundarySide", Vector3(side * half_width, height * 0.5, mid),
+			Vector3(0.6, height, north - south), stone)
+		wall.set_meta("walkable_surface", false)
+	var front := _floor("BoundaryFront", Vector3(0, height * 0.5, north),
+		Vector3(half_width * 2.0, height, 0.6), stone)
+	front.set_meta("walkable_surface", false)
 
 func _build_exit_stair(stone: Material) -> void:
 	var run := STAIR_START - STAIR_END
