@@ -46,6 +46,7 @@ var _external_impulse := Vector3.ZERO
 var _external_impulse_left := 0.0
 var current_trapped := false
 var _current_sink := 0.0
+var _was_panicked := false
 
 ## Independent sources take the strongest field, never multiply. Weak handles
 ## also restore walking speed if a caster disappears during a scene change.
@@ -136,6 +137,7 @@ func _ready() -> void:
 	realm_effects.name = "RealmEffects"
 	add_child(realm_effects)
 	realm_effects.bind(self)
+	realm_effects.changed.connect(_on_realm_effects_changed)
 	fragments = PsycheFragments.new()
 	fragments.name = "PsycheFragments"
 	add_child(fragments)
@@ -220,14 +222,18 @@ func _apply_look() -> void:
 	_head.rotation.y = deg_to_rad(_visual_kick.y)
 
 
+func apply_look_delta(relative: Vector2) -> void:
+	# Sensitivity tracks the actual interpolated ADS field of view.
+	var look := mouse_sensitivity
+	if weapon.aiming:
+		look *= ads_sensitivity * _camera.fov / base_fov
+	rotate_y(-relative.x * look)
+	_pitch = clampf(_pitch - relative.y * look, deg_to_rad(-89.0), deg_to_rad(89.0))
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		# Sensitivity tracks the actual interpolated ADS field of view.
-		var look := mouse_sensitivity
-		if weapon.aiming:
-			look *= ads_sensitivity * _camera.fov / base_fov
-		rotate_y(-event.relative.x * look)
-		_pitch = clampf(_pitch - event.relative.y * look, deg_to_rad(-89.0), deg_to_rad(89.0))
+		apply_look_delta(event.relative)
 	elif event.is_action_pressed("pause"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event.is_action_pressed("fire") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -265,7 +271,7 @@ func _physics_process(delta: float) -> void:
 	# keep the player scoped mid-dash. Reloading is left alone.
 	var aiming := combat_enabled and Input.is_action_pressed("aim") and not weapon.is_reloading() \
 		and not dashing
-	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var input := movement_input()
 	var direction := (transform.basis * Vector3(input.x, 0.0, input.y)).normalized()
 	var speed := jog_speed * stats.get_value(Stats.MOVE_SPEED) * stasis_multiplier() * realm_effects.move_multiplier
 	if aiming:
@@ -315,6 +321,26 @@ func set_realm_effect(source: StringName, data: Dictionary) -> void:
 func clear_realm_effect(source: StringName) -> void:
 	if realm_effects != null:
 		realm_effects.clear_effect(source)
+
+
+func is_controls_inverted() -> bool:
+	return realm_effects != null and realm_effects.invert_controls
+
+
+func panic_remaining() -> float:
+	return realm_effects.panic_remaining() if realm_effects != null else 0.0
+
+
+func movement_input() -> Vector2:
+	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	return -input if is_controls_inverted() else input
+
+
+func _on_realm_effects_changed() -> void:
+	var panicked := is_controls_inverted()
+	if panicked and not _was_panicked and health != null and not health.is_dead():
+		add_view_shake(0.9, 0.035, 0.24)
+	_was_panicked = panicked
 
 
 func cancel_forced_movement() -> void:
@@ -432,6 +458,7 @@ func view_is_shaking() -> bool:
 
 func _on_died(_source: Node) -> void:
 	current_trapped = false
+	_was_panicked = false
 	melee.deactivate()
 	dash.cancel()
 	dash.set_physics_process(false)

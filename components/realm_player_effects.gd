@@ -11,6 +11,7 @@ var move_multiplier := 1.0
 var jump_multiplier := 1.0
 var dash_distance_multiplier := 1.0
 var dash_blocked := false
+var invert_controls := false
 var monochrome := 0.0
 var warnings_enabled := true
 var _last_stats: Dictionary = {}
@@ -29,8 +30,48 @@ func set_effect(source: StringName, values: Dictionary) -> void:
 	var entry := values.duplicate()
 	if entry.has("owner") and entry.owner is Node:
 		entry.owner = weakref(entry.owner)
+	if bool(entry.get("invert_controls", false)) and entry.has("duration"):
+		entry["_max_duration"] = maxf(float(entry.duration), 0.001)
 	effects[source] = entry
 	_refresh()
+
+
+func has_effect(source: StringName) -> bool:
+	return effects.has(source)
+
+
+func _dominant_panic_entry() -> Dictionary:
+	if not invert_controls:
+		return {}
+	var best_entry: Dictionary = {}
+	var best_remaining := -1.0
+	for entry: Dictionary in effects.values():
+		if not bool(entry.get("invert_controls", false)):
+			continue
+		if not entry.has("duration"):
+			return entry
+		var rem := float(entry.duration)
+		if rem > best_remaining:
+			best_remaining = rem
+			best_entry = entry
+	return best_entry
+
+
+func panic_remaining() -> float:
+	var entry := _dominant_panic_entry()
+	if entry.is_empty():
+		return 0.0
+	return float(entry.duration) if entry.has("duration") else 1.0
+
+
+func panic_fraction() -> float:
+	var entry := _dominant_panic_entry()
+	if entry.is_empty():
+		return 0.0
+	if not entry.has("duration"):
+		return 1.0
+	var max_dur := maxf(float(entry.get("_max_duration", entry.duration)), 0.001)
+	return clampf(float(entry.duration) / max_dur, 0.0, 1.0)
 
 
 func clear_effect(source: StringName) -> void:
@@ -66,6 +107,7 @@ func _refresh() -> void:
 	jump_multiplier = 1.0
 	dash_distance_multiplier = 1.0
 	dash_blocked = false
+	invert_controls = false
 	monochrome = 0.0
 	var reload := 1.0
 	var cooldown := 1.0
@@ -74,6 +116,7 @@ func _refresh() -> void:
 		jump_multiplier = minf(jump_multiplier, clampf(float(entry.get("jump_multiplier", 1.0)), 0.0, 1.0))
 		dash_distance_multiplier = minf(dash_distance_multiplier, clampf(float(entry.get("dash_distance_multiplier", 1.0)), 0.0, 1.0))
 		dash_blocked = dash_blocked or bool(entry.get("dash_blocked", false))
+		invert_controls = invert_controls or bool(entry.get("invert_controls", false))
 		monochrome = maxf(monochrome, clampf(float(entry.get("monochrome", 0.0)), 0.0, 1.0))
 		reload = minf(reload, clampf(float(entry.get("reload_multiplier", 1.0)), 0.05, 1.0))
 		cooldown = maxf(cooldown, clampf(float(entry.get("cooldown_multiplier", 1.0)), 1.0, 10.0))

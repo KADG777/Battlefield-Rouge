@@ -3,6 +3,7 @@ extends CanvasLayer
 ## Reads the injected stage/player. Architectural Editorial (Scheme B) combat HUD.
 
 const SLOT_SHORT: Array[String] = ["枪", "刃", "步", "域"]
+const PANIC_BANNER_HALF_WIDTH := 178.0
 
 var stage: RealmStage
 var settings: GameSettings
@@ -25,6 +26,13 @@ var _boss_code: Label
 var _monochrome: ColorRect
 var _stasis: ColorRect
 var _stasis_strength := 0.0
+var _panic_overlay: ColorRect
+var _panic_strength := 0.0
+var _panic_pulse := 0.0
+var _panic_banner: PanelContainer
+var _panic_title: Label
+var _panic_detail: Label
+var _panic_bar: ColorRect
 var _base_sensitivity := 0.0022
 var _root: Control
 var _realm_plaque: HBoxContainer
@@ -76,6 +84,15 @@ func _ready() -> void:
 		_stasis.material = stasis_material
 		_stasis.hide()
 		_root.add_child(_stasis)
+
+	_panic_overlay = ColorRect.new()
+	_panic_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panic_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panic_material := ShaderMaterial.new()
+	panic_material.shader = preload("res://ui/shaders/fear_panic.gdshader")
+	_panic_overlay.material = panic_material
+	_panic_overlay.hide()
+	_root.add_child(_panic_overlay)
 
 	hurt_feedback = RealmHurtFeedback.new()
 	hurt_feedback.health = stage.player.health
@@ -132,6 +149,7 @@ func _ready() -> void:
 	stage.player.fragments.activated.connect(_on_fragment_activated)
 	_refresh_boons()
 	_build_exit_and_death_feedback()
+	_build_panic_banner()
 	stage.wave_spawned.connect(_on_wave_spawned)
 	stage.rest_healed.connect(_on_rest_healed)
 
@@ -471,6 +489,86 @@ func _build_exit_and_death_feedback() -> void:
 	_death_panel.hide()
 
 
+func _build_panic_banner() -> void:
+	_panic_banner = PanelContainer.new()
+	_panic_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panic_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_panic_banner.offset_left = -PANIC_BANNER_HALF_WIDTH
+	_panic_banner.offset_right = PANIC_BANNER_HALF_WIDTH
+	_panic_banner.offset_top = -176
+	_panic_banner.offset_bottom = -104
+	var panic_accent := Color(0.96, 0.18, 0.58)
+	var panic_style := EditorialStyle.plaque(
+		Color(0.07, 0.02, 0.09, 0.92), panic_accent, 2,
+		Vector2(4, 4), Color(0.02, 0.0, 0.04, 0.85), 16, 8
+	)
+	panic_style.border_width_left = 5
+	panic_style.border_width_right = 5
+	_panic_banner.add_theme_stylebox_override("panel", panic_style)
+
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 4)
+	_panic_banner.add_child(column)
+
+	_panic_title = EditorialStyle.make_label("陷入恐慌  ·  方向反转", 17, Color(1.0, 0.68, 0.86), 800, false, 1)
+	_panic_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_panic_title)
+
+	_panic_detail = EditorialStyle.make_label("W/S 互换  ·  A/D 互换  ·  0.0 s", 13, EditorialStyle.PAPER, 700, false, 1)
+	_panic_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_panic_detail)
+
+	var bar_track := ColorRect.new()
+	bar_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar_track.custom_minimum_size = Vector2(0, 4)
+	bar_track.color = Color(0.28, 0.06, 0.20, 0.85)
+	column.add_child(bar_track)
+
+	_panic_bar = ColorRect.new()
+	_panic_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panic_bar.anchor_left = 0.0
+	_panic_bar.anchor_top = 0.0
+	_panic_bar.anchor_right = 1.0
+	_panic_bar.anchor_bottom = 1.0
+	_panic_bar.color = Color(1.0, 0.20, 0.62)
+	bar_track.add_child(_panic_bar)
+
+	_root.add_child(_panic_banner)
+	_panic_banner.hide()
+
+
+func _update_panic_feedback(delta: float, player: Player, selecting: bool) -> void:
+	if _panic_overlay == null or _panic_banner == null:
+		return
+	var panicked := not player.health.is_dead() and not selecting and not stage.fallen and player.is_controls_inverted()
+	var target := 1.0 if panicked else 0.0
+	_panic_strength = move_toward(_panic_strength, target, delta * (10.0 if panicked else 5.0))
+	if panicked and not get_tree().paused:
+		_panic_pulse += delta
+	_panic_overlay.visible = _panic_strength > 0.001
+	var panic_mat := _panic_overlay.material as ShaderMaterial
+	if panic_mat != null:
+		panic_mat.set_shader_parameter("amount", _panic_strength)
+		panic_mat.set_shader_parameter("pulse_time", _panic_pulse)
+	_panic_banner.visible = panicked
+	if panicked:
+		var fwd := KeyHint.of("move_forward") if InputMap.has_action("move_forward") else "W"
+		var back := KeyHint.of("move_back") if InputMap.has_action("move_back") else "S"
+		var left := KeyHint.of("move_left") if InputMap.has_action("move_left") else "A"
+		var right := KeyHint.of("move_right") if InputMap.has_action("move_right") else "D"
+		_panic_detail.text = "%s/%s 互换  ·  %s/%s 互换  ·  %.1f s" % [fwd, back, left, right, player.panic_remaining()]
+		if _panic_bar != null and player.realm_effects != null:
+			_panic_bar.anchor_right = player.realm_effects.panic_fraction()
+		var jitter := sin(_panic_pulse * 42.0) * 1.6
+		_panic_banner.offset_left = -PANIC_BANNER_HALF_WIDTH + jitter
+		_panic_banner.offset_right = PANIC_BANNER_HALF_WIDTH + jitter
+	else:
+		_panic_banner.offset_left = -PANIC_BANNER_HALF_WIDTH
+		_panic_banner.offset_right = PANIC_BANNER_HALF_WIDTH
+
+
 func _refresh_hub_exit() -> void:
 	if not stage.fallen:
 		return
@@ -612,6 +710,7 @@ func _process(delta: float) -> void:
 		_stasis_strength = move_toward(_stasis_strength, strength, delta * 7.0)
 		_stasis.visible = _stasis_strength > 0.0
 		(_stasis.material as ShaderMaterial).set_shader_parameter("amount", _stasis_strength)
+	_update_panic_feedback(delta, player, selecting)
 	if "unbuffered" in player.health and player.health.get("unbuffered"):
 		vitals.delayed_health = player.health.health
 		vitals._trail.reset(player.health.health)

@@ -2,6 +2,10 @@ class_name FearRealmEnemy
 extends Enemy
 ## Actual gaze cancellation, collision-checked blink and a warned physical pounce.
 enum Variant { WATCHER, TREMBLER, FALLER }
+const LOCK_LINE_RANGE := 40.0
+const PANIC_DURATION := 1.4
+const LOCK_COLOR_IDLE := Color(1.0, 0.06, 0.14)
+const LOCK_COLOR_PANIC := Color(1.0, 0.16, 0.72)
 @export_enum("Watcher", "Trembler", "Faller") var variant := 0
 @export var realm_damage_scale := 1.0
 @export var warnings_enabled := true:
@@ -21,10 +25,13 @@ var gaze_interrupts := 0
 var shots_fired := 0
 var blink_count := 0
 var pounce_hits := 0
+var panic_inflictions := 0
 var _pounce_hit := false
 var _elapsed := 0.0
 var _line: MeshInstance3D
 var _line_mesh: CylinderMesh
+var _line_material: StandardMaterial3D
+var _panic_effect_source: StringName
 var _impact_point := Vector3.INF
 var _impact_direction := Vector3.FORWARD
 
@@ -60,11 +67,13 @@ func _ready() -> void:
 	_line.mesh = _line_mesh
 	var red := StandardMaterial3D.new()
 	red.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	red.albedo_color = Color(1.0, 0.06, 0.14)
+	red.albedo_color = LOCK_COLOR_IDLE
 	red.emission_enabled = true
 	red.emission = red.albedo_color
 	red.emission_energy_multiplier = 2.0
+	_line_material = red
 	_line.material_override = red
+	_panic_effect_source = StringName("fear_watcher_panic_%d" % get_instance_id())
 	add_child(_line)
 	_line.hide()
 
@@ -78,11 +87,17 @@ func begin_hunt() -> void:
 
 func begin_retreat(goal: Vector3, timeout: float) -> void:
 	attack_elapsed = -1.0
+	_reset_lock_line_visual()
 	_line.hide()
 	super.begin_retreat(goal, timeout)
 
 func _physics_process(delta: float) -> void:
-	if get_tree().paused or state == State.DEAD or boon_time_scale <= 0.0 or boon_stunned:
+	if get_tree().paused or state == State.DEAD:
+		return
+	if boon_time_scale <= 0.0 or boon_stunned:
+		if variant == Variant.WATCHER:
+			_reset_lock_line_visual()
+			_line.hide()
 		return
 	delta *= boon_time_scale
 	_elapsed += delta
@@ -156,7 +171,8 @@ func advance_attack(delta: float) -> void:
 	match variant:
 		Variant.WATCHER:
 			_line.visible = warnings_enabled
-			_update_lock_line()
+			if _update_lock_line():
+				_apply_aim_panic()
 			gaze_progress = gaze_progress + delta if is_being_watched() else 0.0
 			if gaze_progress >= 0.15:
 				gaze_interrupts += 1
@@ -187,6 +203,7 @@ func windup() -> float:
 func _finish_attack(cooldown: float) -> void:
 	attack_elapsed = -1.0
 	attack_cooldown = cooldown
+	_reset_lock_line_visual()
 	_line.hide()
 	visual.set_cast(0.0)
 
@@ -196,17 +213,60 @@ func _fire(damage: float, speed: float) -> void:
 	shots_fired += 1
 	Projectile.spawn(get_parent(), _eye(), locked_direction, self, damage * realm_damage_scale, speed, _hitbox_rids, Projectile.realm_tint(&"fear"))
 
-func _update_lock_line() -> void:
+func _update_lock_line() -> bool:
 	var a := _eye()
-	var b := a + locked_direction * minf(40.0, a.distance_to(_target_point()))
-	_line.global_position = (a + b) * 0.5
-	_line_mesh.height = a.distance_to(b)
-	var up := (b - a).normalized()
-	var right := up.cross(Vector3.FORWARD)
-	if right.length_squared() < 0.001:
-		right = up.cross(Vector3.RIGHT)
-	right = right.normalized()
-	_line.global_basis = Basis(right, up, right.cross(up).normalized())
+	var query := PhysicsRayQueryParameters3D.create(
+		a, a + locked_direction * LOCK_LINE_RANGE,
+		CollisionLayers.WORLD | CollisionLayers.HITBOXES, _hitbox_rids
+	)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var b: Vector3 = hit.position if not hit.is_empty() else a + locked_direction * minf(LOCK_LINE_RANGE, a.distance_to(_target_point()))
+	var length := a.distance_to(b)
+	if length > 0.001:
+		_line.global_position = (a + b) * 0.5
+		_line_mesh.height = length
+		var up: Vector3 = (b - a) / length
+		var right: Vector3 = up.cross(Vector3.FORWARD)
+		if right.length_squared() < 0.001:
+			right = up.cross(Vector3.RIGHT)
+		right = right.normalized()
+		_line.global_basis = Basis(right, up, right.cross(up).normalized())
+	var hits_target := is_instance_valid(target) and not hit.is_empty() \
+		and hit.collider is Hitbox and target.is_ancestor_of(hit.collider)
+	_set_lock_line_visual(hits_target)
+	return hits_target
+
+
+func _set_lock_line_visual(panicking: bool) -> void:
+	var radius := 0.015 if panicking else 0.009
+	_line_mesh.top_radius = radius
+	_line_mesh.bottom_radius = radius
+	if _line_material != null:
+		var tint := LOCK_COLOR_PANIC if panicking else LOCK_COLOR_IDLE
+		_line_material.albedo_color = tint
+		_line_material.emission = tint
+		_line_material.emission_energy_multiplier = 3.6 if panicking else 2.0
+
+
+func _reset_lock_line_visual() -> void:
+	_set_lock_line_visual(false)
+
+
+func _apply_aim_panic() -> void:
+	if not is_instance_valid(target) or not target.has_method("set_realm_effect"):
+		return
+	var target_health := target.get_node_or_null("Health") as Health
+	if target_health != null and target_health.is_dead():
+		return
+	var already_active := target is Player and (target as Player).realm_effects != null \
+		and (target as Player).realm_effects.has_effect(_panic_effect_source)
+	if not already_active:
+		panic_inflictions += 1
+	target.call("set_realm_effect", _panic_effect_source, {
+		"owner": self,
+		"duration": PANIC_DURATION,
+		"invert_controls": true,
+	})
 
 func try_blink() -> bool:
 	if not is_instance_valid(target):

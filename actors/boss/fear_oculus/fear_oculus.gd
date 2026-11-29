@@ -21,7 +21,13 @@ const GAZE_LOCK_DOT := 0.9063
 const GAZE_PARALYSIS_TIME := 0.6
 const GAZE_PARALYSIS_MOVE := 0.62
 const BEAM_DAMAGE := 22.0
+const BEAM_RANGE := 42.0
 const BEAM_ACTIVE_TIME := 1.2
+const BEAM_PANIC_DURATION := 1.4
+const BEAM_COLOR_DEFAULT := Color(0.6, 0.12, 1.0, 0.7)
+const BEAM_COLOR_PANIC := Color(1.0, 0.14, 0.68, 0.92)
+const BEAM_EMISSION_DEFAULT := Color(0.5, 0.1, 1.0)
+const BEAM_EMISSION_PANIC := Color(1.0, 0.12, 0.62)
 const RING_ACTIVE_TIME := 1.5
 const SNIPER_SPEED := 34.0
 const SNIPER_DAMAGE := 16.0
@@ -48,12 +54,14 @@ var attack_count := 0
 var blink_enabled := true
 var blink_count := 0
 var gaze_punishments := 0
+var beam_panic_inflictions := 0
 var boss_phase := 1
 var _live_combat := false
 var _blink_on_cycle := true
 var _bridge_timer := BRIDGE_INTERVAL
 var _damage_tick := 0.0
 var _locked_direction := Vector3.FORWARD
+var _beam_panic_source: StringName
 var _beam: MeshInstance3D
 var _beam_mesh: CylinderMesh
 var _beam_material: StandardMaterial3D
@@ -85,12 +93,13 @@ func _ready() -> void:
 	_beam.mesh = _beam_mesh
 	_beam_material = StandardMaterial3D.new()
 	_beam_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_beam_material.albedo_color = Color(0.6, 0.12, 1.0, 0.7)
+	_beam_material.albedo_color = BEAM_COLOR_DEFAULT
 	_beam_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_beam_material.emission_enabled = true
-	_beam_material.emission = Color(0.5, 0.1, 1.0)
+	_beam_material.emission = BEAM_EMISSION_DEFAULT
 	_beam_material.emission_energy_multiplier = 3.0
 	_beam.material_override = _beam_material
+	_beam_panic_source = StringName("oculus_beam_panic_%d" % get_instance_id())
 	add_child(_beam)
 	_beam.hide()
 	_alarm = AudioStreamPlayer3D.new()
@@ -125,12 +134,18 @@ func start_attack(kind: int) -> bool:
 	_damage_tick = 0.0
 	_started = true
 	_locked_direction = (target.global_position + Vector3.UP * 1.1 - eye_position()).normalized()
+	_set_beam_panic_visual(false)
 	if warnings_enabled:
 		_alarm.play()
 	return true
 
 func _physics_process(delta: float) -> void:
-	if get_tree().paused or not _started or health.is_dead() or boon_stunned or boon_time_scale <= 0.0:
+	if get_tree().paused or not _started or health.is_dead():
+		return
+	if boon_stunned or boon_time_scale <= 0.0:
+		if phase == 0 and attack_kind == 1:
+			_set_beam_panic_visual(false)
+			_beam.hide()
 		return
 	if not is_instance_valid(target) or (target.get_node("Health") as Health).is_dead():
 		_beam.hide()
@@ -159,14 +174,20 @@ func advance_attack(delta: float) -> void:
 			if phase_time < windup() - 0.4:
 				_locked_direction = (target.global_position + Vector3.UP * 1.1 - eye_position()).normalized()
 			_beam.visible = warnings_enabled and attack_kind != 2
-			set_beam(_locked_direction, 0.025 if attack_kind == 1 else 2.0, 34.0)
+			if attack_kind == 1:
+				_aim_beam_and_check_panic(_locked_direction)
+			else:
+				_set_beam_panic_visual(false)
+				set_beam(_locked_direction, 2.0, 34.0)
 			if phase_time >= windup():
 				phase = 1
 				phase_time = 0.0
 				attack_count += 1
+				_set_beam_panic_visual(false)
 				if attack_kind == 2:
 					release_ring()
 		1:
+			_set_beam_panic_visual(false)
 			_damage_tick -= delta
 			var sweep_half := GAZE_SWEEP_DEG if attack_kind == 0 else 22.0
 			var sweep := deg_to_rad(lerpf(-sweep_half, sweep_half, phase_time / active_duration()))
@@ -237,12 +258,53 @@ func _punish_gaze() -> void:
 		gaze_punishments += 1
 
 func beam_damage(direction: Vector3) -> void:
-	var ray := PhysicsRayQueryParameters3D.create(eye_position(), eye_position() + direction * 42, CollisionLayers.WORLD | CollisionLayers.HITBOXES, _hitbox_rids)
+	var ray := PhysicsRayQueryParameters3D.create(eye_position(), eye_position() + direction * BEAM_RANGE, CollisionLayers.WORLD | CollisionLayers.HITBOXES, _hitbox_rids)
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
 	if not hit.is_empty():
 		set_beam(direction, 0.2, eye_position().distance_to(hit.position))
 		if hit.collider is Hitbox:
 			(hit.collider as Hitbox).apply_hit_at(BEAM_DAMAGE * realm_damage_scale, self, hit.position, direction, false, {"tag": &"oculus_beam"})
+
+
+func _aim_beam_and_check_panic(direction: Vector3) -> void:
+	var origin := eye_position()
+	var ray := PhysicsRayQueryParameters3D.create(
+		origin, origin + direction * BEAM_RANGE,
+		CollisionLayers.WORLD | CollisionLayers.HITBOXES, _hitbox_rids
+	)
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	var distance := 34.0 if hit.is_empty() else origin.distance_to(hit.position)
+	var hits_target := is_instance_valid(target) and not hit.is_empty() \
+		and hit.collider is Hitbox and target.is_ancestor_of(hit.collider)
+	set_beam(direction, 0.042 if hits_target else 0.025, distance)
+	_set_beam_panic_visual(hits_target)
+	if hits_target:
+		_apply_beam_aim_panic()
+
+
+func _apply_beam_aim_panic() -> void:
+	if not is_instance_valid(target) or not target.has_method("set_realm_effect"):
+		return
+	var target_health := target.get_node_or_null("Health") as Health
+	if target_health != null and target_health.is_dead():
+		return
+	var already_active := target is Player and (target as Player).realm_effects != null \
+		and (target as Player).realm_effects.has_effect(_beam_panic_source)
+	if not already_active:
+		beam_panic_inflictions += 1
+	target.call("set_realm_effect", _beam_panic_source, {
+		"owner": self,
+		"duration": BEAM_PANIC_DURATION,
+		"invert_controls": true,
+	})
+
+
+func _set_beam_panic_visual(panicking: bool) -> void:
+	if _beam_material == null:
+		return
+	_beam_material.albedo_color = BEAM_COLOR_PANIC if panicking else BEAM_COLOR_DEFAULT
+	_beam_material.emission = BEAM_EMISSION_PANIC if panicking else BEAM_EMISSION_DEFAULT
+	_beam_material.emission_energy_multiplier = 4.4 if panicking else 3.0
 
 func release_ring() -> void:
 	for index in 24:

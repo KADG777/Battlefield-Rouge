@@ -154,7 +154,7 @@ func cancel() -> void:
 ## The dash follows where the camera is facing, pitch included. W/S follow the
 ## pitch; A/D stay horizontal because the camera's x axis is not tilted by it.
 func _direction() -> Vector3:
-	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var input := (_player as Player).movement_input() if _player is Player else Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	if _player is Player and (_player as Player).current_trapped:
 		# Looking down into a whirlpool should not drive the escape dash into the floor.
 		if input.length_squared() <= 0.0001:
