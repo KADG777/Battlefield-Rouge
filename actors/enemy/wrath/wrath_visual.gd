@@ -82,6 +82,7 @@ func _build() -> void:
 	if animation != null:
 		animation.advance(0)
 	_update_bones()
+	_update_sidearm()
 	WrathShatter.prepare_for(self, _crystal)
 
 func _equip(parent: Node3D, mesh: Mesh, label: String) -> MeshInstance3D:
@@ -202,26 +203,189 @@ func _build_reader() -> void:
 		lapel.rotation.z = -side * 0.42
 	var tie := _plate(chest, Vector3(0, 1.45, -0.16), Vector3(0.082, 0.32, 0.038), _dark)
 	tie.rotation.z = 0.13
-	for side: int in [-1, 1]:
-		var page := _equip(chest, GUARD_GEAR.newspaper(side), "GazetteLeft" if side < 0 else "GazetteRight")
-		page.position = Vector3(0, 1.40, -0.30)
-		_pages.append(page)
-		if side == -1:
-			var title := Label3D.new()
-			title.text = "熔城晚报"
-			title.font_size = 42
-			title.pixel_size = 0.00145
-			title.outline_size = 0
-			title.modulate = Color("403231")
-			title.rotation.y = PI
-			title.position = Vector3(-0.177, 0.155, -0.007)
-			page.add_child(title)
+	# 左手报纸，右手侧枪：报纸完好时它照样开枪，只是慢；报纸碎了射速翻倍。
+	var page := _equip(chest, GUARD_GEAR.newspaper(-1), "GazetteLeft")
+	page.position = Vector3(0, 1.40, -0.30)
+	_pages.append(page)
+	var title := Label3D.new()
+	title.text = "熔城晚报"
+	title.font_size = 42
+	title.pixel_size = 0.00145
+	title.outline_size = 0
+	title.modulate = Color("403231")
+	title.rotation.y = PI
+	title.position = Vector3(-0.177, 0.155, -0.007)
+	page.add_child(title)
+	_build_reader_sidearm()
 	_grip = GRIP.new()
 	skeleton.add_child(_grip)
+
+
+## 右手那把侧枪：报纸完好时是手枪，报纸碎了换成突击步枪。
+## 两把都套同一套水晶材质，和小怪的身体保持一致。
+const READER_PISTOL := preload("res://assets/models/wrath_guns/Pistol_1.obj")
+const READER_RIFLE := preload("res://assets/models/wrath_guns/AssaultRifle2_1.obj")
+## OBJ 原始尺寸约 1.8 / 5.2 米，缩到真实枪械大小。
+const GUN_SCALE := 0.16
+## 枪用身体水晶外壳的双面副本（OBJ 法线不统一，单面会被整块剔除）。
+
+var _gun_material: Material
+## 握把在模型局部坐标里的位置（实测）：手枪是那块 DarkWood 面组的中心，
+## AK 没有独立握把面组，按包围盒的后下方比例取。
+## 手心落点要再往握把下方压一点，否则看上去像握着枪身。
+const PISTOL_GRIP := Vector3(-1.65, -0.62, 0.0)
+const RIFLE_GRIP := Vector3(-1.95, -1.02, 0.95)
+
+var _sidearm_pistol: MeshInstance3D
+var _sidearm_rifle: MeshInstance3D
+
+var _gun_pivots: Array[Node3D] = []
+var _gun_bone := -1
+
+func _build_reader_sidearm() -> void:
+	# 挂到 chest（和报纸同一坐标系），位置每帧跟手骨姿态走。
+	var chest := _follow("Chest", "ReaderSidearm")
+	if skeleton != null:
+		_gun_bone = skeleton.find_bone("RightHand")
+	_sidearm_pistol = _mount_gun(chest, READER_PISTOL, PISTOL_GRIP)
+	_sidearm_rifle = _mount_gun(chest, READER_RIFLE, RIFLE_GRIP)
+	_sidearm_rifle.visible = false
+	_update_sidearm()
+
+
+## 手骨原点是腕关节，掌心比它偏上一点，这里补位移让握把落到手上。
+const GUN_ANCHOR_NUDGE := Vector3(0.02, 0.19, -0.02)
+
+func _update_sidearm() -> void:
+	if skeleton == null or _gun_bone < 0:
+		return
+	var anchor := skeleton.get_bone_global_pose(_gun_bone).origin + GUN_ANCHOR_NUDGE
+	for pivot in _gun_pivots:
+		pivot.position = anchor
+
+
+func _mount_gun(parent: Node3D, mesh: Mesh, grip: Vector3) -> MeshInstance3D:
+	var pivot := Node3D.new()
+	pivot.name = "GunPivot"
+	# 模型枪管沿 +X：绕 Y +90° 指向角色前方（-Z）。
+	pivot.rotation = Vector3(0, PI * 0.5, 0)
+	parent.add_child(pivot)
+	_gun_pivots.append(pivot)
+	var inst := MeshInstance3D.new()
+	inst.mesh = _outward_mesh(mesh)
+	inst.material_override = _crystal
+	inst.scale = Vector3.ONE * GUN_SCALE
+	# 把握把平移到枢轴原点，这样枪就是被"握住"而不是穿过手心。
+	inst.position = -grip * GUN_SCALE
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pivot.add_child(inst)
+	return inst
+
+
+## 这批 OBJ 的三角形绕序和顶点法线互相矛盾，单面水晶 shader 会把 AK 整块剔掉。
+## 这里逐三角形比对"面法线 × 顶点法线"，方向相反的翻转绕序，一次性修好再缓存。
+static var _outward_cache := {}
+
+func _outward_mesh(mesh: Mesh) -> Mesh:
+	var source := mesh as ArrayMesh
+	if source == null:
+		return mesh
+	var key := source.resource_path
+	if _outward_cache.has(key):
+		return _outward_cache[key]
+	var out := ArrayMesh.new()
+	for surface in source.get_surface_count():
+		var arrays := source.surface_get_arrays(surface)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		if indices.is_empty():
+			for i in verts.size():
+				indices.append(i)
+		var flipped := 0
+		for tri in int(indices.size() / 3):
+			var i0 := indices[tri * 3]
+			var i1 := indices[tri * 3 + 1]
+			var i2 := indices[tri * 3 + 2]
+			var face := (verts[i1] - verts[i0]).cross(verts[i2] - verts[i0])
+			var average := normals[i0] + normals[i1] + normals[i2]
+			if face.dot(average) < 0.0:
+				indices[tri * 3 + 1] = i2
+				indices[tri * 3 + 2] = i1
+				flipped += 1
+		arrays[Mesh.ARRAY_INDEX] = indices
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.surface_set_material(out.get_surface_count() - 1, source.surface_get_material(surface))
+		if flipped > 0:
+			print("[gun] %s surface %d: flipped %d/%d triangles outward" % [
+				key.get_file(), surface, flipped, int(indices.size() / 3)])
+	_outward_cache[key] = out
+	return out
+
+
+## 枪用水晶 shader 的独立副本：小怪压在同一份材质上，身体的 emission 会
+## 被 _process 每帧改写，枪要留一份自己的、更暗的辉光。
+var _gun_crystal: ShaderMaterial
+
+func gun_crystal() -> ShaderMaterial:
+	if _gun_crystal == null:
+		_gun_crystal = _crystal.duplicate() as ShaderMaterial
+		# 枪的面片比身体小，同样的辉光会糊成白色，整体压暗后再给一点内部光。
+		_gun_crystal.set_shader_parameter("base_color", Color(0.22, 0.015, 0.02))
+		_gun_crystal.set_shader_parameter("emission_color", Color(0.28, 0.02, 0.008))
+		_gun_crystal.set_shader_parameter("rim_color", Color(0.55, 0.10, 0.05))
+		_gun_crystal.set_shader_parameter("emission_strength", 0.04)
+		_gun_crystal.set_shader_parameter("inner_glow", 0.02)
+	return _gun_crystal
+
+
+## 当前那把枪的枪口世界坐标：从握把（枢轴原点）沿枪管方向推到模型末端。
+func muzzle_position() -> Vector3:
+	var gun: MeshInstance3D = null
+	if is_instance_valid(_sidearm_rifle) and _sidearm_rifle.visible:
+		gun = _sidearm_rifle
+	elif is_instance_valid(_sidearm_pistol):
+		gun = _sidearm_pistol
+	if gun == null or gun.mesh == null:
+		return global_position + Vector3.UP * 1.15
+	var grip_x := RIFLE_GRIP.x if gun == _sidearm_rifle else PISTOL_GRIP.x
+	var aabb := gun.mesh.get_aabb()
+	var reach := ((aabb.position.x + aabb.size.x) - grip_x) * GUN_SCALE
+	# 用角色的前向而不是枪自身的 basis：枪是挂在胸口姿态节点上的，
+	# 继承了一点上身前倾，按 basis 推会把枪口算到膝盖高度去。
+	return gun.global_position + (-global_basis.z).normalized() * reach
+
+
+func gun_material() -> Material:
+	if _gun_material == null:
+		# 小怪同款水晶观感：暗红底 + 强边缘光 + 清漆高光 + 半透。
+		# 必须双面（这批 OBJ 法线不统一），所以用水晶 shader 会过曝，改用可调材质。
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.28, 0.02, 0.03, 0.94)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.metallic = 0.70
+		mat.roughness = 0.12
+		mat.rim_enabled = true
+		mat.rim = 1.2
+		mat.rim_tint = 0.7
+		mat.clearcoat_enabled = true
+		mat.clearcoat = 1.0
+		mat.clearcoat_roughness = 0.08
+		mat.emission_enabled = true
+		mat.emission = Color(0.85, 0.10, 0.03)
+		mat.emission_energy_multiplier = 0.35
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_gun_material = mat
+	return _gun_material
 
 func tear_paper() -> void:
 	if _tear_age < 0.0:
 		_tear_age = 0.0
+	# 报纸一碎就把手枪换成突击步枪。
+	if is_instance_valid(_sidearm_pistol):
+		_sidearm_pistol.visible = false
+	if is_instance_valid(_sidearm_rifle):
+		_sidearm_rifle.visible = true
 
 func _update_reader(delta: float, actor: WrathRealmEnemy) -> void:
 	if _tear_age < 0.0:
@@ -282,8 +446,11 @@ func _process(delta: float) -> void:
 			delta = 0.0
 	_time += delta
 	_update_bones()
-	_light.emission_energy_multiplier = 0.8 + pressure * 3.0 + telegraph * (1.0 + sin(_time * 16.0))
-	_crystal.set_shader_parameter("emission_strength", 0.10 + pressure * 0.6 + (0.25 if _tear_age >= 0.0 else 0.0))
+	_update_sidearm()
+	_light.emission_energy_multiplier = 0.8 + pressure * 3.0 + (0.9 if _tear_age >= 0.0 else 0.0) + telegraph * (1.0 + sin(_time * 16.0))
+	# 报纸碎了之后整体更红更亮：自发光与那盏内部光一起抬上去。
+	var torn_boost := 0.70 if _tear_age >= 0.0 else 0.0
+	_crystal.set_shader_parameter("emission_strength", 0.10 + pressure * 0.6 + torn_boost)
 	if not _pages.is_empty():
 		_update_reader(delta, actor as WrathRealmEnemy)
 	_update_shield_pressure()

@@ -3,9 +3,21 @@ extends Enemy
 enum Variant { PIERCER, ACCUMULATOR, AGGRESSOR, READER }
 enum Attack { APPROACH, WINDUP, RUSH, RELEASE, RECOVER }
 const READER_WALK_SPEED := 3.0
-const READER_CHASE_SPEED := 9.2
-const READER_LUNGE_SPEED := 20.0
-const READER_LUNGE_DURATION := 0.17
+## 撕纸后是远程型：不需要追杀速度，只要走位到射击距离。
+const READER_COMBAT_SPEED := 4.5
+## 射击距离区间：远了会靠近，进了区间就站定开火（不再后退）。
+
+const READER_KITE_MAX := 13.0
+const READER_SHOT_DAMAGE := 8.0
+const READER_SHOT_SPEED := 32.0
+const READER_SHOT_WINDUP := 0.5
+## 报纸完好时是手枪点射；报纸碎了掏出突击步枪打 5 连发再冷却。
+const READER_SHOT_WINDUP_TORN := 0.30
+const READER_SHOT_INTERVAL := 0.70
+## 5 连发的节奏：每发间隔 0.12 秒，打空一轮后冷却 1.1 秒。
+const READER_BURST_COUNT := 5
+const READER_BURST_INTERVAL := 0.12
+const READER_BURST_COOLDOWN := 1.10
 const READER_RECOVERY := 0.90
 ## 穿刺者"疯狗化"：撞墙不再自毁，而是吃一记硬直、叠加一层狂怒，然后立刻再扑。
 ## 每层狂怒让它更快、前摇更短，最多叠三层；冲刺前段会小幅度咬向玩家。
@@ -19,8 +31,8 @@ const FRENZY_HIT_COOLDOWN := 0.45
 const HOMING_RATE := 2.2
 const HOMING_WINDOW := 0.35
 ## 蓄压者：压力不只来自被盾挡下的子弹，打头也会喂它，而且放着不管它自己也会涨。
-## 满 100 释放冲击波；每秒自涨 9，等于站着不动约 11 秒也会放一次。
-const PRESSURE_REGEN := 9.0
+## 满 100 释放冲击波；每秒自涨 5，等于站着不动约 20 秒才放一次。
+const PRESSURE_REGEN := 5.0
 const HEAD_PRESSURE_RATIO := 0.6
 ## 蓄压者释放的冲击波参数（Boss 的地裂仍用 WrathShockwave 的默认值）。
 ## 半径回到上游的 18 米，只把伤害从 16 收到 13、速度从 15 收到 13。
@@ -44,6 +56,8 @@ var paper_torn := false
 ## 穿刺者撞墙后的狂怒层数（0..FRENZY_MAX），其它变体恒为 0。
 var frenzy := 0
 var _rush_elapsed := 0.0
+## 本轮 5 连发还剩几发。
+var _burst_left := 0
 var _frenzy_hit_left := 0.0
 
 func _enter_tree() -> void:
@@ -187,32 +201,54 @@ func _process_reader(delta: float, flat: Vector3, height_delta: float) -> void:
 	if attack_phase == Attack.RECOVER:
 		_stop()
 		visual.play_motion("idle")
-		if attack_left <= 0.0:
-			attack_phase = Attack.APPROACH
+		if attack_left > 0.0:
+			return
+		# 连发中：不再走前摇，直接补下一发；打完一轮进冷却。
+		if paper_torn and _burst_left > 0:
+			_fire_reader_bolt()
+			_burst_left -= 1
+			attack_left = READER_BURST_INTERVAL if _burst_left > 0 else READER_BURST_COOLDOWN
+			return
+		attack_phase = Attack.APPROACH
 		return
-	if attack_phase == Attack.APPROACH:
-		_face(flat, delta)
-		if paper_torn and distance <= 4.0 and absf(height_delta) < 1.25 and _line_clear(target.global_position + Vector3.UP):
-			start_attack()
-		elif not paper_torn and distance < 3.8:
-			_stop()
-			visual.play_motion("idle")
-			return
-		else:
-			_pursue(flat, run_speed)
-			return
-	velocity.x = locked_direction.x * READER_LUNGE_SPEED
-	velocity.z = locked_direction.z * READER_LUNGE_SPEED
-	var contact := distance <= 1.10 and absf(height_delta) < 1.25 and flat.dot(locked_direction) >= -0.02
-	if contact and _line_clear(target.global_position + Vector3.UP):
-		var hp := target.get_node_or_null("Health") as Health
-		if hp != null:
-			hp.apply_damage(10.0 * realm_damage_scale, Hitbox.BodyPart.BODY, self, {"tag": &"wrath_contact"})
-		attack_left = 0.0
-	if attack_left <= 0.0:
+	if attack_phase == Attack.WINDUP:
 		_stop()
-		attack_phase = Attack.RECOVER
-		attack_left = READER_RECOVERY
+		_face(flat, delta)
+		visual.set_cast(1.0 if warnings_enabled else 0.0)
+		if attack_left <= 0.0:
+			_fire_reader_bolt()
+			visual.set_cast(0.0)
+			attack_phase = Attack.RECOVER
+			if paper_torn:
+				_burst_left = READER_BURST_COUNT - 1
+				attack_left = READER_BURST_INTERVAL
+			else:
+				attack_left = READER_SHOT_INTERVAL
+		return
+	_face(flat, delta)
+	# 报纸完好时它也一手拿枪，只是打得慢；撕碎后节奏翻倍。
+	if distance > READER_KITE_MAX:
+		_pursue(flat, run_speed)
+		return
+	# 不再后退：进了射程就站定开火，玩家压上来它也不会跑。
+	_stop()
+	visual.play_motion("idle")
+	if absf(height_delta) < 1.25 and _line_clear(target.global_position + Vector3.UP):
+		attack_phase = Attack.WINDUP
+		attack_left = (READER_SHOT_WINDUP_TORN if paper_torn else READER_SHOT_WINDUP) * boon_windup_scale
+
+
+## 从枪管末端打一发直线弹丸；玩家能看清来向，也留出了左右横移的空间。
+func _fire_reader_bolt() -> void:
+	if not is_instance_valid(target):
+		return
+	var origin := visual.muzzle_position() if is_instance_valid(visual) else global_position + Vector3.UP * 1.15
+	var aim := target.global_position + Vector3.UP * 0.9
+	var direction := (aim - origin).normalized()
+	var bolt := Projectile.spawn(get_parent(), origin, direction, self,
+		READER_SHOT_DAMAGE * realm_damage_scale, READER_SHOT_SPEED,
+		_hitbox_rids, Projectile.realm_tint(&"wrath"))
+	bolt.max_distance = 40.0
 
 func start_attack() -> void:
 	if not is_instance_valid(target) or state == State.DEAD:
@@ -222,11 +258,7 @@ func start_attack() -> void:
 	locked_direction = (target.global_position - global_position) * Vector3(1, 0, 1)
 	locked_direction = locked_direction.normalized()
 	if variant == Variant.READER:
-		if locked_direction.is_zero_approx():
-			locked_direction = -global_basis.z
-		attack_phase = Attack.RUSH
-		attack_left = READER_LUNGE_DURATION
-		visual.play_motion("run")
+		# 远程型不走通用起手流程：_process_reader 自己管前摇与开火。
 		return
 	attack_phase = Attack.WINDUP
 	var windup := 0.75 if variant != Variant.AGGRESSOR else 0.4
@@ -288,7 +320,7 @@ func _before_damage(ctx: Dictionary) -> void:
 	if variant == Variant.READER and not paper_torn and not ctx.cancelled and float(ctx.damage) > 0.0 and ctx.source is Player:
 		paper_torn = true
 		ctx.cancelled = not ctx.get("true_damage", false)
-		_base_run_speed = READER_CHASE_SPEED
+		_base_run_speed = READER_COMBAT_SPEED
 		set_realm_tempo(realm_tempo_scale)
 		visual.tear_paper()
 		return
