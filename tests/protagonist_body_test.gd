@@ -123,10 +123,147 @@ func _ready() -> void:
 	_check("the pistol grip shape returns after blade recovery", is_zero_approx(_blade_weight(left_arm)))
 	player.queue_free()
 	await get_tree().process_frame
+	await _test_unarmed_pose()
 	# The audio thread drains its stopped swing playback before engine exit.
 	await get_tree().create_timer(0.1, true, false, true).timeout
 	print("PROTAGONIST BODY: %s (%d failed)" % ["ALL PASSED" if _failures == 0 else "FAIL", _failures])
 	get_tree().quit(0 if _failures == 0 else 1)
+
+func _test_unarmed_pose() -> void:
+	var unarmed := PLAYER.instantiate() as Player
+	unarmed.combat_enabled = false
+	add_child(unarmed)
+	unarmed.set_physics_process(false)
+	unarmed.weapon.set_process(false)
+	unarmed.melee.set_process(false)
+	var body := unarmed.get_node("ShadowBody") as ProtagonistBody
+	var skeleton := body._skeleton as Skeleton3D
+	await get_tree().process_frame
+	var original := ORIGINAL.instantiate()
+	for side in ["R", "L"]:
+		var mesh := body.find_child("GEO_m_forearm_" + side, true, false) as MeshInstance3D
+		var source := original.find_child("GEO_m_forearm_" + side, true, false) as MeshInstance3D
+		_check("unarmed GEO_m_forearm_%s uses original relaxed hand mesh" % side,
+			mesh.mesh == source.mesh and mesh.skin == source.skin
+			and mesh.find_blend_shape_by_name(&"BladeGrip") < 0)
+	original.free()
+	var weapon_z := unarmed.weapon.position.z
+	for pitch in [0.0, -65.0, 55.0]:
+		unarmed._pitch = deg_to_rad(pitch)
+		unarmed._apply_look()
+		body.pose_arms()
+		var grip := unarmed.weapon.grip_transform()
+		var r_wrist := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("RightHand")).origin)
+		var l_wrist := _left_wrist(skeleton)
+		var r_shoulder := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("RightArm")).origin)
+		var l_shoulder := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("LeftArm")).origin)
+		_check("unarmed pitch %.0f keeps hands relaxed below shoulders and away from hidden pistol" % pitch,
+			r_wrist.distance_to(grip * ProtagonistBody.RIGHT_PISTOL_WRIST) > 0.25
+			and l_wrist.distance_to(grip * ProtagonistBody.LEFT_PISTOL_WRIST) > 0.25
+			and r_wrist.y < r_shoulder.y - 0.25 and l_wrist.y < l_shoulder.y - 0.25)
+		if pitch == 0.0:
+			_check("unarmed forward view keeps hands clear of eye level",
+				unarmed.eye_position().y - r_wrist.y > 0.45 and unarmed.eye_position().y - l_wrist.y > 0.45)
+		var eye := unarmed.eye_position()
+		body._tree.advance(0.15)
+		body.pose_arms()
+		_check("unarmed pitch %.0f keeps logical eye steady" % pitch,
+			eye.distance_to(unarmed.eye_position()) < 0.0001
+			and unarmed.eye_position().is_equal_approx(unarmed.view_camera.global_position))
+	_check("unarmed overhead look does not shift hidden pistol", is_equal_approx(unarmed.weapon.position.z, weapon_z))
+	unarmed._pitch = 0.0
+	unarmed._apply_look()
+	unarmed.velocity = Vector3(0, 0, -3)
+	body._process(0.2)
+	var right_arm := skeleton.find_bone("RightArm")
+	body._tree.advance(0.1)
+	body.pose_arms()
+	var arm_before := skeleton.get_bone_pose_rotation(right_arm)
+	body._tree.advance(0.2)
+	body.pose_arms()
+	_check("unarmed run swings arms naturally", not arm_before.is_equal_approx(skeleton.get_bone_pose_rotation(right_arm)))
+	body.set_fracture_level(4)
+	body._tree.advance(0.15)
+	await skeleton.skeleton_updated
+	var shards := BodyFracture.SHARDS.instantiate()
+	for fragment in body.fracture.fragments:
+		if fragment.is_hand:
+			var side := "Left" if fragment.part == "forearm_L" else "Right"
+			var hand_bone := skeleton.find_bone(side + "Hand")
+			var piece := fragment.node as MeshInstance3D
+			var orig_shard := shards.find_child(piece.name, true, false) as MeshInstance3D
+			var delta_xform := skeleton.get_bone_global_pose(hand_bone) * skeleton.get_bone_global_rest(hand_bone).affine_inverse()
+			var expected_xform: Transform3D = skeleton.global_transform * delta_xform * orig_shard.transform
+			_check("unarmed fractured %s keeps relaxed shard following hand bone" % fragment.part,
+				piece.visible and orig_shard != null and fragment.original_mesh == orig_shard.mesh
+				and fragment.bone == hand_bone
+				and piece.global_transform.origin.distance_to(expected_xform.origin) < 0.001
+				and piece.global_transform.basis.get_rotation_quaternion().angle_to(expected_xform.basis.get_rotation_quaternion()) < 0.001)
+	unarmed.velocity = Vector3.ZERO
+	body._process(0.2)
+	body.set_armed(true)
+	body.pose_arms()
+	var left_shard := body.fracture._left_hand_shard as MeshInstance3D
+	var armed_grip := unarmed.weapon.grip_transform()
+	var armed_r_wrist := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("RightHand")).origin)
+	_check("re-arming at fracture level 4 restores pistol grip and hand shards",
+		left_shard.visible and _blade_weight(left_shard) >= 0.0
+		and armed_r_wrist.distance_to(armed_grip * ProtagonistBody.RIGHT_PISTOL_WRIST) < 0.065
+		and _left_wrist(skeleton).distance_to(armed_grip * ProtagonistBody.LEFT_PISTOL_WRIST) < 0.02)
+	# Disarm mid-blade-swing at fracture level 4, then re-arm cleanly.
+	var swing_player := PLAYER.instantiate() as Player
+	add_child(swing_player)
+	swing_player.set_physics_process(false)
+	swing_player.weapon.set_process(false)
+	swing_player.melee.set_process(false)
+	var swing_body := swing_player.get_node("ShadowBody") as ProtagonistBody
+	var swing_skeleton := swing_body._skeleton as Skeleton3D
+	await get_tree().process_frame
+	swing_body.set_fracture_level(4)
+	swing_player.melee.swing_now()
+	swing_player.melee._process(0.14)
+	swing_body.pose_arms()
+	var swing_left_shard := swing_body.fracture._left_hand_shard as MeshInstance3D
+	_check("armed fracture level 4 enters blade grip before disarming",
+		swing_left_shard.visible and is_equal_approx(_blade_weight(swing_left_shard), 1.0))
+	swing_body.set_armed(false)
+	await swing_skeleton.skeleton_updated
+	var swing_grip := swing_player.weapon.grip_transform()
+	var swing_r_wrist := swing_skeleton.to_global(swing_skeleton.get_bone_global_pose(swing_skeleton.find_bone("RightHand")).origin)
+	var orig_left_shard := shards.find_child(swing_left_shard.name, true, false) as MeshInstance3D
+	var left_frag: Dictionary = swing_body.fracture.fragments.filter(func(f): return f.node == swing_left_shard)[0]
+	var swing_left_hand := swing_skeleton.find_bone("LeftHand")
+	var swing_expected: Transform3D = swing_skeleton.global_transform * (swing_skeleton.get_bone_global_pose(swing_left_hand) * swing_skeleton.get_bone_global_rest(swing_left_hand).affine_inverse()) * orig_left_shard.transform
+	_check("disarming mid-swing at fracture level 4 clears blade grip and restores relaxed hand shard",
+		swing_left_shard.visible and _blade_weight(swing_left_shard) < 0.0
+		and orig_left_shard != null and left_frag.original_mesh == orig_left_shard.mesh
+		and swing_left_shard.global_transform.origin.distance_to(swing_expected.origin) < 0.001
+		and swing_r_wrist.distance_to(swing_grip * ProtagonistBody.RIGHT_PISTOL_WRIST) > 0.25
+		and _left_wrist(swing_skeleton).distance_to(swing_grip * ProtagonistBody.LEFT_PISTOL_WRIST) > 0.25)
+	swing_player.melee.cancel()
+	swing_body.set_armed(true)
+	await swing_skeleton.skeleton_updated
+	var rearmed_r_wrist := swing_skeleton.to_global(swing_skeleton.get_bone_global_pose(swing_skeleton.find_bone("RightHand")).origin)
+	_check("re-arming after mid-swing disarm restores fracture level 4 pistol grip",
+		swing_left_shard.visible and is_zero_approx(_blade_weight(swing_left_shard))
+		and rearmed_r_wrist.distance_to(swing_grip * ProtagonistBody.RIGHT_PISTOL_WRIST) < 0.065
+		and _left_wrist(swing_skeleton).distance_to(swing_grip * ProtagonistBody.LEFT_PISTOL_WRIST) < 0.02)
+	swing_player.queue_free()
+	shards.free()
+	body.set_fracture_level(0)
+	body.pose_arms()
+	_check("re-armed forearms restore grip meshes at fracture level 0",
+		(body.find_child("GEO_m_forearm_L", true, false) as MeshInstance3D).find_blend_shape_by_name(&"BladeGrip") >= 0)
+	_check_hand_meshes_at_grip(unarmed, body, "re-armed")
+	body.set_armed(false)
+	await skeleton.skeleton_updated
+	var relaxed_r_wrist := skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("RightHand")).origin)
+	_check("disarming again returns both hands to relaxed pose immediately",
+		relaxed_r_wrist.distance_to(armed_grip * ProtagonistBody.RIGHT_PISTOL_WRIST) > 0.25
+		and _left_wrist(skeleton).distance_to(armed_grip * ProtagonistBody.LEFT_PISTOL_WRIST) > 0.25
+		and (body.find_child("GEO_m_forearm_L", true, false) as MeshInstance3D).find_blend_shape_by_name(&"BladeGrip") < 0)
+	unarmed.queue_free()
+	await get_tree().process_frame
 
 func _left_wrist(skeleton: Skeleton3D) -> Vector3:
 	return skeleton.to_global(skeleton.get_bone_global_pose(skeleton.find_bone("LeftHand")).origin)

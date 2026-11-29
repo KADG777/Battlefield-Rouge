@@ -31,6 +31,7 @@ const UPPER_BONES: Array[StringName] = [
 @export_range(0, 4) var fracture_level := 0
 @export var enable_debug_keys := false
 @export var portrait := false
+var armed := true
 var _anim: AnimationPlayer
 var _skeleton: Skeleton3D
 var _tree: AnimationTree
@@ -49,7 +50,10 @@ var fracture: Node
 func _ready() -> void:
 	_anim = find_child("AnimationPlayer", true, false) as AnimationPlayer
 	_skeleton = find_child("Skeleton3D", true, false) as Skeleton3D
-	GRIP_MESHES.install_forearms(self)
+	var player := get_parent()
+	if not portrait and player is Player:
+		armed = (player as Player).combat_enabled
+	GRIP_MESHES.set_forearms(self, true if portrait else armed)
 	_dress_meshes()
 	var clips := _anim.get_animation_library("").duplicate(true) as AnimationLibrary
 	_anim.remove_animation_library("")
@@ -66,7 +70,6 @@ func _ready() -> void:
 		return
 	_sample_pose()
 	_build_tree()
-	var player := get_parent()
 	_weapon = player.get_node_or_null("Head/Camera3D/Weapon") as Weapon
 	_head = player.get_node_or_null("Head") as Node3D
 	_melee = player.get_node_or_null("Head/Camera3D/Melee") as MeleeWeapon
@@ -86,9 +89,30 @@ func _create_fracture() -> void:
 	fracture = preload("res://actors/player/body_fracture.gd").new()
 	fracture.name = "BodyFracture"
 	fracture.follow_combat = not portrait
+	fracture.armed = true if portrait else armed
 	add_child(fracture)
 	fracture.setup(_anim.get_parent(), _skeleton)
 	set_fracture_level(fracture_level)
+
+func set_armed(enabled: bool) -> void:
+	if armed == enabled:
+		return
+	armed = enabled
+	if portrait or not is_node_ready():
+		return
+	GRIP_MESHES.set_forearms(self, armed)
+	if fracture != null:
+		fracture.set_armed(armed)
+	if not armed:
+		_blade_grip_weight = 0.0
+		if fracture != null:
+			fracture.set_blade_grip(0.0)
+	if _tree != null:
+		_tree.set("parameters/upper/blend_amount", 1.0 if armed else 0.0)
+		if not armed:
+			_tree.set("parameters/fire/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+		if _tree.active:
+			_tree.advance(0.0)
 
 func set_portrait_motion(enabled: bool) -> void:
 	_anim.play(IDLE_ANIM, -1, 0.65)
@@ -101,7 +125,7 @@ func portrait_crown_position() -> Vector3:
 	return to_local(_skeleton.to_global(skull + Vector3(0.0, 0.045, -0.160) + CrownModel.WEAR_OFFSET))
 
 func _process(delta: float) -> void:
-	_blade_grip_weight = move_toward(_blade_grip_weight, 0.0, delta / REGRIP_TIME)
+	_blade_grip_weight = 0.0 if not armed else move_toward(_blade_grip_weight, 0.0, delta / REGRIP_TIME)
 	var player := get_parent() as CharacterBody3D
 	var speed := Vector2(player.velocity.x, player.velocity.z).length() if player != null else 0.0
 	_run_blend = move_toward(_run_blend, 1.0 if speed > RUN_SPEED else 0.0, delta / BLEND_TIME)
@@ -165,18 +189,16 @@ func _build_tree() -> void:
 	_tree.anim_player = _tree.get_path_to(_anim)
 	_tree.tree_root = root
 	_tree.set("parameters/legs/blend_amount", 0.0)
-	_tree.set("parameters/upper/blend_amount", 1.0)
+	_tree.set("parameters/upper/blend_amount", 1.0 if armed else 0.0)
 	_tree.active = true
 	_anim.active = false
 
 func pose_arms() -> void:
 	if not is_inside_tree():
 		return
-	for node in [_skeleton, _weapon, _head]:
+	for node in [_skeleton, _head]:
 		if not is_instance_valid(node) or not node.is_inside_tree():
 			return
-	if not is_instance_valid(_weapon.camera) or not _weapon.camera.is_inside_tree():
-		return
 	# Keep the authored upright torso and stable skull position. Running owns
 	# leg rotations, not the logical eye/ray origin or a hunched third-person aim.
 	for bone_name in ["Hips", "Spine", "Chest", "Neck", "Head"]:
@@ -192,6 +214,14 @@ func pose_arms() -> void:
 	var head_point := _skeleton.get_bone_global_pose(_skeleton.find_bone("Head")).origin + Vector3(0.0, 0.045, -0.160)
 	head_point.x = 0.0
 	_head.position = get_parent().to_local(_skeleton.to_global(head_point))
+	if not armed:
+		if fracture != null:
+			fracture.set_blade_grip(0.0)
+		return
+	if not is_instance_valid(_weapon) or not _weapon.is_inside_tree():
+		return
+	if not is_instance_valid(_weapon.camera) or not _weapon.camera.is_inside_tree():
+		return
 	# Raise the real pistol toward the shoulder when aiming overhead; rays stay
 	# at the shared camera eye, while the original arm remains within reach.
 	var upward := clampf(_head.rotation.x / (PI * 0.5), 0.0, 1.0)
@@ -275,4 +305,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _on_weapon_fired() -> void:
+	if not armed:
+		return
 	_tree.set("parameters/fire/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)

@@ -64,6 +64,21 @@ func _run() -> void:
 	_check("Hub disables pistol, reload and blade with arms and body retained",
 		not player.weapon.visible and not player.melee.visible and not player.weapon.try_fire()
 		and not player.melee.swing_now() and player.get_node("ShadowBody").is_visible_in_tree())
+	var hub_body := player.get_node("ShadowBody") as ProtagonistBody
+	var hub_skeleton := hub_body._skeleton as Skeleton3D
+	await hub_skeleton.skeleton_updated
+	var hub_grip := player.weapon.grip_transform()
+	var hub_r_wrist := hub_skeleton.to_global(hub_skeleton.get_bone_global_pose(hub_skeleton.find_bone("RightHand")).origin)
+	var hub_l_wrist := hub_skeleton.to_global(hub_skeleton.get_bone_global_pose(hub_skeleton.find_bone("LeftHand")).origin)
+	var hub_r_shoulder := hub_skeleton.to_global(hub_skeleton.get_bone_global_pose(hub_skeleton.find_bone("RightArm")).origin)
+	var hub_l_shoulder := hub_skeleton.to_global(hub_skeleton.get_bone_global_pose(hub_skeleton.find_bone("LeftArm")).origin)
+	var hub_left_forearm := hub_body.find_child("GEO_m_forearm_L", true, false) as MeshInstance3D
+	_check("Hub keeps both hands lowered in a relaxed unarmed pose",
+		hub_r_wrist.distance_to(hub_grip * ProtagonistBody.RIGHT_PISTOL_WRIST) > 0.25
+		and hub_l_wrist.distance_to(hub_grip * ProtagonistBody.LEFT_PISTOL_WRIST) > 0.25
+		and hub_r_wrist.y < hub_r_shoulder.y - 0.25 and hub_l_wrist.y < hub_l_shoulder.y - 0.25
+		and hub_left_forearm.find_blend_shape_by_name(&"BladeGrip") < 0
+		and player.view_camera.get_child_count() == 0)
 	var ammo := player.weapon.ammo
 	_send_action(&"fire")
 	player.weapon.try_reload()
@@ -118,6 +133,12 @@ func _run() -> void:
 		and RunDirector.active and RunDirector.run_count == 2 and departures.size() == 1):
 		tree.quit(1)
 		return
+	var combat_player := stage.player
+	var combat_body := combat_player.get_node("ShadowBody") as ProtagonistBody
+	var combat_left_forearm := combat_body.find_child("GEO_m_forearm_L", true, false) as MeshInstance3D
+	_check("departing Hub into combat re-enables weapon and authored grip meshes",
+		combat_player.combat_enabled and combat_player.weapon.visible and combat_body.armed
+		and combat_left_forearm.find_blend_shape_by_name(&"BladeGrip") >= 0)
 	var cold := MetaProgressionStore.new()
 	cold.override_path = MetaProgression.save_path()
 	add_child(cold)
@@ -130,6 +151,18 @@ func _run() -> void:
 	_check("post-death Hub departure suppresses exactly the first room history",
 		(stage.player.get_node("CrownVoiceSystem") as CrownVoiceSystem).played_keys.is_empty()
 		and not RunDirector.suppress_entry_history_voice)
+	if is_instance_valid(stage.selection):
+		stage.selection._buttons[0].pressed.emit()
+	await _frames()
+	var first_skeleton := combat_body._skeleton as Skeleton3D
+	await first_skeleton.skeleton_updated
+	var first_grip := combat_player.weapon.grip_transform()
+	var first_r_wrist := first_skeleton.to_global(first_skeleton.get_bone_global_pose(first_skeleton.find_bone("RightHand")).origin)
+	var first_l_wrist := first_skeleton.to_global(first_skeleton.get_bone_global_pose(first_skeleton.find_bone("LeftHand")).origin)
+	var first_r_err := first_r_wrist.distance_to(first_grip * ProtagonistBody.RIGHT_PISTOL_WRIST)
+	var first_l_err := first_l_wrist.distance_to(first_grip * ProtagonistBody.LEFT_PISTOL_WRIST)
+	_check("first combat room after departing Hub restores the two-handed pistol grip via BodyPose (r=%.3fm l=%.3fm)" % [first_r_err, first_l_err],
+		first_r_err < 0.065 and first_l_err < 0.02)
 
 	var stage_id := stage.get_instance_id()
 	_fall_into_abyss(stage)
@@ -148,6 +181,16 @@ func _run() -> void:
 	if is_instance_valid(stage.selection):
 		stage.selection._buttons[0].pressed.emit()
 	await _frames()
+	var live_body := stage.player.get_node("ShadowBody") as ProtagonistBody
+	var live_skeleton := live_body._skeleton as Skeleton3D
+	await live_skeleton.skeleton_updated
+	var live_grip := stage.player.weapon.grip_transform()
+	var live_r_wrist := live_skeleton.to_global(live_skeleton.get_bone_global_pose(live_skeleton.find_bone("RightHand")).origin)
+	var live_l_wrist := live_skeleton.to_global(live_skeleton.get_bone_global_pose(live_skeleton.find_bone("LeftHand")).origin)
+	var r_err := live_r_wrist.distance_to(live_grip * ProtagonistBody.RIGHT_PISTOL_WRIST)
+	var l_err := live_l_wrist.distance_to(live_grip * ProtagonistBody.LEFT_PISTOL_WRIST)
+	_check("live combat after departing Hub restores the two-handed pistol grip via BodyPose (r=%.3fm l=%.3fm)" % [r_err, l_err],
+		r_err < 0.065 and l_err < 0.02)
 	_send_key(KEY_ESCAPE)
 	stage.hud.pause_menu._title_exit.pressed.emit()
 	await _frames()

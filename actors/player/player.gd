@@ -157,6 +157,8 @@ func _ready() -> void:
 		melee.hide()
 		shield.set_process(false)
 		combat_traits.set_process(false)
+	if _shadow_body is ProtagonistBody:
+		(_shadow_body as ProtagonistBody).set_armed(combat_enabled)
 
 
 func _on_boon_loadout_changed(_cards: Array[BoonData]) -> void:

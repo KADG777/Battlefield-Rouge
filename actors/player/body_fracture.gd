@@ -19,6 +19,7 @@ const MATERIAL_PARAMETERS := ["base_color", "emission_color", "emission_strength
 @export_range(0, 4) var fracture_level := 0
 @export var enable_debug_keys := false
 var follow_combat := true
+var armed := true
 var fracture_materials: Array[ShaderMaterial] = []
 var fragments: Array[Dictionary] = []
 var source_meshes: Dictionary = {}
@@ -53,9 +54,11 @@ func setup(model: Node3D, skeleton: Skeleton3D) -> void:
 		if not PART_BONE.has(part):
 			continue
 		var material := _make_material(part)
+		var seam_mesh := SEAMS.with_seam_attributes(mesh.mesh)
 		source_meshes[part] = {"node": mesh, "material": material,
 			"bone": skeleton.find_bone(PART_BONE[part]), "visible": mesh.visible,
-			"original_mesh": mesh.mesh, "seam_mesh": SEAMS.with_seam_attributes(mesh.mesh),
+			"original_mesh": mesh.mesh, "seam_mesh": seam_mesh,
+			"seam_cache": {mesh.mesh: seam_mesh},
 			"original_material": mesh.material_override, "original_overlay": mesh.material_overlay}
 	_build_fragments()
 	_skeleton.skeleton_updated.connect(_update_pose)
@@ -78,6 +81,37 @@ func set_fracture_level(level: int) -> void:
 		if part == "forearm_L":
 			GRIP_MESHES.set_blade_weight(mesh, _blade_weight)
 	_update_pose()
+
+
+func set_armed(enabled: bool) -> void:
+	if armed == enabled:
+		return
+	armed = enabled
+	if not is_instance_valid(_model) or not is_instance_valid(_skeleton):
+		return
+	for part in ["forearm_L", "forearm_R"]:
+		if not source_meshes.has(part):
+			continue
+		var entry: Dictionary = source_meshes[part]
+		var mesh := entry.node as MeshInstance3D
+		if mesh.mesh != entry.original_mesh and mesh.mesh != entry.seam_mesh:
+			var cache: Dictionary = entry.seam_cache
+			if not cache.has(mesh.mesh):
+				cache[mesh.mesh] = SEAMS.with_seam_attributes(mesh.mesh)
+			entry.original_mesh = mesh.mesh
+			entry.seam_mesh = cache[mesh.mesh]
+	for fragment in fragments:
+		if not fragment.is_hand:
+			continue
+		var variant: Dictionary = fragment.armed_variant if armed else fragment.relaxed_variant
+		if variant.seam_mesh == null:
+			variant.seam_mesh = SEAMS.with_seam_attributes(variant.mesh)
+		fragment.rest = variant.rest
+		fragment.original_mesh = variant.mesh
+		(fragment.node as MeshInstance3D).mesh = variant.seam_mesh
+	if not armed:
+		_blade_weight = 0.0
+	set_fracture_level(fracture_level)
 
 
 func set_blade_grip(weight: float) -> void:
@@ -182,22 +216,32 @@ func _build_fragments() -> void:
 		var rest := source.transform
 		var mesh := source.mesh as ArrayMesh
 		var is_hand := false
+		var armed_variant := {}
+		var relaxed_variant := {}
 		if part == "forearm_L" or part == "forearm_R":
 			var side := "Left" if part == "forearm_L" else "Right"
 			var hand := _skeleton.find_bone(side + "Hand")
 			var wrist := _skeleton.get_bone_global_rest(hand).origin
-			# The distal palm shard uses the same Blender hand as the intact rig.
-			# Its mesh is authored in hand-bone space so it stays on the grip.
+			# The distal palm shard uses the Blender hand when armed, and keeps
+			# the original relaxed shard on the hand bone when unarmed.
 			if absf(source.position.x) > absf(wrist.x):
-				bone = hand
-				rest = _skeleton.get_bone_global_rest(hand)
-				mesh = GRIP_MESHES.hand_mesh(side)
 				is_hand = true
+				bone = hand
 				if side == "Left":
 					_left_hand_shard = piece
-		piece.mesh = SEAMS.with_seam_attributes(mesh)
+				relaxed_variant = {"rest": rest, "mesh": mesh, "seam_mesh": null}
+				armed_variant = {"rest": _skeleton.get_bone_global_rest(hand),
+					"mesh": GRIP_MESHES.hand_mesh(side), "seam_mesh": null}
+				var active := armed_variant if armed else relaxed_variant
+				rest = active.rest
+				mesh = active.mesh
+		var seam := SEAMS.with_seam_attributes(mesh)
+		if is_hand:
+			(armed_variant if armed else relaxed_variant).seam_mesh = seam
+		piece.mesh = seam
 		fragments.append({"node": piece, "part": part, "rest": rest,
 			"original_mesh": mesh, "is_hand": is_hand,
+			"armed_variant": armed_variant, "relaxed_variant": relaxed_variant,
 			"bone": bone,
 			"index": int(key.get_slice("_", key.get_slice_count("_") - 1))})
 	library.free()

@@ -4,15 +4,17 @@ extends RefCounted
 const GRIPS := preload("res://assets/models/characters/protagonist_hands.glb")
 const FOREARMS := ["GEO_m_forearm_R", "GEO_m_forearm_L"]
 static var _arms: Dictionary = {}
+static var _relaxed: Dictionary = {}
 static var _hands: Dictionary = {}
 
 
-static func install_forearms(model: Node3D) -> void:
+static func set_forearms(model: Node3D, armed: bool) -> void:
 	if _arms.is_empty():
 		var geometry := GRIPS.instantiate()
 		for name: String in FOREARMS:
 			var arm := geometry.find_child(name, true, false) as MeshInstance3D
 			var original := model.find_child(name, true, false) as MeshInstance3D
+			_relaxed[name] = {"mesh": original.mesh, "skin": original.skin}
 			var bind_poses: Dictionary = {}
 			for bind in original.skin.get_bind_count():
 				bind_poses[original.skin.get_bind_name(bind)] = original.skin.get_bind_pose(bind)
@@ -27,10 +29,11 @@ static func install_forearms(model: Node3D) -> void:
 			var hand := geometry.find_child(side + "Grip", true, false) as MeshInstance3D
 			_hands[side] = hand.mesh
 		geometry.free()
+	var source := _arms if armed else _relaxed
 	for name: String in FOREARMS:
 		var arm := model.find_child(name, true, false) as MeshInstance3D
-		arm.mesh = _arms[name].mesh
-		arm.skin = _arms[name].skin
+		arm.mesh = source[name].mesh
+		arm.skin = source[name].skin
 
 
 static func hand_mesh(side: String) -> ArrayMesh:
