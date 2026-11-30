@@ -21,3 +21,5 @@ const BOUNDARY := 1 << 4
 
 ## Blade interception volume, only projectile sweeps query this area. Layer 6.
 const PARRY := 1 << 5
+## The edge of Wrath's boss arena. Only the Wrath Spire scans it. Layer 7.
+const WRATH_BOSS_BOUNDARY := 1 << 6

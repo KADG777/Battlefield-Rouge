@@ -5,6 +5,7 @@ const KILN_SHELL := preload("res://environments/wrath/cracked_kiln.gd")
 const KILN_FLOOR := preload("res://assets/materials/wrath_kiln_floor.gdshader")
 const KILN_SKY := preload("res://assets/materials/wrath_kiln_sky.gdshader")
 const LAVA_POOLS := preload("res://environments/wrath/lava_pools.gd")
+const BOSS_VALLEY := preload("res://environments/wrath/boss_valley.gd")
 
 @export var boss_arena := false
 @export_range(0, 1) var chamber_style := 0
@@ -18,10 +19,20 @@ var _white: StandardMaterial3D
 var _hot: StandardMaterial3D
 var _kiln_shell: KILN_SHELL
 var lava_pools: LAVA_POOLS
+var _boss_valley: BOSS_VALLEY
 var player: Player
 var void_fall: RealmVoid
 
 func _ready() -> void:
+	if boss_arena:
+		_boss_valley = BOSS_VALLEY.new()
+		_boss_valley.name = "BossValley"
+		_boss_valley.player = player
+		add_child(_boss_valley)
+		_boss_valley.set_deprivation(deprived)
+		_install_ambience()
+		_install_void()
+		return
 	_white = _mat(Color(0.83, 0.80, 0.77), 0.7)
 	_hot = _mat(Color(1.0, 0.10, 0.015), 0.25)
 	_hot.emission_enabled = true
@@ -99,6 +110,11 @@ func _ready() -> void:
 		Color("ffc280"), 14.0, 4.0, 48.0, 36.0, true
 	)
 	MonumentOptics.add_reflection_probe(self)
+	_install_ambience()
+	_install_void()
+
+
+func _install_ambience() -> void:
 	ambience = AudioStreamPlayer3D.new()
 	ambience.stream = _kiln_sound()
 	ambience.position = Vector3(0, 1, -3)
@@ -107,7 +123,6 @@ func _ready() -> void:
 	add_child(ambience)
 	if not audio_managed and not deprived:
 		ambience.play()
-	_install_void()
 
 func _build_kiln_floor_details() -> void:
 	var centers := [Vector2(-4.8, 3.7), Vector2(3.85, 3.5), Vector2(-5.2, -6.2), Vector2(5.9, -11.5)]
@@ -125,11 +140,13 @@ func _build_kiln_floor_details() -> void:
 	lava_pools.set_deprivation(deprived)
 
 func provides_stage_lighting() -> bool:
-	return chamber_style == 1 and not boss_arena
+	return boss_arena or chamber_style == 1
 
 ## 坠落边界：玩家掉出去扣 30 点生命并回到上次稳定平台，敌人掉出去直接死。
 func set_player(value: Player) -> void:
 	player = value
+	if is_instance_valid(_boss_valley):
+		_boss_valley.player = value
 	if is_instance_valid(lava_pools):
 		lava_pools.player = value
 	if is_instance_valid(void_fall):
@@ -177,10 +194,11 @@ func set_audio_managed(active: bool) -> void:
 
 func set_deprivation(active: bool) -> void:
 	deprived = active
-	if _hot == null:
-		return
-	_hot.emission_energy_multiplier = 0.15 if active else 3.0
-	_hot.albedo_color = Color(0.10, 0.085, 0.08) if active else Color(1.0, 0.10, 0.015)
+	if is_instance_valid(_boss_valley):
+		_boss_valley.set_deprivation(active)
+	if _hot != null:
+		_hot.emission_energy_multiplier = 0.15 if active else 3.0
+		_hot.albedo_color = Color(0.10, 0.085, 0.08) if active else Color(1.0, 0.10, 0.015)
 	if is_instance_valid(_kiln_shell):
 		_kiln_shell.spillway.set_deprivation(active)
 	if is_instance_valid(lava_pools):

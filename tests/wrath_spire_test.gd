@@ -33,6 +33,14 @@ func _run() -> void:
 	boss.realm_defeated.connect(func(id: int): defeats += 1 if id == 2 else 100)
 	await _frames(3)
 	_check("boss exposes production Enemy and Health contract", boss.is_boss and boss.health.max_health == WrathSpire.BASE_HEALTH and boss.health.max_health == 1450.0 and boss.health.team == 1)
+	var rim_start := Transform3D(Basis.IDENTITY, Vector3(12, 0.25, 0))
+	var rim_crossing := Vector3.RIGHT * 8.0
+	var rim_hit := KinematicCollision3D.new()
+	_check("the dry rim stops the boss capsule",
+		boss.test_move(rim_start, rim_crossing, rim_hit)
+		and rim_hit.get_collider() == realm.get_node("BossValley/BossRimBoundary"))
+	_check("the player capsule can cross the same dry rim",
+		not player.test_move(rim_start, rim_crossing))
 	var visual := boss.visual as WrathSpireVisual
 	_check("spired waist has six hinged plates, six teeth and four concealed guns",
 		visual._plates.size() == 6 and visual._teeth.size() == 6 and visual._pods.size() == 4

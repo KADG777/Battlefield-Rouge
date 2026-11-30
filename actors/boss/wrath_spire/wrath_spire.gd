@@ -64,6 +64,7 @@ func _enter_tree() -> void:
 	variant = Variant.AGGRESSOR
 	is_boss = true
 	super._enter_tree()
+	collision_mask |= CollisionLayers.WRATH_BOSS_BOUNDARY
 
 func _ready() -> void:
 	super._ready()
