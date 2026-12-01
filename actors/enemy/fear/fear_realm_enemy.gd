@@ -170,10 +170,12 @@ func advance_attack(delta: float) -> void:
 	visual.set_cast(0.0 if not warnings_enabled else clampf(attack_elapsed / windup(), 0.0, 1.0))
 	match variant:
 		Variant.WATCHER:
-			_line.visible = warnings_enabled
-			# 锁定线照常（这是它原来的攻击方式），但反向操作只留给精英和 Boss：
-			# 小怪一律只锁定射击，不再翻玩家的方向键。
-			if _update_lock_line() and is_elite:
+			# 玩家在免疫窗口里（开局三秒 / 刚被翻过的八秒）时，连锁定射线都不放：
+			# 怪照常走攻击时间轴、到点开枪，但不会给玩家画那条红/紫的操控线。
+			var suppressed := _target_is_immune()
+			_line.visible = warnings_enabled and not suppressed
+			# 反向操作只留给精英和 Boss：小怪一律只锁定射击，不翻玩家方向键。
+			if not suppressed and _update_lock_line() and is_elite:
 				_apply_aim_panic()
 			gaze_progress = gaze_progress + delta if is_being_watched() else 0.0
 			if gaze_progress >= 0.15:
@@ -252,6 +254,14 @@ func _set_lock_line_visual(panicking: bool) -> void:
 
 func _reset_lock_line_visual() -> void:
 	_set_lock_line_visual(false)
+
+
+## 玩家现在不能被抓（开局三秒或刚被翻过的八秒）。
+func _target_is_immune() -> bool:
+	if not is_instance_valid(target) or not (target is Player):
+		return false
+	var player := target as Player
+	return player.realm_effects != null and not player.realm_effects.can_be_panicked()
 
 
 func _apply_aim_panic() -> void:

@@ -194,6 +194,9 @@ func _apply_run() -> void:
 	if geometry.has_method("set_deprivation"):
 		geometry.call("set_deprivation",deprivations.has(realm))
 	player.realm_effects.warnings_enabled = not deprivations.has(1)
+	# 恐惧关开局给三秒喘息：凝视者的锁定线还没扫到你，不能一进房间就被翻方向。
+	if REALMS[realm] == "fear":
+		player.realm_effects.panic_immunity = maxf(player.realm_effects.panic_immunity, 3.0)
 	var audio := get_node_or_null("RealmAudio") as RealmAudioDirector
 	if audio != null:
 		audio.set_deprived(deprivations.has(realm))
