@@ -21,6 +21,19 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 				realms.append(card.sin)
 		if realms.is_empty():
 			return result
+		# 重抽时先把这个领域从候选里排除，否则抽到同一个 sin 就还是那三张，
+		# 看起来像"重抽没反应"。
+		if not previous.is_empty():
+			var used: Array[int] = []
+			for card in previous:
+				if not used.has(card.sin):
+					used.append(card.sin)
+			var elsewhere: Array[int] = []
+			for sin in realms:
+				if not used.has(sin):
+					elsewhere.append(sin)
+			if not elsewhere.is_empty():
+				realms = elsewhere
 		var opening_sin: int = realms[rng.randi_range(0, realms.size() - 1)]
 		for slot in [BoonData.Slot.GUN, BoonData.Slot.BLADE, BoonData.Slot.DASH]:
 			var matching: Array[BoonData] = []
