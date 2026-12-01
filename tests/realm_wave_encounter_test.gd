@@ -160,7 +160,14 @@ func _check_fear_signatures() -> void:
 	var stage := _make_stage("res://maps/realms/fear_2.tscn",2,1.85,1.32,1.18)
 	await frames(4)
 	check("fear wave one embeds the reaper within six total",stage.enemies.size() == 6 and stage.enemies[5] is FearReaper and stage.remaining_encounter_enemies() == 11)
-	check("fear wave one elites one regular beside the reaper",stage.enemies[4].is_elite and not (stage.enemies[5] as FearReaper).is_elite)
+	# 恐惧的精英现在优先落在凝视者身上（它是唯一会放反向操作的单位），
+	# 所以不再固定在尾部那只——这一波只要"精英恰好一只、且不是死神"。
+	var fear_elites := 0
+	for index in 5:
+		if stage.enemies[index].is_elite:
+			fear_elites += 1
+	check("fear wave one has exactly one elite among the regulars, never the reaper",
+		fear_elites == 1 and not (stage.enemies[5] as FearReaper).is_elite)
 	for index in 4:
 		_kill(stage,stage.enemies[index])
 	await frames(3)

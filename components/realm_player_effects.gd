@@ -14,6 +14,9 @@ var dash_blocked := false
 var invert_controls := false
 var monochrome := 0.0
 var warnings_enabled := true
+## 反向操作的免疫时间：刚刚被翻转过一次，接下来这段时间里谁也翻不动你。
+const PANIC_IMMUNITY_SECONDS := 8.0
+var panic_immunity := 0.0
 var _last_stats: Dictionary = {}
 
 
@@ -32,8 +35,15 @@ func set_effect(source: StringName, values: Dictionary) -> void:
 		entry.owner = weakref(entry.owner)
 	if bool(entry.get("invert_controls", false)) and entry.has("duration"):
 		entry["_max_duration"] = maxf(float(entry.duration), 0.001)
+		# 被翻转过一次就进入免疫，敌人这段时间也不会再发起。
+		panic_immunity = PANIC_IMMUNITY_SECONDS
 	effects[source] = entry
 	_refresh()
+
+
+## 敌人尝试反转之前先问一句：玩家现在免疫吗？
+func can_be_panicked() -> bool:
+	return panic_immunity <= 0.0
 
 
 func has_effect(source: StringName) -> bool:
@@ -81,10 +91,14 @@ func clear_effect(source: StringName) -> void:
 
 func clear_all() -> void:
 	effects.clear()
+	# 清场时免疫也要一起清：否则换房/重开后玩家还带着上一场的 8 秒免疫，
+	# 新房间里所有凝视者都不会发起反向操作，看起来像技能坏了。
+	panic_immunity = 0.0
 	_refresh()
 
 
 func _physics_process(delta: float) -> void:
+	panic_immunity = maxf(0.0, panic_immunity - delta)
 	var dirty := false
 	for source in effects.keys():
 		var entry: Dictionary = effects[source]

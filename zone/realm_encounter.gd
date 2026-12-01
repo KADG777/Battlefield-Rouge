@@ -55,9 +55,33 @@ func wave_slots(wave_index: int) -> Array[Dictionary]:
 		slots.append({"type": &"regular", "variant": _regular_variant(wave_index,index), "elite": false})
 	if signature != &"":
 		slots.append({"type": signature, "variant": 0, "elite": false})
-	for index in elite_count(wave_index):
-		slots[regular-1-index].elite = true
+	_mark_elites(slots, regular, wave_index)
 	return slots
+
+
+## 精英配额怎么落到具体槽位上。
+## 恐惧领域例外：凝视者（variant 0）是唯一会放「反向操作」的单位，
+## 如果按"从尾部往前标"的老规则，它几乎永远当不上精英，那个技能就等于不存在。
+## 所以恐惧先把配额花在凝视者身上，剩下的再从尾部补。
+func _mark_elites(slots: Array[Dictionary], regular: int, wave_index: int) -> void:
+	var quota := elite_count(wave_index)
+	if quota <= 0:
+		return
+	if realm == &"fear":
+		for index in regular:
+			if quota <= 0:
+				return
+			if int(slots[index].variant) == 0 and not bool(slots[index].elite):
+				slots[index].elite = true
+				quota -= 1
+	# 剩下的（以及其它领域的全部）仍然从尾部往前标。
+	var from_tail := 0
+	while quota > 0 and from_tail < regular:
+		var slot := regular - 1 - from_tail
+		if not bool(slots[slot].elite):
+			slots[slot].elite = true
+			quota -= 1
+		from_tail += 1
 
 func _counts() -> Array:
 	var table: Array = SLOTH_WAVES if realm == &"sloth" else WAVES

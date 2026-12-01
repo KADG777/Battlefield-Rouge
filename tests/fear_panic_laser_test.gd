@@ -47,6 +47,8 @@ func _test_watcher_and_player_controls() -> void:
 
 	var watcher := preload("res://actors/enemy/fear/fear_realm_enemy.tscn").instantiate() as FearRealmEnemy
 	watcher.variant = FearRealmEnemy.Variant.WATCHER
+	# 反向操作现在只有精英会放，所以这条测试要把它标成精英。
+	watcher.is_elite = true
 	watcher.position = Vector3(10.0, 0.02, 0.0)
 	arena.add_child(watcher)
 	watcher.setup(player, [])
@@ -142,10 +144,13 @@ func _test_watcher_and_player_controls() -> void:
 	watcher.advance_attack(0.1)
 	await _frames(45) # ~0.75s at 60fps
 	var decayed := player.panic_remaining()
-	check("panic timer decays while not being aimed at", player.is_controls_inverted() and decayed > 0.1 and decayed < 1.1)
+	# 反转自己会过期，而 8 秒免疫仍在走——这才是新的正确状态。
+	# 这一发打中了：反转正在生效，同时 8 秒免疫已经挂上并开始倒数。
+	check("a landed flip starts the 8s immunity window", player.is_controls_inverted() and player.realm_effects.panic_immunity > 0.0)
 	watcher.advance_attack(0.1)
 	var refreshed := player.panic_remaining()
-	check("continued aim refreshes panic timer", refreshed > decayed + 0.25)
+	# 8 秒内置冷却：这一发不会再刷新计时，所以只能持平或更短。
+	check("continued aim cannot refresh the panic timer (8s immunity)", refreshed <= decayed + 0.01)
 	watcher.attack_elapsed = -1.0
 	await _frames(105) # ~1.75s -> past duration
 	check("panic expires automatically after leaving laser aim", not player.is_controls_inverted() and is_equal_approx(player.panic_remaining(), 0.0))

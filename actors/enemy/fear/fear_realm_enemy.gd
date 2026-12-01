@@ -171,7 +171,9 @@ func advance_attack(delta: float) -> void:
 	match variant:
 		Variant.WATCHER:
 			_line.visible = warnings_enabled
-			if _update_lock_line():
+			# 锁定线照常（这是它原来的攻击方式），但反向操作只留给精英和 Boss：
+			# 小怪一律只锁定射击，不再翻玩家的方向键。
+			if _update_lock_line() and is_elite:
 				_apply_aim_panic()
 			gaze_progress = gaze_progress + delta if is_being_watched() else 0.0
 			if gaze_progress >= 0.15:
@@ -257,6 +259,10 @@ func _apply_aim_panic() -> void:
 		return
 	var target_health := target.get_node_or_null("Health") as Health
 	if target_health != null and target_health.is_dead():
+		return
+	# 玩家刚被翻过（8 秒内置冷却）就不再发起：技能不空放，也不刷状态。
+	if target is Player and (target as Player).realm_effects != null \
+			and not (target as Player).realm_effects.can_be_panicked():
 		return
 	var already_active := target is Player and (target as Player).realm_effects != null \
 		and (target as Player).realm_effects.has_effect(_panic_effect_source)
