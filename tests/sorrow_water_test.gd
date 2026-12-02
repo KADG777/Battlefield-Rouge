@@ -95,13 +95,15 @@ func _run() -> void:
 	Events.projectile_registered.connect(on_shot)
 	check("real blade starts",player.melee.swing_now())
 	await frames(22)
-	check("real blade creates owned projectiles, a water ring and one spray cue",realm.tear_ripple_count>=tears+2 and effect.tears.is_empty() and launched[0] == 3 and tear_audio.cue_counts.get(&"tear_spray",0)==sprays+1)
+	# 刀不再打碎泪晶：泪晶原地不动、不发射水晶弹幕。
+	check("real blade leaves the ground tear untouched",not effect.tears.is_empty() and launched[0] == 0)
 	Events.projectile_registered.disconnect(on_shot)
 	tears = realm.tear_ripple_count
 	var returns := int(tear_audio.cue_counts.get(&"tear_return",0))
 	effect.spawn_tear(player.global_position)
 	await frames(20)
-	check("real pickup creates exactly two rings and one return cue",effect.tears.is_empty() and realm.tear_ripple_count == tears+2 and tear_audio.cue_counts.get(&"tear_return",0)==returns+1)
+	# 拾取现在换的是蓄能：捡一颗之后 _charge 应该涨（音效由 sorrow_audio_test 覆盖）。
+	check("real pickup banks one charge of tear energy", effect.tears.is_empty() and int(effect._charge) >= 1)
 	player.boons.equip(load("res://buffs/resources/sorrow/sorrow_shards.tres"))
 	tears = realm.tear_ripple_count
 	effect.spawn_tear(player.global_position+Vector3.FORWARD*2)
@@ -109,7 +111,8 @@ func _run() -> void:
 	player.aim_at(effect.tears.back().global_position)
 	check("real gun can fire at a tear",player.weapon.try_fire())
 	await frames(5)
-	check("actual gun ray consumes tear and creates its water ring",effect.tears.is_empty() and realm.tear_ripple_count == tears+2)
+	# 打碎泪晶不再有效果（泪爆才是唯一爆发点），子弹直接穿过它。
+	check("a gun ray passes through a tear without consuming it", not effect.tears.is_empty())
 	# A consumed tear can be freed before the realm's next physics tick.
 	tears = realm.tear_ripple_count
 	effect.spawn_tear(player.global_position+Vector3.FORWARD*3)

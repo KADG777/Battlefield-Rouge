@@ -11,7 +11,6 @@ sin = 3
 slot = 3
 rarity = 0
 core = false
-description = "变湿的敌人回不了护盾
-你打它出暴击时，这一下伤害 ×1.4"
-parameters = {"critical_multiplier": 1.4}
+description = "水波对已经有溶蚀层的敌人额外造成 40% 伤害"
+parameters = {"splash_bonus": 0.4}
 script_hook = ExtResource("2")

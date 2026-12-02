@@ -9,9 +9,9 @@ id = "sorrow_shards"
 name = "悲恸裂片"
 sin = 3
 slot = 3
-rarity = 0
+rarity = 1
 core = false
-description = "你用枪或刀打碎泪晶时，会炸出一圈半径 3 米、45 伤的水爆
-被水爆打到的敌人各 +2 层溶蚀"
+description = "泪爆落地时，额外炸出一圈 3 米、45 伤的水爆
+被炸到的敌人各 +2 层溶蚀"
 parameters = {"radius": 3.0, "damage": 45.0}
 script_hook = ExtResource("2")

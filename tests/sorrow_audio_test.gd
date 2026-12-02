@@ -49,18 +49,24 @@ func _ready() -> void:
 	feedback.realm = 0
 	effect.spawn_tear(player.position + Vector3(0, 0, -3))
 	tear = effect.tears.back()
-	effect._strike_tear(tear, {"kind": &"blade", "direction": Vector3.FORWARD})
-	check("real blade tears emit spray even outside Sorrow", feedback.cue_counts.get(&"tear_spray", 0) == 1)
+	player.aim_at(tear.global_position)
+	player.melee.swing_now()
+	player.melee._process(0.21)
+	check("real blade leaves tear intact without spray", not tear.consumed and feedback.cue_counts.get(&"tear_spray", 0) == 0)
+	player.melee.cancel()
+	effect._pickup(tear)
+	check("real tear pickup emits return cue even outside Sorrow", feedback.cue_counts.get(&"tear_return", 0) == 2)
 	player.boons.dispatch(&"clock_struck", {"position": player.position})
 	check("other realm clock stays dry", feedback.cue_counts.get(&"water_bell", 0) == 0)
 	feedback.realm = 3
 	player.boons.dispatch(&"clock_struck", {"position": player.position})
 	check("real Sorrow clock event rings water bell", feedback.cue_counts.get(&"water_bell", 0) == 1)
 	var elapsed := director.elapsed
+	var returns_before := int(feedback.cue_counts.get(&"tear_return", 0))
 	get_tree().paused = true
 	await get_tree().create_timer(0.08, true).timeout
 	player.boons.dispatch(&"sorrow_tear_collected", {"position": player.position})
-	check("pause freezes elapsed and rejects new cues", director.elapsed == elapsed and feedback.cue_counts.get(&"tear_return", 0) == 1)
+	check("pause freezes elapsed and rejects new cues", director.elapsed == elapsed and feedback.cue_counts.get(&"tear_return", 0) == returns_before)
 	get_tree().paused = false
 	room.geometry.set_deprivation(true)
 	director.set_deprived(true)

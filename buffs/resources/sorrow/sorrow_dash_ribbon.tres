@@ -11,9 +11,8 @@ sin = 3
 slot = 2
 rarity = 0
 core = true
-description = "冲刺时，你会在身后留下一条水迹，持续 3 秒
-水迹半径 1.15 米
-踩进水迹的敌人移动速度 −40%，且每 0.5 秒叠一层溶蚀"
-parameters = {"erosion_duration": 5.0, "interval": 0.5, "damage_per_layer": 4.0, "tear_shield": 25.0, "pickup_radius": 3.0, "pickup_damage": 10.0, "duration": 3.0, "radius": 1.15}
+description = "冲刺落地时，落点炸开一圈 5.2 米的水波
+水波里的敌人吃 30% 的伤害"
+parameters = {"splash_radius": 5.2, "splash_ratio": 0.3}
 stat_modifiers = {}
 script_hook = ExtResource("2")

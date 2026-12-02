@@ -11,9 +11,8 @@ sin = 3
 slot = 0
 rarity = 0
 core = true
-description = "你打中敌人时，它开始变湿，持续 5 秒
-变湿的敌人每 0.5 秒受 4 伤
-湿满 5 层掉一颗泪晶，你捡起来回 25 盾、3 米内敌人受 10 伤"
-parameters = {"erosion_duration": 5.0, "interval": 0.5, "damage_per_layer": 4.0, "tear_shield": 25.0, "pickup_radius": 3.0, "pickup_damage": 10.0}
+description = "你打中敌人时，会在它身上炸开 6.5 米水波
+水波里的其他敌人吃这一发 35% 的伤害"
+parameters = {"splash_radius": 6.5, "splash_ratio": 0.35}
 stat_modifiers = {}
 script_hook = ExtResource("2")

@@ -11,7 +11,7 @@ sin = 3
 slot = 3
 rarity = 0
 core = false
-description = "敌人湿到 5 层以上时，它的出手时间 ×1.3
-它新射出的子弹速度 ×0.6"
-parameters = {"windup_scale": 1.3, "projectile_scale": 0.6}
+description = "被水波打中的敌人立刻 +2 层溶蚀
+溶蚀层让它们受到的伤害更高"
+parameters = {"splash_layers": 2.0}
 script_hook = ExtResource("2")

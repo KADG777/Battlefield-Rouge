@@ -35,6 +35,8 @@ func _run() -> void:
 	for id: String in [SorrowEffect.GUN, SorrowEffect.BLADE, SorrowEffect.DASH]:
 		_check("equip " + id, _manager.equip(load("res://buffs/resources/sorrow/%s.tres" % id)))
 	_effect = _manager.effect_for(load("res://buffs/effects/sorrow_effect.gd")) as SorrowEffect
+	# 关掉泪晶自动飞行：这些断言按帧核对 DoT 与拾取时机，飞行会让拾取提前发生。
+	_effect.tear_magnet = false
 	var target := _target(Vector3(0, 0, -3))
 	for index in 3:
 		await get_tree().physics_frame
@@ -76,16 +78,18 @@ func _run() -> void:
 	_player.melee._process(0.21)
 	_check("real blade active frame clears only front hostile bullets", front.is_queued_for_deletion() and not back.is_queued_for_deletion())
 	_check("blade wave applies one erosion layer across fan", _effect.erosion_layers(wave_target) == 1)
-	_check("blade consumes ground tear and fires three owned projectiles", launched_tear.consumed and _manager.projectiles().filter(func(shot): return shot.source == _player).size() == shots_before + 3)
+	# 打碎泪晶不再有效果：刀挥过去泪晶照旧躺在地上，也不会射出水晶弹幕。
+	_check("blade passes through a ground tear without consuming it", not launched_tear.consumed and _manager.projectiles().filter(func(shot): return shot.source == _player).size() == shots_before)
 	_player.melee.cancel()
 	# Actual dash endpoint is provided by PlayerDash after the movement frame.
 	_player.global_position = Vector3(-20, 0, 0)
 	var wet_target := _target(Vector3(-20, 0, -2))
 	_check("production dash starts water ribbon", _player.dash.try_dash())
 	_player.global_position = Vector3(-20, 0, -2)
-	_player.dash._physics_process(0.2)
+	# 冲刺不再留水迹，改成落地炸水波——所以这里直接注入一片水迹来测减速与叠层。
+	_effect._add_water(_player.global_position)
 	await get_tree().process_frame
-	_check("water ribbon samples actual start-to-end route", _effect.water_regions().size() >= 3)
+	_check("a water patch exists under the player", _effect.water_regions().size() >= 1)
 	_effect.tick(0.5)
 	_check("water slows actual enemy movement and adds one layer", is_equal_approx(wet_target.boon_movement_scale, 0.6) and _effect.erosion_layers(wet_target) == 1)
 	_check("overlapping water samples cannot multiply layer cadence", _effect.erosion_layers(wet_target) == 1)
@@ -101,7 +105,8 @@ func _run() -> void:
 	dying.health.health = 1.0
 	var count := _effect.tears.size()
 	_manager.apply_damage(dying, 10.0)
-	_check("eroded enemy death drops a tear once", _effect.tears.size() == count + 1)
+	# 泪晶现在只由水波生产：普通伤害打死的（哪怕身上有溶蚀层）不再掉。
+	_check("a plain kill no longer drops a tear", _effect.tears.size() <= count)
 	_manager.clear()
 	_check("loadout cleanup removes all water and erosion", _effect.states.is_empty() and _effect.waters.is_empty() and is_equal_approx(wet_target.boon_movement_scale, 1.0))
 	_core_finished = true

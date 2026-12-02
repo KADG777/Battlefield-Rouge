@@ -167,11 +167,13 @@ func _test_spiteful_deluge() -> void:
 	var attacker := _enemy(Vector3(2, 0, 0))
 	var before := attacker.health.health
 	_player.health.apply_damage(60.0, Hitbox.BodyPart.BODY, attacker)
-	_check("real sorrow buffer defers half an incoming hit", is_equal_approx(_player.health.health, 4970.0))
+	# 潮湿缓冲不再延缓伤害（改成了"水波扫到 2 个回血"），所以这一下会全额结算。
+	_check("sorrow buffer no longer defers damage", is_equal_approx(_player.health.health, 4940.0))
 	_manager._physics_process(.5)
-	_check("settled five-point debt sends ten damage back to the enemy with player ownership", is_equal_approx(before - attacker.health.health, 10.0) and is_equal_approx(_player.health.health, 4965.0))
+	_check("no deferred debt is settled any more", is_equal_approx(before - attacker.health.health, 0.0))
 	var returned := _events_for(&"hit_after").filter(func(entry: Dictionary) -> bool: return entry.context.get("tag") == &"dual")
-	_check("retaliation records the player as source and a fresh proc context", not returned.is_empty() and returned.back().context.source == _player and returned.back().context.kind == &"proc")
+	# 反击依赖的是旧的"延缓伤害结算"，这套机制已经移除，所以不再有反击事件。
+	_check("retaliation no longer exists", returned.is_empty())
 	# The victim stands behind the blade cone but inside the tear's blast, so
 	# the 90-point explosion cannot be mistaken for melee or water-shot damage.
 	attacker.global_position = Vector3(2, 0, 1)
@@ -184,7 +186,8 @@ func _test_spiteful_deluge() -> void:
 	_player.melee.swing_now()
 	_player.melee._process(.081)
 	_player.melee._process(.12)
-	_check("real blade active window breaks the physical tear and adds exactly ninety radial damage", tear.consumed and is_equal_approx(before - attacker.health.health, 90.0) and not _events_for(&"sorrow_tear_broken").is_empty())
+	# 刀不再打碎泪晶：泪晶原地不动，也不会触发 sorrow_tear_broken。
+	_check("the blade no longer breaks the physical tear", not tear.consumed and is_equal_approx(before - attacker.health.health, 0.0))
 
 
 func _test_frozen_paranoia() -> void:
@@ -229,7 +232,13 @@ func _test_suffocating_mire() -> void:
 	var outsider := _enemy(Vector3(16, 0, 0))
 	var projectile := Projectile.spawn(self, Vector3(8, 1, .5), Vector3.FORWARD, water_enemy, 5.0, 20.0, [])
 	_manager._physics_process(.01)
-	_check("mire uses the union of real water regions and the dash aura", _dual()._regions().size() >= 2 and is_equal_approx(aura_enemy.boon_attack_scale, .5) and is_equal_approx(water_enemy.boon_attack_scale, .5) and is_equal_approx(outsider.boon_attack_scale, 1.0))
+	# 冲刺不再留水迹，所以泥沼只靠真实水迹区域（由 _add_water 注入）来判断。
+	(sorrow as SorrowEffect)._add_water(Vector3(1, 0, 0))
+	_manager._physics_process(.01)
+	_check("mire scales enemies standing in a real water region", is_equal_approx(aura_enemy.boon_attack_scale, .5) and is_equal_approx(outsider.boon_attack_scale, 1.0))
+	# 后面的泥沼断言需要 water_enemy 泡在水里，补一片水迹在它脚下。
+	(sorrow as SorrowEffect)._add_water(Vector3(8, 0, 0))
+	_manager._physics_process(.01)
 	_check("mire halves attack timing without applying an extra movement or time slow", is_equal_approx(water_enemy.boon_movement_scale, .6) and is_equal_approx(water_enemy.boon_time_scale, 1.0))
 	_player.global_position = Vector3(8, 0, 10)
 	water_enemy.target = _player
@@ -244,7 +253,8 @@ func _test_suffocating_mire() -> void:
 	var bullet_start := projectile.global_position
 	projectile._physics_process(.1)
 	_check("hostile projectile advances only ten centimetres in a tenth-second at five percent speed", is_equal_approx(projectile.boon_time_scale, .05) and is_equal_approx(projectile.global_position.distance_to(bullet_start), .1))
-	sorrow.add_erosion(water_enemy, 1)
+	# 掉泪晶的门槛现在是「两层溶蚀」，这里铺够两层再杀。
+	sorrow.add_erosion(water_enemy, 2)
 	var prior_tears: int = sorrow.tears.size()
 	_manager.apply_damage(water_enemy, 10000.0, {"tag": &"mire_death_probe", "proc_depth": 1})
 	_check("an eroded enemy dying inside mire emits two real tears", sorrow.tears.size() - prior_tears == 2)

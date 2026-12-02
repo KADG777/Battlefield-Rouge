@@ -11,7 +11,7 @@ sin = 3
 slot = 3
 rarity = 0
 core = false
-description = "你拾取泪晶时，会震开 3.5 米内的敌人，击退力 4.0
-被震到的敌人各 +1 层溶蚀"
-parameters = {"radius": 3.5, "force": 4.0}
+description = "你每捡起一颗泪晶，脚下就炸开一圈 4 米水波
+水波造成 20% 伤害"
+parameters = {"splash_on_pickup": 4.0, "splash_ratio": 0.2, "splash_damage": 40.0}
 script_hook = ExtResource("2")

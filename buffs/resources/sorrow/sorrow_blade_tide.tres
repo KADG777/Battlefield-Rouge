@@ -11,9 +11,8 @@ sin = 3
 slot = 1
 rarity = 0
 core = true
-description = "你挥刀时扫出一片水幕
-水幕会清掉前方的敌弹，并让被扫到的敌人变湿
-你的刀斩过泪晶时，会向前射出三束水晶，每束 18 伤"
-parameters = {"erosion_duration": 5.0, "interval": 0.5, "damage_per_layer": 4.0, "tear_shield": 25.0, "pickup_radius": 3.0, "pickup_damage": 10.0, "wave_reach": 4.5, "tear_damage": 18.0, "tear_speed": 24.0, "tear_launch_height": 0.35}
+description = "你挥刀时扫出一片水幕，清掉前方的敌弹
+斩击炸开 9 米水波，溅出 40% 的伤害"
+parameters = {"splash_radius": 9.0, "splash_ratio": 0.4}
 stat_modifiers = {"clock_theme": {"add": 4.0}}
 script_hook = ExtResource("2")

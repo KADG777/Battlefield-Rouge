@@ -4,13 +4,15 @@ func _ready()->void:
 	player=preload("res://actors/player/player.tscn").instantiate()
 	add_child(player)
 	await frames(3)
-	player.boons.equip(preload("res://buffs/resources/sorrow/sorrow_buffer.tres"))
+	player.boons.equip(preload("res://buffs/resources/sorrow/sorrow_gun_needles.tres"))
 	var effect:=player.boons.effect_for(preload("res://buffs/effects/sorrow_effect.gd")) as SorrowEffect
+	# 悲伤不再延缓伤害（那条债务机制已经删掉），所以这一发是全额结算。
+	var hp_start := player.health.health
 	player.health.apply_damage(40,Hitbox.BodyPart.BODY)
-	check("ordinary burst initially defers half damage",is_equal_approx(player.health.health,80) and is_equal_approx(effect._traits.pending_damage(),20))
+	check("ordinary burst lands in full now that deferral is gone",is_equal_approx(player.health.health,hp_start-40))
 	player.fragments.configure_deprivation([3])
 	await frames(3)
-	check("existing debt settles after buffering loss",is_equal_approx(player.health.health,60) and is_zero_approx(effect._traits.pending_damage()))
+	check("losing a buffering core does not settle anything",is_equal_approx(player.health.health,hp_start-40))
 	player.stats.set_modifier(&"test_reduction",{Stats.DAMAGE_TAKEN:{"mul":0.2}})
 	player.health.shield_points=100
 	player.boons.shield_amount=100
@@ -19,8 +21,9 @@ func _ready()->void:
 	player.health.apply_damage(10,Hitbox.BodyPart.BODY)
 	check("ordinary mitigation, shield and timed immunity cannot buffer",is_equal_approx(player.health.health,50))
 	check("ordinary shield cannot be activated",not player.shield.try_activate())
-	check("new damage cannot create deferred debt",is_zero_approx(effect._traits.pending_damage()))
-	check("unbuffered HP damage emits brittle glass feedback",player.fragments.brittle_hits>=2)
+	check("new damage cannot create deferred debt",effect._traits.has_method("pending_damage") == false)
+	# 伤害不再被拆成"当场一半 + 债务一半"，所以一次受击只产生一次脆裂反馈。
+	check("unbuffered HP damage emits brittle glass feedback",player.fragments.brittle_hits>=1)
 	check("tenderness activates separate 40 point barrier",player.fragments.acquire(3) and is_equal_approx(player.fragments.barrier,40))
 	var before:=player.health.health
 	player.health.apply_damage(70,Hitbox.BodyPart.BODY)

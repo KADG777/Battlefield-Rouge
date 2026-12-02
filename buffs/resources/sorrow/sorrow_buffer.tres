@@ -11,8 +11,7 @@ sin = 3
 slot = 3
 rarity = 0
 core = false
-description = "你一次挨到 20 点以上的伤害时
-这一下的一半伤害会改成 3 秒内慢慢扣
-这 3 秒里你捡到泪晶，剩下的伤害就直接清掉"
-parameters = {"threshold": 20.0, "fraction": 0.5, "duration": 3.0}
+description = "水波一次扫到 2 个以上敌人时，回复 5 点生命
+每多 1 个，加 3 点生命"
+parameters = {"splash_heal": 5.0, "splash_heal_extra": 3.0}
 script_hook = ExtResource("2")

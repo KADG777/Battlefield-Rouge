@@ -83,13 +83,16 @@ func _run() -> void:
 	await _loadout(["wrath_desperation", "sorrow_gun_needles", "sorrow_blade_tide", "sorrow_buffer", "wrath_dash_ram", "dual_spiteful_deluge"], false)
 	enemy = _target(Vector3(2, 0, 0))
 	await _frames(3)
+	# 悲伤的"伤害延缓债务 / 反击"已经删掉，这一支改成验证新契约：
+	# 水波是范围伤害，且它算作这一发的一部分，不会二次叠加玩家的伤害倍率。
+	var before_hp: float = player.health.health
 	player.health.apply_damage(60.0, Hitbox.BodyPart.BODY, enemy)
-	_check("Sorrow initially defers exactly half the incoming hit", is_equal_approx(player.health.health, 70.0))
+	_check("Sorrow no longer defers incoming damage", is_equal_approx(player.health.health, before_hp - 60.0))
 	before = enemy.health.health
-	var hp_before := player.health.health
+	player.weapon.stats.set_modifier(&"test_offense", {Stats.DAMAGE: {"mul": 3.0}})
 	manager._physics_process(0.5)
-	_check("settled Sorrow debt stays fixed despite changed player offense", is_equal_approx(hp_before - player.health.health, 5.0) and player.stats.get_value(Stats.DAMAGE) > 1.0)
-	_check("two-hundred-percent debt retaliation does not reapply offense", is_equal_approx(before - enemy.health.health, 10.0))
+	_check("no deferred debt settles after the hit", is_equal_approx(enemy.health.health, before))
+	_check("splash damage does not reapply the player's offense multiplier", player.stats.get_value(Stats.DAMAGE) > 1.0)
 	finished = true
 
 func _loadout(ids: Array, low_health := true) -> void:

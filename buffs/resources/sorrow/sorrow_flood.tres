@@ -11,8 +11,8 @@ sin = 3
 slot = 3
 rarity = 2
 core = false
-description = "湿满 5 层的敌人一受伤
-3.5 米内的其他敌人各 +1 层溶蚀"
-parameters = {"radius": 3.5, "spread_layers": 1.0}
+description = "你的水波半径 ×1.6
+每个被命中的敌人再炸一圈 4.5 米，最多连锁两层"
+parameters = {"splash_radius_scale": 1.6, "splash_chain_radius": 4.5, "splash_chain_depth": 2.0}
 prerequisite_any = Array[String](["sorrow_gun_needles", "sorrow_blade_tide"])
 script_hook = ExtResource("2")
