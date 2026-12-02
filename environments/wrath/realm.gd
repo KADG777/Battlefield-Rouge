@@ -6,6 +6,7 @@ const KILN_FLOOR := preload("res://assets/materials/wrath_kiln_floor.gdshader")
 const KILN_SKY := preload("res://assets/materials/wrath_kiln_sky.gdshader")
 const LAVA_POOLS := preload("res://environments/wrath/lava_pools.gd")
 const BOSS_VALLEY := preload("res://environments/wrath/boss_valley.gd")
+const WORKYARD := preload("res://environments/wrath/kiln_workyard.gd")
 const DEEP_KILN_THRESHOLD := -13.0
 
 @export var boss_arena := false
@@ -22,6 +23,7 @@ var _hot: StandardMaterial3D
 var _kiln_shell: KILN_SHELL
 var lava_pools: LAVA_POOLS
 var _boss_valley: BOSS_VALLEY
+var _workyard: WORKYARD
 var player: Player
 var void_fall: RealmVoid
 
@@ -99,6 +101,11 @@ func _ready() -> void:
 	var trim_mat := MonumentOptics.make_trim_material(preset["trim_color"])
 	var dark_mat := MonumentOptics.make_obsidian_material(preset["obsidian_color"])
 	MonumentOptics.apply_monument_override(self, wall_mat, floor_mat, trim_mat, dark_mat)
+	if divided_kiln:
+		_workyard = WORKYARD.new()
+		_workyard.name = "KilnWorkyard"
+		add_child(_workyard)
+		_workyard.set_deprivation(deprived)
 	var world := WorldEnvironment.new()
 	world.name = "WrathEnvironment"
 	world.environment = preload("res://environments/default_env.tres").duplicate() as Environment
@@ -261,6 +268,8 @@ func set_deprivation(active: bool) -> void:
 		_kiln_shell.spillway.set_deprivation(active)
 	if is_instance_valid(lava_pools):
 		lava_pools.set_deprivation(active)
+	if is_instance_valid(_workyard):
+		_workyard.set_deprivation(active)
 	for particles in steam:
 		particles.emitting = not active
 	if is_instance_valid(ambience):

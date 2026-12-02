@@ -4,6 +4,8 @@
 
 错位炉芯、墩柱、挡板和嵌地灯由项目代码生成，沿用现有裂瓷、炉渣与铁件材质及仓库许可。三张证明图来自 Godot 4.7.2 原生运行，仅转为 JPEG。图像哈希见同目录 `screenshots.sha256`。[实机图与功能验证](proof/wrath-cover-lanes/README.md)
 
+`environments/wrath/kiln_workyard.gd` 生成双向运料坡、装卸台、倾倒渣斗、地轨、冷却格栅和火盆，坡面复用圣殿耐火石材着色器。`assets/materials/wrath_workyard_flame.gdshader` 生成火苗。代码与程序化模型沿用仓库许可。中场、运料坡和装卸台三张图由 Godot 4.7.2 Windows Forward+ 拍摄，仅转为 JPEG，哈希追加到同一登记文件。
+
 ## 怠惰 Boss 黄晶胸钟（2026-11-29）
 
 `sloth_colossus_visual.gd` 构造半跪石身、黄晶肩甲与护具、四片开合胸甲、胸钟、指针、齿轮和摆锤。`colossus_stone.gdshader` 生成石材表面风化和细裂纹。黄晶护甲使用项目已有的水晶光学材质，死亡沿用原有晶体碎裂资源。设计草图供造型参考，入库模型与着色器为项目原创并沿用仓库许可。[实机截图与验证](proof/sloth-colossus-clock/README.md)

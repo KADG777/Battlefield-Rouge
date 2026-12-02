@@ -143,6 +143,9 @@ func _check_wrath_multi_wave() -> Array[Vector3]:
 		and stage.enemies.size() == 5)
 	await _capture(stage,"01-entrance",Vector3(0,2.0,25.0),Vector3(0,2.5,-8.8))
 	await _capture(stage,"02-overview",Vector3(7,57,11),Vector3(0,0,-1))
+	await _capture(stage,"04-workyard",Vector3(0,8.4,25.5),Vector3(0,0,3.5),78.0)
+	await _capture(stage,"05-transfer-ramp",Vector3(-13.15,2.7,19.5),Vector3(-13.1,1.15,6.2))
+	await _capture(stage,"06-slag-deck",Vector3(9.4,2.5,18.4),Vector3(14.0,1.15,12.5))
 	for index in 5: _kill(stage,stage.enemies[index])
 	await frames(3)
 	check("front clearance keeps the reward locked until the deep kiln is cleared",
@@ -263,14 +266,62 @@ func _check_direct_wrath_entry() -> void:
 	stage.wave_spawned.connect(func(s: RealmStage, _wave: int, _total: int) -> void:
 		for actor in s.enemies: actor.set_physics_process(false))
 	var east_open := await _walk_lane(stage, 1.0)
+	await get_tree().physics_frame
 	check("the player capsule can walk the east lane with the front guards still alive",east_open
 		and stage.enemies.size() == 8 and stage.living_enemies() == 8)
 	for actor in stage.enemies.duplicate():
 		_kill(stage,actor)
 	await frames(3)
 	check("direct entry grants the reward after both groups clear",stage.cleared and is_instance_valid(stage.talent_orb))
+	await _check_workyard(stage)
 	stage.queue_free()
 	await frames(4)
+
+
+func _check_workyard(stage: RealmStage) -> void:
+	var player := stage.player
+	player.set_physics_process(true)
+	check("normal movement can cross the west transfer ramp in both directions",
+		await _walk_ramp(player, -13.0, 18.5, -3.5, 1.35)
+		and await _walk_ramp(player, -13.0, -3.5, 18.5, 1.35))
+	check("normal movement can cross the inner edge of the east deck in both directions",
+		await _walk_ramp(player, 12.15, 20.5, 6.25, 0.65)
+		and await _walk_ramp(player, 12.15, 6.25, 20.5, 0.65))
+	player.set_physics_process(false)
+	var nav := stage._region.get_navigation_map()
+	var west_top := Vector3(-13, 1.35, 7)
+	var east_top := Vector3(12.15, 0.65, 14)
+	var west_path := NavigationServer3D.map_get_path(nav, Vector3(-13, 0, 18.5), west_top, true)
+	var east_path := NavigationServer3D.map_get_path(nav, Vector3(12.15, 0, 20.5), east_top, true)
+	check("navigation reaches both raised decks",
+		west_path.size() >= 2 and west_path[-1].distance_to(west_top) < 0.50
+		and east_path.size() >= 2 and east_path[-1].distance_to(east_top) < 0.50)
+	var kiln := stage.geometry as WrathRealm
+	var fire := kiln.get_node("KilnWorkyard/BrazierFire") as Node3D
+	var lights := fire.get_children().filter(func(node: Node) -> bool: return node is OmniLight3D)
+	kiln.set_deprivation(true)
+	check("deprivation extinguishes workyard flames and lights", not fire.is_visible_in_tree())
+	kiln.set_deprivation(false)
+	check("workyard returns with seven fires and five shadowless lights", fire.is_visible_in_tree()
+		and lights.size() == 5 and fire.get_child_count() - lights.size() == 14
+		and lights.all(func(light: OmniLight3D) -> bool: return not light.shadow_enabled))
+
+
+func _walk_ramp(player: Player, x: float, start_z: float, end_z: float, height: float) -> bool:
+	player.position = Vector3(x, 0.05, start_z)
+	player.velocity = Vector3.ZERO
+	player.aim_at(Vector3(x, player.eye_position().y, end_z))
+	var peak := 0.0
+	var direction := signf(end_z - start_z)
+	Input.action_press("move_forward")
+	for tick in 420:
+		await get_tree().physics_frame
+		peak = maxf(peak, player.position.y)
+		if (player.position.z - end_z) * direction >= 0.0:
+			break
+	Input.action_release("move_forward")
+	return (absf(player.position.z - end_z) < 0.3 and absf(peak - height) < 0.13
+		and player.position.y < 0.18 and player.is_on_floor())
 
 
 func _walk_lane(stage: RealmStage, side: float) -> bool:
@@ -279,7 +330,9 @@ func _walk_lane(stage: RealmStage, side: float) -> bool:
 		while stage.player.position.distance_to(target) > 0.001:
 			await get_tree().physics_frame
 			var step := stage.player.position.move_toward(target, 0.45) - stage.player.position
-			if stage.player.move_and_collide(step) != null:
+			var collision := stage.player.move_and_collide(step)
+			if collision != null:
+				print("Lane sweep stopped at %s against %s" % [stage.player.position, collision.get_collider()])
 				return false
 	return true
 
@@ -289,13 +342,13 @@ func _ray_hit(stage: RealmStage, from: Vector3, to: Vector3) -> Object:
 	return stage.get_world_3d().direct_space_state.intersect_ray(ray).get("collider")
 
 
-func _capture(stage: RealmStage, label: String, from: Vector3, to: Vector3) -> void:
+func _capture(stage: RealmStage, label: String, from: Vector3, to: Vector3, fov := 68.0) -> void:
 	if proof_dir.is_empty() or DisplayServer.get_name() == "headless":
 		return
 	var camera := Camera3D.new()
 	stage.add_child(camera)
 	camera.position = from
-	camera.fov = 68.0
+	camera.fov = fov
 	camera.look_at(to)
 	camera.make_current()
 	await frames(8)
