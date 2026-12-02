@@ -155,7 +155,6 @@ func _run_traits() -> void:
 	for index in 4:
 		var chain_target := _target(Vector3(-65 - index * 2, 0, -3))
 		chain_target.health.health = 5.0
-		chain_target.health.died.connect(func(_source: Node): Events.enemy_killed.emit(chain_target))
 		_manager.apply_damage(chain_target, 10.0)
 		if index == 0:
 			traits.tick(3.01)
