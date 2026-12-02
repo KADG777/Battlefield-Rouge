@@ -81,6 +81,11 @@ var _reward_offer: Array[BoonData] = []
 var _legacy_scalar_scaling := false
 var _encounter: RealmEncounter
 var _waves_spawned := 0
+## Optional two-court encounter. Only Wrath room two's explicit geometry
+## contract opts in; ordinary rooms and their <=2 reinforcement rule stay intact.
+var _split_batches: Array[Array] = []
+var _split_front_cleared := false
+var _split_rear_started := false
 ## The reclaimed-talent orb that appears in front of the exit gate once the room
 ## is clear. The player walks up and presses interact to open the reward offer.
 var talent_orb: TalentOrb
@@ -251,6 +256,11 @@ func _spawn_encounter() -> void:
 	if boss_room:
 		_spawn_boss()
 		return
+	if realm == 2 and room_index == 1 and not rest_room \
+		and geometry.has_method("split_spawn_points") \
+		and geometry.has_method("set_connector_open") and geometry.has_signal("rear_entered"):
+		_start_split_encounter()
+		return
 	if _multi_wave_enabled():
 		_encounter = RealmEncounter.new(depth,room_index,StringName(REALMS[realm]))
 		_spawn_wave(0)
@@ -305,17 +315,109 @@ func _spawn_sloth_encounter(court: SlothRealm) -> void:
 	add_child(mire)
 	_register_actor(mire)
 
+## The authored depth budget is redistributed, never duplicated. The Reader
+## waits in the rear court; taking the other slots in order preserves all
+## variants and elite flags and opens the front with gun/shield/melee roles.
+func _start_split_encounter() -> void:
+	_encounter = RealmEncounter.new(depth,room_index,&"wrath")
+	var slots: Array[Dictionary] = []
+	for wave in _encounter.wave_count():
+		slots.append_array(_encounter.wave_slots(wave))
+	var front_size := mini(6,floori(float(slots.size()) * 0.5))
+	var front: Array[Dictionary] = []
+	var rear: Array[Dictionary] = []
+	for slot in slots:
+		if front.size() < front_size and int(slot.variant) != WrathRealmEnemy.Variant.READER:
+			front.append(slot)
+		else:
+			rear.append(slot)
+	_split_batches.append(front)
+	for offset in range(0,rear.size(),6):
+		_split_batches.append(rear.slice(offset,mini(offset+6,rear.size())))
+	geometry.connect("rear_entered",_on_split_rear_entered)
+	geometry.call("set_connector_open",false)
+	_spawn_split_batch()
+
+func is_split_encounter() -> bool:
+	return not _split_batches.is_empty()
+
+func _spawn_split_batch() -> void:
+	var batch := _waves_spawned
+	var slots: Array = _split_batches[batch]
+	var section := 0 if batch == 0 else 1
+	var pool: Array[Vector3] = geometry.call("split_spawn_points",section)
+	if pool.size() < slots.size():
+		push_error("Split encounter has too few authored spawn points in section %d" % section)
+		return
+	var points: Array[Vector3] = pool.slice(0,slots.size())
+	if batch > 1:
+		points = _pick_reinforcement_points(slots.size(),pool)
+	for i in slots.size():
+		var actor := _instantiate_slot(slots[i])
+		actor.position = points[i]
+		if section == 1 and actor is WrathRealmEnemy:
+			var guard := actor as WrathRealmEnemy
+			guard.terrace_pursuit = true
+			if geometry.has_method("lake_escape_point") and geometry.has_method("lake_rush_lane_clear"):
+				guard.lake_escape_point = Callable(geometry, "lake_escape_point")
+				guard.lake_rush_lane_clear = Callable(geometry, "lake_rush_lane_clear")
+		if "arena" in actor:
+			actor.set("arena",geometry)
+		add_child(actor)
+		_register_actor(actor)
+		if slots[i].elite:
+			actor.apply_elite()
+		if batch > 0:
+			CrystalBurst.spawn(self,points[i] + Vector3.UP*1.1,realm,&"spawn")
+	_waves_spawned = batch + 1
+	wave_spawned.emit(self,_waves_spawned,total_waves())
+
+func _on_split_rear_entered() -> void:
+	if not is_split_encounter() or not _split_front_cleared or _split_rear_started \
+		or cleared or fallen or get_tree().paused:
+		return
+	_split_rear_started = true
+	geometry.call("set_connector_open",false)
+	_spawn_split_batch()
+
+func _check_split_clear() -> void:
+	if living_enemies() > 0:
+		return
+	if not _split_front_cleared:
+		_split_front_cleared = true
+		geometry.call("set_connector_open",true)
+		return
+	if not _split_rear_started:
+		return
+	if has_pending_waves():
+		# A completely clear court guarantees at most six simultaneous actors.
+		# Its later reinforcements are selected only from rear-court points.
+		_spawn_split_batch()
+		return
+	cleared = true
+	geometry.call("set_connector_open",true)
+	stage_cleared.emit(self)
+	_spawn_talent_orb()
+
 func current_wave() -> int:
 	return maxi(1,_waves_spawned)
 
 func total_waves() -> int:
+	if is_split_encounter():
+		return _split_batches.size()
 	return _encounter.wave_count() if _encounter != null else 1
 
 func has_pending_waves() -> bool:
+	if is_split_encounter():
+		return _waves_spawned < _split_batches.size()
 	return _encounter != null and _waves_spawned < _encounter.wave_count()
 
 func remaining_encounter_enemies() -> int:
 	var total := living_enemies()
+	if is_split_encounter():
+		for index in range(_waves_spawned,_split_batches.size()):
+			total += _split_batches[index].size()
+		return total
 	if _encounter != null:
 		for index in range(_waves_spawned,_encounter.wave_count()):
 			total += _encounter.wave_size(index)
@@ -370,12 +472,12 @@ func _wave_points(wave_index: int, count: int) -> Array[Vector3]:
 
 ## Deterministic selection: far unoccupied points first, then nearer free
 ## points, then occupied ones. Consumes no global RNG.
-func _pick_reinforcement_points(count: int) -> Array[Vector3]:
+func _pick_reinforcement_points(count: int, pool: Array[Vector3] = []) -> Array[Vector3]:
 	var origin := player.global_position
 	var far: Array[Vector3] = []
 	var near: Array[Vector3] = []
 	var occupied: Array[Vector3] = []
-	for point in _wave_pool():
+	for point in (_wave_pool() if pool.is_empty() else pool):
 		if _point_occupied(point):
 			occupied.append(point)
 		elif _flat_distance(point,origin) >= 10.0:
@@ -498,6 +600,9 @@ func living_enemies() -> int:
 
 func _check_clear() -> void:
 	if cleared or fallen:
+		return
+	if is_split_encounter():
+		_check_split_clear()
 		return
 	if boss_room:
 		if not is_instance_valid(boss) or boss.health.is_dead():
@@ -1030,6 +1135,12 @@ func objective_text() -> String:
 		return "拾取%s · 走近获得独立能力" % PsycheShardPickup.TITLES[realm]
 	if cleared:
 		return "接受心魔的馈赠"
+	if is_split_encounter():
+		if _split_rear_started:
+			return "清理后场敌人 · 剩余 %d" % remaining_encounter_enemies()
+		if _split_front_cleared:
+			return "前场已清理 · 穿过连接廊道前往后场"
+		return "清理前场敌人 · 剩余 %d" % living_enemies()
 	if boss_room:
 		return "击败聚合体 · 留意招式间隙"
 	return "击碎领域守卫 · 剩余 %d" % living_enemies()

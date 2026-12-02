@@ -292,7 +292,7 @@ func _run_boon_orthogonality(hasted_fear: RealmStage) -> void:
 	await _frames(2)
 
 	var wrath := await _install_run_room(2,[0],1)
-	var piercer := await _prepare_piercer(wrath)
+	var piercer := _prepare_piercer(wrath)
 	if piercer==null:
 		check("production wrath room owns a real piercer",false)
 		return
@@ -568,18 +568,13 @@ func _prepare_watcher(stage: RealmStage) -> FearRealmEnemy:
 
 
 func _prepare_piercer(stage: RealmStage) -> WrathRealmEnemy:
+	if stage == null:
+		return null
 	_guard_player(stage)
 	for actor in stage.enemies:
 		actor.set_physics_process(false)
-	var piercer := _find_piercer(stage)
-	if piercer==null:
-		return null
-	stage.player.global_position = Vector3(0,0.2,0)
 	stage.player.rotation.y = 0.0
-	piercer.global_position = Vector3(0,0.05,-6)
-	piercer.set_physics_process(true)
-	await _frames(3)
-	return piercer
+	return _find_piercer(stage)
 
 
 func _find_watcher(stage: RealmStage) -> FearRealmEnemy:
@@ -630,13 +625,26 @@ func _measure_watcher_windup(watcher: FearRealmEnemy) -> int:
 
 
 func _measure_piercer_windup(piercer: WrathRealmEnemy) -> int:
+	var target := piercer.target
+	if not is_instance_valid(target) or piercer.health.is_dead():
+		return -1
+	# Reset each sample on the front court's clear lane, six metres apart.
+	# The old second-room coordinates put the piercer beyond the floor.
+	target.global_position = Vector3(0, 0.2, 14)
+	target.velocity = Vector3.ZERO
+	piercer.global_position = Vector3(0, 0.05, 8)
+	piercer.velocity = Vector3.ZERO
 	piercer.attack_phase = WrathRealmEnemy.Attack.APPROACH
 	piercer.attack_left = 0.0
 	piercer.start_attack()
+	piercer.set_physics_process(true)
 	var frames := 0
-	while piercer.attack_phase==WrathRealmEnemy.Attack.WINDUP and frames<200:
+	while piercer.attack_phase == WrathRealmEnemy.Attack.WINDUP and not piercer.health.is_dead() and frames < 200:
 		await get_tree().physics_frame
 		frames += 1
+	piercer.set_physics_process(false)
+	if piercer.health.is_dead() or not piercer.is_on_floor() or piercer.attack_phase != WrathRealmEnemy.Attack.RUSH:
+		return -1
 	return frames
 
 

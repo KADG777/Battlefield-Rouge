@@ -1,7 +1,6 @@
 extends Node
-## Matched first-person views of the shipped room and variant.
+## First-person views of the classic kiln and its enemy variants.
 
-const ROOM := preload("res://maps/realms/wrath_2.tscn")
 const FIRST_ROOM := preload("res://maps/realms/wrath_1.tscn")
 const BOSS_ROOM := preload("res://maps/realms/wrath_boss.tscn")
 const SPILLWAY := preload("res://environments/wrath/kiln_spillway.gd")
@@ -27,7 +26,10 @@ func _ready() -> void:
 
 
 func run() -> void:
-	room = ROOM.instantiate() as RealmStage
+	# Use the classic first room's geometry with its original five-guard roster
+	# for the detailed enemy poses. The production first room is checked below.
+	room = FIRST_ROOM.instantiate() as RealmStage
+	room.room_index = 1
 	# The harness owns pause control. Gameplay children must remain pausable.
 	room.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(room)

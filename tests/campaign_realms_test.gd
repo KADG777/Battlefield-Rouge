@@ -70,10 +70,11 @@ func _ready()->void:
 			check("depth %d sanctuary unlocks its boss door immediately" % [stage.depth+1], stage.exit_ready and not get_tree().paused)
 		else:
 			if not stage.boss_room:
-				check("depth %d room %d authors %d waves" % [stage.depth+1,stage.room_index+1,_wave_total_expectation(stage.depth,stage.room_index).size()],
-					stage.total_waves()==_wave_total_expectation(stage.depth,stage.room_index).size())
+				var batches := _wave_total_expectation(stage)
+				check("depth %d room %d authors %d waves" % [stage.depth+1,stage.room_index+1,batches.size()],
+					stage.total_waves()==batches.size())
 				check("depth %d room %d opens with the authored first density" % [stage.depth+1,stage.room_index+1],
-					stage.enemies.size()==_wave_total_expectation(stage.depth,stage.room_index)[0])
+					stage.enemies.size()==batches[0])
 			else:
 				var phases:=[0]
 				stage.boss.phase_changed.connect(func(_p:int):phases[0]+=1)
@@ -96,7 +97,7 @@ func _ready()->void:
 					stage.boss_defeated and stage.boss_escorts.is_empty() and stage.living_enemies()==0)
 			else:
 				await _clear_all_waves(stage)
-				var authoring:=_wave_total_expectation(stage.depth,stage.room_index)
+				var authoring:=_wave_total_expectation(stage)
 				var total:=0
 				for count in authoring:total+=count
 				check("depth %d room %d spawns every authored reinforcement" % [stage.depth+1,stage.room_index+1],
@@ -160,9 +161,11 @@ func _unique(values:Array[String])->int:
 	for value in values:result[value]=true
 	return result.size()
 
-func _wave_total_expectation(depth:int,room:int)->Array:
-	var table:Array=RealmEncounter.SLOTH_WAVES if RunDirector.current_realm()==0 else RealmEncounter.WAVES
-	return table[depth][room]
+func _wave_total_expectation(stage:RealmStage)->Array:
+	if stage.realm == 2 and stage.room_index == 1:
+		return [[3,3],[4,5],[5,6],[6,6,3]][stage.depth]
+	var table:Array=RealmEncounter.SLOTH_WAVES if stage.realm==0 else RealmEncounter.WAVES
+	return table[stage.depth][stage.room_index]
 
 func _elite_expectation(depth:int,room:int)->int:
 	var total:=0
@@ -179,4 +182,9 @@ func _clear_all_waves(stage:RealmStage)->void:
 			if is_instance_valid(actor) and not actor.health.is_dead():
 				actor.health.apply_damage(100000,Hitbox.BodyPart.BODY,stage.player,{"true_damage":true})
 		await frames(4)
+		if stage.is_split_encounter() and stage.current_wave() == 1 and stage.living_enemies() == 0:
+			var threshold := stage.geometry.find_child("RearThreshold", true, false) as Marker3D
+			if is_instance_valid(threshold):
+				stage.player.global_position = threshold.global_position + Vector3.UP * 0.1
+				await frames(4)
 		guard+=1
