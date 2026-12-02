@@ -35,6 +35,9 @@ def generate(root: Path) -> list[Path]:
                 realm_option = ""
                 use_chamber = not boss and (name in ("wrath", "sorrow") or (name in ("fear", "sloth") and room == 1))
                 geometry_options = "chamber_style = 1\n" if use_chamber else ""
+                if name == "wrath" and suffix == "2":
+                    geometry_script = "res://environments/wrath/split_kiln.gd"
+                    geometry_options = ""
             path.write_text(f'''[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://zone/realm_stage.gd" id="1"]

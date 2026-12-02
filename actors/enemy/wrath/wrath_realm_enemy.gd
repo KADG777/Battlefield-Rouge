@@ -44,6 +44,14 @@ const ACCUMULATOR_WAVE_SPEED := 13.0
 @export_enum("Piercer", "Accumulator", "Aggressor", "Reader") var variant := 0
 @export var warnings_enabled := true
 @export var realm_damage_scale := 1.0
+## The split kiln rear court has ramps between two combat floors.
+var terrace_pursuit := false
+var lake_escape_point: Callable
+var lake_rush_lane_clear: Callable
+var _changing_terrace := false
+var _terrace_goal := Vector3.INF
+var _terrace_path := PackedVector3Array()
+var _terrace_path_index := 0
 var visual: WrathVisual
 var attack_phase := Attack.APPROACH
 var attack_left := 0.0
@@ -74,6 +82,8 @@ func _ready() -> void:
 	health.max_health = [90.0, 220.0, 160.0, 90.0][variant]
 	health.health = health.max_health
 	run_speed = [3.2, 1.6, 5.0, READER_WALK_SPEED][variant]
+	if terrace_pursuit:
+		floor_snap_length = 0.32
 	health.before_damage.connect(_before_damage)
 	health.damaged.connect(_on_damaged)
 	health.died.connect(_on_died)
@@ -103,15 +113,29 @@ func _physics_process(delta: float) -> void:
 		_boon_move_and_slide()
 		return
 	if _impact_left > 0:
+		_terrace_goal = Vector3.INF
 		_impact_left -= delta
 		velocity.x = _impact_velocity.x
 		velocity.z = _impact_velocity.z
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO, IMPACT_DECAY * delta)
 		_boon_move_and_slide()
 		return
+	if _climb_lake_bank(delta):
+		return
 	var offset := target.global_position - global_position
 	var flat := Vector3(offset.x, 0, offset.z)
 	var distance := flat.length()
+	if terrace_pursuit and _should_change_terrace(offset.y):
+		# Finish the floor change on foot before playing any stationary attack
+		# or a straight-line rush toward the other side of the retaining wall.
+		attack_phase = Attack.APPROACH
+		attack_left = maxf(attack_left, 0.20)
+		_burst_left = 0
+		visual.set_cast(0.0)
+		_pursue(flat, chase_speed())
+		_face(Vector3(velocity.x, 0, velocity.z), delta)
+		_boon_move_and_slide()
+		return
 	if variant == Variant.READER:
 		_process_reader(delta, flat)
 		_boon_move_and_slide()
@@ -132,11 +156,12 @@ func _physics_process(delta: float) -> void:
 	if attack_phase == Attack.APPROACH:
 		_pursue(flat, chase_speed())
 		if variant == Variant.ACCUMULATOR:
-			if distance < 8.0:
+			if distance < 8.0 and (not terrace_pursuit or _line_clear(target.global_position + Vector3.UP)):
 				_stop()
 			if pressure >= 100.0:
 				start_attack()
-		elif distance < (16.0 if variant == Variant.PIERCER else 4.5) and attack_left <= 0 and _line_clear(target.global_position + Vector3.UP):
+		elif distance < (16.0 if variant == Variant.PIERCER else 4.5) and attack_left <= 0 \
+				and _can_rush_to(target.global_position) and _line_clear(target.global_position + Vector3.UP):
 			start_attack()
 	elif attack_phase == Attack.WINDUP:
 		_stop()
@@ -156,6 +181,16 @@ func _physics_process(delta: float) -> void:
 				locked_direction = locked_direction.rotated(Vector3.UP,
 					clampf(turn, -HOMING_RATE * delta, HOMING_RATE * delta))
 			speed_value = 23.0 + frenzy * FRENZY_SPEED
+		# A dodge can steer the early homing part or let a charge overshoot.
+		# Brake before the capsule reaches the bank even if the windup was safe.
+		var rush_step := global_position + locked_direction * (speed_value * delta + 0.48)
+		if not _can_rush_to(rush_step):
+			attack_phase = Attack.RECOVER
+			attack_left = 0.45
+			visual.set_cast(0.0)
+			_stop()
+			_boon_move_and_slide()
+			return
 		velocity.x = locked_direction.x * speed_value
 		velocity.z = locked_direction.z * speed_value
 		if distance < 1.3 and not _contact_hit:
@@ -183,7 +218,37 @@ func _physics_process(delta: float) -> void:
 				detonate_at_wall(collision.get_position(), collision.get_normal())
 				break
 
+func _can_rush_to(destination: Vector3) -> bool:
+	return not lake_rush_lane_clear.is_valid() or bool(lake_rush_lane_clear.call(global_position, destination))
+
+
+func _climb_lake_bank(delta: float) -> bool:
+	if not lake_escape_point.is_valid():
+		return false
+	var exit: Vector3 = lake_escape_point.call(global_position)
+	if not exit.is_finite():
+		return false
+	var direction := exit - global_position
+	direction.y = 0.0
+	var movement := direction.normalized() * chase_speed()
+	velocity.x = movement.x
+	velocity.z = movement.z
+	_terrace_goal = Vector3.INF
+	attack_phase = Attack.APPROACH
+	attack_left = maxf(attack_left, 0.20)
+	_burst_left = 0
+	visual.set_cast(0.0)
+	visual.play_motion("walk")
+	_face(direction, delta)
+	_boon_move_and_slide()
+	return true
+
+
 func _pursue(flat: Vector3, speed: float) -> void:
+	if terrace_pursuit:
+		_walk_terrace_path(speed)
+		visual.play_motion("walk")
+		return
 	var direction := flat.normalized()
 	velocity.x = direction.x * speed
 	velocity.z = direction.z * speed
@@ -191,6 +256,42 @@ func _pursue(flat: Vector3, speed: float) -> void:
 	if nav.is_valid() and NavigationServer3D.map_get_iteration_id(nav) > 0:
 		_move_to(target.global_position, speed)
 	visual.play_motion("walk")
+
+
+func _walk_terrace_path(speed: float) -> void:
+	var nav := _agent.get_navigation_map()
+	if not nav.is_valid() or NavigationServer3D.map_get_iteration_id(nav) == 0:
+		_stop()
+		return
+	var destination := target.global_position
+	if not _terrace_goal.is_finite() or _terrace_goal.distance_to(destination) > 0.5:
+		_terrace_goal = destination
+		_terrace_path = NavigationServer3D.map_get_path(nav, global_position, destination, true)
+		_terrace_path_index = 0
+	# Recast can put two adjacent ramp waypoints at different sample heights.
+	# The capsule walks in XZ and follows the actual slope through physics.
+	while _terrace_path_index < _terrace_path.size():
+		var direction := _terrace_path[_terrace_path_index] - global_position
+		direction.y = 0.0
+		if direction.length_squared() > 0.16:
+			direction = direction.normalized() * speed
+			velocity.x = direction.x
+			velocity.z = direction.z
+			return
+		_terrace_path_index += 1
+	_stop()
+
+
+func _should_change_terrace(height_delta: float) -> bool:
+	# Use a smaller threshold once the enemy is on the ramp, or ranged units
+	# stop halfway down as soon as they get within horizontal firing range.
+	if target.is_on_floor():
+		var changing_now := absf(height_delta) > (0.35 if _changing_terrace else 0.90)
+		if changing_now != _changing_terrace:
+			# Once the feet reach a new floor, drop any waypoint from the old ledge.
+			_terrace_goal = Vector3.INF
+			_changing_terrace = changing_now
+	return _changing_terrace
 
 
 ## 追击速度：穿刺者每层狂怒再快一点，其它变体保持原速。
@@ -232,12 +333,16 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 	if distance > READER_KITE_MAX:
 		_pursue(flat, run_speed)
 		return
+	var has_shot := _line_clear(target.global_position + Vector3.UP)
+	if terrace_pursuit and not has_shot:
+		_pursue(flat, run_speed)
+		return
 	# 不再后退：进了射程就站定开火，玩家压上来它也不会跑。
 	_stop()
 	visual.play_motion("idle")
 	# 不限制高度差：玩家跳到多高都要能锁到，否则高台就是无伤位。
 	# 遮挡仍然由视线判定负责，所以隔着楼板还是打不到。
-	if _line_clear(target.global_position + Vector3.UP):
+	if has_shot:
 		attack_phase = Attack.WINDUP
 		attack_left = (READER_SHOT_WINDUP_TORN if paper_torn else READER_SHOT_WINDUP) * boon_windup_scale
 
@@ -264,6 +369,7 @@ func start_attack() -> void:
 	if variant == Variant.READER:
 		# 远程型不走通用起手流程：_process_reader 自己管前摇与开火。
 		return
+	_terrace_goal = Vector3.INF
 	attack_phase = Attack.WINDUP
 	var windup := 0.75 if variant != Variant.AGGRESSOR else 0.4
 	if variant == Variant.PIERCER:

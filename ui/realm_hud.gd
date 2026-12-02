@@ -683,7 +683,7 @@ func _process(delta: float) -> void:
 	_resonance.visible = show_chrome and player.fragments.has_shard(PsycheFragments.SLOTH)
 	_resonance.text = "[ %s ]  沉睡共鸣  ·  %s" % [KeyHint.of("psyche_resonance"), "就绪" if player.fragments.resonance_cooldown <= 0 else "%.1f s" % player.fragments.resonance_cooldown]
 	_objective.text = stage.objective_text()
-	if not stage.boss_room and stage.total_waves() > 1 and not stage.fallen \
+	if not stage.boss_room and not stage.is_split_encounter() and stage.total_waves() > 1 and not stage.fallen \
 		and not stage.transitioning and not stage.exit_ready and not stage.cleared:
 		_objective.text = "第 %d/%d 波 · 剩余 %d" % [stage.current_wave(), stage.total_waves(), stage.remaining_encounter_enemies()]
 	_update_boss_readout()
@@ -727,7 +727,10 @@ func _damaged(amount: float, _part: Hitbox.BodyPart, source: Node) -> void:
 func _on_wave_spawned(_stage: RealmStage, wave_index: int, total_waves: int) -> void:
 	if wave_index <= 1:
 		return
-	_wave_notice.text = "增援抵达 · 第 %d/%d 波" % [wave_index, total_waves]
+	if stage.is_split_encounter():
+		_wave_notice.text = "后场守卫接战" if wave_index == 2 else "炉坑增援抵达"
+	else:
+		_wave_notice.text = "增援抵达 · 第 %d/%d 波" % [wave_index, total_waves]
 	_wave_notice_left = 2.2
 
 
