@@ -297,6 +297,21 @@ func _extended_contracts() -> void:
 	actor.stats.remove_modifier(&"clock_test")
 	point.free()
 	bar.free()
+	# Re-entrant timed modifier removal during _physics_process(): expiring mod_a
+	# emits Stats.changed, whose listener removes mod_b mid-loop while mod_c still expires.
+	manager.set_modifier(&"reentrant_mod_a", {Stats.DAMAGE: {"mul": 1.1}}, 0.1)
+	manager.set_modifier(&"reentrant_mod_b", {Stats.DAMAGE: {"mul": 1.2}}, 0.1)
+	manager.set_modifier(&"reentrant_mod_c", {Stats.DAMAGE: {"mul": 1.3}}, 0.1)
+	var cascade_remove := func() -> void:
+		if not manager._modifiers.has(&"reentrant_mod_a") and manager._modifiers.has(&"reentrant_mod_b"):
+			manager.remove_modifier(&"reentrant_mod_b")
+	actor.stats.changed.connect(cascade_remove)
+	manager._physics_process(0.2)
+	actor.stats.changed.disconnect(cascade_remove)
+	_check("re-entrant modifier expiry removes sibling safely and expires remaining modifiers",
+		not manager._modifiers.has(&"reentrant_mod_a")
+		and not manager._modifiers.has(&"reentrant_mod_b")
+		and not manager._modifiers.has(&"reentrant_mod_c"))
 	await get_tree().process_frame
 
 func _card(id: String, slot: BoonData.Slot) -> BoonData:

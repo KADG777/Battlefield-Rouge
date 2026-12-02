@@ -92,8 +92,10 @@ func tick(delta: float) -> void:
 	_traits.tick(delta)
 	_waves = _waves.filter(func(wave): return is_instance_valid(wave))
 	for key: int in clocks.keys():
-		var clock = clocks[key]
-		if not is_instance_valid(clock) or not is_instance_valid(clock.target) or not _alive(clock.target):
+		if not clocks.has(key):
+			continue
+		var clock = clocks.get(key)
+		if not is_instance_valid(clock) or not clock.active or not is_instance_valid(clock.target) or not _alive(clock.target):
 			_remove_clock(key)
 			continue
 		var scale := float(clock.target.get("boon_time_scale")) if "boon_time_scale" in clock.target else 1.0

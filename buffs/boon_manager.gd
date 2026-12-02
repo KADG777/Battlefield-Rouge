@@ -175,9 +175,11 @@ func _sync_effects() -> void:
 		if card.script_hook != null and not wanted.has(card.script_hook):
 			wanted.append(card.script_hook)
 	for script in _effects.keys():
-		if not wanted.has(script):
-			_effects[script].cleanup()
+		if not wanted.has(script) and _effects.has(script):
+			var effect := _effects.get(script) as BoonEffect
 			_effects.erase(script)
+			if effect != null:
+				effect.cleanup()
 	for script in wanted:
 		if not _effects.has(script):
 			var effect := script.new() as BoonEffect
@@ -531,9 +533,13 @@ func _physics_process(delta: float) -> void:
 	if not _active or get_tree().paused:
 		return
 	for source in _modifiers.keys():
-		if _modifiers[source] > 0.0:
-			_modifiers[source] -= delta
-			if _modifiers[source] <= 0.0:
+		if not _modifiers.has(source):
+			continue
+		var remaining := float(_modifiers.get(source, 0.0))
+		if remaining > 0.0:
+			remaining -= delta
+			_modifiers[source] = remaining
+			if remaining <= 0.0:
 				remove_modifier(source)
 	for source in _freezes.keys():
 		_freezes[source] -= delta

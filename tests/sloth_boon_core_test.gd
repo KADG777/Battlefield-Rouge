@@ -9,6 +9,7 @@ class Target extends Node3D:
 	var boon_stunned := false
 
 var _failed := 0
+var _core_finished := false
 var _player: Player
 var _manager: BoonManager
 var _effect: SlothEffect
@@ -17,6 +18,7 @@ var _effect: SlothEffect
 func _ready() -> void:
 	await get_tree().process_frame
 	await _run()
+	_check("core scenario reaches final boundary", _core_finished)
 	print("SLOTH CORE: %s (%d failed)" % ["ALL PASSED" if _failed == 0 else "FAIL", _failed])
 	await _finish_fixture()
 	get_tree().quit(0 if _failed == 0 else 1)
@@ -108,8 +110,26 @@ func _run() -> void:
 	await get_tree().process_frame
 	_effect.tick(0.0)
 	_check("freed transient waves and departing enemies are pruned safely", _effect._waves.is_empty() and not _effect.clocks.has(departing_id))
+	# Chain kill during tick(): detonating one clock kills a neighbour that also
+	# holds a clock, removing its key from clocks mid-iteration while a distant
+	# third target's clock must still advance and detonate.
+	var first := _target(Vector3(10, 0, -3))
+	var second := _target(Vector3(11.0, 0, -3))
+	var third := _target(Vector3(16.0, 0, -3))
+	second.health.health = 10.0
+	_effect.apply_latency(first)
+	_effect.apply_latency(second)
+	_effect.apply_latency(third)
+	var first_id := first.get_instance_id()
+	var second_id := second.get_instance_id()
+	var third_id := third.get_instance_id()
+	var third_hp_before := third.health.health
+	_effect.tick(1.5)
+	_check("chain-kill during sloth tick kills neighbour without crashing", second.health.is_dead() and not _effect.clocks.has(first_id) and not _effect.clocks.has(second_id))
+	_check("subsequent unaffected clock still detonates after mid-tick removal", third.health.health < third_hp_before and not _effect.clocks.has(third_id))
 	_manager.clear()
 	_check("loadout cleanup restores target slow and clock stat", not _effect.has_latency(target) and is_equal_approx(target.boon_movement_scale, 1.0) and is_equal_approx(_player.stats.get_value(&"clock_progress"), 1.0))
+	_core_finished = true
 
 
 func _target(point: Vector3, team := 1) -> Target:
@@ -132,6 +152,7 @@ func _target(point: Vector3, team := 1) -> Target:
 		hitbox.add_child(collision)
 		actor.add_child(hitbox)
 	add_child(actor)
+	actor.health.died.connect(func(_source: Node): Events.enemy_killed.emit(actor))
 	_manager.register_enemy(actor)
 	return actor
 

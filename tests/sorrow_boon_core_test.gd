@@ -107,6 +107,28 @@ func _run() -> void:
 	_manager.apply_damage(dying, 10.0)
 	# 泪晶现在只由水波生产：普通伤害打死的（哪怕身上有溶蚀层）不再掉。
 	_check("a plain kill no longer drops a tear", _effect.tears.size() <= count)
+	# Chain kill during tick(): an erosion pulse kills first, whose kill listener
+	# synchronously kills second (removing second's key from states mid-iteration),
+	# while third must still receive its erosion pulse.
+	var chain_first := _target(Vector3(-40, 0, -3))
+	var chain_second := _target(Vector3(-41, 0, -3))
+	var chain_third := _target(Vector3(-46, 0, -3))
+	chain_first.health.health = 5.0
+	chain_second.health.health = 5.0
+	_effect.add_erosion(chain_first, 2)
+	_effect.add_erosion(chain_second, 2)
+	_effect.add_erosion(chain_third, 2)
+	var chain_first_id := chain_first.get_instance_id()
+	var chain_second_id := chain_second.get_instance_id()
+	var third_hp_before := chain_third.health.health
+	var chain_kill := func(enemy: Node) -> void:
+		if enemy == chain_first and not chain_second.health.is_dead():
+			_manager.apply_damage(chain_second, 50.0, {"tag": &"sorrow_chain_test", "proc_depth": 2})
+	Events.enemy_killed.connect(chain_kill)
+	_effect.tick(0.5)
+	Events.enemy_killed.disconnect(chain_kill)
+	_check("chain-kill during sorrow tick removes victim safely without crashing", chain_first.health.is_dead() and chain_second.health.is_dead() and not _effect.states.has(chain_first_id) and not _effect.states.has(chain_second_id))
+	_check("subsequent unaffected erosion target still pulses after mid-tick removal", chain_third.health.health < third_hp_before)
 	_manager.clear()
 	_check("loadout cleanup removes all water and erosion", _effect.states.is_empty() and _effect.waters.is_empty() and is_equal_approx(wet_target.boon_movement_scale, 1.0))
 	_core_finished = true

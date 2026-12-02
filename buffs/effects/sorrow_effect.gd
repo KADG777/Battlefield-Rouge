@@ -111,8 +111,10 @@ func tick(delta: float) -> void:
 		return
 	_prune_transients()
 	for key: int in states.keys():
-		var status = states[key]
-		if not is_instance_valid(status) or not is_instance_valid(status.target) or not _alive(status.target):
+		if not states.has(key):
+			continue
+		var status = states.get(key)
+		if not is_instance_valid(status) or not status.active or not is_instance_valid(status.target) or not _alive(status.target):
 			_remove_state(key)
 			continue
 		var time_scale := float(status.target.get("boon_time_scale")) if "boon_time_scale" in status.target else 1.0
