@@ -2,6 +2,7 @@ extends Node
 ## Depth wave tables, safe spawn pools, multi-wave scheduling and clear gating.
 var checks := 0
 var failures := 0
+var proof_dir := ""
 
 func check(label: String, passed: bool) -> void:
 	checks += 1
@@ -13,13 +14,16 @@ func frames(count: int) -> void:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--proof-dir="):
+			proof_dir = arg.trim_prefix("--proof-dir=")
 	_check_tables()
 	_check_spawn_pools()
 	var first_positions := await _check_wrath_multi_wave()
 	await _check_fear_signatures()
 	await _check_sloth_depth_zero()
 	await _check_determinism(first_positions)
-	await _check_legacy_single_wave()
+	await _check_direct_wrath_entry()
 	OS.delay_msec(250)
 	print("REALM WAVE ENCOUNTER: %d checks, %d failed" % [checks,failures])
 	get_tree().quit(1 if failures else 0)
@@ -36,6 +40,8 @@ func _check_tables() -> void:
 			for realm in [&"fear",&"wrath",&"sorrow",&"sloth"]:
 				var encounter := RealmEncounter.new(depth,room,realm)
 				var want: Array = sloth_expected[depth][room] if realm == &"sloth" else expected[depth][room]
+				if realm == &"wrath" and room == 1:
+					want = [[4,4],[5,6],[6,7],[6,6,5]][depth]
 				if encounter.wave_count() != want.size():
 					table_ok = false
 				for wave in encounter.wave_count():
@@ -49,7 +55,9 @@ func _check_tables() -> void:
 						if slot.elite:
 							marked += 1
 							if slot.type != &"regular": elite_ok = false
-					if marked != elites[depth][room][wave] or encounter.elite_count(wave) != elites[depth][room][wave]:
+					var quotas: Array = elites[depth][room]
+					var quota: int = quotas[wave] if wave < quotas.size() else 0
+					if marked != quota or encounter.elite_count(wave) != quota:
 						elite_ok = false
 					var last: StringName = slots[-1].type
 					if wave == 0 and realm == &"fear" and last != &"fear_reaper": signature_ok = false
@@ -60,7 +68,7 @@ func _check_tables() -> void:
 	check("wave counts match the depth table for all realms",table_ok)
 	check("elite quotas mark only regular trailing slots",elite_ok)
 	check("signature reapers, mires and the wrath READER follow the spec",signature_ok)
-	check("depth four room two totals fifteen enemies",RealmEncounter.new(3,1,&"wrath").total_enemies() == 15)
+	check("depth four Wrath room two totals seventeen enemies",RealmEncounter.new(3,1,&"wrath").total_enemies() == 17)
 	check("depth clamps into the authored range",RealmEncounter.new(9,-2,&"fear").wave_count() == RealmEncounter.new(3,0,&"fear").wave_count())
 
 func _check_spawn_pools() -> void:
@@ -113,33 +121,65 @@ func _check_wrath_multi_wave() -> Array[Vector3]:
 	var clears: Array = []
 	stage.stage_cleared.connect(func(_s: RealmStage) -> void: clears.append(1))
 	check("wave one spawns five enemies with the READER mixed in",stage.enemies.size() == 5 and (stage.enemies[3] as WrathRealmEnemy).variant == WrathRealmEnemy.Variant.READER)
-	check("wave one reports two total waves and nine remaining",stage.current_wave() == 1 and stage.total_waves() == 2 and stage.has_pending_waves() and stage.remaining_encounter_enemies() == 9)
+	check("wave one reports two total waves and eleven remaining",stage.current_wave() == 1 and stage.total_waves() == 2 and stage.has_pending_waves() and stage.remaining_encounter_enemies() == 11)
 	check("wave one carries realm vector scaling without elites",is_equal_approx(stage.enemies[0].realm_hp_scale,1.35) and is_equal_approx(stage.enemies[0].realm_damage_scale,1.15) and is_equal_approx(stage.enemies[0].realm_tempo_scale,1.08) and not stage.enemies[0].is_elite)
-	_kill(stage,stage.enemies[0])
-	_kill(stage,stage.enemies[1])
-	await frames(2)
-	check("three survivors do not trigger reinforcements yet",stage.enemies.size() == 5 and stage.current_wave() == 1)
-	_kill(stage,stage.enemies[2])
+	var kiln := stage.geometry as WrathRealm
+	var floor_shape := kiln.get_node("WalkableKiln").get_child(0) as CollisionShape3D
+	check("second room expands to a 52 by 64 meter floor", (floor_shape.shape as BoxShape3D).size == Vector3(52,1.2,64))
+	var entry := stage.player.global_position + Vector3.UP * 1.55
+	var rear_hidden := kiln.deep_kiln_spawn_points().all(func(point: Vector3) -> bool:
+		return _ray_hit(stage, entry, point + Vector3.UP * 1.35) != null)
+	check("the entry has no direct shot to any deep kiln spawn",rear_hidden)
+	check("the entry can see a front guard",stage.enemies.any(func(actor: Enemy) -> bool:
+		return _ray_hit(stage, entry, actor.global_position + Vector3.UP * 1.35) == null))
+	check("above the furnace core both parts share the same open space",
+		_ray_hit(stage, Vector3(0,5.5,8), Vector3(0,5.5,-18)) == null)
+	var front := stage.enemies[0] as WrathRealmEnemy
+	var start := front.global_position
+	front.set_physics_process(true)
+	for i in 30: await get_tree().physics_frame
+	front.set_physics_process(false)
+	check("front guard actively approaches before the rear section is reached",front.global_position.distance_to(start) > 0.5
+		and stage.enemies.size() == 5)
+	await _capture(stage,"01-entrance",Vector3(0,2.0,25.0),Vector3(0,2.5,-8.8))
+	await _capture(stage,"02-overview",Vector3(7,57,11),Vector3(0,0,-1))
+	for index in 5: _kill(stage,stage.enemies[index])
 	await frames(3)
-	check("two survivors trigger the second wave immediately",stage.enemies.size() == 9 and stage.living_enemies() == 6 and stage.current_wave() == 2)
+	check("front clearance keeps the reward locked until the deep kiln is cleared",
+		stage.current_wave() == 1 and stage.living_enemies() == 0 and not stage.cleared and not stage.exit_ready
+		and stage.hud._objective.text == "绕过炉芯进入深炉区")
+	var west_open := await _walk_lane(stage, -1.0)
+	check("the player capsule can walk the full west lane without a jump",west_open)
+	await frames(3)
+	check("crossing the west lane threshold triggers six rear guards",stage.enemies.size() == 11
+		and stage.living_enemies() == 6 and stage.current_wave() == 2)
 	check("wave_spawned reports one-based indices",events == [[2,2]])
 	check("no pending waves remain after the last wave",not stage.has_pending_waves() and stage.remaining_encounter_enemies() == 6)
-	var elite := stage.enemies[8]
-	check("the wave two quota elites exactly one regular",elite.is_elite and not stage.enemies[5].is_elite and not stage.enemies[6].is_elite and not stage.enemies[7].is_elite)
+	var elite := stage.enemies[10]
+	check("the wave two quota elites exactly one regular",elite.is_elite
+		and stage.enemies.slice(5,10).all(func(actor: Enemy) -> bool: return not actor.is_elite))
 	check("elite shield tracks the scaled maximum",is_equal_approx(elite.health.max_shield,roundf(elite.health.max_health*0.65)) and elite.health.max_health > stage.enemies[5].health.max_health)
 	var origin := stage.player.global_position
 	var far_ok := true
 	var distinct_ok := true
 	var positions: Array[Vector3] = []
-	for index in range(5,9):
+	var rear_only := true
+	for index in range(5,11):
 		var point: Vector3 = stage.enemies[index].global_position
 		positions.append(point)
+		rear_only = rear_only and kiln.is_inside_deep_kiln(point)
 		if Vector2(point.x-origin.x,point.z-origin.z).length() < 10.0: far_ok = false
 		for other in positions.slice(0,-1):
 			if point.distance_to(other) < 1.2: distinct_ok = false
 	check("reinforcements land at least ten meters from the player",far_ok)
 	check("reinforcements never share or stack spawn points",distinct_ok)
+	check("all rear reinforcements land behind the divider", rear_only)
 	check("pending reinforcements block the clear gate",not stage.cleared and clears.is_empty() and not is_instance_valid(stage.talent_orb))
+	var nav := stage._region.get_navigation_map()
+	var path := NavigationServer3D.map_get_path(nav, positions[0], Vector3(0,0.1,8), true)
+	check("baked navigation detours around the furnace core",path.size() > 2
+		and path[-1].distance_to(Vector3(0,0.1,8)) < 1.0
+		and Array(path).any(func(point: Vector3) -> bool: return absf(point.x) > 6.8))
 	await frames(2)
 	check("hud objective shows the wave counter",stage.hud._objective.text == "第 2/2 波 · 剩余 6")
 	check("hud shows a non-blocking reinforcement toast",stage.hud._wave_notice.visible and stage.hud._wave_notice.text == "增援抵达 · 第 2/2 波")
@@ -148,7 +188,8 @@ func _check_wrath_multi_wave() -> Array[Vector3]:
 	await frames(4)
 	check("pause freezes the reinforcement toast",stage.hud._wave_notice_left == notice_left)
 	get_tree().paused = false
-	for index in range(3,9):
+	await _capture(stage,"03-deep-kiln",Vector3(-13.8,2.4,-24.5),Vector3(9,1.4,-23))
+	for index in range(5,11):
 		_kill(stage,stage.enemies[index])
 	await frames(3)
 	check("clearing every wave opens the gate and drops the orb",stage.cleared and clears.size() == 1 and is_instance_valid(stage.talent_orb))
@@ -198,21 +239,18 @@ func _check_determinism(expected: Array[Vector3]) -> void:
 	await frames(4)
 	stage.wave_spawned.connect(func(s: RealmStage, _wave: int, _total: int) -> void:
 		for actor in s.enemies: actor.set_physics_process(false))
-	_kill(stage,stage.enemies[0])
-	_kill(stage,stage.enemies[1])
-	await frames(2)
-	_kill(stage,stage.enemies[2])
+	await _walk_lane(stage, -1.0)
 	await frames(3)
-	var same := stage.enemies.size() == 9
+	var same := stage.enemies.size() == 11 and expected.size() == 6
 	if same:
-		for index in 4:
+		for index in 6:
 			if stage.enemies[5+index].global_position.distance_to(expected[index]) > 0.001:
 				same = false
 	check("reinforcement selection replays identically without RNG",same)
 	stage.queue_free()
 	await frames(4)
 
-func _check_legacy_single_wave() -> void:
+func _check_direct_wrath_entry() -> void:
 	var stage := (load("res://maps/realms/wrath_2.tscn") as PackedScene).instantiate() as RealmStage
 	add_child(stage)
 	stage.player.set_physics_process(false)
@@ -220,10 +258,50 @@ func _check_legacy_single_wave() -> void:
 	for actor in stage.enemies:
 		actor.set_physics_process(false)
 	await frames(2)
-	check("standalone rooms keep the legacy single wave",stage.enemies.size() == 5 and stage.total_waves() == 1 and not stage.has_pending_waves() and stage.remaining_encounter_enemies() == 5)
+	check("direct Wrath room entry uses the four-plus-four encounter",stage.enemies.size() == 4
+		and stage.total_waves() == 2 and stage.remaining_encounter_enemies() == 8)
+	stage.wave_spawned.connect(func(s: RealmStage, _wave: int, _total: int) -> void:
+		for actor in s.enemies: actor.set_physics_process(false))
+	var east_open := await _walk_lane(stage, 1.0)
+	check("the player capsule can walk the east lane with the front guards still alive",east_open
+		and stage.enemies.size() == 8 and stage.living_enemies() == 8)
 	for actor in stage.enemies.duplicate():
 		_kill(stage,actor)
 	await frames(3)
-	check("standalone rooms clear without wave gating",stage.cleared and is_instance_valid(stage.talent_orb))
+	check("direct entry grants the reward after both groups clear",stage.cleared and is_instance_valid(stage.talent_orb))
 	stage.queue_free()
 	await frames(4)
+
+
+func _walk_lane(stage: RealmStage, side: float) -> bool:
+	# The real capsule sweeps each segment against the room's collision geometry.
+	for target: Vector3 in [Vector3(side * 17.5, 0.1, 22), Vector3(side * 17.5, 0.1, -14)]:
+		while stage.player.position.distance_to(target) > 0.001:
+			await get_tree().physics_frame
+			var step := stage.player.position.move_toward(target, 0.45) - stage.player.position
+			if stage.player.move_and_collide(step) != null:
+				return false
+	return true
+
+
+func _ray_hit(stage: RealmStage, from: Vector3, to: Vector3) -> Object:
+	var ray := PhysicsRayQueryParameters3D.create(from, to, CollisionLayers.WORLD)
+	return stage.get_world_3d().direct_space_state.intersect_ray(ray).get("collider")
+
+
+func _capture(stage: RealmStage, label: String, from: Vector3, to: Vector3) -> void:
+	if proof_dir.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	var camera := Camera3D.new()
+	stage.add_child(camera)
+	camera.position = from
+	camera.fov = 68.0
+	camera.look_at(to)
+	camera.make_current()
+	await frames(8)
+	await RenderingServer.frame_post_draw
+	DirAccess.make_dir_recursive_absolute(proof_dir)
+	var result := get_viewport().get_texture().get_image().save_png(proof_dir.path_join(label + ".png"))
+	check("capture " + label, result == OK)
+	camera.queue_free()
+	await frames(2)

@@ -161,6 +161,8 @@ func _unique(values:Array[String])->int:
 	return result.size()
 
 func _wave_total_expectation(depth:int,room:int)->Array:
+	if RunDirector.current_realm()==2 and room==1:
+		return [[4,4],[5,6],[6,7],[6,6,5]][depth]
 	var table:Array=RealmEncounter.SLOTH_WAVES if RunDirector.current_realm()==0 else RealmEncounter.WAVES
 	return table[depth][room]
 
@@ -179,4 +181,7 @@ func _clear_all_waves(stage:RealmStage)->void:
 			if is_instance_valid(actor) and not actor.health.is_dead():
 				actor.health.apply_damage(100000,Hitbox.BodyPart.BODY,stage.player,{"true_damage":true})
 		await frames(4)
+		if stage.awaiting_deep_kiln():
+			stage.player.position = Vector3(17.5,0.1,-14.0)
+			await frames(4)
 		guard+=1

@@ -4,6 +4,8 @@ extends Node3D
 const MELT := preload("res://assets/materials/wrath_kiln_melt.gdshader")
 const RING_SIDES := 20
 
+var bank_extension := 0.0
+var rear_extension := 0.0
 var _melt := ShaderMaterial.new()
 var _iron := StandardMaterial3D.new()
 var _stone := StandardMaterial3D.new()
@@ -36,7 +38,7 @@ func _process(delta: float) -> void:
 func _build_firebox() -> void:
 	var hearth := Node3D.new()
 	hearth.name = "SplitFirebox"
-	hearth.position = Vector3(-13.35, 9.0, -26.60)
+	hearth.position = Vector3(-13.35, 9.0, -26.60 - rear_extension)
 	hearth.rotation = Vector3(-0.045, 0.10, -0.095)
 	add_child(hearth)
 	# Stagger the joints. Two missing outer blocks leave a broken shoulder.
@@ -89,7 +91,7 @@ func _build_overflow() -> void:
 	# The upper chute feeds a fall against the inside of the east retaining wall.
 	var spout := Node3D.new()
 	spout.name = "EastTap"
-	spout.position = Vector3(18.40, 0, -10.65)
+	spout.position = Vector3(18.40 + bank_extension, 0, -10.65)
 	add_child(spout)
 	var channel := PackedVector3Array([
 		Vector3(4.8, 7.6, -0.4), Vector3(2.0, 7.2, -0.29), Vector3(0.1, 6.72, -0.2),

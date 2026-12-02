@@ -6,9 +6,11 @@ const KILN_FLOOR := preload("res://assets/materials/wrath_kiln_floor.gdshader")
 const KILN_SKY := preload("res://assets/materials/wrath_kiln_sky.gdshader")
 const LAVA_POOLS := preload("res://environments/wrath/lava_pools.gd")
 const BOSS_VALLEY := preload("res://environments/wrath/boss_valley.gd")
+const DEEP_KILN_THRESHOLD := -13.0
 
 @export var boss_arena := false
 @export_range(0, 1) var chamber_style := 0
+@export var divided_kiln := false
 var deprived := false
 var audio_managed := false
 var lava: Array[MeshInstance3D] = []
@@ -39,21 +41,26 @@ func _ready() -> void:
 	_hot.emission = Color(1.0, 0.17, 0.025)
 	_hot.emission_energy_multiplier = 3.0
 	var cracked_kiln := provides_stage_lighting()
-	var floor := _block("WalkableKiln", Vector3(0, -0.6, 0), Vector3(40, 1.2, 48), true)
+	var width := 52.0 if divided_kiln else 40.0
+	var length := 64.0 if divided_kiln else 48.0
+	var floor := _block("WalkableKiln", Vector3(0, -0.6, 0), Vector3(width, 1.2, length), true)
 	if cracked_kiln:
 		var porcelain := ShaderMaterial.new()
 		porcelain.shader = KILN_FLOOR
 		(floor.get_child(1) as MeshInstance3D).material_override = porcelain
 	for side in [-1.0, 1.0]:
-		for i in 5:
-			var z := -20.0 + i * 9.0
-			var wall := _block("TiltedFracture", Vector3(side * 19.3, 2.4, z), Vector3(1.6, 5.5, 7.4), true)
+		var bank_count := 7 if divided_kiln else 5
+		var bank_spacing := 9.2 if divided_kiln else 9.0
+		for i in bank_count:
+			var z := (-27.6 if divided_kiln else -20.0) + i * bank_spacing
+			var wall := _block("TiltedFracture", Vector3(side * (width * 0.5 - 0.7), 2.4, z),
+				Vector3(1.6, 5.5, 9.24 if divided_kiln else 7.4), true)
 			wall.rotation.z = side * 0.14
 			walls.append(wall)
 			if not cracked_kiln:
 				_spike(Vector3(side * 16.8, 0, z), Vector3(0.8, 3.5 + i % 2, 1.4), side * 0.25)
-	for z in [-23.8, 23.8]:
-		walls.append(_block("EndWall", Vector3(0, 1.4, z), Vector3(40, 3, 0.5), true))
+	for side in [-1.0, 1.0]:
+		walls.append(_block("EndWall", Vector3(0, 1.4, side * (length * 0.5 - 0.2)), Vector3(width, 3, 0.5), true))
 	for side in [-1.0, 1.0]:
 		for i in 4:
 			var pos := Vector3(side * (5.0 + i * 2.4), 0.025, -16.0 + i * 9.0)
@@ -70,12 +77,17 @@ func _ready() -> void:
 			exit_cover.rotation.y = 0.23
 			_kiln_shell = KILN_SHELL.new()
 			_kiln_shell.name = "CrackedKilnScenery"
+			if divided_kiln:
+				_kiln_shell.bank_extension = 6.0
+				_kiln_shell.rear_extension = 8.0
 			add_child(_kiln_shell)
 			_kiln_shell.dress_banks(walls.slice(0, -2))
 			_kiln_shell.dress_cover(entry_cover)
 			_kiln_shell.dress_cover(exit_cover)
 			_kiln_shell.dress_end_wall(walls[-2])
 			_build_kiln_floor_details()
+			if divided_kiln:
+				_build_divided_kiln()
 			_kiln_shell.spillway.set_deprivation(deprived)
 		else:
 			for pos in [Vector3(-8, 0.7, 1), Vector3(8, 0.7, -10)]:
@@ -139,6 +151,34 @@ func _build_kiln_floor_details() -> void:
 	add_child(lava_pools)
 	lava_pools.set_deprivation(deprived)
 
+func _build_divided_kiln() -> void:
+	# Three staggered obstructions overlap in the entry sightline. Their open
+	# tops and the continuous floor keep both halves of the kiln legible.
+	var divider := _block("FurnaceCore", Vector3(0, 1.95, -8.8), Vector3(13.6, 3.9, 2.8), true)
+	_kiln_shell.dress_divider(divider, _hot)
+	for side: float in [-1.0, 1.0]:
+		var pier_height := 3.10 if side < 0.0 else 4.25
+		var pier := _block("FurnacePier", Vector3(side * 10.55, pier_height * 0.5, -13.9 if side < 0.0 else -12.35),
+			Vector3(7.4, pier_height, 2.7), true)
+		_kiln_shell.dress_cover(pier)
+		var baffle := _block("LaneBaffle", Vector3(side * 22.3, 1.65, -5.3),
+			Vector3(4.6, 3.3, 3.4), true)
+		_kiln_shell.dress_cover(baffle)
+		var front_cover := _block("ApproachCover", Vector3(side * 7.4, 1.2, 17.5 if side < 0.0 else 15.5),
+			Vector3(4.9, 2.4, 1.8), true)
+		front_cover.rotation.y = side * 0.19
+		_kiln_shell.dress_cover(front_cover)
+		var rear_cover := _block("DeepKilnCover", Vector3(side * 7.4, 1.35, -20.2),
+			Vector3(5.2, 2.7, 2.3), true)
+		rear_cover.rotation.y = -side * 0.2
+		_kiln_shell.dress_cover(rear_cover)
+		for index in 5:
+			# Flush inlays identify the dry route without another collision edge.
+			var inlay := _mesh(Vector3(side * 16.9, 0.021, 1.0 - index * 3.1), Vector3(0.10, 0.02, 1.7), _hot)
+			inlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var stack := _block("DeepKilnStack", Vector3(0, 2.0, -20.4), Vector3(3.0, 4.0, 2.6), true)
+	_kiln_shell.dress_pillar(stack, 3)
+
 func provides_stage_lighting() -> bool:
 	return boss_arena or chamber_style == 1
 
@@ -154,12 +194,17 @@ func set_player(value: Player) -> void:
 
 
 func player_spawn() -> Vector3:
-	return Vector3(0, 0, 16)
+	return Vector3(0, 0, 26 if divided_kiln else 16)
 
 
 ## Legacy five first, then flat kiln floor clear of lava beds, pillars, covers
 ## and the tilted outer walls in both chamber styles.
 func spawn_points() -> Array[Vector3]:
+	if divided_kiln:
+		return [
+			Vector3(-8, 0.1, 6), Vector3(8, 0.1, 10), Vector3(-10, 0.1, 1),
+			Vector3(2, 0.1, 1.4), Vector3(12, 0.1, -3), Vector3(-3, 0.1, 8),
+		]
 	return [
 		# 第一点固定分给穿刺者（variant = i % 3 落在 i=0）：后移到约 23 米外，
 		# 避免玩家一进场就被冲锋。其余点保持上游的多波次布局。
@@ -170,8 +215,21 @@ func spawn_points() -> Array[Vector3]:
 	]
 
 
+func deep_kiln_spawn_points() -> Array[Vector3]:
+	return [
+		Vector3(-13, 0.1, -16), Vector3(-4, 0.1, -16), Vector3(3.5, 0.1, -15.2),
+		Vector3(12, 0.1, -16), Vector3(-17, 0.1, -21.5), Vector3(17, 0.1, -21.5),
+		Vector3(-15, 0.1, -27), Vector3(-8, 0.1, -27), Vector3(-3, 0.1, -25.5),
+		Vector3(4.5, 0.1, -26), Vector3(10, 0.1, -26), Vector3(16, 0.1, -27),
+	]
+
+
+func is_inside_deep_kiln(world_position: Vector3) -> bool:
+	return to_local(world_position).z < DEEP_KILN_THRESHOLD
+
+
 func exit_position() -> Vector3:
-	return Vector3(0, 0, -20)
+	return Vector3(0, 0, -28 if divided_kiln else -20)
 
 
 func _install_void() -> void:

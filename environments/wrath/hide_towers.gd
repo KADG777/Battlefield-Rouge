@@ -10,6 +10,8 @@ const IRON := Color("886954")
 const FACES := 4
 const LOCKS := 14
 
+var bank_extension := 0.0
+
 
 func _ready() -> void:
 	var stone := StandardMaterial3D.new()
@@ -24,7 +26,7 @@ func _ready() -> void:
 			var tower := MeshInstance3D.new()
 			tower.name = ("West" if side < 0 else "East") + str(bay + 1)
 			tower.mesh = tall if bay == 2 else low
-			tower.position = Vector3(side * 20.05, 2.7, -20.0 + bay * 9.0)
+			tower.position = Vector3(side * (20.05 + bank_extension), 2.7, -20.0 + bay * 9.0)
 			tower.rotation.y = 0.065 * side + PI * 0.5 * ((bay + int(side + 1.0)) % 4)
 			add_child(tower)
 

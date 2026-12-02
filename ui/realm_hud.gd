@@ -684,7 +684,7 @@ func _process(delta: float) -> void:
 	_resonance.text = "[ %s ]  沉睡共鸣  ·  %s" % [KeyHint.of("psyche_resonance"), "就绪" if player.fragments.resonance_cooldown <= 0 else "%.1f s" % player.fragments.resonance_cooldown]
 	_objective.text = stage.objective_text()
 	if not stage.boss_room and stage.total_waves() > 1 and not stage.fallen \
-		and not stage.transitioning and not stage.exit_ready and not stage.cleared:
+		and not stage.transitioning and not stage.exit_ready and not stage.cleared and not stage.awaiting_deep_kiln():
 		_objective.text = "第 %d/%d 波 · 剩余 %d" % [stage.current_wave(), stage.total_waves(), stage.remaining_encounter_enemies()]
 	_update_boss_readout()
 	# Live caption: a boss kill grants the deprivation that removes the rest

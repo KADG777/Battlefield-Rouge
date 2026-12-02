@@ -14,6 +14,7 @@ const SLOTH_WAVES := [
 	[[5,4],[6,5]],
 	[[6,5],[6,5,4]],
 ]
+const WRATH_SECOND_WAVES := [[4, 4], [5, 6], [6, 7], [6, 6, 5]]
 const ELITES := [
 	[[0],[0]],
 	[[0],[0,1]],
@@ -38,7 +39,8 @@ func wave_size(wave_index: int) -> int:
 	return _counts()[wave_index]
 
 func elite_count(wave_index: int) -> int:
-	return ELITES[depth][room_index][wave_index]
+	var quotas: Array = ELITES[depth][room_index]
+	return quotas[wave_index] if wave_index < quotas.size() else 0
 
 func total_enemies() -> int:
 	var total := 0
@@ -84,6 +86,8 @@ func _mark_elites(slots: Array[Dictionary], regular: int, wave_index: int) -> vo
 		from_tail += 1
 
 func _counts() -> Array:
+	if realm == &"wrath" and room_index == 1:
+		return WRATH_SECOND_WAVES[depth]
 	var table: Array = SLOTH_WAVES if realm == &"sloth" else WAVES
 	return table[depth][room_index]
 

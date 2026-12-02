@@ -1,5 +1,9 @@
 # 素材登记
 
+## 愤怒第二关炉芯与侧翼掩体（2026-12-02）
+
+错位炉芯、墩柱、挡板和嵌地灯由项目代码生成，沿用现有裂瓷、炉渣与铁件材质及仓库许可。三张证明图来自 Godot 4.7.2 原生运行，仅转为 JPEG。图像哈希见同目录 `screenshots.sha256`。[实机图与功能验证](proof/wrath-cover-lanes/README.md)
+
 ## 怠惰 Boss 黄晶胸钟（2026-11-29）
 
 `sloth_colossus_visual.gd` 构造半跪石身、黄晶肩甲与护具、四片开合胸甲、胸钟、指针、齿轮和摆锤。`colossus_stone.gdshader` 生成石材表面风化和细裂纹。黄晶护甲使用项目已有的水晶光学材质，死亡沿用原有晶体碎裂资源。设计草图供造型参考，入库模型与着色器为项目原创并沿用仓库许可。[实机截图与验证](proof/sloth-colossus-clock/README.md)

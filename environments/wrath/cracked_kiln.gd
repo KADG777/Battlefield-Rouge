@@ -14,6 +14,8 @@ var _oxidised: StandardMaterial3D
 var _panel: ArrayMesh
 var _bricks := ShaderMaterial.new()
 var spillway := SPILLWAY.new()
+var bank_extension := 0.0
+var rear_extension := 0.0
 
 
 func _ready() -> void:
@@ -28,9 +30,12 @@ func _ready() -> void:
 	_build_chamber()
 	_build_exit()
 	spillway.name = "Spillway"
+	spillway.bank_extension = bank_extension
+	spillway.rear_extension = rear_extension
 	add_child(spillway)
 	var towers := HIDE_TOWERS.new()
 	towers.name = "HideTowers"
+	towers.bank_extension = bank_extension
 	add_child(towers)
 
 
@@ -47,18 +52,22 @@ func dress_banks(banks: Array[StaticBody3D]) -> void:
 
 
 func _build_mouth() -> void:
-	_tile(self, Vector3(-2.9, 5.65, 16.45), Vector3(18, 9.8, 1.5), Vector3(1.49, 0.04, -0.06), _soot)
-	_tile(self, Vector3(-5.45, 4.9, 10.4), Vector3(6.4, 3.8, 1.35), Vector3(-0.13, -0.19, -0.16), _soot)
-	_tile(self, Vector3(5.4, 5.35, 11.0), Vector3(5.4, 3.7, 1.05), Vector3(-0.05, 0.21, 0.19), _iron)
-	_tile(self, Vector3(-4.72, 4.35, 10.98), Vector3(4.0, 1.95, 0.35), Vector3(-0.13, -0.19, -0.16), _ash)
-	_tile(self, Vector3(4.75, 4.65, 11.55), Vector3(3.4, 1.75, 0.25), Vector3(-0.05, 0.21, 0.19), _ash)
+	var canopy := Node3D.new()
+	canopy.name = "KilnMouthCanopy"
+	canopy.position.y = bank_extension * 0.75
+	add_child(canopy)
+	_tile(canopy, Vector3(-2.9, 5.65, 16.45), Vector3(18, 9.8, 1.5), Vector3(1.49, 0.04, -0.06), _soot)
+	_tile(canopy, Vector3(-5.45, 4.9, 10.4), Vector3(6.4, 3.8, 1.35), Vector3(-0.13, -0.19, -0.16), _soot)
+	_tile(canopy, Vector3(5.4, 5.35, 11.0), Vector3(5.4, 3.7, 1.05), Vector3(-0.05, 0.21, 0.19), _iron)
+	_tile(canopy, Vector3(-4.72, 4.35, 10.98), Vector3(4.0, 1.95, 0.35), Vector3(-0.13, -0.19, -0.16), _ash)
+	_tile(canopy, Vector3(4.75, 4.65, 11.55), Vector3(3.4, 1.75, 0.25), Vector3(-0.05, 0.21, 0.19), _ash)
 	for index in 3:
 		var p := Vector3(-3.1 + index * 3.05, 4.79, 15.7)
-		_tile(self, p, Vector3(0.44, 7.4, 0.25), Vector3(PI * 0.5, 0, 0), _oxidised)
+		_tile(canopy, p, Vector3(0.44, 7.4, 0.25), Vector3(PI * 0.5, 0, 0), _oxidised)
 	for side in [-1.0, 1.0]:
 		for index in 4:
 			var brace := Vector3(side * (3.9 + index * 0.42), 3.32 + index * 0.37, 11.13 + index * 0.07)
-			_tile(self, brace, Vector3(0.31, 1.37, 0.24), Vector3(-0.02, side * 0.13, side * -0.41), _iron)
+			_tile(canopy, brace, Vector3(0.31, 1.37, 0.24), Vector3(-0.02, side * 0.13, side * -0.41), _iron)
 
 
 func _build_chamber() -> void:
@@ -105,7 +114,7 @@ func _build_chamber() -> void:
 
 
 func _build_exit() -> void:
-	var rear_z := -27.0
+	var rear_z := -27.0 - rear_extension
 	_tile(self, Vector3(-7.1, 5.9, rear_z), Vector3(7.9, 14.9, 3.4), Vector3(0.04, -0.13, -0.22), _iron)
 	_tile(self, Vector3(6.5, 6.2, rear_z - 0.45), Vector3(7.0, 15.5, 2.9), Vector3(-0.08, 0.28, 0.24), _soot)
 	_tile(self, Vector3(-5.7, 6.17, rear_z + 1.26), Vector3(5.4, 12.9, 0.95), Vector3(0.04, -0.13, -0.22), _glaze)
@@ -118,11 +127,11 @@ func _build_exit() -> void:
 	# Recessed courses terminate behind the physical end wall.
 	for side in [-1.0, 1.0]:
 		for course in 4:
-			var point := Vector3(side * (3.7 + course * 0.17), 1.06 + course * 0.92, -24.46 - 0.10 * course)
+			var point := Vector3(side * (3.7 + course * 0.17), 1.06 + course * 0.92, rear_z + 2.54 - 0.10 * course)
 			_tile(self, point, Vector3(1.5 + course * 0.25, 0.91, 0.96),
 				Vector3(-0.05, side * 0.16, side * 0.12), _ash if course % 2 == 0 else _iron)
 	for course in 3:
-		_tile(self, Vector3(-0.6 + course * 0.42, 4.80 + course * 0.65, -24.78 - 0.24 * course),
+		_tile(self, Vector3(-0.6 + course * 0.42, 4.80 + course * 0.65, rear_z + 2.22 - 0.24 * course),
 			Vector3(7.4 - course * 0.72, 0.75, 0.84), Vector3(0.03, -0.11, -0.075 + 0.06 * course),
 			_glaze if course != 1 else _oxidised)
 
@@ -161,6 +170,22 @@ func dress_cover(cover: StaticBody3D) -> void:
 			_tile(cover, clasp, Vector3(0.42, 0.16, 0.07), Vector3(0, PI * 0.5, 0), _iron)
 			_tile(cover, clasp + Vector3(0.025 * side, 0.045, 0.025),
 				Vector3(0.18, 0.20, 0.09), Vector3(0, PI * 0.5, 0.08), _oxidised)
+
+
+func dress_divider(divider: StaticBody3D, ember: Material) -> void:
+	(divider.get_child(1) as MeshInstance3D).material_override = _soot
+	for side: float in [-1.0, 1.0]:
+		for i in 5:
+			var x := (i - 2) * 2.65
+			var z := side * 1.44
+			_tile(divider, Vector3(x, 0.21, z), Vector3(2.47, 2.83, 0.17),
+				Vector3(0, 0, sin(i * 2.4) * 0.025), _glaze if i % 3 != 1 else _ash)
+			_tile(divider, Vector3(x, -1.45, z + side * 0.12), Vector3(2.47, 0.48, 0.24),
+				Vector3.ZERO, _iron)
+			_tile(divider, Vector3(x + 1.28, 0.02, z + side * 0.10), Vector3(0.095, 1.92, 0.11),
+				Vector3(0, 0, -0.03), ember)
+		_tile(divider, Vector3(0, 1.65, side * 1.53), Vector3(13.6, 0.46, 0.35),
+			Vector3.ZERO, _oxidised)
 
 
 func dress_pillar(pillar: StaticBody3D, index: int) -> void:

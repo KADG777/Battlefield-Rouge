@@ -81,6 +81,7 @@ var _reward_offer: Array[BoonData] = []
 var _legacy_scalar_scaling := false
 var _encounter: RealmEncounter
 var _waves_spawned := 0
+var _divided_kiln: WrathRealm
 ## The reclaimed-talent orb that appears in front of the exit gate once the room
 ## is clear. The player walks up and presses interact to open the reward offer.
 var talent_orb: TalentOrb
@@ -113,6 +114,7 @@ func configure_run(value_depth: int, values: Array[int], shards: Array[int], hp:
 		_apply_run()
 
 func _ready() -> void:
+	set_physics_process(false)
 	_floor_has_rest = rest_room or not deprivations.has(PsycheFragments.SLOTH)
 	_legacy_scalar_scaling = is_equal_approx(hp_multiplier,1.0) \
 		and is_equal_approx(tempo_multiplier,1.0) \
@@ -251,6 +253,12 @@ func _spawn_encounter() -> void:
 	if boss_room:
 		_spawn_boss()
 		return
+	if geometry is WrathRealm and (geometry as WrathRealm).divided_kiln:
+		_divided_kiln = geometry as WrathRealm
+		_encounter = RealmEncounter.new(depth, room_index, &"wrath")
+		_spawn_wave(0)
+		set_physics_process(true)
+		return
 	if _multi_wave_enabled():
 		_encounter = RealmEncounter.new(depth,room_index,StringName(REALMS[realm]))
 		_spawn_wave(0)
@@ -366,24 +374,30 @@ func _wave_pool() -> Array[Vector3]:
 func _wave_points(wave_index: int, count: int) -> Array[Vector3]:
 	if wave_index == 0:
 		return _wave_pool().slice(0,count)
-	return _pick_reinforcement_points(count)
+	if is_instance_valid(_divided_kiln):
+		return _pick_reinforcement_points(count, _divided_kiln.deep_kiln_spawn_points(), true)
+	return _pick_reinforcement_points(count, _wave_pool())
 
 ## Deterministic selection: far unoccupied points first, then nearer free
 ## points, then occupied ones. Consumes no global RNG.
-func _pick_reinforcement_points(count: int) -> Array[Vector3]:
-	var origin := player.global_position
+func _pick_reinforcement_points(count: int, pool: Array[Vector3], prefer_occluded := false) -> Array[Vector3]:
+	var origin := to_local(player.global_position)
+	var occluded: Array[Vector3] = []
 	var far: Array[Vector3] = []
 	var near: Array[Vector3] = []
 	var occupied: Array[Vector3] = []
-	for point in _wave_pool():
+	for point in pool:
 		if _point_occupied(point):
 			occupied.append(point)
 		elif _flat_distance(point,origin) >= 10.0:
-			far.append(point)
+			if prefer_occluded and _spawn_occluded(point):
+				occluded.append(point)
+			else:
+				far.append(point)
 		else:
 			near.append(point)
 	var chosen: Array[Vector3] = []
-	for group in [far,near,occupied]:
+	for group in [occluded,far,near,occupied]:
 		group.sort_custom(func(a: Vector3,b: Vector3) -> bool:
 			var da := _flat_distance(a,origin)
 			var db := _flat_distance(b,origin)
@@ -396,6 +410,11 @@ func _pick_reinforcement_points(count: int) -> Array[Vector3]:
 			chosen.append(point)
 	return chosen
 
+func _spawn_occluded(point: Vector3) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(player.global_position + Vector3.UP * 1.55,
+		to_global(point) + Vector3.UP * 1.35, CollisionLayers.WORLD)
+	return not get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
 func _flat_distance(a: Vector3,b: Vector3) -> float:
 	return Vector2(a.x-b.x,a.z-b.z).length()
 
@@ -405,7 +424,7 @@ func _point_occupied(point: Vector3) -> bool:
 	capsule.radius = 0.6
 	capsule.height = 2.0
 	query.shape = capsule
-	query.transform = Transform3D(Basis.IDENTITY,point + Vector3.UP*1.0)
+	query.transform = Transform3D(Basis.IDENTITY,to_global(point) + Vector3.UP*1.0)
 	query.collision_mask = CollisionLayers.ENEMIES
 	query.collide_with_bodies = true
 	query.collide_with_areas = false
@@ -496,6 +515,19 @@ func living_enemies() -> int:
 			count += 1
 	return count
 
+func awaiting_deep_kiln() -> bool:
+	return is_instance_valid(_divided_kiln) and _waves_spawned == 1
+
+
+func _physics_process(_delta: float) -> void:
+	if fallen or transitioning:
+		set_physics_process(false)
+		return
+	if awaiting_deep_kiln() and _divided_kiln.is_inside_deep_kiln(player.global_position):
+		set_physics_process(false)
+		_spawn_wave(1)
+
+
 func _check_clear() -> void:
 	if cleared or fallen:
 		return
@@ -504,7 +536,7 @@ func _check_clear() -> void:
 			_finish_boss_defeat()
 		return
 	if has_pending_waves():
-		if living_enemies() <= 2:
+		if not awaiting_deep_kiln() and living_enemies() <= 2:
 			_spawn_wave(_waves_spawned)
 		return
 	if living_enemies() > 0:
@@ -1032,6 +1064,10 @@ func objective_text() -> String:
 		return "接受心魔的馈赠"
 	if boss_room:
 		return "击败聚合体 · 留意招式间隙"
+	if awaiting_deep_kiln():
+		if living_enemies() == 0:
+			return "绕过炉芯进入深炉区"
+		return "外炉区 · 守卫 %d" % living_enemies()
 	return "击碎领域守卫 · 剩余 %d" % living_enemies()
 
 func _build_world() -> void:
