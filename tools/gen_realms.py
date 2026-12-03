@@ -35,6 +35,8 @@ def generate(root: Path) -> list[Path]:
                 realm_option = ""
                 use_chamber = not boss and (name in ("wrath", "sorrow") or (name in ("fear", "sloth") and room == 1))
                 geometry_options = "chamber_style = 1\n" if use_chamber else ""
+                if name == "sorrow" and kind == "combat":
+                    geometry_options += f"ordinary_layout = {room + 1}\n"
                 if name == "wrath" and room == 1:
                     geometry_options += "divided_kiln = true\n"
                     spawn = "Vector3(0, 0.1, 26)"

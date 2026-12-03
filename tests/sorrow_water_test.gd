@@ -46,6 +46,10 @@ func _run() -> void:
 	var moving := realm.movement_ripple_count
 	player.aim_at(player.global_position+Vector3.FORWARD*10+Vector3.UP*1.5)
 	var dash_from := player.position
+	# Place a real funnel just beyond the dash so the test does not depend on
+	# which random opening site the room geometry leaves eligible.
+	realm.clear_whirlpools()
+	var current_site := realm.spawn_whirlpool(player.global_position+Vector3.FORWARD*6.5)
 	check("real dash starts",player.dash.try_dash())
 	var dash_distance := 0.0
 	for tick in 15:
@@ -57,7 +61,7 @@ func _run() -> void:
 		realm.movement_ripple_count > moving+3 and audio.cue_counts.get(&"water_slide",0)>0
 		and not realm.splash.playing and absf(dash_distance - 5.0) < 0.1)
 	check("walking can pick up the current after the dash", not player.dash.is_dashing()
-		and not realm._ground_current(player.global_position).is_zero_approx())
+		and current_site != Vector3.INF and not realm._ground_current(player.global_position).is_zero_approx())
 	var actor := stage.enemies[1] as SorrowRealmEnemy
 	actor.position = Vector3(0,0,-6)
 	actor.set_physics_process(true)

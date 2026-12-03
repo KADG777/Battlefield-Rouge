@@ -1,5 +1,9 @@
 # 素材登记
 
+## 悲伤普通关的送别遗迹（2026-12-03）
+
+`environments/sorrow/procession_court.gd` 生成低首石像、空座、烛龛、残帷、空舟、塌桥和干廊。几何由项目原创代码构造，复用悲伤石材和水面的着色器，沿用仓库许可。原生实机截图由 Godot 4.7.2 输出。[截图与验证](proof/sorrow-procession/README.md)
+
 ## 沉歌鲸与淹水王厅（2026-12-03）
 
 `sorrow_monolith_visual.gd` 与 `whale_hide.gdshader` 生成鲸身、半阖的眼睑、珠白斑、银纹和喉部鸣纹，背脊复用项目晶体材质。`whale_basin.gd` 生成水庭、截开的王厅、残拱、崩塌岩层及空王座。四处避浪台分别取形于横卧柱身、扇形残阶、涡卷柱头和开裂的拼花地坪。水上漂浮的残窗、铜盆、碎砖和柱节均为程序建模。水面、雪片和碎裂效果由 Godot 生成。模型与材质沿用仓库许可。[原生截图与验证](proof/sorrow-song-whale/README.md)

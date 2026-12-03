@@ -93,8 +93,10 @@ func _physics_process(delta: float) -> void:
 
 func _chase(flat: Vector3, stop_distance: float) -> void:
 	if flat.length() < stop_distance:
-		_stop()
-		return
+		var new_court := is_instance_valid(arena) and arena.ordinary_layout > 0
+		if not new_court or _line_clear(target.global_position+Vector3.UP):
+			_stop()
+			return
 	velocity.x = flat.normalized().x*run_speed
 	velocity.z = flat.normalized().z*run_speed
 	var nav := _agent.get_navigation_map()

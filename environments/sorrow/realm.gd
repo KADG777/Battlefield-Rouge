@@ -1,6 +1,7 @@
 class_name SorrowRealm
 extends Node3D
 const FLOODED_COURT := preload("res://environments/sorrow/flooded_court.gd")
+const PROCESSION_COURT := preload("res://environments/sorrow/procession_court.gd")
 const WHALE_BASIN := preload("res://environments/sorrow/whale_basin.gd")
 const FLOODED_SKY := preload("res://environments/sorrow/flooded_sky.gdshader")
 const WHIRLPOOL_RADIUS := 2.6
@@ -20,6 +21,7 @@ const WHIRLPOOL_SITES := [
 
 @export var boss_arena := false
 @export_range(0, 1) var chamber_style := 0
+@export_enum("Classic", "Vigil", "Archive") var ordinary_layout := 0
 var deprived := false
 var water_level := 0.14
 var water: MeshInstance3D
@@ -49,6 +51,7 @@ var _court: FLOODED_COURT
 var _hall_floor_visual: MeshInstance3D
 var _basin_floor_visual: MeshInstance3D
 var _whirlpool_rng: RandomNumberGenerator
+var _ambient_funnel_sites: Array = WHIRLPOOL_SITES
 var _whirlpools: Array[Vector4] = [] # x/z center, radius, birth time
 var _next_whirlpool_at := 0.0
 ## Lifetime the shader and the current share. Boss skills shorten it per spawn.
@@ -72,7 +75,14 @@ func _ready() -> void:
 	for pos in [Vector3(-7,0.3,6),Vector3(7,0.3,-5),Vector3(-7,0.6,-13),Vector3(8,0.6,14)]:
 		platforms.append(_block("DrowningPlatform",pos,Vector3(4, pos.y*2,4)))
 	if provides_stage_lighting():
-		_court = WHALE_BASIN.new() if boss_arena else FLOODED_COURT.new()
+		if boss_arena:
+			_court = WHALE_BASIN.new()
+		elif ordinary_layout > 0:
+			var procession := PROCESSION_COURT.new()
+			procession.archive = ordinary_layout == 2
+			_court = procession
+		else:
+			_court = FLOODED_COURT.new()
 		_court.name = "WhaleBasin" if boss_arena else "FloodedCourt"
 		add_child(_court)
 		_court.dress_basin(floor_body, banks, platforms)
@@ -80,7 +90,7 @@ func _ready() -> void:
 			_cache_refuge_bounds()
 		if is_instance_valid(_hall_floor_visual):
 			_hall_floor_visual.material_override = (floor_body.get_child(1) as MeshInstance3D).material_override
-		if not boss_arena:
+		if not boss_arena and not _court is PROCESSION_COURT:
 			_build_basin_ruins()
 	else:
 		for side in [-1.0,1.0]:
@@ -126,7 +136,10 @@ func _ready() -> void:
 		var floor_mat := MonumentOptics.make_stone_material(preset["floor"], true)
 		var trim_mat := MonumentOptics.make_trim_material(preset["trim_color"])
 		var dark_mat := MonumentOptics.make_obsidian_material(preset["obsidian_color"])
-		MonumentOptics.apply_monument_override(self, wall_mat, floor_mat, trim_mat, dark_mat)
+		if _court is PROCESSION_COURT:
+			MonumentOptics.apply_monument_override(floor_body,wall_mat,floor_mat,trim_mat,dark_mat)
+		else:
+			MonumentOptics.apply_monument_override(self,wall_mat,floor_mat,trim_mat,dark_mat)
 	var world := WorldEnvironment.new()
 	world.name = "SorrowEnvironment"
 	world.environment = preload("res://environments/default_env.tres").duplicate() as Environment
@@ -264,6 +277,12 @@ func start_whirlpools(run_seed: int, room_index: int) -> void:
 	_whirlpool_rng = RandomNumberGenerator.new()
 	_whirlpool_rng.seed = run_seed ^ ((room_index + 1) * 0x47B9A13D)
 	_whirlpools.clear()
+	var sites: Array = PROCESSION_COURT.ARCHIVE_SITES if ordinary_layout == 2 else WHIRLPOOL_SITES
+	_ambient_funnel_sites = sites
+	if _court is PROCESSION_COURT:
+		var clearance := WHIRLPOOL_RADIUS + WHIRLPOOL_JITTER * sqrt(2.0)
+		_ambient_funnel_sites = sites.filter(func(site: Vector2) -> bool:
+			return _whirlpool_site_clear(site,clearance,[]))
 	_next_whirlpool_at = clock
 	water_material.set_shader_parameter("whirlpool_lifetime", WHIRLPOOL_DURATION)
 	water_material.set_shader_parameter("whirlpool_depth", WHIRLPOOL_DEPTH)
@@ -273,11 +292,14 @@ func start_whirlpools(run_seed: int, room_index: int) -> void:
 func _tick_whirlpools() -> void:
 	if _whirlpool_rng == null or clock + 0.00001 < _next_whirlpool_at:
 		return
-	var clear_sites := WHIRLPOOL_SITES.filter(func(site: Vector2) -> bool:
+	var clear_sites := _ambient_funnel_sites.filter(func(site: Vector2) -> bool:
 		for funnel in _whirlpools:
 			if site.distance_to(Vector2(funnel.x, funnel.y)) < 2.0 * WHIRLPOOL_RADIUS + WHIRLPOOL_JITTER * 2.0:
 				return false
 		return true)
+	if clear_sites.is_empty():
+		_next_whirlpool_at += WHIRLPOOL_INTERVAL
+		return
 	var center: Vector2 = clear_sites[_whirlpool_rng.randi_range(0, clear_sites.size() - 1)]
 	center += Vector2(_whirlpool_rng.randf_range(-WHIRLPOOL_JITTER, WHIRLPOOL_JITTER),
 		_whirlpool_rng.randf_range(-WHIRLPOOL_JITTER, WHIRLPOOL_JITTER))
@@ -328,6 +350,8 @@ func resolve_whirlpool_point(world_point: Vector3, radius := WHIRLPOOL_RADIUS, e
 
 func _whirlpool_site_clear(candidate: Vector2, radius: float, extra_avoid: Array[Vector3]) -> bool:
 	if boss_arena and not inside_whale_pool(candidate,radius):
+		return false
+	if _court is PROCESSION_COURT and not (_court as PROCESSION_COURT).funnel_clear(candidate,radius):
 		return false
 	for i in platforms.size():
 		var platform := platforms[i]
@@ -396,11 +420,24 @@ func player_spawn() -> Vector3:
 ## Legacy five first, then open basin floor clear of BasinRuins, platform
 ## edges and the boundary walls in both chamber styles.
 func spawn_points() -> Array[Vector3]:
+	if ordinary_layout == 2:
+		return [
+			Vector3(-6.7,0.1,6.2),Vector3(6.5,0.1,4.1),Vector3(0,0.1,0.3),
+			Vector3(-10.7,0.1,2.4),Vector3(10.6,0.1,7.2),Vector3(-3.7,0.1,8),
+			Vector3(2.4,0.1,8.2),Vector3(-4.2,0.1,13.1),Vector3(4.6,0.1,12),
+		]
 	return [
 		Vector3(-8, 0.1, 3), Vector3(11.5, 0.1, -4), Vector3(0, 0.1, -12),
 		Vector3(-11, 0.1, -12), Vector3(11, 0.1, -14),
 		Vector3(-14, 0.1, 10), Vector3(14, 0.1, 8),
 		Vector3(-12, 0.1, -19), Vector3(2, 0.1, 8),
+	]
+
+func rear_spawn_points() -> Array[Vector3]:
+	return [
+		Vector3(-13,0.1,-14.7),Vector3(-11.1,0.1,-19),Vector3(-5.8,0.1,-19.2),
+		Vector3(-2.6,0.1,-15.1),Vector3(2,0.1,-15.1),Vector3(4.6,0.1,-20.1),
+		Vector3(8.2,0.1,-13.2),Vector3(12.5,0.1,-17.1),Vector3(15.4,0.1,-13.5),
 	]
 
 

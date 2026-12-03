@@ -6,6 +6,8 @@ const BOSS := preload("res://maps/realms/sorrow_boss.tscn")
 
 var _output := ""
 var _baseline := false
+var _visual_only := false
+var _legacy_ordinary := false
 var _checks := 0
 var _failures := 0
 
@@ -17,14 +19,18 @@ func _ready() -> void:
 			_output = ProjectSettings.globalize_path(arg.trim_prefix("--out="))
 		elif arg == "--baseline":
 			_baseline = true
+		elif arg == "--visual-only":
+			_visual_only = true
+		elif arg == "--legacy-ordinary":
+			_legacy_ordinary = true
 	if not _output.is_empty():
 		DirAccess.make_dir_recursive_absolute(_output)
 	for index in ROOMS.size():
 		await _room(ROOMS[index], index)
-	if not _baseline:
+	if not _baseline and not _visual_only:
 		var boss := BOSS.instantiate() as RealmStage
 		add_child(boss)
-		_check("the Monolith room still owns its original basin and boss",
+		_check("the Song Whale room retains its own basin and boss",
 			boss.geometry is SorrowRealm and boss.geometry.boss_arena
 			and not boss.geometry.has_node("FloodedCourt") and boss.living_enemies() == 1
 			and boss.player.realm_effects.ground_current.is_valid())
@@ -38,6 +44,8 @@ func _room(scene: PackedScene, index: int) -> void:
 	var stage := scene.instantiate() as RealmStage
 	if _baseline:
 		(stage.get_node("Geometry") as SorrowRealm).chamber_style = 0
+	if _legacy_ordinary:
+		(stage.get_node("Geometry") as SorrowRealm).ordinary_layout = 0
 	add_child(stage)
 	var realm := stage.geometry as SorrowRealm
 	var player := stage.player
@@ -49,6 +57,21 @@ func _room(scene: PackedScene, index: int) -> void:
 	await _frames(10)
 	player.aim_at(Vector3(0, 3.8, -24))
 	await _capture("room-%d-entry" % (index + 1))
+	if _visual_only:
+		if index == 0:
+			player.position = Vector3(-8,0.1,8)
+			player.aim_at(Vector3(-18,2.4,-4))
+			await _capture("room-1-votives")
+		else:
+			player.position = Vector3(-15.75,0.78,3.8)
+			player.aim_at(Vector3(-2,1.8,-17.8))
+			await _capture("room-2-raised-walk")
+			player.position = Vector3(14.9,0.1,-12.4)
+			player.aim_at(Vector3(0,4.3,-25))
+			await _capture("room-2-rear-archive")
+		stage.queue_free()
+		await _frames(5)
+		return
 	if not _baseline:
 		await _frames(36)
 		var swirl: Vector4 = realm._whirlpools[0]
@@ -88,15 +111,19 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 		is_instance_valid(court) and stage.living_enemies() == (3 if index == 0 else 5))
 	if court == null:
 		return
-	_check(room + "scenery is separate from navigation and world collisions",
-		court.find_children("*", "CollisionObject3D", true, false).is_empty()
-		and realm.platforms.size() == 4 and stage._region.navigation_mesh.get_polygon_count() > 0)
-	var ruins := realm.find_children("BasinRuin*", "StaticBody3D", false, false)
-	var ray := PhysicsRayQueryParameters3D.create(Vector3(-8, 1.4, 0.7), Vector3(-2.4, 1.4, 0.7), CollisionLayers.WORLD)
+	var masonry := court.find_children("*", "StaticBody3D", false, false)
+	var scenery := court.get_node("Masonry") as MeshInstance3D
+	_check(room + "only combat stone enters navigation while the overhead bridge stays visual",
+		scenery.get_child_count() == 0 and realm.platforms.size() == 4
+		and stage._region.navigation_mesh.get_polygon_count() > 0)
+	var ray := PhysicsRayQueryParameters3D.create(
+		Vector3(-12,0.72,-6.0) if index == 0 else Vector3(0,1.45,7),
+		Vector3(-6,0.72,-6.0) if index == 0 else Vector3(0,1.45,-14),
+		CollisionLayers.WORLD)
 	var hit := stage.get_world_3d().direct_space_state.intersect_ray(ray)
-	_check(room + "six ruins add navigable cover and block actual world rays",
-		ruins.size() == 6 and hit.get("collider") == realm.get_node_or_null("BasinRuin1")
-		and ruins.all(func(ruin: Node) -> bool: return ruin.is_in_group("navigation_geometry")))
+	_check(room + "new masonry blocks weapon rays and supplies collision to navigation",
+		masonry.size() >= 10 and hit.get("collider") in masonry
+		and masonry.all(func(stone: Node) -> bool: return stone.is_in_group("navigation_geometry")))
 	_check(room + "water stays at ankle height with its reflection environment",
 		is_equal_approx(realm.water_level, 0.14) and realm.mirror_environment.ssr_enabled
 		and stage.player.view_camera.environment == realm.mirror_environment)
@@ -115,20 +142,59 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 	await _frames(4)
 	_check(room + "restoring sorrow resumes spillways and rain",
 		spillways.visible and realm.rain.emitting and realm.water.visible)
+	# Current trapping and escape were exercised above. Isolate the geometry
+	# here so a seeded funnel does not stop a route at an otherwise clear point.
+	realm._whirlpool_rng = null
+	realm.clear_whirlpools()
+	for actor in stage.enemies:
+		actor.collision_layer = CollisionLayers.NONE
 	var player := stage.player
 	player.set_physics_process(true)
 	var spawn := realm.player_spawn() + Vector3.UP * 0.06
-	player.position = spawn
-	player.velocity = Vector3.ZERO
-	var walked := await _walk(player, [Vector3(1.7,0,7), Vector3(1.7,0,-14), Vector3(0,0,-18.5)])
-	_check(room + "player traverses the central approach, dashing out of any trap", walked)
-	player.position = spawn
-	player.velocity = Vector3.ZERO
-	walked = await _walk(player, [Vector3(4,0,10.4), Vector3(14.6,0,9.8), Vector3(15.5,0,-16.6), Vector3(2.6,0,-18.2)])
-	_check(room + "player can bypass the platforms on the side route", walked)
+	if index == 0:
+		player.recover_from_fall(spawn)
+		var walked := await _walk(player,[Vector3(0,0,7), Vector3(0,0,-14), Vector3(0,0,-18.5)])
+		_check(room + "the open central route reaches the departure arch", walked)
+		player.recover_from_fall(spawn)
+		walked = await _walk(player,[Vector3(-16,0,16), Vector3(-16,0,-3), Vector3(-16,0,-19.7),
+			Vector3(0,0,-19.7)])
+		_check(room + "the west bank offers an alternate route between the pews and piers", walked)
+	else:
+		player.recover_from_fall(spawn)
+		var ramp := await _walk(player,[Vector3(-15.75,0,16),Vector3(-15.75,0.72,5)])
+		_check(room + "the west ramp climbs onto the dry route with no jump",ramp and player.position.y > 0.65)
+		var west := await _walk(player,[Vector3(-15.75,0,-13.6),Vector3(-13,0,-15.7),
+			Vector3(0,0,-15.7),Vector3(0,0,-18.5)])
+		_check(room + "the raised route connects through to the rear archive",west)
+		player.recover_from_fall(spawn)
+		var east := await _walk(player,[Vector3(0,0,18.6),Vector3(15.1,0,18.6),
+			Vector3(15.1,0,0.0),Vector3(15.1,0,-14.8),Vector3(0,0,-14.8),Vector3(0,0,-18.5)])
+		_check(room + "the submerged east flank also walks through to the rear archive",east and player.position.y < 0.16)
 	_check(room + "real movement adds ripples on the wet floor", realm.movement_ripple_count > 4)
 	player.set_physics_process(false)
+	if index == 1:
+		await _verify_guard_route(stage)
 	await _clear_and_exit(stage, room)
+
+func _verify_guard_route(stage: RealmStage) -> void:
+	var mourner := stage.enemies[2] as SorrowRealmEnemy
+	var player := stage.player
+	player.recover_from_fall(Vector3(3.7,0.08,-8.5))
+	mourner.position = Vector3(3.7,0.08,0)
+	mourner.action_left = 100.0
+	mourner.collision_layer = CollisionLayers.ENEMIES
+	var before := mourner.position
+	var mark := player.position+Vector3.UP
+	var blocked := not mourner._line_clear(mark)
+	mourner.set_physics_process(true)
+	for i in 1700:
+		await get_tree().physics_frame
+		if mourner._line_clear(mark):
+			break
+	print("Mourner route ",before," -> ",mourner.position," sight restored=",mourner._line_clear(mark))
+	_check("Sorrow 2: a real Mourner follows the flank until it can see past the bridge",
+		blocked and mourner._line_clear(mark) and mourner.position.distance_to(before) > 3.0)
+	mourner.set_physics_process(false)
 
 
 func _verify_whirlpools(stage: RealmStage, realm: SorrowRealm, room: String) -> void:
@@ -152,7 +218,7 @@ func _verify_whirlpools(stage: RealmStage, realm: SorrowRealm, room: String) -> 
 	query.shape = clearance
 	query.collision_mask = CollisionLayers.WORLD
 	var clear_sites := true
-	for site: Vector2 in SorrowRealm.WHIRLPOOL_SITES:
+	for site: Vector2 in realm._ambient_funnel_sites:
 		query.transform = Transform3D(Basis.IDENTITY, Vector3(site.x, 0.31, site.y))
 		clear_sites = clear_sites and realm.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 	_check(room + "all full-size funnels and their site jitter are clear of ruins", clear_sites)

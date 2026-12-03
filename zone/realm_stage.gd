@@ -378,6 +378,8 @@ func _wave_points(wave_index: int, count: int) -> Array[Vector3]:
 		return _wave_pool().slice(0,count)
 	if is_instance_valid(_divided_kiln):
 		return _pick_reinforcement_points(count, _divided_kiln.deep_kiln_spawn_points(), true)
+	if geometry is SorrowRealm and (geometry as SorrowRealm).ordinary_layout == 2:
+		return _pick_reinforcement_points(count,(geometry as SorrowRealm).rear_spawn_points(),true)
 	return _pick_reinforcement_points(count, _wave_pool())
 
 ## Deterministic selection: far unoccupied points first, then nearer free
