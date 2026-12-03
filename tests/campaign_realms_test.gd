@@ -162,7 +162,7 @@ func _unique(values:Array[String])->int:
 
 func _wave_total_expectation(depth:int,room:int)->Array:
 	if RunDirector.current_realm()==2 and room==1:
-		return [[4,4],[5,6],[6,7],[6,6,5]][depth]
+		return [[6,6],[8,9],[9,11],[9,9,8]][depth]
 	var table:Array=RealmEncounter.SLOTH_WAVES if RunDirector.current_realm()==0 else RealmEncounter.WAVES
 	return table[depth][room]
 

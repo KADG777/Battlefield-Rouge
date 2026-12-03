@@ -14,7 +14,8 @@ const SLOTH_WAVES := [
 	[[5,4],[6,5]],
 	[[6,5],[6,5,4]],
 ]
-const WRATH_SECOND_WAVES := [[4, 4], [5, 6], [6, 7], [6, 6, 5]]
+## Each kiln wave scales independently from the original count, rounding up.
+const WRATH_SECOND_WAVES := [[6, 6], [8, 9], [9, 11], [9, 9, 8]]
 const ELITES := [
 	[[0],[0]],
 	[[0],[0,1]],
