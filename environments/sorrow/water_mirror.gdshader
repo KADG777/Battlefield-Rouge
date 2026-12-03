@@ -4,6 +4,9 @@ shader_type spatial;
 render_mode cull_disabled;
 #include "res://environments/sorrow/rain_layout.gdshaderinc"
 uniform vec4 water_color : source_color = vec4(0.014, 0.045, 0.075, 1.0);
+uniform vec2 basin_radii = vec2(0.0);
+uniform float hall_width = 0.;
+uniform float hall_end = 0.;
 uniform float clock = 0.0;
 uniform vec4 ripples[32]; // x/z position, birth time, strength
 uniform bool rain_enabled = true;
@@ -32,6 +35,14 @@ float funnel_strength(float born) {
 }
 
 void vertex() {
+	if (basin_radii.x > 0.0) {
+		float t = VERTEX.z / (2.0 * basin_radii.y) + 0.5;
+		VERTEX.z = mix(hall_end, basin_radii.y, t);
+		float z = VERTEX.z / basin_radii.y;
+		float width = sqrt(max(0.0, 1.0-z*z));
+		if (z < 0.0) { width = max(width, hall_width / basin_radii.x); }
+		VERTEX.x *= width;
+	}
 	for (int i = 0; i < 3; i++) {
 		vec4 funnel = whirlpools[i];
 		vec2 offset = VERTEX.xz - funnel.xy;

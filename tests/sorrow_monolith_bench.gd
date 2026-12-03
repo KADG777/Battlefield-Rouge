@@ -27,7 +27,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 func _process(_delta: float) -> void:
 	if is_instance_valid(boss) and is_instance_valid(player):
-		label.text = "哀泣巨碑 · 水位 %.2f m\nBoss %d / %d    生命 %d    温润屏障 %d\n离开落泪标记 · 登高躲浪 · 注意低台逐渐被淹没" % [realm.water_level,boss.health.health,boss.health.max_health,player.health.health,player.fragments.barrier]
+		label.text = "沉歌鲸 · 水位 %.2f m\nBoss %d / %d    生命 %d    温润屏障 %d\n离开落泪标记 · 登高躲浪 · 注意低台逐渐被淹没" % [realm.water_level,boss.health.health,boss.health.max_health,player.health.health,player.fragments.barrier]
 		if boss.health.is_dead():
 			label.text += "\n镜潭已蒸干、普通缓冲已剥夺；走近遗骸拾取温润碎片。"
 func _on_defeat(_realm: int) -> void:

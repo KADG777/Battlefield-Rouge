@@ -2,7 +2,7 @@ extends Node
 
 const PLAYER := preload("res://actors/player/player.tscn")
 const REALMS := ["sloth", "fear", "wrath", "sorrow"]
-const BOSS_NAMES := ["沉眠巨像", "审判之瞳", "狂暴尖塔", "哀泣巨碑"]
+const BOSS_NAMES := ["沉眠巨像", "审判之瞳", "狂暴尖塔", "沉歌鲸"]
 
 var checks := 0
 var failures := 0

@@ -1,6 +1,7 @@
 class_name SorrowRealm
 extends Node3D
 const FLOODED_COURT := preload("res://environments/sorrow/flooded_court.gd")
+const WHALE_BASIN := preload("res://environments/sorrow/whale_basin.gd")
 const FLOODED_SKY := preload("res://environments/sorrow/flooded_sky.gdshader")
 const WHIRLPOOL_RADIUS := 2.6
 const WHIRLPOOL_DEPTH := 0.60
@@ -25,6 +26,7 @@ var water: MeshInstance3D
 var water_material: ShaderMaterial
 var rain: GPUParticles3D
 var platforms: Array[StaticBody3D] = []
+var _refuge_bounds: Array[Rect2] = []
 var columns: Array[Node3D] = []
 var player: Player
 var audio_managed := false
@@ -44,6 +46,7 @@ var shot_ripple_count := 0
 var tear_ripple_count := 0
 var _white: StandardMaterial3D
 var _court: FLOODED_COURT
+var _hall_floor_visual: MeshInstance3D
 var _basin_floor_visual: MeshInstance3D
 var _whirlpool_rng: RandomNumberGenerator
 var _whirlpools: Array[Vector4] = [] # x/z center, radius, birth time
@@ -59,31 +62,38 @@ func _ready() -> void:
 	_white.roughness = 0.62
 	var floor_body := _block("BasinFloor", Vector3(0,-0.5,0), Vector3(40,1,48))
 	var banks: Array[StaticBody3D] = []
-	for side in [-1.0,1.0]:
-		banks.append(_block("Boundary", Vector3(side*20,2,0), Vector3(0.5,4,48)))
-	for z in [-24.0,24.0]:
-		banks.append(_block("Boundary", Vector3(0,2,z), Vector3(40,4,0.5)))
+	if boss_arena:
+		_make_round_court(floor_body)
+	else:
+		for side in [-1.0,1.0]:
+			banks.append(_block("Boundary", Vector3(side*20,2,0), Vector3(0.5,4,48)))
+		for z in [-24.0,24.0]:
+			banks.append(_block("Boundary", Vector3(0,2,z), Vector3(40,4,0.5)))
 	for pos in [Vector3(-7,0.3,6),Vector3(7,0.3,-5),Vector3(-7,0.6,-13),Vector3(8,0.6,14)]:
 		platforms.append(_block("DrowningPlatform",pos,Vector3(4, pos.y*2,4)))
 	if provides_stage_lighting():
-		_court = FLOODED_COURT.new()
-		_court.name = "FloodedCourt"
+		_court = WHALE_BASIN.new() if boss_arena else FLOODED_COURT.new()
+		_court.name = "WhaleBasin" if boss_arena else "FloodedCourt"
 		add_child(_court)
 		_court.dress_basin(floor_body, banks, platforms)
-		_build_basin_ruins()
+		if boss_arena:
+			_cache_refuge_bounds()
+		if is_instance_valid(_hall_floor_visual):
+			_hall_floor_visual.material_override = (floor_body.get_child(1) as MeshInstance3D).material_override
+		if not boss_arena:
+			_build_basin_ruins()
 	else:
 		for side in [-1.0,1.0]:
 			for i in 4:
 				_column(Vector3(side*15,0,-18+i*11))
 	if is_instance_valid(_court) or boss_arena:
-		# Boss arenas get the funnel substrate without the court dressing: the
-		# opaque water may dip below its walking collision.
+		# The visible floor sits below the funnels, the walking collision stays level.
 		_basin_floor_visual = floor_body.get_child(1) as MeshInstance3D
 		_basin_floor_visual.position.y = -WHIRLPOOL_DEPTH
 	water = MeshInstance3D.new()
 	water.name = "MirrorWater"
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(39.6,47.6)
+	plane.size = WHALE_BASIN.RADII*2.0 if boss_arena else Vector2(39.6,47.6)
 	if is_instance_valid(_court) or boss_arena:
 		plane.subdivide_width = 95
 		plane.subdivide_depth = 115
@@ -91,6 +101,13 @@ func _ready() -> void:
 	water.mesh = plane
 	water_material = ShaderMaterial.new()
 	water_material.shader = preload("res://environments/sorrow/water_mirror.gdshader")
+	if boss_arena:
+		water_material.set_shader_parameter("basin_radii",WHALE_BASIN.RADII)
+		water_material.set_shader_parameter("hall_width",WHALE_BASIN.HALL_HALF_WIDTH)
+		water_material.set_shader_parameter("hall_end",WHALE_BASIN.HALL_END)
+		water.custom_aabb = AABB(Vector3(-WHALE_BASIN.RADII.x,-2,WHALE_BASIN.HALL_END),
+			Vector3(WHALE_BASIN.RADII.x*2,5,WHALE_BASIN.RADII.y-WHALE_BASIN.HALL_END))
+		water_material.set_shader_parameter("rain_enabled",false)
 	for i in RIPPLE_CAPACITY:
 		_ripples.append(Vector4(0,0,-100,0))
 	water_material.set_shader_parameter("ripples",_ripples)
@@ -104,20 +121,38 @@ func _ready() -> void:
 	splash.max_distance = 25
 	add_child(splash)
 	var preset := MonumentOptics.realm_preset("sorrow")
-	var wall_mat := MonumentOptics.make_stone_material(preset["wall"], false)
-	var floor_mat := MonumentOptics.make_stone_material(preset["floor"], true)
-	var trim_mat := MonumentOptics.make_trim_material(preset["trim_color"])
-	var dark_mat := MonumentOptics.make_obsidian_material(preset["obsidian_color"])
-	MonumentOptics.apply_monument_override(self, wall_mat, floor_mat, trim_mat, dark_mat)
+	if not boss_arena:
+		var wall_mat := MonumentOptics.make_stone_material(preset["wall"], false)
+		var floor_mat := MonumentOptics.make_stone_material(preset["floor"], true)
+		var trim_mat := MonumentOptics.make_trim_material(preset["trim_color"])
+		var dark_mat := MonumentOptics.make_obsidian_material(preset["obsidian_color"])
+		MonumentOptics.apply_monument_override(self, wall_mat, floor_mat, trim_mat, dark_mat)
 	var world := WorldEnvironment.new()
 	world.name = "SorrowEnvironment"
 	world.environment = preload("res://environments/default_env.tres").duplicate() as Environment
 	mirror_environment = world.environment
 	MonumentOptics.configure_environment(world.environment, preset["env"])
+	if boss_arena:
+		var sky_material := ShaderMaterial.new()
+		sky_material.shader = FLOODED_SKY
+		var storm := Sky.new()
+		storm.sky_material = sky_material
+		mirror_environment.sky = storm
+		mirror_environment.background_mode = Environment.BG_SKY
+		mirror_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		mirror_environment.ambient_light_color = Color("9aaec3")
+		mirror_environment.ambient_light_energy = 0.80
+		mirror_environment.fog_enabled = true
+		mirror_environment.fog_light_color = Color("596a80")
+		mirror_environment.fog_density = 0.0055
 	add_child(world)
 	var sun := DirectionalLight3D.new()
 	sun.name = "SorrowOvercastSun"
 	MonumentOptics.configure_sun(sun, preset["sun_rot"], preset["sun_color"], preset["sun_energy"])
+	if boss_arena:
+		sun.rotation_degrees = Vector3(-38,-38,0)
+		sun.light_color = Color("cbd9eb")
+		sun.light_energy = 0.95
 	add_child(sun)
 	MonumentOptics.add_volumetric_shaft(
 		self, Vector3(-7.0, 16.0, -15.0), Vector3(1.0, 0.0, 2.0),
@@ -130,6 +165,69 @@ func _ready() -> void:
 	# A realm can be inserted after actors (standalone benches / restored rooms).
 	_scan_existing(get_parent())
 	_install_void()
+
+func _make_round_court(floor_body: StaticBody3D) -> void:
+	var stone := StaticBody3D.new()
+	stone.name = "PalaceStone"
+	stone.collision_layer = CollisionLayers.WORLD
+	stone.collision_mask = 0
+	stone.add_to_group("navigation_geometry")
+	add_child(stone)
+	var verts := PackedVector3Array()
+	for i in WHALE_BASIN.RIM_COUNT:
+		var a := WHALE_BASIN.shore(i)
+		var b := WHALE_BASIN.shore(i+1)
+		verts.append(a+Vector3.UP*0.5)
+		verts.append(a-Vector3.UP*0.5)
+		var center := (a+b)*0.5
+		if WHALE_BASIN.is_hall_opening(center):
+			continue
+		for tier in 3:
+			var pos := center+center.normalized()*(0.78+tier*0.79)+Vector3.UP*(0.57+tier*0.87)
+			_solid(stone,pos,Vector3(1.82,1.12,a.distance_to(b)*(1.06+tier*0.04)),Basis.looking_at(b-a))
+	# The extension overlaps the elliptical floor underwater. Its visible bed is
+	# a few centimetres lower, so the two stone surfaces never compete for depth.
+	var hall_length := -WHALE_BASIN.HALL_END
+	var hall := _block("FloodedHallFloor",Vector3(0,-0.5,-hall_length*0.5),
+		Vector3(WHALE_BASIN.HALL_HALF_WIDTH*2,1,hall_length))
+	_hall_floor_visual = hall.get_child(1) as MeshInstance3D
+	_hall_floor_visual.position.y = -WHIRLPOOL_DEPTH-0.055
+	for side: float in [-1.0,1.0]:
+		_solid(stone,Vector3(side*15.72,6.4,-31.3),Vector3(1.44,12.8,30.0))
+		for z: float in WHALE_BASIN.PIER_ROWS:
+			_solid(stone,Vector3(side*WHALE_BASIN.PIER_X,5.0,z),Vector3(1.55,10.0,1.55))
+		_solid(stone,Vector3(side*13.6,0.6,-20.3+side),Vector3(1.65,1.5+side*0.65,1.65))
+	_solid(stone,Vector3(0,7,WHALE_BASIN.HALL_END-0.65),Vector3(32,14,1.3))
+	for i in 7:
+		var height := 0.23+i*0.39
+		_solid(stone,Vector3(0,height*0.5,-38.8-i*0.84),Vector3(12.8-i*0.70,height,0.90))
+	_solid(stone,Vector3(0,2.85,-43.58),Vector3(4.4,0.75,2.8))
+	_solid(stone,Vector3(0,4.5,-44.18),Vector3(2.4,5.85,0.52))
+
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = verts
+	(floor_body.get_child(0) as CollisionShape3D).shape = hull
+	var disc := CylinderMesh.new()
+	disc.radial_segments = WHALE_BASIN.RIM_COUNT
+	disc.top_radius = 1.0
+	disc.bottom_radius = 1.0
+	disc.height = 1.0
+	var slab := floor_body.get_child(1) as MeshInstance3D
+	slab.mesh = disc
+	slab.scale = Vector3(WHALE_BASIN.RADII.x,1.0,WHALE_BASIN.RADII.y)
+
+func _solid(body: StaticBody3D, center: Vector3, size_value: Vector3, orientation := Basis.IDENTITY) -> void:
+	var shape := BoxShape3D.new()
+	shape.size = size_value
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	collider.transform = Transform3D(orientation,center)
+	body.add_child(collider)
+
+func inside_whale_pool(local_xz: Vector2, margin: float) -> bool:
+	if local_xz.y <= 0 and local_xz.y >= WHALE_BASIN.HALL_END+margin and absf(local_xz.x) <= WHALE_BASIN.HALL_HALF_WIDTH-margin:
+		return true
+	return (local_xz/(WHALE_BASIN.RADII-Vector2.ONE*margin)).length_squared() <= 1.0
 
 func _build_basin_ruins() -> void:
 	var points := [Vector2(-4.8, 0.7), Vector2(4.6, 4.2), Vector2(-4.6, -9.9),
@@ -144,11 +242,24 @@ func _build_basin_ruins() -> void:
 		ruins.append(block)
 	_court.dress_ruins(ruins)
 
+func _cache_refuge_bounds() -> void:
+	for deck in platforms:
+		var center := Vector2(deck.position.x,deck.position.z)
+		var bounds := Rect2(center-Vector2(2,2),Vector2(4,4))
+		for child in deck.get_children():
+			var collider := child as CollisionShape3D
+			if collider == null or not collider.shape is ConvexPolygonShape3D:
+				continue
+			for vertex in (collider.shape as ConvexPolygonShape3D).points:
+				var point: Vector3 = deck.transform*collider.transform*vertex
+				bounds = bounds.expand(Vector2(point.x,point.z))
+		_refuge_bounds.append(bounds)
+
 func provides_stage_lighting() -> bool:
-	return chamber_style == 1 and not boss_arena
+	return boss_arena or chamber_style == 1
 
 func start_whirlpools(run_seed: int, room_index: int) -> void:
-	if not is_instance_valid(_court):
+	if boss_arena or not is_instance_valid(_court):
 		return
 	_whirlpool_rng = RandomNumberGenerator.new()
 	_whirlpool_rng.seed = run_seed ^ ((room_index + 1) * 0x47B9A13D)
@@ -201,24 +312,27 @@ func _prune_whirlpools() -> void:
 func resolve_whirlpool_point(world_point: Vector3, radius := WHIRLPOOL_RADIUS, extra_avoid: Array[Vector3] = []) -> Vector3:
 	_prune_whirlpools()
 	var local := to_local(world_point)
-	var seed_point := Vector2(clampf(local.x,-16.5,16.5),clampf(local.z,-20.5,20.5))
+	var far_limit := -37.0 if boss_arena else -20.5 # Shallow water ends at the throne steps.
+	var seed_point := Vector2(clampf(local.x,-16.5,16.5),clampf(local.z,far_limit,20.5))
 	if _whirlpool_site_clear(seed_point,radius,extra_avoid):
 		return to_global(Vector3(seed_point.x,water_level,seed_point.y))
 	for ring: float in [1.0, 2.0, 3.0, 4.0]:
 		for index in 8:
 			var angle := TAU*index/8.0
 			var candidate: Vector2 = seed_point+Vector2(cos(angle),sin(angle))*radius*ring
-			if absf(candidate.x) > 16.5 or absf(candidate.y) > 20.5:
+			if absf(candidate.x) > 16.5 or candidate.y < far_limit or candidate.y > 20.5:
 				continue
 			if _whirlpool_site_clear(candidate,radius,extra_avoid):
 				return to_global(Vector3(candidate.x,water_level,candidate.y))
 	return Vector3.INF
 
 func _whirlpool_site_clear(candidate: Vector2, radius: float, extra_avoid: Array[Vector3]) -> bool:
-	for platform in platforms:
-		var dx := maxf(absf(candidate.x-platform.position.x)-2.0,0.0)
-		var dz := maxf(absf(candidate.y-platform.position.z)-2.0,0.0)
-		if dx*dx+dz*dz < radius*radius:
+	if boss_arena and not inside_whale_pool(candidate,radius):
+		return false
+	for i in platforms.size():
+		var platform := platforms[i]
+		var bounds := _refuge_bounds[i] if boss_arena else Rect2(Vector2(platform.position.x-2,platform.position.z-2),Vector2(4,4))
+		if candidate.distance_squared_to(candidate.clamp(bounds.position,bounds.end)) < radius*radius:
 			return false
 	for funnel in _whirlpools:
 		if candidate.distance_to(Vector2(funnel.x,funnel.y)) < radius+funnel.z:
@@ -256,7 +370,7 @@ func active_whirlpool_count() -> int:
 
 
 func _ground_current(point: Vector3) -> Vector4:
-	if deprived or not is_inside_tree() or not _over_water(point):
+	if deprived or not is_inside_tree() or not is_over_water(point):
 		return Vector4.ZERO
 	var local := to_local(point)
 	for funnel in _whirlpools:
@@ -291,7 +405,7 @@ func spawn_points() -> Array[Vector3]:
 
 
 func exit_position() -> Vector3:
-	return Vector3(0, 0, -20)
+	return Vector3(7.8,0,-35.0) if boss_arena else Vector3(0,0,-20)
 
 
 func _install_void() -> void:
@@ -322,6 +436,8 @@ func set_water_level(value: float) -> void:
 	water_level = clampf(value,0.0,1.7)
 	if is_instance_valid(water):
 		water.position.y = water_level
+	if _court is WHALE_BASIN:
+		(_court as WHALE_BASIN).set_water_height(water_level)
 	if _rain_motion != null:
 		_rain_motion.set_shader_parameter("water_level",water_level)
 
@@ -333,7 +449,7 @@ func set_deprivation(active: bool) -> void:
 		for i in RIPPLE_CAPACITY:
 			_ripples[i] = Vector4(0,0,-100,0)
 		water_material.set_shader_parameter("ripples",_ripples)
-		water_material.set_shader_parameter("rain_enabled",not active)
+		water_material.set_shader_parameter("rain_enabled",not active and not boss_arena)
 	if not active:
 		_scan_existing(get_parent())
 	if is_instance_valid(water):
@@ -349,22 +465,28 @@ func set_deprivation(active: bool) -> void:
 		clear_whirlpools()
 	if is_instance_valid(_basin_floor_visual):
 		_basin_floor_visual.position.y = 0.0 if active else -WHIRLPOOL_DEPTH
+	if is_instance_valid(_hall_floor_visual):
+		_hall_floor_visual.position.y = -0.055 if active else -WHIRLPOOL_DEPTH-0.055
 	if is_instance_valid(_court):
 		_court.set_deprivation(active)
 
 ## Presentation only. Existing dive/resurface callers and splash audio keep
 ## their interface. Positions are checked against this basin before allocation.
 func add_ripple(point: Vector3, strength := 1.0) -> void:
-	if deprived or not is_inside_tree() or get_tree().paused or not _over_water(point,0.42):
+	if deprived or not is_inside_tree() or get_tree().paused or not is_over_water(point,0.42):
 		return
 	var local := to_local(point)
 	_ripples[ripple_count % RIPPLE_CAPACITY] = Vector4(local.x,local.z,clock,clampf(strength,0.1,2.0))
 	ripple_count += 1
 	water_material.set_shader_parameter("ripples",_ripples)
 
-func _over_water(point: Vector3, allowance := 0.04) -> bool:
+func is_over_water(point: Vector3, allowance := 0.04) -> bool:
 	var local := to_local(point)
-	return absf(local.x) < 19.75 and absf(local.z) < 23.7 and local.y >= -0.15 and local.y <= water_level + allowance
+	if local.y < -0.15 or local.y > water_level+allowance:
+		return false
+	if boss_arena:
+		return inside_whale_pool(Vector2(local.x,local.z),0.0)
+	return absf(local.x) < 19.75 and absf(local.z) < 23.7
 
 func _belongs(node: Node) -> bool:
 	return is_instance_valid(node) and is_instance_valid(get_parent()) and get_parent().is_ancestor_of(node)
@@ -398,7 +520,7 @@ func _tick_visuals() -> void:
 			continue
 		var point := body.global_position
 		var health := body.get("health") as Health
-		if health == null or health.is_dead() or not _over_water(point) or not body.is_on_floor():
+		if health == null or health.is_dead() or not is_over_water(point) or not body.is_on_floor():
 			entry.point = point
 			continue
 		var distance := point.distance_to(entry.point)
@@ -451,7 +573,7 @@ func _on_gunshot(point: Vector3) -> void:
 	if player.health.is_dead() or point.distance_to(player.weapon.global_position) > 0.1:
 		return
 	var before := ripple_count
-	if _over_water(player.global_position):
+	if is_over_water(player.global_position):
 		add_ripple(player.global_position,0.65)
 	shot_ripple_count += ripple_count - before
 
@@ -464,7 +586,8 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(_court):
 		_court.set_clock(clock)
 	water_material.set_shader_parameter("clock",clock)
-	_rain_motion.set_shader_parameter("clock",clock)
+	if _rain_motion != null:
+		_rain_motion.set_shader_parameter("clock",clock)
 	_tick_visuals()
 	_foot_left -= delta
 	if not is_instance_valid(player) or player.health.is_dead():
@@ -534,6 +657,39 @@ func _column(pos: Vector3) -> void:
 		root.add_child(melt)
 
 func _rain() -> void:
+	if boss_arena:
+		rain = GPUParticles3D.new()
+		rain.name = "PalaceSnow"
+		rain.amount = 920
+		rain.lifetime = 12.0
+		rain.preprocess = 9.0
+		rain.fixed_fps = 20
+		rain.position = Vector3(0,8.0,4.0)
+		rain.visibility_aabb = AABB(Vector3(-27,-12,-32),Vector3(54,30,64))
+		var snow := ParticleProcessMaterial.new()
+		snow.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+		snow.emission_box_extents = Vector3(23,7,22)
+		snow.direction = Vector3(0.28,-1,0.13)
+		snow.spread = 13
+		snow.gravity = Vector3(0.015,-0.044,0)
+		snow.initial_velocity_min = 0.50
+		snow.initial_velocity_max = 0.98
+		snow.scale_min = 0.65
+		snow.scale_max = 1.4
+		rain.process_material = snow
+		var flake := SphereMesh.new()
+		flake.radius = 0.032
+		flake.height = 0.046
+		flake.radial_segments = 4
+		flake.rings = 1
+		var frost := StandardMaterial3D.new()
+		frost.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		frost.albedo_color = Color("d4dfeb")
+		flake.material = frost
+		rain.draw_pass_1 = flake
+		rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(rain)
+		return
 	rain = preload("res://environments/sorrow/rain_particles.tscn").instantiate() as GPUParticles3D
 	_rain_motion = rain.process_material as ShaderMaterial
 	_rain_motion.set_shader_parameter("water_level",water_level)

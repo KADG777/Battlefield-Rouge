@@ -1,13 +1,11 @@
 ﻿class_name SorrowMonolith
 extends SorrowRealmEnemy
-## Grief does not stand and trade. The slab of black crystal sinks under the
-## mirror to reappear on your blind side, drags you back into the shallows it
-## keeps flooding, and wails until your hands forget how to reload.
+## The song whale breaches, calls the tide and dives through the mirror.
 signal realm_defeated(realm_id: int)
 signal phase_changed(new_phase: int)
 enum Move { RAIN, TIDE, SLAP, CRY, VORTEX }
 
-const BASE_HEALTH := 1650.0
+const BASE_HEALTH := 2475.0
 ## The flood reads the fight: a 0.14m film at full health, a 0.3m shelf under
 ## water at half health, the 0.6m shelf before the end, and 1.15m as the
 ## ceiling the basin geometry can show.
@@ -30,15 +28,28 @@ const VORTEX_INITIAL_COOLDOWN := 4.5
 const VORTEX_DURATION := 9.0
 const VORTEX_RADIUS := SorrowRealm.WHIRLPOOL_RADIUS
 const VORTEX_FLANK_DISTANCE := 6.5
-const SUBMERGE_TIME := 0.85
-const AMBUSH_NEAR := 5.5
-const AMBUSH_FAR := 7.5
-const AMBUSH_PROWL := 13.0
-const AMBUSH_TRIES := 16
+const DIVE_TIME := 0.38
+const BREACH_WARNING_TIME := 1.15
+const BREACH_IMPACT_TIME := 0.14
+const BREACH_DURATION := 0.76
+const BREACH_RADIUS := 3.2
+const BREACH_DAMAGE := 32.0
+const BREACH_HEIGHT := 2.4
+const BREACH_WARNING := preload("res://actors/boss/sorrow_monolith/breach_warning.gdshader")
+const TIDE_CREST_HEIGHT := 1.8
+const TIDE_CLEARANCE := 0.66
+const TIDE_DAMAGE := 22.0
 const UNDERTOW_MOVE := 0.72
 const UNDERTOW_PULL := 3.4
 const AIM_OFFSET := Vector3.UP * 0.8
-const CHEST := Vector3.UP * 2.6
+const SWIM_SPEED := 3.3
+# Ordered along the shore, clear of the four refuge platforms.
+const CHANNEL := [Vector2(-13,-8),Vector2(-12,-13),Vector2(-8,-17.9),Vector2(0,-18.4),
+	Vector2(8.2,-16.6),Vector2(13.3,-10),Vector2(14.7,-2),Vector2(14.3,6),
+	Vector2(12.1,11.3),Vector2(9.8,16.9),Vector2(3.2,19),Vector2(-5.1,18.4),
+	Vector2(-11.6,13.7),Vector2(-14.2,6.8),Vector2(-15.1,-1.0)]
+var _channel_index := -1
+const DORSAL_VENT := Vector3.UP * 2.6
 
 var move_kind := Move.RAIN
 var locked_point := Vector3.ZERO
@@ -49,10 +60,13 @@ var tides_released := 0
 var slaps := 0
 var globs_fired := 0
 var vortices_released := 0
+var breaches_released := 0
 var tell: MeshInstance3D
 var boss_phase := 1
 var submerged := false
 var submerge_left := 0.0
+var _breach_point := Vector3.INF
+var _breach_elapsed := -1.0
 var _second_tide_left := -1.0
 var _cry_cooldown := 0.0
 var _vortex_cooldown := 0.0
@@ -77,7 +91,7 @@ func _ready() -> void:
 	_cry_cooldown = CRY_COOLDOWN
 	_vortex_cooldown = VORTEX_INITIAL_COOLDOWN
 	_undertow_key = StringName("%s_undertow" % effect_key)
-	(get_node("HeadHitbox") as Hitbox).position = to_local(visual.model.to_global(visual.skeleton.get_bone_global_pose(visual.skeleton.find_bone("Head")).origin))
+	rotation.y = 1.94
 	health.after_damage.connect(_on_phase_damage)
 
 func _on_phase_damage(_context: Dictionary) -> void:
@@ -93,6 +107,32 @@ func _on_phase_damage(_context: Dictionary) -> void:
 	health.shield_regeneration_rate = 0.0
 	health.shield_changed.emit(health.shield_points)
 	phase_changed.emit(2)
+func _swim_channel(delta: float) -> void:
+	if not is_instance_valid(arena):
+		_stop()
+		return
+	var local := arena.to_local(global_position)
+	var here := Vector2(local.x,local.z)
+	if _channel_index<0:
+		var closest := INF
+		for i in CHANNEL.size():
+			var start: Vector2 = CHANNEL[i]
+			var next := (i+1)%CHANNEL.size()
+			var point := Geometry2D.get_closest_point_to_segment(here,start,CHANNEL[next])
+			var distance := here.distance_squared_to(point)
+			if distance<closest:
+				closest = distance
+				_channel_index = next
+	var waypoint: Vector2 = CHANNEL[_channel_index]
+	if here.distance_to(waypoint)<1.35:
+		_channel_index = (_channel_index+1)%CHANNEL.size()
+		waypoint = CHANNEL[_channel_index]
+	var swim_dir := arena.global_basis * Vector3(waypoint.x-here.x,0,waypoint.y-here.y).normalized()
+	var speed := SWIM_SPEED*(0.55 if action==1 else 1.0)
+	velocity.x = move_toward(velocity.x,swim_dir.x*speed,delta*6.5)
+	velocity.z = move_toward(velocity.z,swim_dir.z*speed,delta*6.5)
+	_face(swim_dir,delta*0.55)
+
 func _has_live_target() -> bool:
 	if not is_instance_valid(target):
 		return false
@@ -103,11 +143,19 @@ func _physics_process(delta: float) -> void:
 	if state == State.DEAD or boon_stunned or boon_time_scale <= 0:
 		return
 	delta *= boon_time_scale
+	var windup := 0.0
+	if action == 1 and warnings_enabled:
+		var duration := VORTEX_WINDUP if move_kind==Move.VORTEX else WINDUP
+		windup = clampf(1.0-action_left/(duration*maxf(0.01,boon_windup_scale)),0,1)
+	var figure := visual as SorrowMonolithVisual
+	figure.advance_pose(delta,raised_water,windup,move_kind in [Move.CRY,Move.TIDE],move_kind==Move.SLAP,_breach_elapsed)
 	if not _has_live_target():
 		_stop()
 		_clear_tell()
 		_clear_undertow()
 		_second_tide_left = -1.0
+		if submerged or _breach_elapsed >= 0.0:
+			_finish_breach()
 		return
 	if _second_tide_left > 0.0:
 		_second_tide_left -= delta
@@ -123,6 +171,9 @@ func _physics_process(delta: float) -> void:
 	if submerged:
 		_tick_ambush(delta)
 		return
+	if _breach_elapsed >= 0.0:
+		_tick_breach(delta)
+		return
 	if not is_on_floor():
 		velocity.y -= gravity*delta
 	if _impact_left > 0:
@@ -132,16 +183,26 @@ func _physics_process(delta: float) -> void:
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO,IMPACT_DECAY*delta)
 		_boon_move_and_slide()
 		return
-	_stop()
+	if move_kind == Move.SLAP and action in [1,2]:
+		_stop()
+	else:
+		_swim_channel(delta)
 	action_left -= delta*effective_attack_scale()
 	visual.set_cast(1.0 if warnings_enabled and action == 1 else 0.0)
-	(visual as SorrowMonolithVisual).slam = maxf(0.0,action_left/ACTIVE) if action == 2 and move_kind == Move.SLAP else 0.0
+	figure.slam = maxf(0.0,action_left/ACTIVE) if action == 2 and move_kind == Move.SLAP else 0.0
+	figure.tail_strike = windup if action == 1 and move_kind == Move.TIDE else 0.0
+	if action == 2 and move_kind == Move.TIDE:
+		figure.tail_strike = -maxf(0.0,action_left/ACTIVE)*0.85
+	if action == 1 and move_kind == Move.TIDE and is_instance_valid(tell):
+		tell.global_position = Vector3(global_position.x,raised_water+0.06,global_position.z)
 	if move_kind == Move.SLAP:
+		if action == 1:
+			_face(locked_point-global_position,delta)
 		_lunge(delta)
 	match action:
 		0, 3:
 			if action_left <= 0:
-				if _ambush_due():
+				if _moves_since_dive >= 2:
 					start_submerge()
 				else:
 					begin_move(_next_move())
@@ -161,7 +222,7 @@ func _physics_process(delta: float) -> void:
 ## Nothing here divides out the tempo twice: the shared action clock already
 ## runs on effective_attack_scale(), so the windup only carries the boon layer.
 func begin_move(kind: int) -> void:
-	if state == State.DEAD or submerged or not _has_live_target():
+	if state == State.DEAD or submerged or _breach_elapsed>=0.0 or not _has_live_target():
 		return
 	move_kind = kind
 	_moves_since_dive += 1
@@ -195,7 +256,7 @@ func begin_move(kind: int) -> void:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		tell.material_override = mat
 		get_parent().add_child(tell)
-		var center := global_position if kind == Move.CRY else locked_point
+		var center := global_position if kind in [Move.CRY,Move.TIDE] else locked_point
 		tell.global_position = Vector3(center.x,raised_water+0.06,center.z)
 
 func _vortex_slots_needed() -> int:
@@ -344,7 +405,7 @@ func _drop_tear(from: Vector3) -> void:
 ## actually is, so simply walking out of the marked square is not enough.
 func _fire_aimed_globs() -> void:
 	var aim := target.global_position+AIM_OFFSET
-	var origin := global_position+CHEST
+	var origin := global_position+DORSAL_VENT
 	var side := (aim-origin)*Vector3(1,0,1)
 	side = side.normalized().cross(Vector3.UP)*0.9
 	_fire_glob(origin+side,aim-(origin+side))
@@ -420,78 +481,149 @@ func _release_cry() -> void:
 		return
 	for index in 3:
 		var angle := TAU*index/3.0+rotation.y
-		_fire_glob(global_position+CHEST,Vector3(cos(angle),-0.05,sin(angle)))
+		_fire_glob(global_position+DORSAL_VENT,Vector3(cos(angle),-0.05,sin(angle)))
 
 func _spawn_tide() -> void:
 	var wave := SorrowTide.new()
 	wave.source = self
 	wave.target = target as Player
+	wave.arena = arena
 	wave.water_level = raised_water
-	wave.damage *= realm_damage_scale
+	wave.damage = TIDE_DAMAGE*realm_damage_scale
+	wave.crest_height = TIDE_CREST_HEIGHT
+	wave.clearance = TIDE_CLEARANCE
+	wave.max_radius = 70.0
 	get_parent().add_child(wave)
 	wave.global_position = global_position
 	_owned.append(weakref(wave))
 	tides_released += 1
 
-## Sinks under the mirror. The body and hitboxes leave the fight; the ripple
-## is the only tell that the water is about to break somewhere else.
+## First watch the whale sink, then lock a spot under the player's feet.
 func start_submerge() -> void:
-	if state == State.DEAD or submerged or not _has_live_target():
+	if state == State.DEAD or submerged or _breach_elapsed>=0.0 or not _has_live_target():
 		return
 	submerged = true
-	submerge_left = SUBMERGE_TIME
+	submerge_left = DIVE_TIME
+	_breach_point = Vector3.INF
 	_moves_since_dive = 0
 	_lunge_left = 0.0
 	_stop()
 	_clear_tell()
 	_clear_undertow()
 	action = 0
+	(visual as SorrowMonolithVisual).tail_strike = 0.0
 	visual.set_cast(0.0)
 	visual.set_submerged(true)
+	collision_layer = CollisionLayers.NONE
 	_set_hitboxes_layer(CollisionLayers.NONE)
 	if warnings_enabled and is_instance_valid(arena):
 		arena.add_ripple(global_position,1.8)
 
 func _tick_ambush(delta: float) -> void:
-	_stop()
 	submerge_left -= delta
-	if submerge_left <= 0.0:
-		_resurface()
+	if submerge_left > 0.0:
+		if is_instance_valid(tell):
+			tell.global_position.y = raised_water+0.065
+			tell.set_instance_shader_parameter("countdown",submerge_left/BREACH_WARNING_TIME)
+		return
+	if _breach_point == Vector3.INF:
+		_breach_point = _ambush_spot()
+		if _breach_point == Vector3.INF:
+			_finish_breach()
+			return
+		submerge_left = BREACH_WARNING_TIME
+		if warnings_enabled:
+			_show_breach_warning()
+		return
+	_begin_breach()
 
-## Breaks the surface 5.5-7.5m from the player and attacks out of the splash:
-## a slab that reappears at arm's length needs no second telegraph.
-func _resurface() -> void:
-	var spot := _ambush_spot()
+func _show_breach_warning() -> void:
+	tell = MeshInstance3D.new()
+	var mesh := PlaneMesh.new()
+	mesh.size = Vector2.ONE*BREACH_RADIUS*2.0
+	tell.mesh = mesh
+	var material := ShaderMaterial.new()
+	material.shader = BREACH_WARNING
+	tell.material_override = material
+	tell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	get_parent().add_child(tell)
+	tell.global_position = Vector3(_breach_point.x,raised_water+0.065,_breach_point.z)
+
+func _begin_breach() -> void:
 	submerged = false
 	submerge_left = 0.0
-	if spot != Vector3.INF:
-		global_position = spot
+	global_position = _breach_point
+	velocity = Vector3.ZERO
+	reset_physics_interpolation()
+	_channel_index = -1
 	visual.set_submerged(false)
-	_set_hitboxes_layer(CollisionLayers.HITBOXES)
-	if warnings_enabled and is_instance_valid(arena):
-		arena.add_ripple(global_position,1.8)
-	if not _has_live_target():
-		return
-	var opener := Move.SLAP
-	if boss_phase >= 2 and _cry_cooldown <= 0.0:
-		opener = Move.CRY
-		_cry_cooldown = CRY_COOLDOWN
-	begin_move(opener)
-	_moves_since_dive = 0
+	_breach_elapsed = 0.0
 
-## Flanks from the side the monolith already sits on, so the reappearance
-## reads as a circle through the mirror rather than a teleport.
+func _tick_breach(delta: float) -> void:
+	var previous := _breach_elapsed
+	_breach_elapsed += delta
+	if previous < BREACH_IMPACT_TIME and _breach_elapsed >= BREACH_IMPACT_TIME:
+		_release_breach()
+	if _breach_elapsed >= BREACH_DURATION:
+		_finish_breach()
+
+func _release_breach() -> void:
+	_clear_tell()
+	_set_hitboxes_layer(CollisionLayers.HITBOXES)
+	breaches_released += 1
+	if is_instance_valid(arena):
+		arena.add_ripple(global_position,2.0)
+	var splash := SorrowTide.new()
+	splash.source = self
+	splash.arena = arena
+	splash.water_level = raised_water
+	splash.crest_height = 2.25
+	splash.speed = 21.0
+	splash.max_radius = BREACH_RADIUS+0.5
+	splash.damage = 0.0
+	get_parent().add_child(splash)
+	splash.global_position = global_position
+	_owned.append(weakref(splash))
+	var offset := target.global_position-global_position
+	var flat := Vector2(offset.x,offset.z)
+	if flat.length_squared() > BREACH_RADIUS*BREACH_RADIUS or target.global_position.y > raised_water+BREACH_HEIGHT:
+		return
+	if not _line_clear(target.global_position+Vector3.UP*0.85):
+		return
+	var hp := target.get_node("Health") as Health
+	var dealt := hp.apply_damage(BREACH_DAMAGE*realm_damage_scale,Hitbox.BodyPart.BODY,self,{"tag":&"sorrow_breach"})
+	if dealt > 0 and target is Player:
+		var outward := Vector3(flat.x,0.0,flat.y).normalized()
+		(target as Player).apply_external_impulse(outward+Vector3.UP*0.34,12.0,0.29)
+
+func _finish_breach() -> void:
+	_clear_tell()
+	submerged = false
+	submerge_left = 0.0
+	_breach_point = Vector3.INF
+	_breach_elapsed = -1.0
+	visual.set_submerged(false)
+	collision_layer = CollisionLayers.ENEMIES
+	_set_hitboxes_layer(CollisionLayers.HITBOXES)
+	action = 3
+	action_left = RECOVER_PHASE_TWO if boss_phase>=2 else RECOVER_QUICK
+
+## A player standing on a ruin or shore can only be targeted in nearby water.
 func _ambush_spot() -> Vector3:
-	if not _has_live_target():
-		return Vector3.INF
 	var goal := target.global_position
-	var heading := (global_position-goal)*Vector3(1,0,1)
-	var start := 0.0 if heading.length_squared() < 0.01 else atan2(heading.z,heading.x)
-	for index in AMBUSH_TRIES:
-		var angle := start+TAU*index/float(AMBUSH_TRIES)
-		for radius in [AMBUSH_NEAR,AMBUSH_FAR]:
-			var spot := _floor_below(goal+Vector3(cos(angle),0,sin(angle))*radius)
-			if spot == Vector3.INF or not _navigable(spot) or _capsule_blocked(spot):
+	var heading := global_position-goal
+	var start := atan2(heading.z,heading.x)
+	for radius: float in [0.0,2.0,3.8,5.5,7.5]:
+		var samples := 1 if radius == 0.0 else 12
+		for index in samples:
+			var angle := start+TAU*index/samples
+			var candidate := goal+Vector3(cos(angle),0,sin(angle))*radius
+			if is_instance_valid(arena):
+				var local := arena.to_local(candidate)
+				if not arena.inside_whale_pool(Vector2(local.x,local.z),1.5):
+					continue
+			var spot := _floor_below(candidate)
+			if spot == Vector3.INF or spot.y > raised_water+0.07 or not _navigable(spot) or _capsule_blocked(spot):
 				continue
 			return spot
 	return Vector3.INF
@@ -522,12 +654,6 @@ func _capsule_blocked(spot: Vector3) -> bool:
 	query.transform = Transform3D(Basis.IDENTITY,spot+Vector3.UP*2.2)
 	query.collision_mask = CollisionLayers.WORLD
 	return not get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
-
-func _ambush_due() -> bool:
-	if not _has_live_target():
-		return false
-	var flat := (target.global_position-global_position)*Vector3(1,0,1)
-	return flat.length() > AMBUSH_PROWL or _moves_since_dive >= 2
 
 ## Runs while the rain is gathering and while a tide is in the water: standing
 ## in the shallows costs movement speed for as long as the wave is coming.
@@ -573,6 +699,8 @@ func _on_died(source: Node) -> void:
 	_second_tide_left = -1.0
 	submerged = false
 	submerge_left = 0.0
+	_breach_elapsed = -1.0
+	_breach_point = Vector3.INF
 	_clear_tell()
 	visual.set_submerged(false)
 	super._on_died(source)

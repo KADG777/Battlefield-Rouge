@@ -31,15 +31,17 @@ func _run() -> void:
 	player.boons.register_enemy(boss)
 	boss.realm_defeated.connect(func(id:int): defeats += 1 if id == 3 else 100)
 	await _frames(4)
-	_check("giant keeps real Enemy/Health and original crystal skeleton",boss.is_boss and is_equal_approx(boss.health.health,SorrowMonolith.BASE_HEALTH) and boss.visual.skeleton.get_bone_count() == 24)
+	_check("giant keeps real Enemy/Health and original crystal skeleton",boss.is_boss and is_equal_approx(boss.health.health,2475.0) and boss.visual.skeleton.get_bone_count() == 24)
 	boss.begin_move(SorrowMonolith.Move.TIDE)
 	await _frames(35)
 	_check("wave remains telegraphed before release",boss.tides_released == 0 and boss.action == 1)
 	_check("undertow drags wading movement to 0.72x while the tide gathers",is_equal_approx(player.realm_effects.move_multiplier,0.72))
 	var before := player.health.health
 	await _frames(85)
-	_check("real full-room tide hits grounded player",boss.tides_released == 1 and player.health.health < before)
+	_check("real full-room tide hits grounded player",boss.tides_released == 1 and player.health.health < before and player.health.last_damage_context.get("tag") == &"sorrow_tide")
 	_check("tide pushes actual player with collision motion",player.position.z > 10.2)
+	var tide: SorrowTide = get_children().filter(func(node: Node): return node is SorrowTide)[0]
+	_check("full-room attack uses the tall blue breaking crest",tide.crest_height == 1.8 and tide.damage == 22.0 and tide.radius>10.0)
 	player.position = Vector3(0,0,10)
 	boss.begin_move(SorrowMonolith.Move.RAIN)
 	before = player.health.health
@@ -198,24 +200,47 @@ func _run() -> void:
 	boss._cry_cooldown = 5.0
 	boss._vortex_cooldown = 0.0
 	_check("phase 2 shortens the vortex cooldown to 7.5s",boss._next_move() == SorrowMonolith.Move.VORTEX and is_equal_approx(boss._vortex_cooldown,SorrowMonolith.VORTEX_COOLDOWN_PHASE_TWO))
-	boss._cry_cooldown = 0.0
+	boss._clear_owned()
+	player.health.health = player.health.max_health
+	player.recover_from_fall(Vector3(0,0.05,10))
 	boss.start_submerge()
 	await _frames(6)
-	_check("submerge leaves the mirror with no hitbox to shoot",boss.submerged and boss.visual.submerged and (boss.get_node("TorsoHitbox") as Hitbox).collision_layer == CollisionLayers.NONE)
-	var surfacing := player.global_position
-	await _frames(60)
-	var flat := Vector2(boss.global_position.x-surfacing.x,boss.global_position.z-surfacing.z).length()
-	_check("hidden monolith resurfaces 5.5-7.5m from the player",not boss.submerged and flat >= SorrowMonolith.AMBUSH_NEAR-0.05 and flat <= SorrowMonolith.AMBUSH_FAR+0.05)
-	_check("resurfaced monolith restores hitboxes and strikes at once",(boss.get_node("TorsoHitbox") as Hitbox).collision_layer == CollisionLayers.HITBOXES and not boss.visual.submerged and boss.action == 1 and (boss.move_kind == SorrowMonolith.Move.SLAP or boss.move_kind == SorrowMonolith.Move.CRY))
-	var next_a := boss._next_move()
-	var next_b := boss._next_move()
-	_check("phase 2 ground cycle still includes tides and slaps after surfacing",next_a != next_b and ([next_a,next_b].has(SorrowMonolith.Move.TIDE) or [next_a,next_b].has(SorrowMonolith.Move.SLAP)))
+	_check("dive begins with no visible target marker and no hittable body",
+		boss.submerged and boss.visual.submerged and boss.tell == null and boss._hitboxes.all(func(box: Hitbox): return box.collision_layer == CollisionLayers.NONE))
+	await _frames(23)
+	var mark := boss._breach_point
+	_check("red warning locks beneath the player before the breach",
+		is_instance_valid(boss.tell) and boss.tell.material_override.shader == SorrowMonolith.BREACH_WARNING and Vector2(mark.x,mark.z).is_equal_approx(Vector2(0,10)))
+	var remaining := boss.submerge_left
+	boss.boon_time_scale = 0
+	await _frames(10)
+	_check("time stop freezes the breach warning and keeps the mark in place",boss.submerge_left == remaining and boss._breach_point == mark)
+	boss.boon_time_scale = 1.0
+	player.rotation.y = 0.0
+	Input.action_press("move_right")
+	before = player.health.health
+	await _frames(66)
+	Input.action_release("move_right")
+	await _frames(19)
+	_check("breach lands once at the announced spot and misses a player outside it",
+		boss.breaches_released == 1 and Vector2(boss.position.x,boss.position.z).is_equal_approx(Vector2(mark.x,mark.z)) and player.health.health == before)
+	_check("a breach clears the red warning and restores shootable hitboxes",
+		boss.tell == null and not boss.submerged and not boss.visual.submerged and boss._hitboxes.all(func(box: Hitbox): return box.collision_layer == CollisionLayers.HITBOXES))
+	await _frames(39)
+	player.recover_from_fall(Vector3(0,0.05,10))
+	boss.start_submerge()
+	await _frames(105)
+	_check("standing in the red circle takes the breach damage exactly once",
+		boss.breaches_released == 2 and player.health.health == before-SorrowMonolith.BREACH_DAMAGE and player.health.last_damage_context.get("tag") == &"sorrow_breach")
+	await _frames(40)
 	var ripples_before := realm.ripple_count
 	boss.warnings_enabled = false
 	boss.start_submerge()
-	_check("fear deprivation hides dive ripple tell",realm.ripple_count == ripples_before)
+	await _frames(27)
+	_check("fear deprivation suppresses the red circle but leaves the breach armed",
+		boss.submerged and boss.tell == null and boss._breach_point != Vector3.INF and realm.ripple_count == ripples_before)
+	boss._finish_breach()
 	boss.warnings_enabled = true
-	boss._resurface()
 	boss.begin_move(SorrowMonolith.Move.RAIN)
 	await _frames(70)
 	# The finale casts once more, so the earlier rain must not leave the player

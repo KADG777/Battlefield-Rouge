@@ -52,6 +52,10 @@ func dress_basin(floor_body: StaticBody3D, banks: Array[StaticBody3D], platforms
 	var deck_finish := _stone.duplicate() as ShaderMaterial
 	deck_finish.set_shader_parameter("base_tint", Color("9caeb5"))
 	_stone_surfaces.append_array([basin_finish, bank_finish, deck_finish])
+	_dress_platforms(platforms,deck_finish)
+
+
+func _dress_platforms(platforms: Array[StaticBody3D], deck_finish: Material) -> void:
 	var trims := SurfaceTool.new()
 	trims.begin(Mesh.PRIMITIVE_TRIANGLES)
 	trims.set_smooth_group(-1)

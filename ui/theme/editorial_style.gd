@@ -39,7 +39,7 @@ const BOSS_NAMES: Array[String] = [
 	"沉眠巨像",
 	"审判之瞳",
 	"狂暴尖塔",
-	"哀泣巨碑",
+	"沉歌鲸",
 ]
 
 const SANS_FAMILIES: PackedStringArray = [

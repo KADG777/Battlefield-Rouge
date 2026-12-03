@@ -1,5 +1,11 @@
 # 素材登记
 
+## 沉歌鲸与淹水王厅（2026-12-03）
+
+`sorrow_monolith_visual.gd` 与 `whale_hide.gdshader` 生成鲸身、半阖的眼睑、珠白斑、银纹和喉部鸣纹，背脊复用项目晶体材质。`whale_basin.gd` 生成水庭、截开的王厅、残拱、崩塌岩层及空王座。四处避浪台分别取形于横卧柱身、扇形残阶、涡卷柱头和开裂的拼花地坪。水上漂浮的残窗、铜盆、碎砖和柱节均为程序建模。水面、雪片和碎裂效果由 Godot 生成。模型与材质沿用仓库许可。[原生截图与验证](proof/sorrow-song-whale/README.md)
+
+`sorrow_crest.gdshader` 驱动原生网格中的卷浪和浪沫，`breach_warning.gdshader` 由破水计时器驱动红圈。着色器沿用仓库许可，破水声复用项目水声。
+
 ## 愤怒第二关炉芯与侧翼掩体（2026-12-02）
 
 错位炉芯、墩柱、挡板和嵌地灯由项目代码生成，沿用现有裂瓷、炉渣与铁件材质及仓库许可。三张证明图来自 Godot 4.7.2 原生运行，仅转为 JPEG。图像哈希见同目录 `screenshots.sha256`。[实机图与功能验证](proof/wrath-cover-lanes/README.md)
