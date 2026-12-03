@@ -44,6 +44,7 @@ const ACCUMULATOR_WAVE_SPEED := 13.0
 @export_enum("Piercer", "Accumulator", "Aggressor", "Reader") var variant := 0
 @export var warnings_enabled := true
 @export var realm_damage_scale := 1.0
+var shield_standoff_requires_sight := false
 var visual: WrathVisual
 var attack_phase := Attack.APPROACH
 var attack_left := 0.0
@@ -132,7 +133,10 @@ func _physics_process(delta: float) -> void:
 	if attack_phase == Attack.APPROACH:
 		_pursue(flat, chase_speed())
 		if variant == Variant.ACCUMULATOR:
-			if distance < 8.0:
+			# The divided kiln has deep cover inside the normal standoff range.
+			# Sample at the shockwave's height so low cover cannot trap it either.
+			if distance < 8.0 and (not shield_standoff_requires_sight
+					or _line_clear(target.global_position + Vector3.UP * 0.4, 0.4)):
 				_stop()
 			if pressure >= 100.0:
 				start_attack()
@@ -385,5 +389,6 @@ func set_boon_animation_scale(value: float) -> void:
 	if is_instance_valid(visual) and visual.animation != null:
 		visual.animation.speed_scale = value
 
-func _line_clear(point: Vector3) -> bool:
-	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(global_position + Vector3.UP, point, CollisionLayers.WORLD)).is_empty()
+func _line_clear(point: Vector3, origin_height := 1.0) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * origin_height, point, CollisionLayers.WORLD)
+	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()

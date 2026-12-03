@@ -335,6 +335,8 @@ func _spawn_wave(wave_index: int) -> void:
 	for i in slots.size():
 		var actor := _instantiate_slot(slots[i])
 		actor.position = points[i]
+		if is_instance_valid(_divided_kiln) and actor is WrathRealmEnemy:
+			(actor as WrathRealmEnemy).shield_standoff_requires_sight = true
 		if actor is SlothEnemy:
 			(actor as SlothEnemy).opening_delay = (0.75 + i*0.22) if wave_index == 0 else (0.35 + i*0.12)
 		elif "opening_delay" in actor:

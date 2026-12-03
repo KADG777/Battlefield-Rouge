@@ -270,6 +270,7 @@ func _check_direct_wrath_entry() -> void:
 	await get_tree().physics_frame
 	check("the player capsule can walk the east lane with the front guards still alive",east_open
 		and stage.enemies.size() == 12 and stage.living_enemies() == 12)
+	await _check_deep_kiln_shield_pursuit(stage)
 	for actor in stage.enemies.duplicate():
 		_kill(stage,actor)
 	await frames(3)
@@ -277,6 +278,47 @@ func _check_direct_wrath_entry() -> void:
 	await _check_workyard(stage)
 	stage.queue_free()
 	await frames(4)
+
+
+func _check_deep_kiln_shield_pursuit(stage: RealmStage) -> void:
+	var shield := stage.enemies[7] as WrathRealmEnemy
+	check("the deep wave has a live accumulator", is_instance_valid(shield)
+		and shield.variant == WrathRealmEnemy.Variant.ACCUMULATOR)
+	if not is_instance_valid(shield):
+		return
+	for example in [
+		[Vector3(-4, 0.1, -16), Vector3(0, 0.1, -22.8), "furnace stack"],
+		[Vector3(-8.1, 0.1, -24.6), Vector3(-8, 0.1, -18.35), "deep kiln cover"],
+	]:
+		var start: Vector3 = example[0]
+		stage.player.position = example[1]
+		shield.position = start
+		shield.velocity = Vector3.ZERO
+		shield.attack_left = 0.0
+		shield.pressure = 0.0
+		await get_tree().physics_frame
+		var target := stage.player.global_position + Vector3.UP * 0.4
+		check("the %s blocks the accumulator inside its standoff range" % example[2],
+			start.distance_to(stage.player.global_position) < 8.0 and not shield._line_clear(target, 0.4))
+		shield.set_physics_process(true)
+		for tick in 480:
+			await get_tree().physics_frame
+			if shield._line_clear(target, 0.4):
+				break
+		shield.set_physics_process(false)
+		check("the deep accumulator moves around the %s and regains sight" % example[2],
+			shield.position.distance_to(start) > 0.5 and shield._line_clear(target, 0.4))
+	var clear_start := Vector3(-4, 0.1, -16)
+	stage.player.position = Vector3(-4, 0.1, -22.8)
+	shield.position = clear_start
+	shield.velocity = Vector3.ZERO
+	shield.set_physics_process(true)
+	for tick in 30:
+		await get_tree().physics_frame
+	shield.set_physics_process(false)
+	check("a visible nearby player still makes the accumulator hold its ground",
+		shield._line_clear(stage.player.global_position + Vector3.UP * 0.4, 0.4)
+		and Vector2(shield.position.x - clear_start.x, shield.position.z - clear_start.z).length() < 0.05)
 
 
 func _check_wrath_high_depths() -> void:

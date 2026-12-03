@@ -6,6 +6,8 @@
 
 节奏参考 Prophecy Games 公开试玩中对增援间隔和墙体阻挡的设计。熔炉布局、造型与几何为本项目原创。[Deadzone Rogue 2 官方试玩更新](https://steamcommunity.com/app/4465790/allnews/)
 
+本关的蓄压者需要从冲击波高度看清玩家，才会在 8 米内停步。深炉区炉柱和挡板遮住玩家时，它会接着沿导航绕行。
+
 ![入口近区与炉芯](01-entrance.jpg)
 
 ![连续地面和两翼绕行](02-overview.jpg)
