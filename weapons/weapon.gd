@@ -1,7 +1,9 @@
 class_name Weapon
 extends Node3D
-## Single obsidian pistol. Hitscan and Stats stay here; its four-piece view
-## receives the same normalized reload clock as the magazine. No loadout slots.
+## Player firearm component. Owns hitscan, fan hammer, spin-up/overheat,
+## continuous beam firing, and weapon-level scaling via an explicit ActionState.
+
+enum ActionState { IDLE, RELOADING, FAN_HAMMER, SPINNING_UP, BEAMING, OVERHEATED }
 
 signal fired
 signal ammo_changed(current: int, reserve: int)
@@ -9,6 +11,8 @@ signal reload_started(duration: float)
 signal reload_finished
 ## Emitted exactly once, on the frame the crystal closes and ammo becomes full.
 signal ammo_refilled
+signal fan_hammer_started
+signal fan_hammer_finished
 signal hit_landed(headshot: bool, killed: bool)
 ## A shield or barrier cancelled the hit; listeners answer with a block cue and
 ## the world gets deflect sparks instead of ordinary crystal shards.
@@ -21,6 +25,7 @@ signal recoil(pitch: float, yaw: float, manual: float)
 ## FOV punch as a fraction of the current FOV, and its length in seconds. Pure
 ## presentation; the owner applies it to the view, never to where bullets go.
 signal shake(degrees: float, fov_punch: float, duration: float)
+
 const CRYSTAL_IMPACT := preload("res://weapons/effects/crystal_impact.gd")
 const SNAP_FLASH_TIME := 0.06
 const SHOOT_MASK := CollisionLayers.WORLD | CollisionLayers.HITBOXES
@@ -39,8 +44,17 @@ const SHOT_VOLUME_JITTER_DB := 1.0
 ## quieter, so rapid pistol fire does not grow louder and harsher.
 const SHOT_VOICE_DUCK_COUNT := 3
 const SHOT_VOICE_DUCK_DB := -2.0
+const BEAM_COLOR_COLD := Color(0.32, 0.82, 1.0, 0.85)
+const BEAM_COLOR_HOT := Color(1.0, 0.24, 0.18, 0.95)
+const COOLDOWN_EPSILON := 0.000001
 
-@export var data: WeaponData = preload("res://weapons/obsidian_pistol/obsidian_pistol.tres")
+@export var data: WeaponData = preload("res://weapons/obsidian_pistol/obsidian_pistol.tres"):
+	set(value):
+		data = value
+		aiming = aiming and can_ads()
+@export_range(WeaponCatalog.MIN_LEVEL, WeaponCatalog.MAX_LEVEL) var weapon_level := WeaponCatalog.MIN_LEVEL:
+	set(value):
+		weapon_level = clampi(value, WeaponCatalog.MIN_LEVEL, WeaponCatalog.MAX_LEVEL)
 @export var stats: Stats
 @export var camera: Camera3D
 ## Set by BoonManager.bind(); the tracer tint follows the equipped GUN core.
@@ -51,17 +65,49 @@ var boons: BoonManager
 var ammo := 0
 ## Negative reserve means energy is regenerated, not taken from an ammo bag.
 var reserve := -1
-var aiming := false
+var aiming := false:
+	set(value):
+		aiming = value and can_ads()
 var moving := false
 var airborne := false
 ## Gameplay can disable the trigger while keeping presentation alive.
 var trigger_enabled := true
+var spin_progress := 0.0
+var overheat_heat := 0.0
+var beam_heat := 0.0
+var boon_hook: Callable
+
+var _state: ActionState = ActionState.IDLE
 var _cooldown := 0.0
 var _spread := 0.0
-var _reload_left := 0.0
+var _reload_left := 0.0:
+	set(value):
+		_reload_left = maxf(value, 0.0)
+		if _reload_left <= 0.0 and _state == ActionState.RELOADING:
+			_state = ActionState.IDLE
 var _reload_total := 0.85
+var _reload_empty := false
+var _reload_start_speed := 1.0
+var _fan_shots_fired := 0
+var _fan_spread := 0.0
+var _overheat_left := 0.0
+var _trigger_held_override := false
+var _beam_origin := Vector3.ZERO
+var _beam_end := Vector3.ZERO
+var _beam_hitting := false
+var _beam_hit_collider: Object
+var _beam_fx_left := 0.0
+var _beam_ammo_accum := 0.0
+var _beam_visual: Node3D
+var _beam_outer: MeshInstance3D
+var _beam_core: MeshInstance3D
+var _beam_hit_glow: MeshInstance3D
+var _beam_outer_mat: StandardMaterial3D
+var _beam_core_mat: StandardMaterial3D
+var _beam_hit_mat: StandardMaterial3D
 var _melee_active := false
 var _view: Node3D
+var _muzzle: Node3D
 ## Optional `Muzzle/Flash` node in the view scene, shown for one frame per shot.
 var _flash: Node3D
 var _flash_left := 0.0
@@ -83,6 +129,12 @@ var _feel_rng := RandomNumberGenerator.new()
 var _gunshot: AudioStreamWAV
 var _reload_sound: AudioStreamWAV
 var _dry_sound: AudioStreamWAV
+var _shot_context: Dictionary = {}
+var _cached_level_weapon_id := ""
+var _cached_level_value := -1
+var _cached_level_spec: WeaponCatalog.WeaponLevelSpec
+
+
 func _ready() -> void:
 	_reload_sound = ProceduralAudio.generate("hit_tink")
 	_dry_sound = ProceduralAudio.generate("dry")
@@ -98,8 +150,9 @@ func _ready() -> void:
 		add_child(player)
 		_shot_voices.append(player)
 	if data == null:
-		push_error("Weapon requires pistol data")
+		push_error("Weapon requires weapon data")
 		return
+	aiming = aiming and can_ads()
 	_view = data.view_scene.instantiate() if data.view_scene != null else _placeholder_view()
 	add_child(_view)
 	ammo = magazine_capacity()
@@ -109,13 +162,17 @@ func _ready() -> void:
 	_spring.damping = data.view_spring_damping
 	_view_base = data.hip_position
 	_view.position = _view_base
-	_flash = _view.get_node_or_null("Muzzle/Flash")
+	_muzzle = _view.get_node_or_null("Muzzle") as Node3D
+	_flash = _view.get_node_or_null("Muzzle/Flash") as Node3D
 	ammo_changed.emit(ammo, reserve)
 	if stats != null:
 		stats.changed.connect(func(): ammo_changed.emit(ammo, reserve))
 
 
 func _exit_tree() -> void:
+	_beam_hit_collider = null
+	if is_instance_valid(_beam_visual):
+		_beam_visual.visible = false
 	for voice in _shot_voices:
 		voice.stop()
 		voice.stream = null
@@ -127,6 +184,10 @@ func _exit_tree() -> void:
 		_low_ammo_voice.stream = null
 
 
+func can_ads() -> bool:
+	return data != null and data.secondary_mode == WeaponData.SecondaryMode.ADS
+
+
 ## World-space grip frame for the owning player's hand rig. The imported
 ## pistol root is centred on the grip; internal reassembly pieces stay separate.
 func grip_transform() -> Transform3D:
@@ -134,64 +195,240 @@ func grip_transform() -> Transform3D:
 
 
 func fov_for(base_fov: float) -> float:
-	return data.ads_fov if data != null and aiming else base_fov
+	return data.ads_fov if can_ads() and aiming else base_fov
+
+
+func set_weapon_level(level: int, refill_magazine := false) -> void:
+	weapon_level = clampi(level, WeaponCatalog.MIN_LEVEL, WeaponCatalog.MAX_LEVEL)
+	if data == null:
+		return
+	if refill_magazine:
+		ammo = magazine_capacity()
+	else:
+		ammo = mini(ammo, magazine_capacity())
+	if is_inside_tree():
+		ammo_changed.emit(ammo, reserve)
+
+
+func get_level_multipliers() -> Dictionary:
+	if data == null:
+		return {}
+	return WeaponCatalog.level_multipliers(data.weapon_id, weapon_level)
 
 
 func magazine_capacity() -> int:
-	return ceili(data.magazine_size * _stat(Stats.MAGAZINE_SIZE))
+	if data == null or data.magazine_size <= 0:
+		return 0
+	return ceili(data.magazine_size * _level_magazine_mul() * _stat(Stats.MAGAZINE_SIZE))
 
 
 func is_reloading() -> bool:
-	return _reload_left > 0.0
+	return _state == ActionState.RELOADING
 
 
 func reload_progress() -> float:
 	if not is_reloading():
 		return 0.0
-	return clampf(1.0 - _reload_left / _reload_total, 0.0, 1.0)
+	return clampf(1.0 - _reload_left / maxf(_reload_total, 0.001), 0.0, 1.0)
+
+
+func is_fan_hammering() -> bool:
+	return _state == ActionState.FAN_HAMMER
+
+
+func get_spin_progress() -> float:
+	return spin_progress
+
+
+func is_spun_up() -> bool:
+	return data == null or data.spin_up_time <= 0.0 or spin_progress >= 1.0 - 0.0001
+
+
+func is_spinning() -> bool:
+	return data != null and data.spin_up_time > 0.0 and spin_progress > 0.0001
+
+
+func is_overheated() -> bool:
+	return _state == ActionState.OVERHEATED
+
+
+func set_trigger_held(held: bool) -> void:
+	_trigger_held_override = held
+
+
+func get_move_speed_scale() -> float:
+	var scale := 1.0
+	if can_ads() and aiming:
+		scale *= data.ads_move_scale
+	if data != null and data.spin_up_time > 0.0 and spin_progress > 0.0:
+		scale *= lerpf(1.0, data.spin_move_scale, spin_progress)
+	return scale
+
+
+func is_beam_active() -> bool:
+	return _state == ActionState.BEAMING
+
+
+func get_beam_origin() -> Vector3:
+	return _beam_origin
+
+
+func get_beam_end() -> Vector3:
+	return _beam_end
+
+
+func is_beam_hitting() -> bool:
+	return _beam_hitting
+
+
+func get_beam_hit_collider() -> Object:
+	return _beam_hit_collider if is_instance_valid(_beam_hit_collider) else null
+
+
+func get_beam_heat() -> float:
+	return beam_heat
+
+
+func get_beam_damage_scale() -> float:
+	if data == null:
+		return 1.0
+	return lerpf(1.0, maxf(data.beam_max_damage_scale, 1.0), beam_heat)
+
+
+func get_beam_visual() -> Node3D:
+	return _beam_visual
 
 
 func spread_degrees() -> float:
-	var total := (data.ads_spread if aiming else data.hip_spread) + _spread
+	var total := _base_spread_degrees()
+	if is_fan_hammering():
+		total += _fan_spread
+	return total
+
+
+func _base_spread_degrees() -> float:
+	var total := (data.ads_spread if can_ads() and aiming else data.hip_spread) + _spread
 	if airborne:
 		total *= data.airborne_spread_scale
 	elif moving:
 		total *= data.move_spread_scale
+	if data.pellets > 1:
+		total *= _level_special_mul("pellet_spread_mul")
 	return total
 
 
 func _process(delta: float) -> void:
 	if get_tree().paused or data == null:
 		return
-	_cooldown = maxf(_cooldown - delta, 0.0)
+	if is_fan_hammering():
+		_cooldown -= delta
+	else:
+		_cooldown = maxf(_cooldown - delta, 0.0)
 	if _flash != null and _flash_left > 0.0:
 		_flash_left -= delta
 		_flash.visible = _flash_left > 0.0
 	_spread = move_toward(_spread, 0.0, data.spread_recovery * delta)
-	var target := data.ads_position if aiming else data.hip_position
+	var target := data.ads_position if can_ads() and aiming else data.hip_position
 	if _melee_active:
 		target += Vector3(0.07, -0.015, 0.015)
 	_view_base = _view_base.lerp(target, minf(14.0 * delta, 1.0))
 	_apply_view_pose(delta)
+
+	if _state == ActionState.OVERHEATED:
+		_step_overheat_lockout(delta)
+
 	if is_reloading():
+		_step_spin_down(delta)
+		_cool_beam(delta)
+		_cool_overheat(delta)
 		_reload_left = maxf(_reload_left - delta * _stat(Stats.RELOAD_SPEED) / _reload_start_speed, 0.0)
-		_update_reassembly(1.0 - _reload_left / _reload_total)
-		if _reload_left <= 0.000001:
+		_update_reassembly(1.0 - _reload_left / maxf(_reload_total, 0.001))
+		if _reload_left <= COOLDOWN_EPSILON:
 			_finish_reload()
 		return
 
+	if is_fan_hammering():
+		if not trigger_enabled or ammo <= 0:
+			_end_fan_hammer()
+			_cooldown = maxf(_cooldown, 0.0)
+			return
+		while is_fan_hammering() and _cooldown <= COOLDOWN_EPSILON and ammo > 0:
+			_fire_fan_shot()
+		if not is_fan_hammering():
+			_cooldown = maxf(_cooldown, 0.0)
+		return
+
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if Input.is_action_just_pressed("reload"):
 		try_reload()
+		if is_reloading():
+			_step_spin_down(delta)
+			_cool_beam(delta)
+			return
+
+	if _state == ActionState.IDLE and captured and trigger_enabled \
+			and data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER \
+			and Input.is_action_just_pressed("aim"):
+		if try_fan_hammer():
+			return
+
+	var fire_held := _trigger_held_override or (captured and Input.is_action_pressed("fire"))
+
+	if data.is_beam:
+		_step_spin_down(delta)
+		if fire_held and trigger_enabled and not is_overheated() and camera != null \
+				and (data.magazine_size <= 0 or ammo > 0):
+			_step_beam(delta)
+		else:
+			_stop_beam()
+			_cool_beam(delta)
+			if fire_held and trigger_enabled and not is_overheated() and data.magazine_size > 0 and ammo <= 0:
+				if reserve != 0:
+					try_reload()
+				elif captured and Input.is_action_just_pressed("fire"):
+					_play_handling(_dry_sound, -4.0)
 		return
-	var trigger := Input.is_action_pressed("fire") if data.fire_mode == WeaponData.FireMode.AUTO \
-		else Input.is_action_just_pressed("fire")
-	if trigger and trigger_enabled and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+
+	_cool_beam(delta)
+
+	if data.spin_up_time > 0.0:
+		if fire_held and trigger_enabled and not is_overheated() and ammo > 0:
+			var effective_spin_up := maxf(data.spin_up_time * _level_special_mul("spin_up_mul"), 0.001)
+			spin_progress = minf(spin_progress + delta / effective_spin_up, 1.0)
+			if spin_progress < 1.0 - 0.0001:
+				_state = ActionState.SPINNING_UP
+				_cool_overheat(delta)
+			else:
+				if _state == ActionState.SPINNING_UP:
+					_state = ActionState.IDLE
+				try_fire()
+		else:
+			if _state == ActionState.SPINNING_UP:
+				_state = ActionState.IDLE
+			_step_spin_down(delta)
+			if not is_overheated():
+				_cool_overheat(delta)
+			if fire_held and trigger_enabled and not is_overheated() and ammo <= 0:
+				if reserve != 0:
+					try_reload()
+				elif captured and Input.is_action_just_pressed("fire"):
+					_play_handling(_dry_sound, -4.0)
+		return
+
+	if not is_overheated() and not fire_held:
+		_cool_overheat(delta)
+
+	var trigger := fire_held if data.fire_mode == WeaponData.FireMode.AUTO \
+		else (captured and Input.is_action_just_pressed("fire"))
+	if trigger and trigger_enabled:
 		try_fire()
 
 
 ## ADS / hip position, plus whatever the shot spring is still doing on top.
 func _apply_view_pose(delta: float) -> void:
 	_spring.step(delta)
+	if not is_instance_valid(_view):
+		return
 	_view.position = _view_base + _spring.position
 	_view.rotation = Vector3(deg_to_rad(_spring.rotation.x), deg_to_rad(_spring.rotation.y),
 		deg_to_rad(_spring.rotation.z))
@@ -202,16 +439,24 @@ func set_melee_active(active: bool) -> void:
 	_melee_active = active
 
 
-## Death/teardown cancels recharge without granting a magazine or snap signal.
+## Death/teardown cancels active states without granting ammo or snap signals.
 func deactivate() -> void:
 	trigger_enabled = false
+	_trigger_held_override = false
+	if is_fan_hammering():
+		_end_fan_hammer()
+	_stop_beam()
+	_state = ActionState.IDLE
 	_reload_left = 0.0
+	_overheat_left = 0.0
+	spin_progress = 0.0
+	_beam_ammo_accum = 0.0
 	_melee_active = false
 	_update_reassembly(1.0)
-	if _view.has_method("reset_fire_feedback"):
+	if is_instance_valid(_view) and _view.has_method("reset_fire_feedback"):
 		_view.reset_fire_feedback()
 	_spring.reset()
-	if _flash != null:
+	if is_instance_valid(_flash):
 		_flash.hide()
 	for voice in _shot_voices:
 		voice.stop()
@@ -223,21 +468,19 @@ func deactivate() -> void:
 
 
 func _update_reassembly(progress: float) -> void:
-	if _view.has_method("set_reassembly_progress"):
+	if is_instance_valid(_view) and _view.has_method("set_reassembly_progress"):
 		_view.set_reassembly_progress(progress)
 
-
-var boon_hook: Callable
-var _shot_context: Dictionary = {}
-var _reload_empty := false
-var _reload_start_speed := 1.0
 
 func _boon(event: StringName, context: Dictionary) -> void:
 	if boon_hook.is_valid():
 		boon_hook.call(event, context)
 
+
 func try_fire() -> bool:
-	if get_tree().paused or data == null or not trigger_enabled or _cooldown > 0.0 or is_reloading():
+	if get_tree().paused or data == null or camera == null or not trigger_enabled \
+			or _cooldown > COOLDOWN_EPSILON or is_reloading() or is_fan_hammering() \
+			or is_overheated() or data.is_beam or not is_spun_up():
 		return false
 	if ammo <= 0:
 		if reserve != 0:
@@ -246,11 +489,18 @@ func try_fire() -> bool:
 			_play_handling(_dry_sound, -4.0)
 		return false
 
-	_shot_context = {"weapon": self, "source": shooter, "origin": camera.global_position,
-		"direction": -camera.global_basis.z, "damage_multiplier": 1.0, "proc_depth": 0, "tag": &"gun"}
+	_shot_context = {
+		"weapon": self,
+		"source": shooter,
+		"origin": camera.global_position,
+		"direction": -camera.global_basis.z,
+		"damage_multiplier": 1.0,
+		"proc_depth": 0,
+		"tag": &"gun",
+	}
 	_boon(&"shoot_before", _shot_context)
 	ammo -= 1
-	_cooldown = data.fire_interval / _stat(Stats.FIRE_RATE)
+	_cooldown = data.fire_interval / _effective_fire_rate()
 	var spread := spread_degrees()
 	_detail_left = 3
 	_tracers_left = data.max_tracers
@@ -267,27 +517,119 @@ func try_fire() -> bool:
 		_flash.visible = true
 		_flash_left = 0.04
 	_kick_view()
-	if _view.has_method("kick_fire"):
+	if is_instance_valid(_view) and _view.has_method("kick_fire"):
 		_view.kick_fire()
 	recoil.emit(data.camera_kick, _feel_rng.randf_range(-data.camera_yaw, data.camera_yaw), data.recoil_manual)
 	fired.emit()
 	_boon(&"shoot_fired", _shot_context)
 	Events.gunshot.emit(global_position)
 	ammo_changed.emit(ammo, reserve)
-	if ammo == 0 and reserve != 0:
+	if data.overheat_per_shot > 0.0:
+		overheat_heat = minf(overheat_heat + data.overheat_per_shot, 1.0)
+		if overheat_heat >= 1.0 - 0.0001:
+			_state = ActionState.OVERHEATED
+			_overheat_left = data.overheat_cooldown_time
+	if ammo == 0 and reserve != 0 and not is_overheated():
 		try_reload(true)
 	return true
 
 
-func try_reload(keep_muzzle_light := false) -> void:
-	if get_tree().paused or data == null or not trigger_enabled or is_reloading() or reserve == 0 or ammo >= magazine_capacity():
+func try_fan_hammer() -> bool:
+	if get_tree().paused or data == null or camera == null or not trigger_enabled \
+			or data.secondary_mode != WeaponData.SecondaryMode.FAN_HAMMER \
+			or _state != ActionState.IDLE \
+			or _cooldown > COOLDOWN_EPSILON:
+		return false
+	if ammo <= 0:
+		if reserve != 0:
+			try_reload()
+		elif Input.is_action_just_pressed("aim"):
+			_play_handling(_dry_sound, -4.0)
+		return false
+	_state = ActionState.FAN_HAMMER
+	_fan_shots_fired = 0
+	_fan_spread = 0.0
+	fan_hammer_started.emit()
+	_fire_fan_shot()
+	return true
+
+
+func _fire_fan_shot() -> void:
+	if data == null or camera == null or ammo <= 0:
+		_end_fan_hammer()
 		return
+	_shot_context = {
+		"weapon": self,
+		"source": shooter,
+		"origin": camera.global_position,
+		"direction": -camera.global_basis.z,
+		"damage_multiplier": data.fan_damage_scale,
+		"proc_depth": 0,
+		"tag": &"gun",
+		"fan_hammer": true,
+	}
+	_boon(&"shoot_before", _shot_context)
+	ammo -= 1
+	var interval := maxf(data.fan_fire_interval / _effective_fire_rate(), 0.01)
+	_cooldown = (_cooldown + interval) if _fan_shots_fired > 0 else interval
+	var spread := spread_degrees()
+	_detail_left = 3
+	_tracers_left = data.max_tracers
+	if not _shot_context.get("cancel_primary", false):
+		for pellet in maxi(data.pellets, 1):
+			_shoot_ray(_shot_context.origin, _spread_direction(_shot_context.direction, spread))
+	var fan_spread_mul := _level_special_mul("fan_spread_mul")
+	_fan_spread = minf(
+		_fan_spread + data.fan_spread_per_shot * fan_spread_mul,
+		data.fan_max_spread * fan_spread_mul
+	)
+
+	_play_shot(_gunshot)
+	if ammo <= 2:
+		_low_ammo_voice.play()
+	if _flash != null:
+		_flash.rotation.z = _feel_rng.randf() * TAU
+		_flash.visible = true
+		_flash_left = 0.04
+	_kick_view(1.15)
+	if is_instance_valid(_view) and _view.has_method("kick_fire"):
+		_view.kick_fire()
+	var pitch := data.fan_camera_kick * (1.0 + 0.12 * float(_fan_shots_fired))
+	var yaw := _feel_rng.randf_range(-data.camera_yaw * 1.35, data.camera_yaw * 1.35)
+	recoil.emit(pitch, yaw, data.recoil_manual)
+	fired.emit()
+	_boon(&"shoot_fired", _shot_context)
+	Events.gunshot.emit(global_position)
+	ammo_changed.emit(ammo, reserve)
+	_fan_shots_fired += 1
+	if ammo <= 0:
+		_end_fan_hammer()
+		if reserve != 0:
+			try_reload(true)
+
+
+func _end_fan_hammer() -> void:
+	if _state != ActionState.FAN_HAMMER:
+		return
+	_state = ActionState.IDLE
+	_fan_spread = 0.0
+	fan_hammer_finished.emit()
+
+
+func try_reload(keep_muzzle_light := false) -> void:
+	if get_tree().paused or data == null or not trigger_enabled \
+			or is_reloading() or is_fan_hammering() or is_overheated() \
+			or reserve == 0 or data.magazine_size <= 0 or ammo >= magazine_capacity():
+		return
+	_stop_beam()
+	_beam_ammo_accum = 0.0
+	_state = ActionState.RELOADING
 	_reload_empty = ammo == 0
 	_reload_start_speed = maxf(_stat(Stats.RELOAD_SPEED), 0.001)
 	_reload_total = _reload_duration(_reload_empty)
 	_reload_left = _reload_total
 	_update_reassembly(0.0)
-	if _view.has_method("reset_fire_feedback"):
+	if is_instance_valid(_view) and _view.has_method("reset_fire_feedback"):
 		_view.reset_fire_feedback(keep_muzzle_light)
 	reload_started.emit(_reload_left)
 	_boon(&"reload_started", {"source": shooter, "weapon": self, "empty": _reload_empty, "ammo": ammo})
@@ -295,6 +637,7 @@ func try_reload(keep_muzzle_light := false) -> void:
 
 func _finish_reload() -> void:
 	_reload_left = 0.0
+	_state = ActionState.IDLE
 	_update_reassembly(1.0)
 	var taken := magazine_capacity() - ammo
 	if reserve >= 0:
@@ -316,13 +659,255 @@ func _reload_duration(empty: bool) -> float:
 	return base_time / _stat(Stats.RELOAD_SPEED)
 
 
+func _step_spin_down(delta: float) -> void:
+	if spin_progress <= 0.0 or data == null:
+		return
+	var down_time := data.spin_down_time if data.spin_down_time > 0.0 else data.spin_up_time
+	spin_progress = maxf(spin_progress - delta / maxf(down_time, 0.001), 0.0)
+
+
+func _step_overheat_lockout(delta: float) -> void:
+	if data.overheat_cooldown_time > 0.0:
+		_overheat_left = maxf(_overheat_left - delta, 0.0)
+		overheat_heat = clampf(_overheat_left / data.overheat_cooldown_time, 0.0, 1.0)
+		if _overheat_left <= COOLDOWN_EPSILON:
+			overheat_heat = 0.0
+			_state = ActionState.IDLE
+	else:
+		var rate := data.overheat_cool_rate if data.overheat_cool_rate > 0.0 else 0.5
+		overheat_heat = maxf(overheat_heat - rate * delta, 0.0)
+		if overheat_heat <= COOLDOWN_EPSILON:
+			overheat_heat = 0.0
+			_state = ActionState.IDLE
+
+
+func _cool_overheat(delta: float) -> void:
+	if overheat_heat <= 0.0 or data == null or data.overheat_cool_rate <= 0.0:
+		return
+	overheat_heat = maxf(overheat_heat - data.overheat_cool_rate * delta, 0.0)
+
+
+func _step_beam(delta: float) -> void:
+	_state = ActionState.BEAMING
+	var heat_rate := data.beam_heat_rate if data.beam_heat_rate > 0.0 \
+		else (1.0 / data.beam_ramp_time if data.beam_ramp_time > 0.0 else 0.0)
+	var heat_before := beam_heat
+	beam_heat = minf(beam_heat + heat_rate * delta, 1.0)
+	var mid_heat := (heat_before + beam_heat) * 0.5
+	var ramp_scale := lerpf(1.0, maxf(data.beam_max_damage_scale, 1.0), mid_heat)
+
+	var ray_origin := camera.global_position
+	var dir := -camera.global_basis.z
+	var query := PhysicsRayQueryParameters3D.create(ray_origin, ray_origin + dir * data.max_range, SHOOT_MASK)
+	if shooter != null:
+		query.exclude = [shooter.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	_beam_origin = _muzzle_position(ray_origin)
+	_beam_hitting = not hit.is_empty()
+	_beam_end = hit.position if _beam_hitting else ray_origin + dir * data.max_range
+	_beam_hit_collider = hit.collider if _beam_hitting else null
+
+	var tick_interval := maxf(data.beam_tick_interval, 0.02)
+	_beam_fx_left = maxf(_beam_fx_left - delta, 0.0)
+	var fx_tick := _beam_fx_left <= COOLDOWN_EPSILON
+	if fx_tick:
+		_beam_fx_left = tick_interval
+		_play_shot(_gunshot)
+		Events.gunshot.emit(global_position)
+		if _flash != null:
+			_flash.rotation.z = _feel_rng.randf() * TAU
+			_flash.visible = true
+			_flash_left = minf(tick_interval, 0.05)
+
+	var effects_parent := _effects_parent()
+	if _beam_hitting:
+		var collider: Object = _beam_hit_collider
+		if collider is Hitbox:
+			var hitbox := collider as Hitbox
+			var distance := ray_origin.distance_to(hit.position)
+			var damage := data.beam_dps * delta * ramp_scale * _level_damage_mul() * _stat(Stats.DAMAGE) * _falloff(distance)
+			if damage > 0.0:
+				if can_ads() and aiming and hitbox.body_part == Hitbox.BodyPart.HEAD:
+					damage *= _level_special_mul("ads_crit_mul")
+				var ctx := {
+					"kind": &"gun",
+					"tag": &"gun",
+					"proc_depth": 0,
+					"source": shooter,
+					"target": hitbox.health.get_parent() if hitbox.health != null else null,
+					"health": hitbox.health,
+					"hitbox": hitbox,
+					"position": hit.position,
+					"direction": dir,
+					"damage": damage,
+					"base_damage": damage,
+					"body_part": hitbox.body_part,
+					"critical": false,
+					"critical_multiplier": 1.0,
+					"cancelled": false,
+					"damage_scaled": true,
+					"beam": true,
+				}
+				_boon(&"hit_before", ctx)
+				var hp_before := hitbox.health.health if hitbox.health != null else 0.0
+				var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), shooter, hit.position, dir, false, ctx)
+				ctx.dealt = minf(dealt, hp_before)
+				ctx.killed = hitbox.health != null and hitbox.health.is_dead()
+				_boon(&"hit_after", ctx)
+				if not ctx.cancelled and fx_tick:
+					if hitbox.surface_blocked:
+						CRYSTAL_IMPACT.spawn_deflect(effects_parent, hit.position, hit.normal)
+						hit_blocked.emit(hit.position, hit.normal)
+					elif hitbox.surface_evaded:
+						hit_evaded.emit(hit.position)
+					else:
+						CRYSTAL_IMPACT.spawn(effects_parent, hit.position, hit.normal,
+							hitbox.body_part == Hitbox.BodyPart.HEAD)
+				if dealt > 0.0 and (fx_tick or ctx.killed):
+					hit_landed.emit(hitbox.body_part == Hitbox.BodyPart.HEAD, ctx.killed)
+		elif fx_tick:
+			Impact.spawn(effects_parent, hit.position, hit.normal, false, false)
+
+	_update_beam_visual()
+
+	if data.magazine_size > 0:
+		_beam_ammo_accum += delta / tick_interval * _level_special_mul("beam_heat_mul")
+		var spend := int(_beam_ammo_accum + COOLDOWN_EPSILON)
+		if spend > 0:
+			_beam_ammo_accum = maxf(_beam_ammo_accum - float(spend), 0.0)
+			ammo = maxi(ammo - spend, 0)
+			ammo_changed.emit(ammo, reserve)
+			if ammo <= 0:
+				_stop_beam()
+				if reserve != 0:
+					try_reload(true)
+
+
+func _stop_beam() -> void:
+	if _state == ActionState.BEAMING:
+		_state = ActionState.IDLE
+	_beam_hitting = false
+	_beam_hit_collider = null
+	_beam_fx_left = 0.0
+	if is_instance_valid(_beam_visual):
+		_beam_visual.visible = false
+
+
+func _cool_beam(delta: float) -> void:
+	if beam_heat <= 0.0 or data == null:
+		return
+	var cool_rate := data.beam_cool_rate if data.beam_cool_rate > 0.0 \
+		else (data.beam_heat_rate if data.beam_heat_rate > 0.0 else 0.5)
+	var heat_mul := maxf(_level_special_mul("beam_heat_mul"), 0.1)
+	beam_heat = maxf(beam_heat - (cool_rate / heat_mul) * delta, 0.0)
+
+
+func _ensure_beam_visual() -> void:
+	if is_instance_valid(_beam_visual):
+		return
+	_beam_visual = Node3D.new()
+	_beam_visual.name = "BeamVisual"
+	_beam_visual.top_level = true
+
+	_beam_outer_mat = _make_beam_material(BEAM_COLOR_COLD)
+	var outer_mesh := CylinderMesh.new()
+	outer_mesh.top_radius = 1.0
+	outer_mesh.bottom_radius = 1.0
+	outer_mesh.height = 1.0
+	outer_mesh.radial_segments = 10
+	outer_mesh.rings = 1
+	outer_mesh.cap_top = false
+	outer_mesh.cap_bottom = false
+	outer_mesh.material = _beam_outer_mat
+	_beam_outer = MeshInstance3D.new()
+	_beam_outer.name = "OuterGlow"
+	_beam_outer.mesh = outer_mesh
+	_beam_outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beam_visual.add_child(_beam_outer)
+
+	_beam_core_mat = _make_beam_material(Color.WHITE)
+	var core_mesh := CylinderMesh.new()
+	core_mesh.top_radius = 1.0
+	core_mesh.bottom_radius = 1.0
+	core_mesh.height = 1.0
+	core_mesh.radial_segments = 8
+	core_mesh.rings = 1
+	core_mesh.cap_top = false
+	core_mesh.cap_bottom = false
+	core_mesh.material = _beam_core_mat
+	_beam_core = MeshInstance3D.new()
+	_beam_core.name = "InnerCore"
+	_beam_core.mesh = core_mesh
+	_beam_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beam_visual.add_child(_beam_core)
+
+	_beam_hit_mat = _make_beam_material(BEAM_COLOR_COLD)
+	var hit_mesh := SphereMesh.new()
+	hit_mesh.radius = 0.09
+	hit_mesh.height = 0.18
+	hit_mesh.radial_segments = 10
+	hit_mesh.rings = 6
+	hit_mesh.material = _beam_hit_mat
+	_beam_hit_glow = MeshInstance3D.new()
+	_beam_hit_glow.name = "HitGlow"
+	_beam_hit_glow.mesh = hit_mesh
+	_beam_hit_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beam_visual.add_child(_beam_hit_glow)
+
+	add_child(_beam_visual)
+
+
+func _make_beam_material(color: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = color
+	return mat
+
+
+func _update_beam_visual() -> void:
+	_ensure_beam_visual()
+	var span := _beam_end - _beam_origin
+	var raw_length := span.length()
+	var length := maxf(raw_length, 0.01)
+	var axis_y := span / raw_length if raw_length > 0.0001 else -camera.global_basis.z
+	var ref_up := Vector3.UP if absf(axis_y.dot(Vector3.UP)) < 0.99 else Vector3.RIGHT
+	var axis_x := ref_up.cross(axis_y).normalized()
+	var axis_z := axis_x.cross(axis_y).normalized()
+	var midpoint := (_beam_origin + _beam_end) * 0.5
+	_beam_visual.global_transform = Transform3D(Basis(axis_x, axis_y, axis_z), midpoint)
+
+	var outer_r := lerpf(0.035, 0.065, beam_heat)
+	var core_r := lerpf(0.014, 0.028, beam_heat)
+	_beam_outer.transform = Transform3D(Basis.from_scale(Vector3(outer_r, length, outer_r)), Vector3.ZERO)
+	_beam_core.transform = Transform3D(Basis.from_scale(Vector3(core_r, length, core_r)), Vector3.ZERO)
+
+	var cold := BEAM_COLOR_COLD
+	var core := equipped_gun_core()
+	if core != null:
+		var tint := Projectile.realm_tint(StringName(RunDirector.REALMS[core.sin]))
+		cold = Color(tint.r, tint.g, tint.b, BEAM_COLOR_COLD.a)
+	var outer_color := cold.lerp(BEAM_COLOR_HOT, beam_heat)
+	_beam_outer_mat.albedo_color = outer_color
+	_beam_core_mat.albedo_color = outer_color.lerp(Color(1.0, 0.98, 0.95, 1.0), 0.65)
+	_beam_hit_mat.albedo_color = outer_color.lerp(Color(1.0, 0.95, 0.85, 0.95), 0.35)
+
+	_beam_hit_glow.visible = _beam_hitting
+	if _beam_hitting:
+		_beam_hit_glow.position = Vector3(0.0, length * 0.5, 0.0)
+		_beam_hit_glow.scale = Vector3.ONE * lerpf(0.8, 1.5, beam_heat)
+	_beam_visual.visible = true
+
+
 ## One hit ray, separate from the visual recoil camera.
 func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * data.max_range, SHOOT_MASK)
 	if shooter != null:
 		query.exclude = [shooter.get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	var effects_parent := get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+	var effects_parent := _effects_parent()
 	if _tracers_left > 0:
 		_tracers_left -= 1
 		Tracer.spawn(effects_parent, _muzzle_position(origin),
@@ -334,7 +919,10 @@ func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 	if collider is Hitbox:
 		var hitbox := collider as Hitbox
 		var distance := origin.distance_to(hit.position)
-		var damage := data.damage * _stat(Stats.DAMAGE) * _falloff(distance) * float(_shot_context.get("damage_multiplier", 1.0))
+		var damage := data.damage * _level_damage_mul() * _stat(Stats.DAMAGE) * _falloff(distance) \
+			* float(_shot_context.get("damage_multiplier", 1.0))
+		if can_ads() and aiming and hitbox.body_part == Hitbox.BodyPart.HEAD:
+			damage *= _level_special_mul("ads_crit_mul")
 		var ctx := {"kind": &"gun", "tag": &"gun", "proc_depth": 0, "source": shooter,
 			"target": hitbox.health.get_parent(), "health": hitbox.health, "hitbox": hitbox,
 			"position": hit.position, "direction": direction, "damage": damage, "base_damage": damage,
@@ -362,6 +950,10 @@ func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 	_detail_left -= 1
 
 
+func _effects_parent() -> Node:
+	return get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+
+
 func _falloff(distance: float) -> float:
 	if distance <= data.falloff_start:
 		return 1.0
@@ -383,11 +975,54 @@ func _stat(stat: StringName) -> float:
 	return stats.get_value(stat) if stats != null else 1.0
 
 
-## Gunshot on the next free voice, with a little pitch and level variation. If
-## all voices are busy the oldest one is taken over.
-## Where a tracer starts: the model's muzzle, or the eye when the model has none.
+func _level_spec() -> WeaponCatalog.WeaponLevelSpec:
+	var id := data.weapon_id if data != null else ""
+	if _cached_level_weapon_id != id or _cached_level_value != weapon_level:
+		_cached_level_weapon_id = id
+		_cached_level_value = weapon_level
+		_cached_level_spec = WeaponCatalog.level_spec(id, weapon_level) if not id.is_empty() else null
+	return _cached_level_spec
+
+
+func _level_damage_mul() -> float:
+	var spec := _level_spec()
+	return spec.damage_mul if spec != null else 1.0
+
+
+func _level_fire_rate_mul() -> float:
+	var spec := _level_spec()
+	return spec.fire_rate_mul if spec != null else 1.0
+
+
+func _level_magazine_mul() -> float:
+	var spec := _level_spec()
+	return spec.magazine_mul if spec != null else 1.0
+
+
+func _level_special_mul(key: String) -> float:
+	var spec := _level_spec()
+	if spec != null and spec.special_stat_key == key:
+		return spec.special_stat_value
+	return 1.0
+
+
+func _effective_fire_rate() -> float:
+	return maxf(_stat(Stats.FIRE_RATE) * _level_fire_rate_mul(), 0.001)
+
+
+## Where a tracer or beam starts: the model's muzzle, or the eye when the model has none.
 func _muzzle_position(fallback: Vector3) -> Vector3:
-	return (_flash.get_parent() as Node3D).global_position if _flash != null else fallback
+	if is_instance_valid(_muzzle) and _muzzle.is_inside_tree():
+		return _muzzle.global_position
+	if is_instance_valid(_view):
+		_muzzle = _view.get_node_or_null("Muzzle") as Node3D
+		if _muzzle != null:
+			return _muzzle.global_position
+	if is_instance_valid(_flash):
+		var parent := _flash.get_parent() as Node3D
+		if parent != null:
+			return parent.global_position
+	return fallback
 
 
 ## Player fire takes the colour of the realm whose GUN core is equipped, so the
@@ -405,13 +1040,15 @@ func equipped_gun_core() -> BoonData:
 	if boons == null:
 		return null
 	for slot in boons.slots:
-		var data: BoonData = slot.data
-		if data != null and data.slot == BoonData.Slot.GUN and data.core:
-			return data
+		var boon_data: BoonData = slot.data
+		if boon_data != null and boon_data.slot == BoonData.Slot.GUN and boon_data.core:
+			return boon_data
 	return null
 
 
 func _play_shot(stream: AudioStream) -> void:
+	if stream == null or _shot_voices.is_empty():
+		return
 	var voice := _shot_voices[_next_voice]
 	var playing := 0
 	for player in _shot_voices:
@@ -434,6 +1071,8 @@ func _play_shot(stream: AudioStream) -> void:
 
 
 func _play_handling(stream: AudioStream, volume_db := 0.0) -> void:
+	if stream == null or _handling_voice == null:
+		return
 	_handling_voice.stream = stream
 	_handling_voice.volume_db = volume_db
 	_handling_voice.play()
@@ -441,8 +1080,8 @@ func _play_handling(stream: AudioStream, volume_db := 0.0) -> void:
 
 ## The viewmodel spring and the camera shake for one shot. Both shrink while
 ## aiming; both effects are presentation only.
-func _kick_view() -> void:
-	var feel := data.aim_feel_scale if aiming else 1.0
+func _kick_view(scale := 1.0) -> void:
+	var feel := (data.aim_feel_scale if can_ads() and aiming else 1.0) * scale
 	_spring.kick(
 		Vector3(0.0, 0.0, data.view_kick_back) * feel,
 		Vector3(data.view_kick_pitch, _feel_rng.randf_range(-1.0, 1.0) * data.view_kick_yaw,

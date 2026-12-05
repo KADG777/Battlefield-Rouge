@@ -67,11 +67,16 @@ func _test_ads_visible() -> void:
 	print("== hiding the banner")
 	_director.phase_changed.emit(ZoneDirector.Phase.CLEAR_GUARDS)
 	await _frames(2)
+	var prev_data := _player.weapon.data
+	var ads_data := _player.weapon.data.duplicate() as WeaponData
+	ads_data.secondary_mode = WeaponData.SecondaryMode.ADS
+	_player.weapon.data = ads_data
 	Input.action_press("aim")
 	await _seconds(0.7)
 	_check("pistol aims", _player.weapon.aiming)
 	_check("ADS keeps the current phase banner visible", _banner.visible and _banner.is_showing())
 	Input.action_release("aim")
+	_player.weapon.data = prev_data
 	await _seconds(0.3)
 	_check("banner remains after ADS", _banner.visible)
 

@@ -43,7 +43,7 @@ func _run() -> void:
 	for index in 5:
 		_player.weapon._shoot_ray(Vector3(0, 1, 0), Vector3.FORWARD)
 	_check("five real pistol hits saturate at five erosion layers", _effect.erosion_layers(target) == 5)
-	_check("each layer amplifies actual incoming gun damage by ten percent", is_equal_approx(target.health.health, 790.0))
+	_check("each layer amplifies actual incoming gun damage by ten percent", is_equal_approx(target.health.health, 520.0))
 	_check("first saturation drops one real crystal", _effect.tears.size() == 1)
 	_player.weapon._shoot_ray(Vector3(0, 1, 0), Vector3.FORWARD)
 	_check("additional full-stack hit does not duplicate saturation crystal", _effect.tears.size() == 1)

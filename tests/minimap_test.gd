@@ -46,12 +46,17 @@ func _run() -> void:
 
 func _test_ads_visible() -> void:
 	print("== pistol ADS keeps navigation visible")
+	var prev_data := _player.weapon.data
+	var ads_data := _player.weapon.data.duplicate() as WeaponData
+	ads_data.secondary_mode = WeaponData.SecondaryMode.ADS
+	_player.weapon.data = ads_data
 	Input.action_press("aim")
 	await _seconds(0.7)
 	_check("pistol is aiming", _player.weapon.aiming)
 	await _frames(2)
 	_check("ADS keeps the minimap visible", _map.visible)
 	Input.action_release("aim")
+	_player.weapon.data = prev_data
 	await _seconds(0.7)
 	await _frames(2)
 	_check("map remains visible after ADS", _map.visible)

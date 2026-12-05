@@ -123,6 +123,10 @@ func _test_viewmodel_spring() -> void:
 		_weapon.ammo = _weapon.magazine_capacity()
 	# Aiming: the spring rides on top of the ADS position instead of fighting it.
 	_reset_weapon()
+	var prev_data := _weapon.data
+	var ads_data := _weapon.data.duplicate() as WeaponData
+	ads_data.secondary_mode = WeaponData.SecondaryMode.ADS
+	_weapon.data = ads_data
 	Input.action_press("aim")
 	await _seconds(0.8)
 	var ads := _weapon.data.ads_position
@@ -135,6 +139,7 @@ func _test_viewmodel_spring() -> void:
 	_check("an ADS shot kicks less (%.4f < %.4f) and returns to ads_position" % [kick_ads, _weapon.data.view_kick_back],
 		kick_ads < _weapon.data.view_kick_back and _weapon._view.position.distance_to(ads) < 0.002)
 	Input.action_release("aim")
+	_weapon.data = prev_data
 	await _frames(40)
 
 
@@ -183,6 +188,10 @@ func _test_camera_shake() -> void:
 func _test_ads_shake() -> void:
 	print("== ADS preserves the pistol and dampens shake")
 	_reset_weapon()
+	var prev_data := _weapon.data
+	var ads_data := _weapon.data.duplicate() as WeaponData
+	ads_data.secondary_mode = WeaponData.SecondaryMode.ADS
+	_weapon.data = ads_data
 	Input.action_press("aim")
 	await _frames(40)
 	_check("pistol is visible in ADS", _weapon.aiming and _weapon._view.visible)
@@ -200,6 +209,7 @@ func _test_ads_shake() -> void:
 	await _frames(60)
 	_check("ADS settles to 58 degrees", absf(_weapon.camera.fov - 58.0) < 0.1)
 	Input.action_release("aim")
+	_weapon.data = prev_data
 	await _frames(40)
 
 
@@ -209,7 +219,7 @@ func _test_audio_voices() -> void:
 	await _seconds(1.5)
 	_reset_weapon()
 	_weapon._cooldown = 0.0
-	_weapon.ammo = 8
+	_weapon.ammo = _weapon.magazine_capacity()
 	_weapon.try_fire()
 	await get_tree().process_frame
 	var first := _playing_voices()
@@ -242,7 +252,7 @@ func _test_audio_voices() -> void:
 	# Run out of voices: the pool wraps instead of erroring.
 	for i in 12:
 		_weapon._cooldown = 0.0
-		_weapon.ammo = 8
+		_weapon.ammo = _weapon.magazine_capacity()
 		_weapon.try_fire()
 		await get_tree().process_frame
 	_check("twelve rapid shots on six voices do not error", true)
@@ -276,6 +286,10 @@ func _test_crosshair(scene: Node) -> void:
 	_player.velocity = Vector3.ZERO
 
 	_reset_weapon()
+	var prev_data := _weapon.data
+	var ads_data := _weapon.data.duplicate() as WeaponData
+	ads_data.secondary_mode = WeaponData.SecondaryMode.ADS
+	_weapon.data = ads_data
 	Input.action_press("aim")
 	await _seconds(0.7)
 	draws = cross.dot_draws
@@ -283,6 +297,7 @@ func _test_crosshair(scene: Node) -> void:
 	_check("ADS keeps the compact reticle visible", cross.visible)
 	_check("ADS selects the compact diamond", cross.focused and cross.visible)
 	Input.action_release("aim")
+	_weapon.data = prev_data
 	await _seconds(0.6)
 	_check("hip reticle returns", cross.visible and cross.show_lines)
 
@@ -459,7 +474,11 @@ func _test_tracers() -> void:
 
 	for ads in [false, true]:
 		_reset_weapon()
+		var prev_data := _weapon.data
 		if ads:
+			var ads_data := _weapon.data.duplicate() as WeaponData
+			ads_data.secondary_mode = WeaponData.SecondaryMode.ADS
+			_weapon.data = ads_data
 			Input.action_press("aim")
 		else:
 			Input.action_release("aim")
@@ -469,11 +488,14 @@ func _test_tracers() -> void:
 		_check("pistol ADS=%s draws exactly one tracer" % ads, _tracers().size() == 1)
 		await _seconds(1.5)
 		_check("the tracer frees itself", _tracers().is_empty())
+		if ads:
+			Input.action_release("aim")
+			_weapon.data = prev_data
 	Input.action_release("aim")
 	# Bullet effects never touch the global random sequence.
 	_reset_weapon()
 	await _seconds(1.5)
-	_weapon.ammo = 8
+	_weapon.ammo = _weapon.magazine_capacity()
 	_weapon._cooldown = 0.0
 	seed(2024)
 	_weapon._tracers_left = 0

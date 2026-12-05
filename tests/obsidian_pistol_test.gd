@@ -53,7 +53,7 @@ func _run() -> void:
 	for i in 3:
 		await get_tree().physics_frame
 	var view := weapon._view as ObsidianPistolView
-	_check("single eight-round semi-auto pistol", weapon.ammo == 8 and weapon.data.fire_mode == WeaponData.FireMode.SEMI)
+	_check("single six-round semi-auto revolver", weapon.ammo == 6 and weapon.data.fire_mode == WeaponData.FireMode.SEMI and is_equal_approx(weapon.data.damage, 80.0) and weapon.data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER)
 	var player_script: Script = preload("res://actors/player/player.gd")
 	var has_hub_equip := player_script.get_script_method_list().any(
 		func(method: Dictionary) -> bool: return method.name == "equip_weapon")
@@ -89,8 +89,15 @@ func _run() -> void:
 	_check("hip field of view is 75 degrees", is_equal_approx(weapon.fov_for(75), 75))
 	var hip_spread := weapon.spread_degrees()
 	weapon.aiming = true
+	_check("revolver rejects ADS zoom", not weapon.aiming and is_equal_approx(weapon.fov_for(75), 75))
+	var revolver_data := weapon.data
+	var ads_data := weapon.data.duplicate() as WeaponData
+	ads_data.secondary_mode = WeaponData.SecondaryMode.ADS
+	weapon.data = ads_data
+	weapon.aiming = true
 	_check("ADS uses 58 degrees and tightens spread", is_equal_approx(weapon.fov_for(75), 58) and weapon.spread_degrees() < hip_spread * 0.25)
 	weapon.aiming = false
+	weapon.data = revolver_data
 	_check("damage remains full through thirty metres", is_equal_approx(weapon._falloff(30), 1.0))
 	_check("damage falls smoothly after thirty metres", weapon._falloff(31) < 1.0 and weapon._falloff(31) > weapon._falloff(60))
 	weapon.ammo_refilled.connect(func():
@@ -99,17 +106,17 @@ func _run() -> void:
 	)
 	weapon.try_reload()
 	_check("R on full magazine is a no-op", not weapon.is_reloading() and _refills == 0)
-	weapon.ammo = 7
+	weapon.ammo = 5
 	get_tree().paused = true
 	weapon.try_reload()
-	_check("pause rejects public fire/reload without spending ammo", not weapon.try_fire() and weapon.ammo == 7 and not weapon.is_reloading())
+	_check("pause rejects public fire/reload without spending ammo", not weapon.try_fire() and weapon.ammo == 5 and not weapon.is_reloading())
 	get_tree().paused = false
-	weapon.ammo = 8
+	weapon.ammo = 6
 	var recoil_values := []
 	weapon.recoil.connect(func(pitch: float, yaw: float, manual: float): recoil_values.append([pitch, yaw, manual]))
 	var previous := health.health
 	_check("click fires immediately", weapon.try_fire())
-	_check("first click damages real Hitbox by 35", is_equal_approx(previous - health.health, 35.0))
+	_check("first click damages real Hitbox by 80", is_equal_approx(previous - health.health, 80.0))
 	var impacts: Array[Node] = get_children().filter(func(n: Node) -> bool: return n.get_script() == CRYSTAL_IMPACT)
 	_check("a pistol hit spawns solid polyhedral shards instead of flesh particles", impacts.size() == 1 and impacts[0].get_child_count() == 8 and impacts[0].get_children().all(
 		func(n: Node) -> bool: return n is MeshInstance3D and (n as MeshInstance3D).mesh is PrismMesh))
@@ -133,10 +140,10 @@ func _run() -> void:
 	_check("cooldown still holds at 0.179 seconds", not weapon.try_fire())
 	weapon._process(0.0011)
 	_check("next click at 0.18 seconds fires", weapon.try_fire())
-	for i in 6:
+	for i in 4:
 		weapon._process(0.181)
 		_check("round %d fires" % (i + 3), weapon.try_fire())
-	_check("eighth round immediately begins bloom", weapon.ammo == 0 and weapon.is_reloading() and is_equal_approx(view.reassembly_progress, 0.0))
+	_check("sixth round immediately begins bloom", weapon.ammo == 0 and weapon.is_reloading() and is_equal_approx(view.reassembly_progress, 0.0))
 	_check("exact base reassembly duration is .85 seconds", is_equal_approx(weapon._reload_left, 0.85))
 	_check("reassembly blocks shots", not weapon.try_fire())
 	get_tree().paused = true
@@ -153,11 +160,11 @@ func _run() -> void:
 	weapon._process(0.199)
 	_check("no early ammo before the snap", weapon.ammo == 0 and _refills == 0)
 	weapon._process(0.001)
-	_check("snap and ammo_refilled agree on the exact completion frame", _refills == 1 and _refill_snapshot.get("ammo") == 8 and is_equal_approx(_refill_snapshot.get("progress", 0.0), 1.0))
+	_check("snap and ammo_refilled agree on the exact completion frame", _refills == 1 and _refill_snapshot.get("ammo") == 6 and is_equal_approx(_refill_snapshot.get("progress", 0.0), 1.0))
 	_check("all pieces return exactly to rest", _pieces_closed(view))
 	_check("reassembly snap lights the muzzle on the ammo_refilled frame", _refill_snapshot.get("flash", false) and is_equal_approx(weapon._flash_left, 0.06))
 	weapon._process(0.061)
-	_check("the snap flash ends without firing or spending a round", not weapon._flash.visible and weapon.ammo == 8)
+	_check("the snap flash ends without firing or spending a round", not weapon._flash.visible and weapon.ammo == 6)
 	weapon._process(0.85)
 	_check("completion emits once", _refills == 1)
 	weapon.ammo = 3
@@ -167,7 +174,7 @@ func _run() -> void:
 	_check("blade makes room without hiding pistol or cancelling recharge", view.visible and weapon.trigger_enabled and weapon.is_reloading() and view.position.x > weapon.data.hip_position.x)
 	weapon.set_melee_active(false)
 	weapon._process(0.75)
-	_check("manual recharge restores 8/8", weapon.ammo == 8 and _refills == 2)
+	_check("manual recharge restores 6/6", weapon.ammo == 6 and _refills == 2)
 	weapon.ammo = 2
 	weapon.try_reload()
 	weapon._process(0.35)
@@ -291,13 +298,13 @@ func _test_input_hold(camera: Camera3D, source: Source) -> void:
 	Input.action_press("fire")
 	for i in 24:
 		await get_tree().process_frame
-	_check("holding the real fire action across two cooldowns fires once", probe.ammo == 7)
+	_check("holding the real fire action across two cooldowns fires once", probe.ammo == 5)
 	Input.action_release("fire")
 	await get_tree().process_frame
 	Input.action_press("fire")
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check("releasing and pressing the fire action shoots a second round", probe.ammo == 6)
+	_check("releasing and pressing the fire action shoots a second round", probe.ammo == 4)
 	Input.action_release("fire")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	probe.queue_free()
@@ -324,7 +331,7 @@ func _test_scaled_reload(camera: Camera3D, source: Source) -> void:
 	probe._process(.15)
 	_check("speed-scaled suspension keeps the partial magazine", probe.ammo == 3 and probe.is_reloading())
 	probe._process(.10)
-	_check("speed-scaled snap restores buffed 12-round capacity", probe.ammo == 12 and probe.reserve == -1 and not probe.is_reloading())
+	_check("speed-scaled snap restores buffed 9-round capacity", probe.ammo == 9 and probe.reserve == -1 and not probe.is_reloading())
 	probe.queue_free()
 	stats.queue_free()
 	await get_tree().process_frame

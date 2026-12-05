@@ -151,14 +151,14 @@ func _test_weapon_catalog() -> void:
 
 func _test_weapon_data_compat() -> void:
 	var pistol := load("res://weapons/obsidian_pistol/obsidian_pistol.tres") as WeaponData
-	_check("existing obsidian_pistol.tres loads with backward-compatible defaults and original stats",
+	_check("existing obsidian_pistol.tres loads with reworked revolver stats",
 		pistol != null
 		and pistol.weapon_id == "obsidian_pistol"
 		and pistol.display_name == "黑晶手枪"
-		and pistol.secondary_mode == WeaponData.SecondaryMode.ADS
+		and pistol.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER
 		and not pistol.is_beam
-		and is_equal_approx(pistol.damage, 35.0)
-		and pistol.magazine_size == 8
+		and is_equal_approx(pistol.damage, 80.0)
+		and pistol.magazine_size == 6
 		and is_equal_approx(pistol.fan_fire_interval, 0.08)
 		and is_equal_approx(pistol.fan_spread_per_shot, 1.8)
 		and is_equal_approx(pistol.fan_max_spread, 10.0)

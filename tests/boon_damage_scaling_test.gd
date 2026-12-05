@@ -23,7 +23,7 @@ func _run() -> void:
 	await _frames(3)
 	var before := enemy.health.health
 	player.weapon.try_fire()
-	_check("natural pistol consumes low-health 60 percent offense once", is_equal_approx(before - enemy.health.health, 56.0))
+	_check("natural pistol consumes low-health 60 percent offense once", is_equal_approx(before - enemy.health.health, 128.0))
 	var sorrow = _family("sorrow")
 	before = enemy.health.health
 	sorrow.tick(0.5)
@@ -40,9 +40,9 @@ func _run() -> void:
 	before = enemy.health.health
 	player.weapon.try_fire()
 	await _frames(3)
-	_check("Wrath real crystal projectile preserves launch-time offense once", is_equal_approx(before - enemy.health.health, 56.0))
+	_check("Wrath real crystal projectile preserves launch-time offense once", is_equal_approx(before - enemy.health.health, 128.0))
 	await _frames(20)
-	_check("Wrath fixed wall slam receives the same full damage bonus", is_equal_approx(before - enemy.health.health, 56.0 + 96.0))
+	_check("Wrath fixed wall slam receives the same full damage bonus", is_equal_approx(before - enemy.health.health, 128.0 + 96.0))
 	await _loadout(["wrath_desperation"])
 	enemy = _target(Vector3(10, 0, -3))
 	await _frames(3)
@@ -104,7 +104,7 @@ func _loadout(ids: Array, low_health := true) -> void:
 	await _frames(2)
 	player.health.health = 30.0 if low_health else 100.0
 	player.weapon.complete_reload()
-	player.weapon.ammo = 8
+	player.weapon.ammo = player.weapon.magazine_capacity()
 	player.weapon._cooldown = 0.0
 	player.melee.cancel()
 	for id: String in ids:

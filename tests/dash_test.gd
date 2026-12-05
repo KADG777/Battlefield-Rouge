@@ -132,6 +132,10 @@ func _run() -> void:
 	_player.stats.base[Stats.SKILL_UNLOCKED] = 1.0
 	_check("the shield activates for the overlap test", _player.shield.try_activate()
 		and _player.health.invulnerable)
+	var prev_weapon_data := _player.weapon.data
+	var ads_weapon_data := _player.weapon.data.duplicate() as WeaponData
+	ads_weapon_data.secondary_mode = WeaponData.SecondaryMode.ADS
+	_player.weapon.data = ads_weapon_data
 	Input.action_press("aim")
 	await _settle(3)
 	_check("aiming is on before the dash", _player.weapon.aiming)
@@ -155,6 +159,7 @@ func _run() -> void:
 	_check("the dash immunity did not leak past its window", dealt > 0.0
 		and _player.health.health < full)
 	Input.action_release("aim")
+	_player.weapon.data = prev_weapon_data
 	await _settle(2)
 
 	_player.weapon.ammo = 5

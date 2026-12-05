@@ -201,12 +201,18 @@ func _test_frozen_paranoia() -> void:
 	_player.velocity = Vector3(4, 0, 0)
 	_manager._physics_process(.01)
 	_check("moving without ADS restores both gaze modifiers immediately", is_equal_approx(enemy.boon_movement_scale, 1.0) and is_equal_approx(status.area_multiplier, 1.0))
+	var prev_data := _player.weapon.data
+	var ads_data := _player.weapon.data.duplicate() as WeaponData
+	ads_data.secondary_mode = WeaponData.SecondaryMode.ADS
+	_player.weapon.data = ads_data
 	_player.weapon.aiming = true
 	_manager._physics_process(.01)
 	_check("real weapon ADS retains gaze while moving", is_equal_approx(enemy.boon_movement_scale, .2) and is_equal_approx(status.area_multiplier, 3.0))
 	_player.weapon.camera.look_at(Vector3(8, 1, 0))
 	_manager._physics_process(.01)
 	_check("turning away restores the same enemy's area and speed", is_equal_approx(enemy.boon_movement_scale, 1.0) and is_equal_approx(status.area_multiplier, 1.0))
+	_player.weapon.aiming = false
+	_player.weapon.data = prev_data
 
 
 func _test_suffocating_mire() -> void:

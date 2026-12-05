@@ -86,7 +86,7 @@ func _run() -> void:
 	actor.weapon.data.spread_per_shot = 0.0
 	actor.weapon.camera.global_position = Vector3(0, 1.6, 0)
 	_check("real pistol fires through pipeline", actor.weapon.try_fire())
-	_check("gun hit has actual modified damage (35*2.4+7)", is_equal_approx(target_health.health, 909.0))
+	_check("gun hit has actual modified damage (80*2.4+7)", is_equal_approx(target_health.health, 801.0))
 	_check("successful shot has one shoot and hit event", probe.counts.get(&"shoot_fired", 0) == 1 and probe.counts.get(&"hit_after", 0) == 1)
 	actor.weapon.try_fire()
 	_check("cooldown rejected fire adds no hook", probe.counts.get(&"shoot_fired", 0) == 1)
@@ -94,7 +94,7 @@ func _run() -> void:
 	actor.melee._process(0.08)
 	actor.melee._process(0.12)
 	actor.melee._process(0.15)
-	_check("real blade damage uses pipeline once", is_equal_approx(target_health.health, 777.0))
+	_check("real blade damage uses pipeline once", is_equal_approx(target_health.health, 669.0))
 	_check("blade active and end hooks fire once", probe.counts.get(&"blade_struck", 0) == 1 and probe.counts.get(&"blade_finished", 0) == 1)
 	_check("real dash starts", actor.dash.try_dash())
 	actor.dash._physics_process(0.18)
@@ -237,7 +237,7 @@ func _extended_contracts() -> void:
 	actor.weapon._process(0.2)
 	manager.set_modifier(&"dynamic_reload", {Stats.RELOAD_SPEED: {"mul": 2.0}})
 	actor.weapon._process(0.33)
-	_check("mid-reload speed boost advances existing reassembly", not actor.weapon.is_reloading() and actor.weapon.ammo == 8)
+	_check("mid-reload speed boost advances existing reassembly", not actor.weapon.is_reloading() and actor.weapon.ammo == 6)
 	manager.remove_modifier(&"dynamic_reload")
 	var sloth := preload("res://actors/enemy/sloth/sloth_enemy.tscn").instantiate() as SlothEnemy
 	sloth.position = Vector3(0, 0, -12)

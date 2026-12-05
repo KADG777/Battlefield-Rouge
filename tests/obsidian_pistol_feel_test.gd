@@ -44,9 +44,10 @@ func _test_data() -> void:
 		is_equal_approx(gun.view_kick_back, 0.042) and is_equal_approx(gun.view_kick_pitch, 3.4)
 		and is_equal_approx(gun.view_kick_roll, 1.4) and is_equal_approx(gun.view_spring_stiffness, 520.0)
 		and is_equal_approx(gun.view_spring_damping, 28.0))
-	_check("damage, fire rate, magazine and falloff are unchanged",
-		is_equal_approx(gun.damage, 35.0) and is_equal_approx(gun.fire_interval, 0.18)
-		and gun.magazine_size == 8 and is_equal_approx(gun.falloff_start, 30.0)
+	_check("revolver damage, fire rate, magazine, secondary mode and falloff match contract",
+		is_equal_approx(gun.damage, 80.0) and is_equal_approx(gun.fire_interval, 0.18)
+		and gun.magazine_size == 6 and gun.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER
+		and is_equal_approx(gun.falloff_start, 30.0)
 		and is_equal_approx(gun.falloff_end, 90.0) and is_equal_approx(gun.min_damage_scale, 0.5))
 	var spring := ViewSpring.new()
 	spring.stiffness = gun.view_spring_stiffness
@@ -140,7 +141,7 @@ func _test_low_ammo() -> void:
 	_check("the cue has its own voice, apart from shots and handling",
 		low != null and low != weapon._handling_voice and not weapon._shot_voices.has(low)
 		and low.stream == ProceduralAudio.generate("pistol_low_ammo"))
-	for i in 5:
+	for i in 3:
 		weapon._cooldown = 0.0
 		_check("shot %d lands with %d rounds left" % [i + 1, weapon.ammo - 1], weapon.try_fire())
 		_check("no cue while more than two rounds remain", not low.playing)

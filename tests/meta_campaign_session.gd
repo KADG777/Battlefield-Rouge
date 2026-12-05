@@ -50,7 +50,7 @@ func _run() -> void:
 	await frames(4)
 	var stage: RealmStage = RunDirector.current_stage
 	check("talents and exactly one starting boon are prepared before first room",stage.player.health.max_health>=120 and stage.player.health.health==120 and RunDirector.boons.size()==1 and stage.player.boons.all_equipped().size()==1 and RunDirector.rerolls==3)
-	check("production pistol and dash receive capacity upgrades",stage.player.weapon.magazine_capacity()==11 and stage.player.dash.max_charges==3)
+	check("production pistol and dash receive capacity upgrades",stage.player.weapon.magazine_capacity()==9 and stage.player.dash.max_charges==3)
 	# 进场现在会先给一次三选一；选掉它，房间才会继续推进。
 	check("a fresh run waits on its opening choice",is_instance_valid(stage.selection) and stage._reward_context=="enter")
 	if is_instance_valid(stage.selection) and not stage.selection._offered.is_empty():
@@ -84,7 +84,7 @@ func _run() -> void:
 	await frames(4)
 	stage=RunDirector.current_stage
 	stage.player.set_physics_process(false)
-	check("room transfer retains 37 HP and spent revival without talent stacking",stage.player.health.health==37 and MetaProgression.defiance_consumed and stage.player.weapon.magazine_capacity()==11)
+	check("room transfer retains 37 HP and spent revival without talent stacking",stage.player.health.health==37 and MetaProgression.defiance_consumed and stage.player.weapon.magazine_capacity()==9)
 	check("ordinary room transition suppresses historical voice repetition",stage.player.get_node("CrownVoiceSystem").played_keys.is_empty())
 	# Enter the actual boss map, then use its real Health death and pickup signals.
 	RunDirector.capture_player(stage.player)

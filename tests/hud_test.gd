@@ -88,10 +88,10 @@ func _run() -> void:
 	_check("healing immediately resets the white trail", is_equal_approx(_vitals.delayed_health, 40.0))
 
 	print("== pistol magazine and crystal reconstruction")
-	_player.weapon.ammo = 8
+	_player.weapon.ammo = 6
 	_panel.advance(0.0)
-	_check("ammo numbers show capacity", _panel.ammo_text == "8 / 8" and not _panel.ammo_low)
-	_player.weapon.ammo = 2
+	_check("ammo numbers show capacity", _panel.ammo_text == "6 / 6" and not _panel.ammo_low)
+	_player.weapon.ammo = 1
 	_panel.advance(0.0)
 	_check("25% or less turns the ammo red", _panel.ammo_low
 		and _panel.ammo_color == HudStyle.WARNING)
@@ -99,7 +99,7 @@ func _run() -> void:
 	_check("there is no obsolete rack or selected slot", not ("selected_index" in _panel)
 		and not _panel.has_method("slot_rect"))
 	_check("ammo and name fit a compact panel", _panel.size.x >= 210.0 and _panel.size.x <= 300.0)
-	_player.weapon.ammo = 7
+	_player.weapon.ammo = 5
 	_player.weapon.try_reload()
 	_panel.advance(0.0)
 	_check("reconstruction shows a progress bar", _panel.reload_visible)
@@ -113,7 +113,7 @@ func _run() -> void:
 		and _player.weapon.ammo == _player.weapon.magazine_capacity())
 	_player.weapon.try_reload()
 	_check("full magazine refuses another reconstruction", not _player.weapon.is_reloading())
-	_player.weapon.ammo = 7
+	_player.weapon.ammo = 5
 	_player.weapon.try_reload()
 	_player.weapon._process(0.5)
 	_panel.advance(0.0)

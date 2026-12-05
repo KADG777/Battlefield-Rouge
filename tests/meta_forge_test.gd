@@ -47,11 +47,11 @@ func _ready() -> void:
 	player.set_physics_process(false)
 	store.begin_run("combat-1")
 	store.apply_to_player(player)
-	check("real Player Stats receive all numeric meta talents",player.health.max_health==150 and player.weapon.magazine_capacity()==11 and is_equal_approx(player.stats.get_value(Stats.RELOAD_SPEED),1.3) and is_equal_approx(player.stats.get_value(Stats.DASH_RECHARGE),1.25))
+	check("real Player Stats receive all numeric meta talents",player.health.max_health==150 and player.weapon.magazine_capacity()==9 and is_equal_approx(player.stats.get_value(Stats.RELOAD_SPEED),1.3) and is_equal_approx(player.stats.get_value(Stats.DASH_RECHARGE),1.25))
 	check("dash capacity upgrade grants a real third charge",player.dash.max_charges==3 and player.dash.charges()==3)
 	player.health.health = 41
 	store.apply_to_player(player)
-	check("repeated room binding neither stacks stats nor heals",player.health.max_health==150 and player.health.health==41 and player.weapon.magazine_capacity()==11)
+	check("repeated room binding neither stacks stats nor heals",player.health.max_health==150 and player.health.health==41 and player.weapon.magazine_capacity()==9)
 	player.health.health = 100
 	player.health.grant_shield(200)
 	player.health.apply_damage(120,Hitbox.BodyPart.BODY,null)

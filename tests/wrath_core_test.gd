@@ -53,9 +53,9 @@ func _run() -> void:
 	var shot := {"origin": Vector3(5, 1.5, -2), "direction": Vector3.FORWARD, "damage_multiplier": 1.0}
 	var bullet := WrathProjectile.launch(manager, shot)
 	await _frames(4)
-	_check("WORLD bounce uses reflected direction and +60% damage", is_instance_valid(bullet) and bullet.ricochets_left == 0 and is_equal_approx(bullet.damage, 56.0) and (-bullet.global_basis.z).z > 0.99)
+	_check("WORLD bounce uses reflected direction and +60% damage", is_instance_valid(bullet) and bullet.ricochets_left == 0 and is_equal_approx(bullet.damage, 128.0) and (-bullet.global_basis.z).z > 0.99)
 	await _frames(6)
-	_check("ricochet hits a real enemy for boosted damage", is_equal_approx(reflected_target.health.health, 944.0))
+	_check("ricochet hits a real enemy for boosted damage", is_equal_approx(reflected_target.health.health, 872.0))
 	reflected_target.queue_free()
 	await _frames(2)
 	manager.equip(load("res://buffs/resources/wrath/wrath_blade_sweep.tres"))

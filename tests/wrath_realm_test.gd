@@ -34,6 +34,8 @@ func _run() -> void:
 	await _frames(2)
 	var shield := _enemy(1, Vector3.ZERO)
 	shield.rotation.y = 0
+	shield.health.max_health = 600.0
+	shield.health.health = 600.0
 	await _frames(2)
 	_check("actual shared crystalline body has 24 bones", shield.visual.skeleton.get_bone_count() == 24)
 	var original := shield.health.health
@@ -41,7 +43,7 @@ func _run() -> void:
 	player.weapon._shoot_ray(Vector3(0, 1.1, -6), Vector3.BACK)
 	_check("real frontal gun ray is blocked", is_equal_approx(shield.health.health, original) and shield.blocked_shots == 1)
 	_check("blocked gun pressure is actual requested damage",
-		shield.pressure - pressure_start > 30.0 and shield.pressure - pressure_start < 40.0)
+		shield.pressure - pressure_start > 75.0 and shield.pressure - pressure_start < 85.0)
 	# 盾板只护胸腹：正面打头必须能打进去，但那一枪也会喂它的压力条。
 	var before_head := shield.health.health
 	var before_pressure := shield.pressure

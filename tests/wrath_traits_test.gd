@@ -45,21 +45,21 @@ func _run() -> void:
 	player.weapon.try_reload()
 	_check("empty magazine is actually reassembling", player.weapon.is_reloading())
 	player.health.apply_damage(2.0, Hitbox.BodyPart.BODY, source)
-	_check("being hit instantly refills through normal weapon path", not player.weapon.is_reloading() and player.weapon.ammo == 8 and effect.traits.empowered_magazine)
+	_check("being hit instantly refills through normal weapon path", not player.weapon.is_reloading() and player.weapon.ammo == 6 and effect.traits.empowered_magazine)
 	var multipliers: Array[float] = []
 	var observer := func(event: StringName, ctx: Dictionary):
 		if event == &"shoot_fired":
 			multipliers.append(ctx.damage_multiplier)
 	manager.event_dispatched.connect(observer)
-	for index in 8:
+	for index in 6:
 		player.weapon._cooldown = 0.0
 		player.weapon.try_fire()
-	_check("all eight bullets in empowered magazine receive double damage", multipliers.size() == 8 and multipliers.all(func(value: float): return value == 2.0))
+	_check("all six bullets in empowered magazine receive double damage", multipliers.size() == 6 and multipliers.all(func(value: float): return value == 2.0))
 	_check("next empty reassembly clears magazine empowerment", player.weapon.is_reloading() and not effect.traits.empowered_magazine)
 	player.weapon.complete_reload()
 	player.weapon._cooldown = 0.0
 	player.weapon.try_fire()
-	_check("following magazine returns to ordinary damage", multipliers.size() == 9 and multipliers.back() == 1.0)
+	_check("following magazine returns to ordinary damage", multipliers.size() == 7 and multipliers.back() == 1.0)
 	manager.event_dispatched.disconnect(observer)
 	source.queue_free()
 	await _frames(2)

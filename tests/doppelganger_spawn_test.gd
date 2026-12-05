@@ -84,10 +84,10 @@ func _run() -> void:
 	check("white crystal head renders normally below the crown",head_mesh.visible and head_mesh.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_ON and crown_box.position.y > -0.06)
 	check("combat begins once after complete print and controls restore",starts==1 and encounter.boss.combat_active and player.process_mode!=Node.PROCESS_MODE_DISABLED and encounter.boss.visual.print_progress==1)
 	await frames(2)
-	check("combat shows real crosshair vitals and eight-round ammunition",encounter.hud.combat_root.visible and encounter.hud.vitals.health_number==ceili(player.health.health) and encounter.hud.ammo.text.begins_with("8 / 8"))
+	check("combat shows real crosshair vitals and six-round ammunition",encounter.hud.combat_root.visible and encounter.hud.vitals.health_number==ceili(player.health.health) and encounter.hud.ammo.text.begins_with("6 / 6"))
 	player.weapon.try_fire()
 	await frames(2)
-	check("actual shot immediately updates displayed ammunition",player.weapon.ammo==7 and encounter.hud.ammo.text.begins_with("7 / 8"))
+	check("actual shot immediately updates displayed ammunition",player.weapon.ammo==5 and encounter.hud.ammo.text.begins_with("5 / 6"))
 	player.weapon.try_reload()
 	await frames(2)
 	check("actual pistol reassembly has visible reload feedback",player.weapon.is_reloading() and encounter.hud.ammo.text.contains("晶体重组"))
@@ -102,10 +102,15 @@ func _run() -> void:
 	check("pause settings bind actual crosshair and player look",encounter.hud.crosshair.style==Crosshair.Style.RING and is_equal_approx(player.mouse_sensitivity,0.0022*1.5))
 	await pause_key()
 	await frames(65)
+	var prev_weapon_data := player.weapon.data
+	var ads_data := prev_weapon_data.duplicate() as WeaponData
+	ads_data.secondary_mode = WeaponData.SecondaryMode.ADS
+	player.weapon.data = ads_data
 	Input.action_press("aim")
 	await frames(2)
 	check("ADS tightens the reused production crosshair",encounter.hud.crosshair.focused and not encounter.hud.crosshair.show_lines)
 	Input.action_release("aim")
+	player.weapon.data = prev_weapon_data
 	encounter.boss.phase = FlawlessDoppelganger.Phase.RECOVER
 	encounter.boss.health.apply_damage(99999,Hitbox.BodyPart.BODY,player,{"true_damage":true})
 	check("death enters actual white supernova and preserves crown",encounter.phase==DoppelgangerSpawn.Phase.ANNIHILATE and encounter.nova.visible and is_instance_valid(encounter.crown))

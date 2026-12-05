@@ -45,17 +45,17 @@ func _test_pistol() -> void:
 	await _frames(3)
 	var before := target.health.health
 	_check("pistol fires in the production player", _player.weapon.try_fire())
-	_check("bench target receives 35 hitscan damage", is_equal_approx(before - target.health.health, 35.0))
-	_check("pistol consumes exactly one round", _player.weapon.ammo == 7)
+	_check("bench target receives 80 hitscan damage", is_equal_approx(before - target.health.health, 80.0))
+	_check("pistol consumes exactly one round", _player.weapon.ammo == 5)
 	Input.action_press("aim")
 	await get_tree().create_timer(0.3).timeout
-	_check("player ADS converges to 58 degrees", _player.weapon.aiming
-		and absf(_player.melee.camera.fov - 58.0) < 1.0)
+	_check("revolver right-click does not zoom into ADS", not _player.weapon.aiming
+		and absf(_player.melee.camera.fov - _player.base_fov) < 0.5)
 	Input.action_release("aim")
 	_player.weapon.try_reload()
 	_check("manual recharge starts on partial magazine", _player.weapon.is_reloading())
 	await get_tree().create_timer(0.9).timeout
-	_check("reassembly refills the production magazine", _player.weapon.ammo == 8 and not _player.weapon.is_reloading())
+	_check("reassembly refills the production magazine", _player.weapon.ammo == 6 and not _player.weapon.is_reloading())
 
 
 func _test_blade() -> void:

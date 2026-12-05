@@ -59,7 +59,7 @@ func _run() -> void:
 	var clock := _effect.clocks[target.get_instance_id()] as LatencyStatus
 	_check("implanting shot is not retroactively accumulated", is_zero_approx(clock.damage_pressure))
 	_player.weapon._shoot_ray(Vector3(0, 1, 0), Vector3.FORWARD)
-	_check("repeated gun shot keeps separate 35 damage and 25 shot ledgers", is_equal_approx(clock.damage_pressure, 35.0) and is_equal_approx(clock.shot_pressure, 25.0))
+	_check("repeated gun shot keeps separate 80 damage and 25 shot ledgers", is_equal_approx(clock.damage_pressure, 80.0) and is_equal_approx(clock.shot_pressure, 25.0))
 	var before := target.health.health
 	_effect.tick(1.49)
 	_check("no early detonation", is_equal_approx(before, target.health.health))
@@ -68,8 +68,8 @@ func _run() -> void:
 	_check("pause cannot advance countdown", clock.active and is_equal_approx(clock.remaining, 0.01))
 	get_tree().paused = false
 	_effect.tick(0.011)
-	_check("1.5 seconds delivers 60 + 35 + 25 actual burst", is_equal_approx(before - target.health.health, 120.0))
-	_check("burst uses unique health and visible neighbours", is_equal_approx(neighbour.health.health, 880.0))
+	_check("1.5 seconds delivers 60 + 80 + 25 actual burst", is_equal_approx(before - target.health.health, 165.0))
+	_check("burst uses unique health and visible neighbours", is_equal_approx(neighbour.health.health, 835.0))
 	_check("WORLD cover and allies reject AoE", behind_wall.health.health == 1000.0 and ally.health.health == 1000.0 and _player.health.health == 100.0)
 	_check("detonation cleans clock and slow", not _effect.has_latency(target) and is_equal_approx(target.boon_movement_scale, 1.0))
 	# Resolve a real production blade hit through its hitbox path. It must see

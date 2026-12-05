@@ -26,6 +26,9 @@ func _ready() -> void:
 	var expected_distance := (player._camera.global_position.z+9.5)/player._camera.global_basis.z.z
 	print("ACTUAL EYE ",player._camera.global_position," WALL DISTANCE ",focus.measure_distance()," EXPECTED ",expected_distance)
 	check("physics ray focuses actual world wall",is_equal_approx(focus.measure_distance(),expected_distance))
+	var ads_data := player.weapon.data.duplicate() as WeaponData
+	ads_data.secondary_mode = WeaponData.SecondaryMode.ADS
+	player.weapon.data = ads_data
 	player.weapon.aiming = true
 	for i in 30: focus._process(1.0/60)
 	check("ADS keeps the sight picture sharp (no depth of field)",focus.amount==0 and not focus.attributes.dof_blur_near_enabled and not focus.attributes.dof_blur_far_enabled)
