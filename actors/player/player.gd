@@ -47,6 +47,11 @@ var _external_impulse_left := 0.0
 var current_trapped := false
 var _current_sink := 0.0
 var _was_panicked := false
+var equipped_weapon_id: String = WeaponCatalog.DEFAULT_WEAPON_ID
+var equipped_weapon_level: int = WeaponCatalog.MIN_LEVEL
+var equipped_weapon_multipliers: Dictionary = {}
+var _base_weapon_data: WeaponData
+var _weapon_initialized := false
 
 ## Independent sources take the strongest field, never multiply. Weak handles
 ## also restore walking speed if a caster disappears during a scene change.
@@ -150,6 +155,12 @@ func _ready() -> void:
 	focus.name = "ADSFocus"
 	add_child(focus)
 	focus.bind(self)
+	var initial_weapon_id := WeaponCatalog.DEFAULT_WEAPON_ID
+	var initial_weapon_level := WeaponCatalog.MIN_LEVEL
+	if MetaProgression != null and WeaponCatalog.is_valid(MetaProgression.equipped_weapon):
+		initial_weapon_id = MetaProgression.equipped_weapon
+		initial_weapon_level = maxi(MetaProgression.get_weapon_level(initial_weapon_id), WeaponCatalog.MIN_LEVEL)
+	equip_weapon(initial_weapon_id, initial_weapon_level)
 	if not combat_enabled:
 		weapon.trigger_enabled = false
 		weapon.hide()
@@ -159,6 +170,124 @@ func _ready() -> void:
 		combat_traits.set_process(false)
 	if _shadow_body is ProtagonistBody:
 		(_shadow_body as ProtagonistBody).set_armed(combat_enabled)
+
+
+## Dynamically equips a weapon from WeaponCatalog and injects its level multipliers.
+## Keeps weapon visibility and trigger gating governed by `combat_enabled`.
+func equip_weapon(weapon_id: String, weapon_level: int = -1) -> bool:
+	if not WeaponCatalog.is_valid(weapon_id) or not is_instance_valid(weapon):
+		return false
+	var resolved_level := weapon_level
+	if resolved_level < WeaponCatalog.MIN_LEVEL:
+		if MetaProgression != null and MetaProgression.is_weapon_unlocked(weapon_id):
+			resolved_level = MetaProgression.get_weapon_level(weapon_id)
+		else:
+			resolved_level = WeaponCatalog.MIN_LEVEL
+	resolved_level = clampi(resolved_level, WeaponCatalog.MIN_LEVEL, WeaponCatalog.MAX_LEVEL)
+
+	var spec := WeaponCatalog.get_spec(weapon_id)
+	if spec == null:
+		return false
+	var mults := WeaponCatalog.level_multipliers(weapon_id, resolved_level)
+	var current_matches_id := weapon.data != null and weapon.data.weapon_id == weapon_id and is_instance_valid(weapon._view)
+	var same_weapon := _weapon_initialized and equipped_weapon_id == weapon_id and current_matches_id
+	var initial_default_view := not _weapon_initialized and weapon_id == WeaponCatalog.DEFAULT_WEAPON_ID and current_matches_id
+	if same_weapon and equipped_weapon_level == resolved_level:
+		return true
+
+	var swapped_view := false
+	if not same_weapon and not initial_default_view:
+		_base_weapon_data = _resolve_weapon_data(spec)
+		var scaled_data := _apply_weapon_level_to_data(_base_weapon_data, mults)
+		weapon._reload_left = 0.0
+		weapon._cooldown = 0.0
+		weapon._spread = 0.0
+		weapon.aiming = false
+		weapon._flash_left = 0.0
+		weapon.data = scaled_data
+		if is_instance_valid(weapon._view):
+			weapon.remove_child(weapon._view)
+			weapon._view.queue_free()
+		var new_view: Node3D = scaled_data.view_scene.instantiate() if scaled_data.view_scene != null else weapon._placeholder_view()
+		weapon.add_child(new_view)
+		weapon._view = new_view
+		weapon._spring.stiffness = scaled_data.view_spring_stiffness
+		weapon._spring.damping = scaled_data.view_spring_damping
+		weapon._spring.reset()
+		weapon._view_base = scaled_data.hip_position
+		weapon._view.position = weapon._view_base
+		weapon._flash = weapon._view.get_node_or_null("Muzzle/Flash")
+		if weapon._flash != null:
+			weapon._flash.visible = false
+		weapon._gunshot = ProceduralAudio.generate(scaled_data.gunshot_sound)
+		swapped_view = true
+	else:
+		if _base_weapon_data == null or _base_weapon_data.weapon_id != weapon_id:
+			_base_weapon_data = weapon.data.duplicate() as WeaponData
+		if not initial_default_view or resolved_level != WeaponCatalog.MIN_LEVEL:
+			weapon.data = _apply_weapon_level_to_data(_base_weapon_data, mults)
+
+	var level_changed := not _weapon_initialized or equipped_weapon_level != resolved_level
+	equipped_weapon_id = weapon_id
+	equipped_weapon_level = resolved_level
+	equipped_weapon_multipliers = mults.duplicate()
+	_weapon_initialized = true
+
+	weapon.set_meta(&"weapon_id", weapon_id)
+	weapon.set_meta(&"weapon_level", resolved_level)
+	weapon.set_meta(&"weapon_level_multipliers", equipped_weapon_multipliers.duplicate())
+
+	if swapped_view or (level_changed and (not initial_default_view or resolved_level != WeaponCatalog.MIN_LEVEL)):
+		weapon.ammo = weapon.magazine_capacity()
+		weapon.reserve = weapon.data.reserve_ammo
+		weapon.ammo_changed.emit(weapon.ammo, weapon.reserve)
+	_sync_weapon_boon_accent()
+	return true
+
+
+func _apply_weapon_level_to_data(base_data: WeaponData, mults: Dictionary) -> WeaponData:
+	var scaled := base_data.duplicate() as WeaponData
+	var damage_mul := float(mults.get("damage_mul", 1.0))
+	var fire_rate_mul := maxf(float(mults.get("fire_rate_mul", 1.0)), 0.001)
+	var magazine_mul := float(mults.get("magazine_mul", 1.0))
+	scaled.damage = base_data.damage * damage_mul
+	scaled.beam_dps = base_data.beam_dps * damage_mul
+	scaled.fire_interval = base_data.fire_interval / fire_rate_mul
+	scaled.fan_fire_interval = base_data.fan_fire_interval / fire_rate_mul
+	scaled.magazine_size = maxi(1, ceili(float(base_data.magazine_size) * magazine_mul))
+	var special_key := str(mults.get("special_stat_key", ""))
+	var special_val := float(mults.get("special_stat_value", 1.0))
+	match special_key:
+		"fan_spread_mul":
+			scaled.fan_spread_per_shot = base_data.fan_spread_per_shot * special_val
+			scaled.fan_max_spread = base_data.fan_max_spread * special_val
+		"pellet_spread_mul":
+			scaled.hip_spread = base_data.hip_spread * special_val
+			scaled.ads_spread = base_data.ads_spread * special_val
+		"spin_up_mul":
+			scaled.spin_up_time = base_data.spin_up_time * special_val
+		"beam_heat_mul":
+			scaled.beam_heat_rate = base_data.beam_heat_rate * special_val
+	return scaled
+
+
+func _resolve_weapon_data(spec: WeaponCatalog.WeaponSpec) -> WeaponData:
+	var resolved: WeaponData = null
+	if not spec.data_path.is_empty() and ResourceLoader.exists(spec.data_path):
+		var loaded := load(spec.data_path) as WeaponData
+		if loaded != null:
+			resolved = loaded.duplicate() as WeaponData
+	if resolved == null:
+		resolved = WeaponData.new()
+	if resolved.weapon_id != spec.id:
+		resolved.weapon_id = spec.id
+	if resolved.display_name.is_empty():
+		resolved.display_name = spec.display_name
+	if resolved.view_scene == null:
+		var view_path := WeaponCatalog.view_scene_path(spec.id)
+		if not view_path.is_empty() and ResourceLoader.exists(view_path):
+			resolved.view_scene = load(view_path) as PackedScene
+	return resolved
 
 
 func _on_boon_loadout_changed(_cards: Array[BoonData]) -> void:
@@ -172,7 +301,7 @@ func _sync_weapon_boon_accent() -> void:
 	var active := gun_card != null
 	var color := BoonIdentity.accent(gun_card) if active else Color.BLACK
 	for child in weapon.get_children():
-		if child is ObsidianPistolView:
+		if child.has_method("set_boon_accent"):
 			child.set_boon_accent(color, active)
 
 

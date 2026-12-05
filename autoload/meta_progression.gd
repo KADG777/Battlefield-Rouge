@@ -277,6 +277,12 @@ func has_affordable_upgrade() -> bool:
 			return true
 	return false
 
+func has_affordable_weapon_action() -> bool:
+	for id in WeaponCatalog.IDS:
+		if unlock_weapon_blocker(id).is_empty() or upgrade_weapon_blocker(id).is_empty():
+			return true
+	return false
+
 func mark_opening_completed(first_room: Dictionary = {}, run_history: Dictionary = {}) -> bool:
 	if not first_room.is_empty():
 		return _save_active_run(first_room, true, run_history)
@@ -425,6 +431,7 @@ func apply_to_player(player: Player) -> void:
 		player.dash.set_meta("meta_base_capacity",player.dash.max_charges)
 	player.dash.set_max_charges(int(player.dash.get_meta("meta_base_capacity"))+(1 if reflex>=3 else 0))
 	player.health.lethal_guard = _prevent_death.bind(player)
+	player.equip_weapon(equipped_weapon, get_weapon_level(equipped_weapon))
 
 func _prevent_death(_context: Dictionary,player: Player) -> float:
 	if level("defiance")<=0 or defiance_consumed or active_run_id.is_empty():

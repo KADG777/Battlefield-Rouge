@@ -6,6 +6,7 @@ signal title_requested
 
 const DEFAULT_ENV := preload("res://environments/default_env.tres")
 const FORGE := preload("res://ui/meta_forge/crown_forge.tscn")
+const ARMORY := preload("res://ui/weapon_armory/weapon_armory.tscn")
 const INTERACT_RANGE := 3.0
 const GATE_HALF_WIDTH := 2.8
 const WHITE := Color("f4f4f3")
@@ -17,11 +18,15 @@ var run_count := 0
 var last_death_depth := 0
 var last_death_cause: StringName
 var affordable_upgrade := false
+var affordable_weapon_action := false
 
 var _settings := GameSettings.new()
 var _base_sensitivity := 0.0
 var _forge_crown: CrownModel
 var _forge_light: OmniLight3D
+var _armory_display: Node3D
+var _armory_weapon_id := ""
+var _armory_light: OmniLight3D
 var _pillar_bodies: Array[MeshInstance3D] = []
 var _pillar_caps: Array[MeshInstance3D] = []
 var _pillar_inlays: Array[Node3D] = []
@@ -38,6 +43,7 @@ var _archive: StasisArchiveModal
 @onready var crown: CrownVoiceSystem = $Player/CrownVoiceSystem
 @onready var _architecture: Node3D = $Architecture
 @onready var _altar: Node3D = $ForgeAltar
+@onready var _armory: Node3D = $ArmoryAltar
 @onready var _stele: Node3D = $ArchiveStele
 @onready var _gate: Node3D = $DepartureGate
 
@@ -45,6 +51,7 @@ var _archive: StasisArchiveModal
 func _ready() -> void:
 	_build_architecture()
 	_build_forge()
+	_build_armory()
 	_build_archive()
 	_build_gate()
 	_build_interface()
@@ -118,6 +125,26 @@ func _build_forge() -> void:
 	_forge_light.position.y = 1.65
 	_forge_light.omni_range = 2.2
 	_altar.add_child(_forge_light)
+
+
+func _build_armory() -> void:
+	_facet(_armory, Vector3(0, 0.09, 0), 0.76, 0.8, 0.18, 6, _stone)
+	_facet(_armory, Vector3(0, 0.6, 0), 0.58, 0.75, 0.84, 6, _white)
+	_slab(_armory, Vector3(0, 1.08, 0), Vector3(1.16, 0.12, 0.52), _stone)
+	_collider(_armory, Vector3(0, 0.56, 0), Vector3(1.16, 1.12, 0.92))
+	_world_label(_armory, Vector3(0, 0.78, 0.58), "ARMORY / 武器军械架", 0.0028)
+
+	_armory_display = Node3D.new()
+	_armory_display.name = "ArmoryDisplay"
+	_armory_display.position = Vector3(0, 1.48, 0)
+	_armory_display.scale = Vector3.ONE * 1.45
+	_armory.add_child(_armory_display)
+
+	_armory_light = OmniLight3D.new()
+	_armory_light.name = "ArmoryLight"
+	_armory_light.position.y = 1.65
+	_armory_light.omni_range = 2.2
+	_armory.add_child(_armory_light)
 
 
 func _build_archive() -> void:
@@ -213,8 +240,12 @@ func _apply_settings() -> void:
 func _refresh_progression() -> void:
 	MetaProgression.apply_to_player(player)
 	affordable_upgrade = MetaProgression.has_affordable_upgrade()
+	affordable_weapon_action = MetaProgression.has_affordable_weapon_action()
 	_forge_light.light_color = GOLD if affordable_upgrade else WHITE
+	_armory_light.light_color = GOLD if affordable_weapon_action else WHITE
+	_refresh_armory_display()
 	_update_forge_visual()
+	_update_armory_visual()
 
 	var archive := MetaProgression.archive_snapshot()
 	for realm in REALM_NAMES.size():
@@ -234,11 +265,42 @@ func _update_forge_visual() -> void:
 	_forge_light.light_energy = lerpf(0.45, 0.95, pulse) if affordable_upgrade else 0.18
 
 
+func _refresh_armory_display() -> void:
+	if not is_instance_valid(_armory_display):
+		return
+	var equipped := MetaProgression.equipped_weapon
+	if not WeaponCatalog.is_valid(equipped):
+		equipped = WeaponCatalog.DEFAULT_WEAPON_ID
+	if _armory_weapon_id == equipped and _armory_display.get_child_count() > 0:
+		return
+	for child in _armory_display.get_children():
+		_armory_display.remove_child(child)
+		child.queue_free()
+	var view_path := WeaponCatalog.view_scene_path(equipped)
+	if not view_path.is_empty() and ResourceLoader.exists(view_path):
+		var scene := load(view_path) as PackedScene
+		if scene != null:
+			var model := scene.instantiate() as Node3D
+			if model != null:
+				_armory_display.add_child(model)
+	_armory_weapon_id = equipped
+
+
+func _update_armory_visual() -> void:
+	var pulse := 0.5 + 0.5 * sin(_elapsed * 2.2)
+	if is_instance_valid(_armory_display):
+		_armory_display.position.y = 1.48 + 0.05 * sin(_elapsed * 1.5)
+		_armory_display.rotation.y = _elapsed * 0.35
+	if is_instance_valid(_armory_light):
+		_armory_light.light_energy = lerpf(0.45, 0.95, pulse) if affordable_weapon_action else 0.18
+
+
 func _physics_process(delta: float) -> void:
 	if _departing:
 		return
 	_elapsed += delta
 	_update_forge_visual()
+	_update_armory_visual()
 
 	var point := player.position
 	if point.z < _gate.position.z - 0.7 and absf(point.x) < GATE_HALF_WIDTH:
@@ -249,6 +311,8 @@ func _physics_process(delta: float) -> void:
 	_prompt.visible = target != null
 	if target == _altar:
 		_prompt_label.text = "[ %s ] 皇冠锻造台" % KeyHint.of("interact")
+	elif target == _armory:
+		_prompt_label.text = "[ %s ] 武器军械架" % KeyHint.of("interact")
 	elif target == _stele:
 		_prompt_label.text = "[ %s ] 心象档案与赐福图鉴" % KeyHint.of("interact")
 	elif target == _gate:
@@ -256,7 +320,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _interaction_target() -> Node3D:
-	for target: Node3D in [_altar, _stele, _gate]:
+	for target: Node3D in [_altar, _armory, _stele, _gate]:
 		var offset := target.global_position - player.global_position
 		if offset.length_squared() > INTERACT_RANGE * INTERACT_RANGE:
 			continue
@@ -271,7 +335,7 @@ func _interaction_target() -> Node3D:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _departing or not event.is_action_pressed("interact") or event.is_echo():
+	if _departing or get_tree().paused or not event.is_action_pressed("interact") or event.is_echo():
 		return
 	var target := _interaction_target()
 	if target == null:
@@ -284,6 +348,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		add_child(forge)
 		forge.setup(MetaProgression, player)
 		forge.closed.connect(_refresh_progression, CONNECT_ONE_SHOT)
+	elif target == _armory:
+		var armory := ARMORY.instantiate() as WeaponArmory
+		armory.name = "WeaponArmory"
+		add_child(armory)
+		armory.setup(MetaProgression, player)
+		armory.closed.connect(_refresh_progression, CONNECT_ONE_SHOT)
 	elif target == _stele:
 		_archive.setup(MetaProgression.archive_snapshot(), MetaProgression.discovered_boons)
 		_archive.try_open()

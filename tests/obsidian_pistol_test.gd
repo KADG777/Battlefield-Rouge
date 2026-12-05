@@ -54,7 +54,13 @@ func _run() -> void:
 		await get_tree().physics_frame
 	var view := weapon._view as ObsidianPistolView
 	_check("single eight-round semi-auto pistol", weapon.ammo == 8 and weapon.data.fire_mode == WeaponData.FireMode.SEMI)
-	_check("no loadout switching API", not weapon.has_method("select") and not weapon.has_method("cycle_zoom"))
+	var player_script: Script = preload("res://actors/player/player.gd")
+	var has_hub_equip := player_script.get_script_method_list().any(
+		func(method: Dictionary) -> bool: return method.name == "equip_weapon")
+	_check("no in-run weapon switching hotkey or slot API; Player owns hub equip_weapon",
+		not weapon.has_method("select") and not weapon.has_method("cycle_zoom")
+		and not InputMap.has_action("next_weapon") and not InputMap.has_action("prev_weapon")
+		and not InputMap.has_action("switch_weapon") and has_hub_equip)
 	_check("unlimited crystal regeneration", weapon.reserve == -1)
 	_check("view uses imported Blender model without CSG", view.get_node("Model").scene_file_path == "res://assets/models/weapons/obsidian_pistol.glb" and view.find_children("*", "CSGShape3D", true, false).is_empty())
 	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tools/epic1_models/manifest.json"))

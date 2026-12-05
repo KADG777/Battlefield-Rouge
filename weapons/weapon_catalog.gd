@@ -221,6 +221,12 @@ static func get_spec(id: String) -> WeaponSpec:
 	return null if spec == null else spec.duplicate_spec()
 
 
+static func view_scene_path(id: String) -> String:
+	if not is_valid(id):
+		return ""
+	return "res://weapons/%s/%s_view.tscn" % [id, id]
+
+
 static func unlock_cost(id: String) -> int:
 	_ensure_loaded()
 	var spec := _specs_by_id.get(id, null) as WeaponSpec

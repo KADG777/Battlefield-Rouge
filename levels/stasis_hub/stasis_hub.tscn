@@ -11,6 +11,9 @@ script = ExtResource("1_hub")
 [node name="ForgeAltar" type="Node3D" parent="."]
 position = Vector3(-4.2, 0, -1.5)
 
+[node name="ArmoryAltar" type="Node3D" parent="."]
+position = Vector3(-4.2, 0, -6.5)
+
 [node name="ArchiveStele" type="Node3D" parent="."]
 position = Vector3(4.2, 0, -1.5)
 
