@@ -149,6 +149,8 @@ func wave_spawn_points() -> Array[Vector3]:
 		Vector3(-12,0.08,-13), Vector3(-9,0.08,-8),
 		Vector3(9,0.08,8), Vector3(0,0.08,-18),
 	]
+	if counterweight_yard:
+		points[2] = Vector3(0, 0.08, -8.75)
 	return points
 
 

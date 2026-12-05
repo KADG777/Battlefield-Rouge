@@ -126,6 +126,12 @@ func capture_second_yard(before: bool) -> void:
 		player.position = Vector3(1.60, 0.08, 8.8)
 		player.aim_at(Vector3(1.4, 8.1, -6.5))
 		await capture("04-hanging-weights", true)
+		player.position = Vector3(-3.1, 0.08, -4.6)
+		player.aim_at(Vector3(0, 2.95, -11.4))
+		await capture("05-clockhouse", true)
+		player.position = Vector3(8.5, 0.08, -10.3)
+		player.aim_at(Vector3(1, 2.75, -14.8))
+		await capture("06-clockhouse-bypass", true)
 	room.queue_free()
 	await frames(5)
 	print("SLOTH YARD PROOF: %d checks, %d failed" % [checks, failures])
@@ -137,6 +143,11 @@ func verify_counterweight_yard(realm: SlothRealm) -> void:
 	var physics := realm.get_world_3d().direct_space_state
 	check("the second room keeps a 36m entry-to-door distance",
 		is_equal_approx(realm.player_spawn().z - room.gate.position.z, 36.0))
+	var nav := room._region.get_navigation_map()
+	var around_house := NavigationServer3D.map_get_path(nav, Vector3(0, 0, -8.6), Vector3(0, 0, -17), true)
+	check("the ground-enemy path goes around the clockhouse and reaches the rear court",
+		around_house.size() > 2 and around_house[-1].z < -16.5
+		and Array(around_house).any(func(point: Vector3) -> bool: return absf(point.x) > 4.1))
 	var gantries := yard.find_children("WeightGantry*", "Node3D", false, false)
 	check("the hanging counterweights remain visual only",
 		gantries.size() == 2 and gantries.all(func(crane: Node) -> bool:
@@ -169,9 +180,9 @@ func verify_counterweight_yard(realm: SlothRealm) -> void:
 	for x: float in [-8.50, 8.50]:
 		player.recover_from_fall(Vector3(x, 0.08, 13))
 		await frames(5)
-		await walk_toward(Vector2(x, -10.60))
+		await walk_toward(Vector2(x, -13.0))
 		check("the low flank at x=%.2f reaches the rear" % x,
-			player.position.z < -10.12 and absf(player.position.y) < 0.10)
+			player.position.z < -12.65 and absf(player.position.y) < 0.10)
 	player.set_physics_process(false)
 	player.recover_from_fall(Vector3(-4.54, 0.08, -6.02))
 	anchor.position = Vector3(-4.54, 0.08, -11.58)
@@ -239,7 +250,12 @@ func verify_worksite(realm: SlothRealm, capture_details: bool) -> void:
 	check("the lifting cradle is real waist-high cover",
 		physics.intersect_ray(low_ray).get("collider") == yard.get_node("BeamRest"))
 	var gate_ray := PhysicsRayQueryParameters3D.create(Vector3(0, 1.58, 16), Vector3(0, 1.58, -20), CollisionLayers.WORLD)
-	check("the middle lane still faces the exit without a WORLD blocker", physics.intersect_ray(gate_ray).is_empty())
+	var divider := physics.intersect_ray(gate_ray).get("collider") as Node
+	if realm.counterweight_yard:
+		check("the clockhouse blocks sight and bullets between the front and rear courts",
+			divider == yard.get_node("ClockhouseDivider"))
+	else:
+		check("the first room still has a direct middle sightline", divider == null)
 	var nav := room._region.get_navigation_map()
 	var path := NavigationServer3D.map_get_path(nav, Vector3(-8.0, 0, 2.1), Vector3(-8.0, 0, -5.5), true)
 	check("enemy navigation reaches the far side of the gear", path.size() > 1 and path[-1].z < -5.0)

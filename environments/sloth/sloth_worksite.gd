@@ -84,6 +84,68 @@ func _build_counterweight_yard() -> void:
 		_weight_casing(weight, center, size, true)
 	_build_weight_gantry(Vector3(-17, 7.25, -7), Vector3(0.9, 9.0, -7.6), 3.55)
 	_build_weight_gantry(Vector3(17, 7.25, 5), Vector3(-0.7, 9.70, 1.0), 3.95)
+	_build_clockhouse()
+
+
+func _build_clockhouse() -> void:
+	# The clockhouse interrupts the central sightline after the elevated walk.
+	# Its shorter wings leave both ground lanes open into the rear court.
+	var house := _body("ClockhouseDivider", Vector3(0, 0, -11.35))
+	var hall := Vector3(4.65, 5.30, 3.05)
+	_add_box_collision(house, Vector3.UP * hall.y * 0.5, hall)
+	_plate(house, Vector3.UP * hall.y * 0.5, hall, _stone)
+	for side: float in [-1.0, 1.0]:
+		var wing_size := Vector3(1.80, 3.32, 3.50)
+		var wing := Vector3(side * 3.14, wing_size.y * 0.5, side * 0.36)
+		_add_box_collision(house, wing, wing_size)
+		_plate(house, wing, wing_size, _stone)
+		_plate(house, wing + Vector3.UP * 1.60, Vector3(1.91, 0.25, 3.63), _blackened_iron)
+		_plate(house, wing + Vector3.UP * 1.74, Vector3(2.00, 0.12, 3.66), _brass)
+		var intake := wing + Vector3(side * 0.925, 0.30, 0)
+		_plate(house, intake, Vector3(0.077, 1.35, 1.67), _blackened_iron)
+		_plate(house, intake + Vector3.UP * 0.70, Vector3(0.11, 0.10, 1.78), _brass)
+		for bar in 5:
+			_plate(house, intake + Vector3(side * 0.052, (bar - 2) * 0.23, 0),
+				Vector3(0.09, 0.062, 1.56), _brass)
+		for face: float in [-1.0, 1.0]:
+			var recess := wing + Vector3(0, 0.20, face * 1.77)
+			_plate(house, recess, Vector3(1.17, 1.60, 0.065), _blackened_iron)
+			for bar in 5:
+				_plate(house, recess + Vector3(0, (bar - 2) * 0.24, face * 0.058),
+					Vector3(1.06, 0.059, 0.062), _brass)
+	_plate(house, Vector3.UP * 5.24, Vector3(4.92, 0.30, 3.36), _blackened_iron)
+	_plate(house, Vector3.UP * 5.43, Vector3(5.04, 0.12, 3.47), _brass)
+	for side: float in [-1.0, 1.0]:
+		_rod(house, Vector3(side * 2.46, 5.48, 0), Vector3(0, 6.51, 0), 0.25, _brass)
+		_plate(house, Vector3(side * 1.22, 5.99, 0), Vector3(2.67, 0.18, 3.47), _stone,
+			Basis(Vector3.BACK, -side * atan2(1.03, 2.46)))
+	for face: float in [-1.0, 1.0]:
+		var dial := Vector3(0, 3.64, face * 1.60)
+		var disk := CylinderMesh.new()
+		disk.height = 0.17
+		disk.top_radius = 1.12
+		disk.bottom_radius = 1.12
+		disk.radial_segments = 32
+		_mesh(house, disk, _blackened_iron, dial).rotate_x(PI * 0.5)
+		var rim := TorusMesh.new()
+		rim.inner_radius = 1.04
+		rim.outer_radius = 1.19
+		rim.rings = 32
+		rim.ring_segments = 6
+		_mesh(house, rim, _brass, dial + Vector3.BACK * face * 0.082).rotate_x(PI * 0.5)
+		for index in 12:
+			var angle := TAU * index / 12.0
+			var rotation := Basis(Vector3.BACK, angle)
+			var notch := dial + rotation.y * 0.91 + Vector3.BACK * face * 0.102
+			_plate(house, notch, Vector3(0.056, 0.16, 0.035), _rivet, rotation)
+		for hand in [Vector2(-0.22, 0.71), Vector2(0.58, 0.16)]:
+			var pivot := dial + Vector3.BACK * face * 0.14
+			_rod(house, pivot, pivot + Vector3(hand.x, hand.y, 0), 0.083, _brass)
+		_plate(house, Vector3(0, 1.19, face * 1.57), Vector3(2.48, 2.14, 0.09), _blackened_iron)
+		_plate(house, Vector3(0, 2.27, face * 1.63), Vector3(2.61, 0.16, 0.14), _brass)
+		for bar in 7:
+			_plate(house, Vector3((bar - 3) * 0.35, 1.19, face * 1.66),
+				Vector3(0.063, 2.10, 0.12), _brass)
 
 
 func _service_segment(deck: StaticBody3D, a: Vector3, b: Vector3,
