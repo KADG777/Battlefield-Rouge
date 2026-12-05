@@ -8,3 +8,7 @@
 
 [node name="Muzzle" type="Marker3D" parent="."]
 position = Vector3(0.001179, 0.129329, -0.546407)
+
+[node name="LeftGrip" type="Marker3D" parent="."]
+transform = Transform3D(0.746214, -0.662082, 0.069374, 0.665465, 0.739074, -0.104529, 0.017934, 0.124167, 0.992099, -0.020000, 0.104000, -0.285000)
+metadata/grip_tightness = 0.300000

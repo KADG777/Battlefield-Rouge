@@ -18,6 +18,10 @@ const RIGHT_PISTOL_EULER := Vector3(9.0, -23.0, -31.0) * PI / 180.0
 const LEFT_PISTOL_WRIST := Vector3(-0.034, -0.030, 0.095)
 const LEFT_PISTOL_EULER := Vector3(-15.0, 20.0, -10.0) * PI / 180.0
 const LEFT_BLADE_WRIST := Vector3(0.0, -0.015, 0.045)
+const LEFT_ELBOW_POLE := Vector3(-0.45, -0.5, 0.05)
+const LEFT_GRIP_NODE := "LeftGrip"
+const MAX_LEFT_CLAVICLE_PROTRACT := 55.0 * PI / 180.0
+const LEFT_ARM_COMFORT_RATIO := 0.92
 const REGRIP_TIME := 0.14
 const MATERIAL := preload("res://assets/materials/protagonist_crystal_material.tres")
 const POSE_MODIFIER := preload("res://actors/player/body_pose_modifier.gd")
@@ -243,10 +247,130 @@ func pose_arms() -> void:
 		aim_basis * _right_pistol_basis * (_hand_basis["Right"] as Basis), Vector3(0.35, -0.6, 0.15))
 	_pose_left_arm(grip, inverse)
 
+func active_left_grip() -> Node3D:
+	return _find_left_grip()
+
+func _is_live_under(node: Node, stop_at: Node) -> bool:
+	var cursor: Node = node
+	while cursor != null:
+		if not is_instance_valid(cursor) or not cursor.is_inside_tree() or cursor.is_queued_for_deletion():
+			return false
+		if cursor == stop_at:
+			return true
+		cursor = cursor.get_parent()
+	return false
+
+func _active_weapon_view() -> Node3D:
+	if not is_instance_valid(_weapon) or not _weapon.is_inside_tree():
+		return null
+	var current_view: Variant = _weapon.get("_view")
+	if current_view is Node3D:
+		var view_node := current_view as Node3D
+		if is_instance_valid(view_node) and view_node.is_inside_tree() and not view_node.is_queued_for_deletion():
+			return view_node
+	var fallback: Node3D = null
+	for child in _weapon.get_children():
+		if not child is Node3D:
+			continue
+		var node := child as Node3D
+		if not is_instance_valid(node) or not node.is_inside_tree() or node.is_queued_for_deletion():
+			continue
+		if node.visible:
+			fallback = node
+		elif fallback == null:
+			fallback = node
+	return fallback
+
+func _find_left_grip() -> Node3D:
+	var root := _active_weapon_view()
+	if root == null:
+		return null
+	var direct := root.get_node_or_null(LEFT_GRIP_NODE) as Node3D
+	if direct != null and _is_live_under(direct, root):
+		return direct
+	for candidate in root.find_children(LEFT_GRIP_NODE, "Node3D", true, false):
+		var marker := candidate as Node3D
+		if marker != null and _is_live_under(marker, root):
+			return marker
+	return null
+
+func _left_grip_tightness(marker: Node3D) -> float:
+	if marker == null:
+		return 0.0
+	if marker.has_meta(&"grip_tightness"):
+		var raw: Variant = marker.get_meta(&"grip_tightness")
+		if raw is float or raw is int:
+			return clampf(float(raw), 0.0, 1.0)
+	if marker.has_meta(&"grip_pose"):
+		var pose: Variant = marker.get_meta(&"grip_pose")
+		if pose is float or pose is int:
+			return clampf(float(pose), 0.0, 1.0)
+		var label := String(pose).strip_edges().to_lower()
+		match label:
+			"blade", "fist":
+				return 1.0
+			"closed", "tight", "wrap", "foregrip":
+				return 0.65
+			"open", "support", "default", "pistol", "":
+				return 0.0
+	return 0.0
+
+func _left_grip_elbow_pole(marker: Node3D) -> Vector3:
+	if marker != null and marker.has_meta(&"elbow_pole"):
+		var raw: Variant = marker.get_meta(&"elbow_pole")
+		if raw is Vector3 and (raw as Vector3).length_squared() > 0.0001:
+			return raw as Vector3
+	return LEFT_ELBOW_POLE
+
+func _protract_left_clavicle(target_in_skeleton: Vector3, weight := 1.0) -> void:
+	if weight <= 0.0001:
+		return
+	var clavicle := _skeleton.find_bone("LeftShoulder")
+	var upper := _skeleton.find_bone("LeftArm")
+	var forearm := _skeleton.find_bone("LeftForeArm")
+	var hand := _skeleton.find_bone("LeftHand")
+	if clavicle < 0 or upper < 0 or forearm < 0 or hand < 0:
+		return
+	var shoulder := _skeleton.get_bone_global_pose(upper).origin
+	var elbow := _skeleton.get_bone_global_pose(forearm).origin
+	var wrist := _skeleton.get_bone_global_pose(hand).origin
+	var reach := shoulder.distance_to(elbow) + elbow.distance_to(wrist)
+	var comfort := reach * LEFT_ARM_COMFORT_RATIO
+	if shoulder.distance_to(target_in_skeleton) <= comfort:
+		return
+	var clav_origin := _skeleton.get_bone_global_pose(clavicle).origin
+	var arm_vec := shoulder - clav_origin
+	var to_target := target_in_skeleton - clav_origin
+	var clav_len := arm_vec.length()
+	var target_dist := to_target.length()
+	if clav_len <= 0.001 or target_dist <= 0.001:
+		return
+	var axis := arm_vec.cross(to_target)
+	if axis.length_squared() <= 1e-8:
+		return
+	var current_angle := arm_vec.angle_to(to_target)
+	var cos_desired := clampf(
+		(clav_len * clav_len + target_dist * target_dist - comfort * comfort) / (2.0 * clav_len * target_dist),
+		-1.0,
+		1.0
+	)
+	var desired_angle := acos(cos_desired)
+	var rot_angle := clampf(current_angle - desired_angle, 0.0, MAX_LEFT_CLAVICLE_PROTRACT) * clampf(weight, 0.0, 1.0)
+	if rot_angle <= 0.0001:
+		return
+	var rotated := arm_vec.rotated(axis.normalized(), rot_angle)
+	_rotate_bone(clavicle, arm_vec, rotated)
+
 func _pose_left_arm(grip: Transform3D, skeleton_from_world: Transform3D) -> void:
 	var camera := _weapon.camera
-	var wrist := Transform3D(grip.basis.orthonormalized() * _left_pistol_basis,
-		grip * LEFT_PISTOL_WRIST)
+	var left_grip := _find_left_grip()
+	var left_anchor := Transform3D(
+		left_grip.global_basis.orthonormalized(), left_grip.global_position
+	) if left_grip != null else Transform3D(grip.basis.orthonormalized(), grip.origin)
+	var wrist := Transform3D(left_anchor.basis * _left_pistol_basis,
+		left_anchor * LEFT_PISTOL_WRIST)
+	var base_grip_weight := _left_grip_tightness(left_grip)
+	var elbow_pole := _left_grip_elbow_pole(left_grip)
 	if _melee != null and _melee.is_swinging():
 		var blade_grip := _melee.grip_transform()
 		wrist = Transform3D(blade_grip.basis.orthonormalized(), blade_grip * LEFT_BLADE_WRIST)
@@ -257,9 +381,16 @@ func _pose_left_arm(grip: Transform3D, skeleton_from_world: Transform3D) -> void
 		var last_blade_wrist := camera.global_transform * _blade_wrist_in_camera
 		wrist = wrist.interpolate_with(last_blade_wrist, smoothstep(0.0, 1.0, _blade_grip_weight))
 	wrist = (skeleton_from_world * wrist).orthonormalized()
+	var blend := smoothstep(0.0, 1.0, _blade_grip_weight)
+	if left_grip != null and blend < 1.0:
+		_protract_left_clavicle(wrist.origin, 1.0 - blend)
+	var resolved_pole := elbow_pole.lerp(LEFT_ELBOW_POLE, blend)
+	if resolved_pole.length_squared() <= 0.0001:
+		resolved_pole = LEFT_ELBOW_POLE
 	_solve_arm("Left", wrist.origin, wrist.basis * (_hand_basis["Left"] as Basis),
-		Vector3(-0.45, -0.5, 0.05))
-	fracture.set_blade_grip(smoothstep(0.0, 1.0, _blade_grip_weight))
+		resolved_pole)
+	if fracture != null:
+		fracture.set_blade_grip(lerpf(base_grip_weight, 1.0, blend))
 
 func _solve_arm(side: String, target: Vector3, hand_basis: Basis, pole: Vector3) -> void:
 	var upper := _skeleton.find_bone(side + "Arm")
