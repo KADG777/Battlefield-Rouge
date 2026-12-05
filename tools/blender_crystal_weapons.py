@@ -25,8 +25,9 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
+import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Euler, Matrix, Vector
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -65,35 +66,38 @@ TOON_LICENSE = "https://quaternius.com/packs/toonshootergamekit.html"
 WEAPONS = {
     "rifle": Weapon(
         f"{TOON_KIT}/AK.gltf", TOON_LICENSE,
-        (-1, 0, 0), (0.052, 0.0, -0.010), (-1.02739, 0.00233, 0.24548),
-        0.72, (1.0, 0.40, 0.055),
-        left_grip_godot=(-0.020, 0.104, -0.285),
-        left_grip_euler_deg=(6.0, 4.0, 42.0),
-        left_grip_tightness=0.30,
+        (-1, 0, 0), (-0.015, 0.0, 0.035), (-1.02739, 0.00233, 0.24548),
+        0.66, (1.0, 0.40, 0.055),
+        left_grip_godot=(-0.022, 0.058, -0.176),
+        left_grip_euler_deg=(6.0, 10.0, 42.0),
+        left_grip_tightness=0.52,
+        left_grip_elbow_pole=(-0.55, -0.45, 0.05),
     ),
     "shotgun": Weapon(
         f"{TOON_KIT}/Shotgun.gltf", TOON_LICENSE,
         (-1, 0, 0), (-0.068, 0.0, -0.018), (-1.24991, 0.00048, 0.097),
-        0.77, (1.0, 0.21, 0.065),
-        left_grip_godot=(-0.008, 0.005, -0.235),
-        left_grip_euler_deg=(4.0, 8.0, 46.0),
-        left_grip_tightness=0.40,
+        0.65, (1.0, 0.21, 0.065),
+        left_grip_godot=(-0.024, 0.054, -0.158),
+        left_grip_euler_deg=(6.0, 12.0, 44.0),
+        left_grip_tightness=0.54,
+        left_grip_elbow_pole=(-0.65, -0.45, 0.05),
     ),
     "gatling": Weapon(
         "Mini gun.blend", "https://opengameart.org/content/gatlingmini-gun",
         (0, -1, 0), (0.0, 3.48, -1.14), (0.0, -5.34708, 0.0),
-        0.68, (1.0, 0.54, 0.10),
-        left_grip_godot=(-0.055, 0.125, -0.175),
-        left_grip_euler_deg=(10.0, 12.0, 26.0),
-        left_grip_tightness=0.55,
+        0.74, (1.0, 0.54, 0.10),
+        left_grip_godot=(-0.024, 0.026, -0.124),
+        left_grip_euler_deg=(8.0, 14.0, 42.0),
+        left_grip_tightness=0.58,
+        left_grip_elbow_pole=(-0.60, -0.45, 0.05),
     ),
     "laser": Weapon(
         "ak-rifle_version_2_.blend", "https://opengameart.org/content/akira-laser-rifle-st-001",
         (0, -1, 0), (-1.19986, 1.84, -0.69), (-1.19986, -3.99837, 0.0),
-        0.74, (0.055, 0.77, 1.0), mesh_name="rifle1",
-        left_grip_godot=(-0.008, 0.022, -0.230),
-        left_grip_euler_deg=(5.0, 8.0, 46.0),
-        left_grip_tightness=0.35,
+        0.60, (0.055, 0.77, 1.0), mesh_name="rifle1",
+        left_grip_godot=(-0.016, 0.038, -0.174),
+        left_grip_euler_deg=(5.0, 10.0, 44.0),
+        left_grip_tightness=0.50,
     ),
 }
 
@@ -388,6 +392,628 @@ def bounds(points):
     points = list(points)
     return tuple(Vector([edge(point[axis] for point in points) for axis in range(3)])
                  for edge in (min, max))
+
+
+def accent_material(name, color, strength, *, roughness=0.30, metallic=0.0):
+    material = bpy.data.materials.new(name)
+    material.diffuse_color = (*color, 1.0)
+    if material.node_tree is None:
+        material.use_nodes = True
+    shader = material.node_tree.nodes.get("Principled BSDF")
+    shader.inputs["Base Color"].default_value = material.diffuse_color
+    shader.inputs["Roughness"].default_value = roughness
+    shader.inputs["Metallic"].default_value = metallic
+    shader.inputs["Emission Color"].default_value = material.diffuse_color
+    shader.inputs["Emission Strength"].default_value = strength
+    return material
+
+
+def _finalize_faceted_mesh(bm, root, collection, name, material):
+    bmesh.ops.triangulate(bm, faces=list(bm.faces))
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+    mesh.materials.append(material)
+    for polygon in mesh.polygons:
+        polygon.use_smooth = False
+    uv = mesh.uv_layers.new(name="Crystal_Surface")
+    for loop in mesh.loops:
+        v = mesh.vertices[loop.vertex_index].co
+        uv.uv[loop.index].vector = ((v.y * 1.7) % 1.0, ((v.z + v.x) * 2.3) % 1.0)
+    obj = bpy.data.objects.new(name, mesh)
+    collection.objects.link(obj)
+    obj.parent = root
+    return obj
+
+
+def crystal_sections(root, collection, name, sections, material, *, sides=8, caps=True):
+    """Join faceted cross sections given as (y, x centre, z centre, x radius, z radius)."""
+    vertices = [
+        (x + rx * math.cos(angle), y, z + rz * math.sin(angle))
+        for y, x, z, rx, rz in sections
+        for angle in (math.tau * (i + 0.5) / sides for i in range(sides))
+    ]
+    faces = []
+    for ring in range(len(sections) - 1):
+        back = ring * sides
+        front = back + sides
+        for i in range(sides):
+            next_i = (i + 1) % sides
+            faces.append((back + i, front + i, front + next_i, back + next_i))
+    if caps:
+        faces.extend((tuple(range(sides)), tuple(reversed(range(len(vertices) - sides, len(vertices))))))
+    bm = bmesh.new()
+    bverts = [bm.verts.new(co) for co in vertices]
+    for f in faces:
+        try:
+            bm.faces.new([bverts[idx] for idx in f])
+        except ValueError:
+            pass
+    return _finalize_faceted_mesh(bm, root, collection, name, material)
+
+
+def crystal_box(root, collection, name, center, half_size, material, *,
+                bevel_w=0.0025, rot_euler=(0.0, 0.0, 0.0), shear_yz=0.0):
+    """Create a beveled faceted box in weapon-local Blender metres."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=2.0)
+    sx, sy, sz = half_size
+    for v in bm.verts:
+        v.co.x *= sx
+        v.co.y = v.co.y * sy + v.co.z * sz * shear_yz
+        v.co.z *= sz
+    if bevel_w > 0.0 and len(bm.edges) > 0:
+        max_b = min(sx, sy, sz) * 0.45
+        bmesh.ops.bevel(
+            bm, geom=list(bm.edges), offset=min(bevel_w, max_b),
+            segments=1, affect="EDGES", clamp_overlap=True,
+        )
+    if any(abs(a) > 1e-6 for a in rot_euler):
+        rot = Euler(rot_euler, "XYZ").to_matrix().to_4x4()
+        bmesh.ops.transform(bm, matrix=rot, verts=bm.verts)
+    bmesh.ops.translate(bm, vec=Vector(center), verts=bm.verts)
+    return _finalize_faceted_mesh(bm, root, collection, name, material)
+
+
+def crystal_cylinder(root, collection, name, center, radius, length, material, *,
+                     sides=12, axis="Y", bevel_w=0.002):
+    """Create a beveled faceted cylinder aligned to X, Y, or Z."""
+    bm = bmesh.new()
+    bmesh.ops.create_cone(
+        bm, cap_ends=True, cap_tris=False, segments=sides,
+        radius1=radius, radius2=radius, depth=length,
+    )
+    if bevel_w > 0.0:
+        cap_edges = [e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) < 1e-5]
+        if cap_edges:
+            bmesh.ops.bevel(
+                bm, geom=cap_edges, offset=min(bevel_w, radius * 0.25, length * 0.25),
+                segments=1, affect="EDGES", clamp_overlap=True,
+            )
+    if axis == "Y":
+        bmesh.ops.transform(bm, matrix=Matrix.Rotation(math.pi * 0.5, 4, "X"), verts=bm.verts)
+    elif axis == "X":
+        bmesh.ops.transform(bm, matrix=Matrix.Rotation(math.pi * 0.5, 4, "Y"), verts=bm.verts)
+    bmesh.ops.translate(bm, vec=Vector(center), verts=bm.verts)
+    return _finalize_faceted_mesh(bm, root, collection, name, material)
+
+
+def add_ergonomic_pistol_grip(root, collection, materials, *,
+                              top_z=0.044, bottom_z=-0.074, width_x=0.036, depth_y=0.046,
+                              y_shift=0.0, sweep=0.28, guard_front_y=0.074, guard_bottom_z=-0.015):
+    """Build a solid faceted pistol grip centered in RightHandRef palm at (0, y_shift, 0)."""
+    matte, facet, gold = materials
+    mid_z = 0.5 * (top_z + bottom_z)
+    half_h = 0.5 * (top_z - bottom_z)
+    # Main ergonomic swept grip (top slightly forward, bottom swept back ~16 deg).
+    crystal_box(
+        root, collection, "Pistol_Grip",
+        (0.0, y_shift - 0.002, mid_z),
+        (width_x * 0.5, depth_y * 0.5, half_h),
+        matte, bevel_w=0.0045, shear_yz=sweep,
+    )
+    # Faceted grip side spine / backstrap accent.
+    crystal_box(
+        root, collection, "Grip_Backstrap",
+        (0.0, y_shift - depth_y * 0.44, mid_z),
+        (width_x * 0.34, 0.006, half_h * 0.88),
+        facet, bevel_w=0.002, shear_yz=sweep,
+    )
+    # Flared dark-gold pommel cap at grip base.
+    pommel_y = y_shift - 0.002 - half_h * sweep
+    crystal_box(
+        root, collection, "Grip_Pommel",
+        (0.0, pommel_y, bottom_z - 0.005),
+        (width_x * 0.58, depth_y * 0.58, 0.008),
+        gold, bevel_w=0.0025,
+    )
+    # Faceted trigger guard enclosing index-finger cavity in front of grip.
+    guard_mid_y = 0.5 * (y_shift + depth_y * 0.35 + guard_front_y)
+    guard_len = max(0.020, guard_front_y - (y_shift + depth_y * 0.25))
+    crystal_box(
+        root, collection, "Trigger_Guard_Bottom",
+        (0.0, guard_mid_y, guard_bottom_z),
+        (0.009, guard_len * 0.52, 0.0045),
+        facet, bevel_w=0.0015,
+    )
+    crystal_box(
+        root, collection, "Trigger_Guard_Front",
+        (0.0, guard_front_y, 0.5 * (guard_bottom_z + top_z)),
+        (0.009, 0.005, 0.5 * (top_z - guard_bottom_z)),
+        facet, bevel_w=0.0015, shear_yz=0.18,
+    )
+    # Recessed gold trigger blade.
+    crystal_box(
+        root, collection, "Trigger_Blade",
+        (0.0, y_shift + depth_y * 0.5 + 0.012, 0.012),
+        (0.0035, 0.0045, 0.014),
+        gold, bevel_w=0.001, shear_yz=-0.22,
+    )
+
+
+def trim_source(obj, cuts, offset):
+    mesh = obj.data
+    mesh.transform(Matrix.Translation(obj.location))
+    clipped = bmesh.new()
+    clipped.from_mesh(mesh)
+    for point, normal in cuts:
+        bmesh.ops.bisect_plane(
+            clipped, geom=[*clipped.verts, *clipped.edges, *clipped.faces],
+            dist=0.00001, plane_co=point, plane_no=normal, clear_inner=True,
+        )
+    for vertex in list(clipped.verts):
+        if not vertex.link_faces:
+            clipped.verts.remove(vertex)
+    clipped.to_mesh(mesh)
+    clipped.free()
+    if not mesh.polygons:
+        raise ValueError(f"Trimming removed all source geometry from {obj.name}")
+    obj.location = offset
+
+
+def build_laser_variant(root, weapon_col, materials):
+    """Sculpt the exposed-prism beam rifle with a thick rearward grip aligned to fp_hands_ref."""
+    matte, facet, gold = materials
+    # Keep a trimmed CC0 internal core block inside the housing for source provenance,
+    # then replace the tiny source handle with a substantial rearward crystal grip.
+    source_meshes = [c for c in root.children if c.type == "MESH"]
+    for idx, src in enumerate(source_meshes):
+        if idx == 0:
+            trim_source(src, [
+                ((0, -0.025, 0), (0, 1, 0)),
+                ((0, 0.085, 0), (0, -1, 0)),
+                ((0, 0, 0.035), (0, 0, 1)),
+                ((0, 0, 0.085), (0, 0, -1)),
+            ], (0.0, 0.055, 0.015))
+            src.name = "Source_Core_Spine"
+            src.data.transform(Matrix.Diagonal((0.45, 0.65, 0.55, 1.0)))
+        else:
+            mesh = src.data
+            bpy.data.objects.remove(src, do_unlink=True)
+            if mesh is not None and mesh.users == 0:
+                bpy.data.meshes.remove(mesh)
+
+    light = accent_material("Resonant_Cyan", (0.03, 0.78, 1.0), 3.0)
+    core = accent_material("Prism_Core", (0.08, 0.60, 0.92), 1.35)
+
+    # Substantial, thickened, rearward-shifted pistol grip centered cleanly in RightHandRef at (0,0,0).
+    add_ergonomic_pistol_grip(
+        root, weapon_col, materials,
+        top_z=0.048, bottom_z=-0.078, width_x=0.040, depth_y=0.050,
+        y_shift=0.000, sweep=0.28, guard_front_y=0.082, guard_bottom_z=-0.016,
+    )
+
+    # Shift upper housing + prism + forks forward (+0.062m relative to v2) so the grip sits
+    # cleanly under the rear housing and the exposed prism + dual focusing tips shine in FP view.
+    dy = 0.062
+    crystal_sections(root, weapon_col, "Obsidian_Housing", [
+        (-0.098 + dy, 0, 0.056, 0.022, 0.028),
+        (-0.066 + dy, 0, 0.064, 0.039, 0.037),
+        (0.115 + dy, 0, 0.066, 0.043, 0.040),
+        (0.165 + dy, 0, 0.072, 0.035, 0.031),
+    ], matte)
+    # Top sight ridge along housing for crisp FP alignment.
+    crystal_box(
+        root, weapon_col, "Housing_Top_Spine",
+        (0.0, 0.025 + dy, 0.104), (0.014, 0.090, 0.007),
+        facet, bevel_w=0.002,
+    )
+    crystal_sections(root, weapon_col, "Reservoir_Band", [
+        (0.086 + dy, 0, 0.066, 0.045, 0.042),
+        (0.104 + dy, 0, 0.066, 0.045, 0.042),
+    ], gold)
+    # Sculpted lower cradle underframe for LeftGrip support.
+    crystal_sections(root, weapon_col, "Obsidian_Underframe", [
+        (0.112 + dy, 0, 0.038, 0.040, 0.024),
+        (0.190 + dy, 0, 0.030, 0.046, 0.022),
+        (0.320 + dy, 0, 0.032, 0.030, 0.013),
+        (0.398 + dy, 0, 0.068, 0.030, 0.020),
+    ], facet)
+    # Grip-to-underframe foregrip pad aligned directly above LeftGrip at y~0.174.
+    crystal_box(
+        root, weapon_col, "Foregrip_Pad",
+        (0.0, 0.130 + dy, 0.018), (0.029, 0.072, 0.009),
+        matte, bevel_w=0.0025,
+    )
+    # Exposed suspended cyan crystal prism core.
+    crystal_sections(root, weapon_col, "Suspended_Prism", [
+        (0.146 + dy, 0, 0.083, 0.012, 0.014),
+        (0.200 + dy, 0, 0.083, 0.029, 0.031),
+        (0.285 + dy, 0, 0.083, 0.028, 0.030),
+        (0.352 + dy, 0, 0.083, 0.005, 0.007),
+    ], core, sides=6)
+    for side, label in [(-1, "Left"), (1, "Right")]:
+        crystal_sections(root, weapon_col, f"{label}_Prism_Brace", [
+            (0.120 + dy, side * 0.039, 0.094, 0.012, 0.024),
+            (0.197 + dy, side * 0.050, 0.086, 0.012, 0.020),
+            (0.264 + dy, side * 0.052, 0.058, 0.009, 0.010),
+            (0.333 + dy, side * 0.045, 0.057, 0.008, 0.009),
+            (0.428 + dy, side * 0.041, 0.083, 0.009, 0.018),
+        ], facet, sides=6)
+        crystal_sections(root, weapon_col, f"{label}_Conduit", [
+            (0.104 + dy, side * 0.050, 0.085, 0.0032, 0.0042),
+            (0.197 + dy, side * 0.060, 0.080, 0.0032, 0.0042),
+            (0.267 + dy, side * 0.058, 0.057, 0.0026, 0.0034),
+            (0.328 + dy, side * 0.049, 0.057, 0.0026, 0.0034),
+            (0.428 + dy, side * 0.047, 0.080, 0.0032, 0.0042),
+        ], light, sides=4)
+        crystal_sections(root, weapon_col, f"{label}_Focusing_Tip", [
+            (0.366 + dy, side * 0.044, 0.075, 0.012, 0.019),
+            (0.412 + dy, side * 0.049, 0.089, 0.016, 0.026),
+            (0.476 + dy, side * 0.034, 0.080, 0.010, 0.014),
+        ], gold, sides=6)
+        # Side energy vein along housing.
+        crystal_box(
+            root, weapon_col, f"{label}_Housing_Vein",
+            (side * 0.042, 0.024 + dy, 0.064), (0.0025, 0.078, 0.0038),
+            light, bevel_w=0.0008,
+        )
+    crystal_sections(root, weapon_col, "Focusing_Lens", [
+        (0.372 + dy, 0, 0.082, 0.020, 0.017),
+        (0.408 + dy, 0, 0.082, 0.016, 0.013),
+        (0.430 + dy, 0, 0.082, 0.006, 0.005),
+    ], light, sides=6)
+    return Vector((0.0, 0.435 + dy, 0.082))
+
+
+def build_shotgun_variant(root, weapon_col, materials):
+    """Build Valorant Judge-inspired Crystal drum-mag auto-shotgun:
+    compact chunky receiver + wide ventilated handguard + snug crystal drum + skeletonized stock.
+    """
+    matte, facet, gold = materials
+    # Keep trimmed CC0 bore tube inside the front barrel for provenance.
+    source_meshes = [c for c in root.children if c.type == "MESH"]
+    for idx, src in enumerate(source_meshes):
+        if idx == 0:
+            trim_source(src, [
+                ((0, 0.435, 0), (0, 1, 0)),
+                ((0, 0, 0.045), (0, 0, 1)),
+                ((0, 0, 0.073), (0, 0, -1)),
+            ], (0.0, -0.145, 0.018))
+            src.name = "Obsidian_Bore"
+        else:
+            mesh = src.data
+            bpy.data.objects.remove(src, do_unlink=True)
+            if mesh is not None and mesh.users == 0:
+                bpy.data.meshes.remove(mesh)
+
+    amber = accent_material("Judge_Amber_Core", (1.0, 0.28, 0.04), 2.2)
+    bore_dark = accent_material("Bore_Interior", (0.01, 0.01, 0.015), 0.0, roughness=0.95)
+
+    # 1. Right-hand pistol grip + trigger guard centered at (0, 0, 0).
+    add_ergonomic_pistol_grip(
+        root, weapon_col, materials,
+        top_z=0.042, bottom_z=-0.072, width_x=0.036, depth_y=0.046,
+        y_shift=0.000, sweep=0.28, guard_front_y=0.062, guard_bottom_z=-0.015,
+    )
+
+    # 2. Compact chunky tactical receiver (短厚机匣).
+    crystal_box(
+        root, weapon_col, "Upper_Receiver",
+        (0.0, 0.052, 0.078), (0.031, 0.094, 0.036),
+        matte, bevel_w=0.0055,
+    )
+    crystal_box(
+        root, weapon_col, "Lower_Receiver",
+        (0.0, 0.050, 0.040), (0.027, 0.086, 0.018),
+        facet, bevel_w=0.004,
+    )
+    # Brushed dark-gold receiver collar & top picatinny spine.
+    crystal_box(
+        root, weapon_col, "Receiver_Gold_Collar",
+        (0.0, 0.138, 0.078), (0.0335, 0.011, 0.037),
+        gold, bevel_w=0.003,
+    )
+    crystal_box(
+        root, weapon_col, "Top_Rail",
+        (0.0, 0.158, 0.118), (0.013, 0.185, 0.0065),
+        facet, bevel_w=0.0018,
+    )
+    # Low-profile iron sights (rear dual ears + front hooded blade, clear sight picture).
+    for side in (-1, 1):
+        crystal_box(
+            root, weapon_col, f"Rear_Sight_{'L' if side < 0 else 'R'}",
+            (side * 0.011, -0.010, 0.130), (0.0032, 0.010, 0.008),
+            gold, bevel_w=0.001,
+        )
+    crystal_box(
+        root, weapon_col, "Front_Sight_Base",
+        (0.0, 0.342, 0.128), (0.005, 0.012, 0.009),
+        gold, bevel_w=0.001,
+    )
+    # Side charging handle + glowing amber receiver core strips.
+    crystal_box(
+        root, weapon_col, "Charging_Handle",
+        (0.040, 0.095, 0.088), (0.012, 0.008, 0.006),
+        gold, bevel_w=0.0018,
+    )
+    for side, label in [(-1, "Left"), (1, "Right")]:
+        crystal_box(
+            root, weapon_col, f"{label}_Receiver_Vein",
+            (side * 0.0315, 0.065, 0.064), (0.0022, 0.088, 0.0042),
+            amber, bevel_w=0.0008,
+        )
+
+    # 3. Skeletonized tactical stock (镂空肩托) with clean triangular cutout window.
+    crystal_box(
+        root, weapon_col, "Stock_Top_Strut",
+        (0.0, -0.115, 0.094), (0.015, 0.086, 0.011),
+        matte, bevel_w=0.0025,
+    )
+    crystal_box(
+        root, weapon_col, "Stock_Cheek_Pad",
+        (0.0, -0.095, 0.106), (0.017, 0.045, 0.006),
+        facet, bevel_w=0.002,
+    )
+    crystal_box(
+        root, weapon_col, "Stock_Bottom_Strut",
+        (0.0, -0.114, 0.022), (0.011, 0.086, 0.0085),
+        facet, bevel_w=0.002, rot_euler=(math.radians(10.5), 0.0, 0.0),
+    )
+    crystal_box(
+        root, weapon_col, "Stock_Buttpad",
+        (0.0, -0.198, 0.048), (0.018, 0.013, 0.058),
+        matte, bevel_w=0.003,
+    )
+    crystal_box(
+        root, weapon_col, "Stock_Buttpad_Trim",
+        (0.0, -0.210, 0.048), (0.016, 0.004, 0.052),
+        gold, bevel_w=0.0015,
+    )
+
+    # 4. Tightly-tucked Crystal Drum Magazine (紧贴机匣的晶弹鼓, axis parallel to barrel Y).
+    drum_y = 0.092
+    drum_z = -0.002
+    # Short beefy magwell collar bridging drum directly into Lower_Receiver (zero floating gap).
+    crystal_box(
+        root, weapon_col, "Drum_Magwell_Collar",
+        (0.0, drum_y, 0.032), (0.030, 0.028, 0.016),
+        facet, bevel_w=0.003,
+    )
+    crystal_cylinder(
+        root, weapon_col, "Crystal_Drum_Shell",
+        (0.0, drum_y, drum_z), radius=0.047, length=0.052,
+        material=matte, sides=12, axis="Y", bevel_w=0.0045,
+    )
+    # Brushed dark-gold outer drum rim rings (front & back faces + center band).
+    crystal_cylinder(
+        root, weapon_col, "Drum_Gold_Band",
+        (0.0, drum_y, drum_z), radius=0.0495, length=0.012,
+        material=gold, sides=12, axis="Y", bevel_w=0.002,
+    )
+    for dy_face, tag in [(-0.026, "Rear"), (0.026, "Front")]:
+        crystal_cylinder(
+            root, weapon_col, f"Drum_Gold_Ring_{tag}",
+            (0.0, drum_y + dy_face, drum_z), radius=0.035, length=0.007,
+            material=gold, sides=12, axis="Y", bevel_w=0.0015,
+        )
+        crystal_cylinder(
+            root, weapon_col, f"Drum_Amber_Core_{tag}",
+            (0.0, drum_y + dy_face + (0.003 if dy_face > 0 else -0.003), drum_z),
+            radius=0.021, length=0.0055,
+            material=amber, sides=8, axis="Y", bevel_w=0.001,
+        )
+    # Side glowing shell-window strips on drum perimeter so it gleams in FP & side views.
+    for side, label in [(-1, "Left"), (1, "Right")]:
+        crystal_box(
+            root, weapon_col, f"Drum_Side_Vein_{label}",
+            (side * 0.0475, drum_y, drum_z + 0.006), (0.0026, 0.018, 0.0085),
+            amber, bevel_w=0.0008,
+        )
+
+    # 5. Wide tactical handguard (宽护木) starting right ahead of drum (y=0.135..0.355) for LeftGrip.
+    crystal_box(
+        root, weapon_col, "Wide_Handguard",
+        (0.0, 0.248, 0.074), (0.036, 0.112, 0.034),
+        facet, bevel_w=0.0065,
+    )
+    crystal_box(
+        root, weapon_col, "Handguard_Underrail",
+        (0.0, 0.236, 0.036), (0.028, 0.098, 0.008),
+        matte, bevel_w=0.0025,
+    )
+    crystal_box(
+        root, weapon_col, "Handguard_Front_Collar",
+        (0.0, 0.358, 0.076), (0.035, 0.011, 0.033),
+        gold, bevel_w=0.003,
+    )
+    for side, label in [(-1, "Left"), (1, "Right")]:
+        for idx, vy in enumerate((0.192, 0.244, 0.296)):
+            crystal_box(
+                root, weapon_col, f"Handguard_Vent_{label}_{idx + 1}",
+                (side * 0.0362, vy, 0.078), (0.0025, 0.014, 0.007),
+                amber, bevel_w=0.0008, rot_euler=(math.radians(24.0), 0.0, 0.0),
+            )
+
+    # 6. Short heavy barrel + slotted brushed-gold muzzle compensator.
+    crystal_cylinder(
+        root, weapon_col, "Heavy_Barrel",
+        (0.0, 0.398, 0.080), radius=0.019, length=0.078,
+        material=matte, sides=10, axis="Y", bevel_w=0.002,
+    )
+    crystal_cylinder(
+        root, weapon_col, "Under_Gas_Tube",
+        (0.0, 0.388, 0.052), radius=0.013, length=0.054,
+        material=facet, sides=8, axis="Y", bevel_w=0.002,
+    )
+    crystal_box(
+        root, weapon_col, "Muzzle_Compensator",
+        (0.0, 0.428, 0.080), (0.025, 0.026, 0.024),
+        gold, bevel_w=0.0045,
+    )
+    crystal_cylinder(
+        root, weapon_col, "Muzzle_Bore_Recess",
+        (0.0, 0.452, 0.080), radius=0.013, length=0.008,
+        material=bore_dark, sides=10, axis="Y", bevel_w=0.0,
+    )
+    return Vector((0.0, 0.456, 0.080))
+
+
+def build_gatling_variant(root, weapon_col, materials):
+    """Keep the CC0 6-barrel cluster prominent while shrinking/sleeking the rear receiver
+    and adding calibrated right-hand grip + left-hand front cradle/bar for clean FP framing.
+    """
+    matte, facet, gold = materials
+    amber = accent_material("Gatling_Amber_Core", (1.0, 0.56, 0.08), 2.4)
+
+    # Separate the 6 CC0 barrels + front clamp ring from the oversized box receiver parts.
+    barrel_objs = []
+    clamp_objs = []
+    for child in list(root.children):
+        if child.type != "MESH":
+            continue
+        if child.name in ("Cylinder.001", "Cylinder.002", "Cylinder.003",
+                          "Cylinder.004", "Cylinder.005", "Cylinder.006"):
+            barrel_objs.append(child)
+        elif child.name == "Cylinder.007":
+            clamp_objs.append(child)
+        else:
+            mesh = child.data
+            bpy.data.objects.remove(child, do_unlink=True)
+            if mesh is not None and mesh.users == 0:
+                bpy.data.meshes.remove(mesh)
+
+    if not barrel_objs:
+        raise ValueError("Missing 6-barrel cluster meshes in Mini gun.blend")
+
+    # Measure current barrel cluster bounds in Blender weapon-local space and remap them
+    # cleanly to y=[+0.125 .. +0.670], centered at (x=0, z=+0.064), outer radius ~0.046m.
+    b_pts = [o.location + v.co for o in barrel_objs for v in o.data.vertices]
+    b_lo, b_hi = bounds(b_pts)
+    b_center_x = 0.5 * (b_lo.x + b_hi.x)
+    b_center_z = 0.5 * (b_lo.z + b_hi.z)
+    b_span_y = max(b_hi.y - b_lo.y, 1e-6)
+    b_rad_xz = max(0.5 * (b_hi.x - b_lo.x), 0.5 * (b_hi.z - b_lo.z), 1e-6)
+
+    target_y0 = 0.125
+    target_len = 0.545
+    target_z = 0.064
+    target_rad = 0.046
+    sy = target_len / b_span_y
+    sxz = target_rad / b_rad_xz
+
+    for obj in barrel_objs + clamp_objs:
+        mesh = obj.data
+        mesh.transform(Matrix.Translation(obj.location))
+        obj.location = Vector((0.0, 0.0, 0.0))
+        for v in mesh.vertices:
+            v.co.x = (v.co.x - b_center_x) * sxz
+            v.co.y = target_y0 + (v.co.y - b_lo.y) * sy
+            v.co.z = target_z + (v.co.z - b_center_z) * sxz
+        mesh.update()
+        if obj in clamp_objs:
+            for poly in mesh.polygons:
+                poly.material_index = 2  # Brushed Dark Gold
+
+    # Add sculpted rear/mid/front gold barrel clamp rings + glowing central rotary core rod.
+    for cy, tag in [(0.195, "Rear"), (0.395, "Mid"), (0.610, "Front")]:
+        crystal_cylinder(
+            root, weapon_col, f"Barrel_Clamp_{tag}",
+            (0.0, cy, target_z), radius=target_rad * 1.07, length=0.018,
+            material=gold, sides=12, axis="Y", bevel_w=0.0025,
+        )
+    crystal_cylinder(
+        root, weapon_col, "Rotary_Core_Spindle",
+        (0.0, target_y0 + target_len * 0.47, target_z),
+        radius=0.012, length=target_len * 0.92,
+        material=amber, sides=6, axis="Y", bevel_w=0.001,
+    )
+
+    # Compact, sleek faceted obsidian rotary motor housing (replaces oversized Cube brick).
+    # Kept short and low-profile (y=[-0.012 .. +0.132]) so the 6 barrels dominate FP view.
+    crystal_cylinder(
+        root, weapon_col, "Rotary_Motor_Housing",
+        (0.0, 0.060, target_z), radius=0.046, length=0.144,
+        material=matte, sides=8, axis="Y", bevel_w=0.006,
+    )
+    crystal_box(
+        root, weapon_col, "Motor_Lower_Chassis",
+        (0.0, 0.078, 0.024), (0.032, 0.095, 0.016),
+        facet, bevel_w=0.004,
+    )
+    crystal_cylinder(
+        root, weapon_col, "Motor_Gold_Collar",
+        (0.0, 0.128, target_z), radius=0.049, length=0.016,
+        material=gold, sides=8, axis="Y", bevel_w=0.0025,
+    )
+    crystal_cylinder(
+        root, weapon_col, "Motor_Rear_Cap",
+        (0.0, -0.012, target_z), radius=0.038, length=0.014,
+        material=facet, sides=8, axis="Y", bevel_w=0.003,
+    )
+    # Side glowing heat/charge veins along motor housing.
+    for side, label in [(-1, "Left"), (1, "Right")]:
+        crystal_box(
+            root, weapon_col, f"Motor_Vein_{label}",
+            (side * 0.046, 0.058, target_z), (0.0025, 0.056, 0.0048),
+            amber, bevel_w=0.0008,
+        )
+
+    # Compact ammo feed canister tucked LOWER-RIGHT (x > 0, z < 0.025) so it never blocks crosshair.
+    crystal_box(
+        root, weapon_col, "Ammo_Feed_Canister",
+        (0.056, 0.088, 0.012), (0.024, 0.050, 0.030),
+        facet, bevel_w=0.004,
+    )
+    crystal_box(
+        root, weapon_col, "Ammo_Feed_Trim",
+        (0.056, 0.088, 0.012), (0.026, 0.011, 0.032),
+        gold, bevel_w=0.002,
+    )
+    crystal_box(
+        root, weapon_col, "Ammo_Feed_Cell",
+        (0.080, 0.088, 0.016), (0.0025, 0.028, 0.007),
+        amber, bevel_w=0.0008,
+    )
+
+    # Right-hand rear pistol grip at (0, 0, 0), cleanly attached to Motor_Lower_Chassis.
+    add_ergonomic_pistol_grip(
+        root, weapon_col, materials,
+        top_z=0.032, bottom_z=-0.072, width_x=0.036, depth_y=0.044,
+        y_shift=0.000, sweep=0.25, guard_front_y=0.066, guard_bottom_z=-0.016,
+    )
+
+    # Left-hand forward under-chassis support rail & side cradle bar spanning y=0.085..0.245
+    # so LeftGrip at y=0.124 seats flush inside arm reach at M4 hip_position without blocking barrels.
+    crystal_box(
+        root, weapon_col, "Front_Support_Rail",
+        (0.0, 0.168, 0.008), (0.028, 0.088, 0.011),
+        facet, bevel_w=0.003,
+    )
+    crystal_box(
+        root, weapon_col, "Front_Support_Collar",
+        (0.0, 0.252, 0.020), (0.028, 0.013, 0.020),
+        gold, bevel_w=0.0025,
+    )
+    crystal_box(
+        root, weapon_col, "Front_Left_Handle_Bar",
+        (-0.024, 0.132, 0.008), (0.014, 0.052, 0.011),
+        matte, bevel_w=0.003,
+    )
+
+    return Vector((0.0, target_y0 + target_len + 0.004, target_z))
 
 
 def get_or_create_collection(name):
@@ -716,18 +1342,35 @@ def export_weapon(name, spec, source_root, output_root, *, save_blend=False, ble
         obj.location = pivot * scale
         style_part(obj, materials, low, high, spec.length)
 
-    # A bevel can move the extreme vertices. Fit the exported silhouette too.
-    low, high = bounds(vertex.co + part.location
-                       for part in root.children for vertex in part.data.vertices)
-    final_scale = spec.length / (high.y - low.y)
-    for part in root.children:
-        part.data.transform(Matrix.Scale(final_scale, 4))
-        part.location *= final_scale
-    low, high = low * final_scale, high * final_scale
-    muzzle *= scale * final_scale
+    variant_builders = {
+        "laser": build_laser_variant,
+        "shotgun": build_shotgun_variant,
+        "gatling": build_gatling_variant,
+    }
+    variant_fn = variant_builders.get(name)
+    if variant_fn is not None:
+        muzzle = variant_fn(root, weapon_col, materials)
+        low, high = bounds(vertex.co + part.location
+                           for part in root.children if part.type == "MESH"
+                           for vertex in part.data.vertices)
+        muzzle_loc = Vector((muzzle.x, muzzle.y, muzzle.z))
+    else:
+        # A bevel can move the extreme vertices. Fit the exported silhouette too.
+        low, high = bounds(vertex.co + part.location
+                           for part in root.children if part.type == "MESH"
+                           for vertex in part.data.vertices)
+        final_scale = spec.length / (high.y - low.y)
+        for part in root.children:
+            if part.type != "MESH":
+                continue
+            part.data.transform(Matrix.Scale(final_scale, 4))
+            part.location *= final_scale
+        low, high = low * final_scale, high * final_scale
+        muzzle *= scale * final_scale
+        muzzle_loc = Vector((muzzle.x, high.y, muzzle.z))
 
     muzzle_obj = create_empty("Muzzle", weapon_col, root, display_type="SINGLE_ARROW", display_size=0.05)
-    muzzle_obj.location = Vector((muzzle.x, high.y, muzzle.z))
+    muzzle_obj.location = muzzle_loc
 
     left_grip_obj = None
     if spec.left_grip_godot is not None:
