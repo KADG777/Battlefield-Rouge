@@ -30,6 +30,13 @@ func _make_target(pos: Vector3, box_size: Vector3, part: Hitbox.BodyPart, max_hp
 	return {"root": root, "health": health, "hitbox": hitbox}
 
 
+func _has_playing_voice(weapon: Weapon, expected_stream: AudioStream) -> bool:
+	for voice in weapon._shot_voices:
+		if voice.playing and voice.stream == expected_stream:
+			return true
+	return false
+
+
 func _make_weapon(cam: Camera3D, res: WeaponData) -> Weapon:
 	var weapon := Weapon.new()
 	weapon.data = res
@@ -74,6 +81,8 @@ func _ready() -> void:
 	var hp_before := body_health.health
 	check("single-shot fire succeeds", weapon.try_fire())
 	check("single-shot body hit deals exact 80.0 damage", is_equal_approx(hp_before - body_health.health, 80.0))
+	check("single-shot plays gun_pistol audio stream",
+		_has_playing_voice(weapon, ProceduralAudio.generate("gun_pistol")))
 
 	(body_target.root as Node3D).queue_free()
 	var head_target := _make_target(Vector3(0.0, 1.6, -5.0), Vector3(6.0, 6.0, 1.0), Hitbox.BodyPart.HEAD, 2000.0)
@@ -123,9 +132,14 @@ func _ready() -> void:
 			fan_spreads.append(weapon.spread_degrees())
 	)
 
+	for voice in weapon._shot_voices:
+		voice.stop()
 	var hp_fan_start := body_health.health
 	var view_z_before := weapon._view.position.z
 	check("try_fan_hammer() starts full-mag fan", weapon.try_fan_hammer())
+	check("fan-hammer shot plays gun_pistol_fan audio stream (not gun_pistol)",
+		_has_playing_voice(weapon, ProceduralAudio.generate("gun_pistol_fan"))
+		and not _has_playing_voice(weapon, ProceduralAudio.generate("gun_pistol")))
 	check("fan_hammer_started emitted once", counts.fan_started == 1)
 	check("is_fan_hammering() true after first fan shot", weapon.is_fan_hammering())
 	check("first fan shot spends 1 round immediately", weapon.ammo == 5 and counts.shots_fired == 1)

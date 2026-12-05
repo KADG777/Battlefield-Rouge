@@ -220,6 +220,8 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1) -> bool:
 		if weapon._flash != null:
 			weapon._flash.visible = false
 		weapon._gunshot = ProceduralAudio.generate(scaled_data.gunshot_sound)
+		if scaled_data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER:
+			ProceduralAudio.generate("gun_pistol_fan")
 		swapped_view = true
 	else:
 		if _base_weapon_data == null or _base_weapon_data.weapon_id != weapon_id:
@@ -236,6 +238,12 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1) -> bool:
 	weapon.set_meta(&"weapon_id", weapon_id)
 	weapon.set_meta(&"weapon_level", resolved_level)
 	weapon.set_meta(&"weapon_level_multipliers", equipped_weapon_multipliers.duplicate())
+	weapon.weapon_level = WeaponCatalog.MIN_LEVEL
+	var runtime_specials: Dictionary = {}
+	var special_key := str(mults.get("special_stat_key", ""))
+	if special_key == "ads_crit_mul" or special_key == "beam_heat_mul":
+		runtime_specials[special_key] = float(mults.get("special_stat_value", 1.0))
+	weapon.set_runtime_special_multipliers(runtime_specials)
 
 	if swapped_view or (level_changed and (not initial_default_view or resolved_level != WeaponCatalog.MIN_LEVEL)):
 		weapon.ammo = weapon.magazine_capacity()
@@ -266,8 +274,6 @@ func _apply_weapon_level_to_data(base_data: WeaponData, mults: Dictionary) -> We
 			scaled.ads_spread = base_data.ads_spread * special_val
 		"spin_up_mul":
 			scaled.spin_up_time = base_data.spin_up_time * special_val
-		"beam_heat_mul":
-			scaled.beam_heat_rate = base_data.beam_heat_rate * special_val
 	return scaled
 
 
@@ -402,11 +408,11 @@ func _physics_process(delta: float) -> void:
 	# keep the player scoped mid-dash. Reloading is left alone.
 	var aiming := combat_enabled and Input.is_action_pressed("aim") and not weapon.is_reloading() \
 		and not dashing
+	weapon.aiming = aiming
 	var input := movement_input()
 	var direction := (transform.basis * Vector3(input.x, 0.0, input.y)).normalized()
-	var speed := jog_speed * stats.get_value(Stats.MOVE_SPEED) * stasis_multiplier() * realm_effects.move_multiplier
-	if aiming:
-		speed *= weapon.data.ads_move_scale
+	var speed := jog_speed * stats.get_value(Stats.MOVE_SPEED) * stasis_multiplier() * realm_effects.move_multiplier \
+		* weapon.get_move_speed_scale()
 	var accel := ground_accel if is_on_floor() else air_accel
 	if not dashing:
 		var current := Vector3(water_motion.x, 0.0, water_motion.z)
@@ -439,7 +445,6 @@ func _physics_process(delta: float) -> void:
 		velocity.x = direction.x * speed
 		velocity.z = direction.z * speed
 		velocity.y = 0.0
-	weapon.aiming = aiming
 	weapon.moving = Vector2(velocity.x, velocity.z).length() > 0.5
 	weapon.airborne = not is_on_floor()
 

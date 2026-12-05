@@ -133,6 +133,7 @@ var _shot_context: Dictionary = {}
 var _cached_level_weapon_id := ""
 var _cached_level_value := -1
 var _cached_level_spec: WeaponCatalog.WeaponLevelSpec
+var _runtime_special_muls: Dictionary = {}
 
 
 func _ready() -> void:
@@ -158,6 +159,8 @@ func _ready() -> void:
 	ammo = magazine_capacity()
 	reserve = data.reserve_ammo
 	_gunshot = ProceduralAudio.generate(data.gunshot_sound)
+	if data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER:
+		ProceduralAudio.generate("gun_pistol_fan")
 	_spring.stiffness = data.view_spring_stiffness
 	_spring.damping = data.view_spring_damping
 	_view_base = data.hip_position
@@ -200,6 +203,7 @@ func fov_for(base_fov: float) -> float:
 
 func set_weapon_level(level: int, refill_magazine := false) -> void:
 	weapon_level = clampi(level, WeaponCatalog.MIN_LEVEL, WeaponCatalog.MAX_LEVEL)
+	_runtime_special_muls.clear()
 	if data == null:
 		return
 	if refill_magazine:
@@ -208,6 +212,12 @@ func set_weapon_level(level: int, refill_magazine := false) -> void:
 		ammo = mini(ammo, magazine_capacity())
 	if is_inside_tree():
 		ammo_changed.emit(ammo, reserve)
+
+
+func set_runtime_special_multipliers(overrides: Dictionary) -> void:
+	_runtime_special_muls.clear()
+	for key in overrides:
+		_runtime_special_muls[str(key)] = float(overrides[key])
 
 
 func get_level_multipliers() -> Dictionary:
@@ -584,7 +594,7 @@ func _fire_fan_shot() -> void:
 		data.fan_max_spread * fan_spread_mul
 	)
 
-	_play_shot(_gunshot)
+	_play_shot(ProceduralAudio.generate("gun_pistol_fan"))
 	if ammo <= 2:
 		_low_ammo_voice.play()
 	if _flash != null:
@@ -1000,6 +1010,8 @@ func _level_magazine_mul() -> float:
 
 
 func _level_special_mul(key: String) -> float:
+	if _runtime_special_muls.has(key):
+		return float(_runtime_special_muls[key])
 	var spec := _level_spec()
 	if spec != null and spec.special_stat_key == key:
 		return spec.special_stat_value

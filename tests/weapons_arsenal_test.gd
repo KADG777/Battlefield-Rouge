@@ -264,12 +264,16 @@ func _test_full_player_arsenal_combat(store: MetaProgressionStore) -> void:
 	w.fan_hammer_started.connect(on_fan_start)
 	w.fan_hammer_finished.connect(on_fan_end)
 	w.reload_finished.connect(on_reloaded)
+	for voice in w._shot_voices:
+		voice.stop()
 	var hp_fan := health.health
 	var fan_ok := w.try_fan_hammer()
+	var fan_audio_ok := _has_playing_voice(w, ProceduralAudio.generate("gun_pistol_fan")) \
+		and not _has_playing_voice(w, ProceduralAudio.generate("gun_pistol"))
 	for _i in 12:
 		w._process(0.05)
-	_check("revolver fan hammer dumps remaining 5 rounds, deals damage, and triggers reload",
-		fan_ok and fan_counts.started == 1 and fan_counts.finished == 1
+	_check("revolver fan hammer dumps remaining 5 rounds, deals damage, plays gun_pistol_fan, and triggers reload",
+		fan_ok and fan_audio_ok and fan_counts.started == 1 and fan_counts.finished == 1
 		and hp_fan - health.health > 200.0
 		and w.is_reloading())
 	for _i in 20:
@@ -531,6 +535,151 @@ func _test_full_player_arsenal_combat(store: MetaProgressionStore) -> void:
 	w.deactivate()
 	target.root.queue_free()
 	player.queue_free()
+	await _frames(2)
+
+	await _test_player_runtime_wiring(store)
+
+
+func _test_player_runtime_wiring(store: MetaProgressionStore) -> void:
+	# Floor so Player._physics_process() accelerates on ground with deterministic speed.
+	var floor_body := StaticBody3D.new()
+	var floor_shape := CollisionShape3D.new()
+	var floor_box := BoxShape3D.new()
+	floor_box.size = Vector3(80.0, 1.0, 80.0)
+	floor_shape.shape = floor_box
+	floor_body.add_child(floor_shape)
+	floor_body.position = Vector3(0.0, -0.5, 0.0)
+	add_child(floor_body)
+
+	var player := PLAYER_SCENE.instantiate() as Player
+	player.combat_enabled = true
+	player.position = Vector3(0.0, 0.1, 0.0)
+	add_child(player)
+	player.set_physics_process(false)
+	player.weapon.set_process(false)
+
+	var head_target := _make_target(Vector3(0.0, 1.6, -5.0), Vector3(6.0, 6.0, 1.0), 10000.0)
+	var head_health := head_target.health as Health
+	var head_hitbox := head_target.hitbox as Hitbox
+	head_hitbox.body_part = Hitbox.BodyPart.HEAD
+	await _physics_frames(3)
+
+	var w := player.weapon
+
+	# A. Player._physics_process() applies Weapon.get_move_speed_scale() for gatling spin-up and single-applied ADS.
+	var gatling_base := load("res://weapons/gatling/gatling.tres") as WeaponData
+	player.equip_weapon("gatling", 1)
+	Input.action_press("move_forward")
+	for _i in 30:
+		player._physics_process(0.05)
+	var gatling_idle_speed := Vector2(player.velocity.x, player.velocity.z).length()
+
+	w.set_trigger_held(true)
+	w._process(0.6)
+	for _i in 30:
+		player._physics_process(0.05)
+	var gatling_spin_speed := Vector2(player.velocity.x, player.velocity.z).length()
+	w.set_trigger_held(false)
+	w._process(0.6)
+
+	_check("Player._physics_process applies gatling spin-up move speed penalty via weapon.get_move_speed_scale()",
+		is_equal_approx(gatling_idle_speed, player.jog_speed)
+		and absf(gatling_spin_speed - player.jog_speed * gatling_base.spin_move_scale) < 0.05)
+
+	var rifle_base := load("res://weapons/rifle/rifle.tres") as WeaponData
+	player.equip_weapon("rifle", 1)
+	Input.action_press("aim")
+	for _i in 30:
+		player._physics_process(0.05)
+	var rifle_ads_speed := Vector2(player.velocity.x, player.velocity.z).length()
+	Input.action_release("aim")
+	Input.action_release("move_forward")
+
+	_check("Player._physics_process applies rifle ads_move_scale exactly once without double-scaling",
+		absf(rifle_ads_speed - player.jog_speed * rifle_base.ads_move_scale) < 0.05)
+
+	# B. Player.equip_weapon() syncs ads_crit_mul to Weapon runtime for rifle Lv.5 and clears it on downgrade.
+	player.position = Vector3.ZERO
+	player.velocity = Vector3.ZERO
+	player.aim_at(head_target.root.global_position)
+	player.equip_weapon("rifle", store.get_weapon_level("rifle"))
+	var rifle_lv5 := WeaponCatalog.level_spec("rifle", 5)
+	w.data.hip_spread = 0.0
+	w.data.ads_spread = 0.0
+
+	w.aiming = false
+	var hp_hip := head_health.health
+	var hip_ok := w.try_fire()
+	var hip_head_dmg := hp_hip - head_health.health
+
+	w._process(0.25)
+	w.aiming = true
+	var hp_ads := head_health.health
+	var ads_ok := w.try_fire()
+	var ads_head_dmg := hp_ads - head_health.health
+	w.aiming = false
+
+	var expected_hip := rifle_base.damage * rifle_lv5.damage_mul * head_health.headshot_multiplier
+	var expected_ads := expected_hip * rifle_lv5.special_stat_value
+	_check("Player.equip_weapon syncs rifle Lv.5 ads_crit_mul (1.20x) only during ADS headshots",
+		hip_ok and ads_ok
+		and is_equal_approx(hip_head_dmg, expected_hip)
+		and is_equal_approx(ads_head_dmg, expected_ads))
+
+	player.equip_weapon("rifle", 1)
+	w.data.ads_spread = 0.0
+	w._process(0.25)
+	w.aiming = true
+	var hp_lv1_ads := head_health.health
+	var lv1_ads_ok := w.try_fire()
+	var lv1_ads_dmg := hp_lv1_ads - head_health.health
+	w.aiming = false
+	_check("downgrading rifle to Lv.1 resets ads_crit_mul override to 1.0",
+		lv1_ads_ok and is_equal_approx(lv1_ads_dmg, rifle_base.damage * head_health.headshot_multiplier))
+
+	# C. Player.equip_weapon() syncs beam_heat_mul to Weapon runtime (ammo drain + cooling) without nerfing DPS ramp.
+	head_hitbox.body_part = Hitbox.BodyPart.BODY
+	player.equip_weapon("laser", 1)
+	w.beam_heat = 0.0
+	w._beam_ammo_accum = 0.0
+	var hp_l1 := head_health.health
+	var ammo_l1_before := w.ammo
+	w.set_trigger_held(true)
+	for _i in 10:
+		w._process(0.1)
+	var dmg_l1 := hp_l1 - head_health.health
+	var spent_l1 := ammo_l1_before - w.ammo
+	var heat_l1_peak := w.get_beam_heat()
+	w.set_trigger_held(false)
+	w._process(0.2)
+	var cool_drop_l1 := heat_l1_peak - w.get_beam_heat()
+
+	player.equip_weapon("laser", store.get_weapon_level("laser"))
+	var laser_lv5 := WeaponCatalog.level_spec("laser", 5)
+	w.beam_heat = 0.0
+	w._beam_ammo_accum = 0.0
+	var hp_l5 := head_health.health
+	var ammo_l5_before := w.ammo
+	w.set_trigger_held(true)
+	for _i in 10:
+		w._process(0.1)
+	var dmg_l5 := hp_l5 - head_health.health
+	var spent_l5 := ammo_l5_before - w.ammo
+	var heat_l5_peak := w.get_beam_heat()
+	w.set_trigger_held(false)
+	w._process(0.2)
+	var cool_drop_l5 := heat_l5_peak - w.get_beam_heat()
+
+	_check("Player.equip_weapon syncs laser Lv.5 beam_heat_mul (0.75x ammo drain, faster cooling, exact 1.34x ramp DPS)",
+		spent_l1 == 10
+		and spent_l5 == 7
+		and is_equal_approx(dmg_l5, dmg_l1 * laser_lv5.damage_mul)
+		and cool_drop_l5 > cool_drop_l1 * 1.25)
+
+	w.deactivate()
+	head_target.root.queue_free()
+	player.queue_free()
+	floor_body.queue_free()
 	await _frames(2)
 
 
