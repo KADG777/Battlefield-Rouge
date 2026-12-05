@@ -259,7 +259,7 @@ func _spawn_encounter() -> void:
 		_spawn_wave(0)
 		set_physics_process(true)
 		return
-	if _multi_wave_enabled():
+	if _has_counterweight_yard() or _multi_wave_enabled():
 		_encounter = RealmEncounter.new(depth,room_index,StringName(REALMS[realm]))
 		_spawn_wave(0)
 		return
@@ -373,11 +373,16 @@ func _wave_pool() -> Array[Vector3]:
 		return (geometry as SlothRealm).wave_spawn_points()
 	return geometry.call("spawn_points")
 
+func _has_counterweight_yard() -> bool:
+	return geometry is SlothRealm and (geometry as SlothRealm).counterweight_yard
+
 func _wave_points(wave_index: int, count: int) -> Array[Vector3]:
 	if wave_index == 0:
 		return _wave_pool().slice(0,count)
 	if is_instance_valid(_divided_kiln):
 		return _pick_reinforcement_points(count, _divided_kiln.deep_kiln_spawn_points(), true)
+	if _has_counterweight_yard():
+		return _pick_reinforcement_points(count, (geometry as SlothRealm).rear_spawn_points(), true)
 	if geometry is SorrowRealm and (geometry as SorrowRealm).ordinary_layout == 2:
 		return _pick_reinforcement_points(count,(geometry as SorrowRealm).rear_spawn_points(),true)
 	return _pick_reinforcement_points(count, _wave_pool())

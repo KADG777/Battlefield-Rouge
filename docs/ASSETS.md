@@ -1,5 +1,9 @@
 # 素材登记
 
+## 怠惰第二关配重检修庭（2026-12-05）
+
+`environments/sloth/sloth_worksite.gd` 生成检修坡道、八边形石质配重、铆钉、旧金包边、手轮和吊架。使用项目原有石材与金属材质，程序几何与 Godot 原生截图沿用仓库许可。[实机对照与验证](proof/sloth-counterweight-yard/README.md)
+
 ## 悲伤第二关的环形祭池（2026-12-05）
 
 `environments/sorrow/procession_court.gd` 生成弧廊、可作为掩体的烛龛石屏、倒伏铜钟、小拱和浮在水线上的纸灯。几何、碰撞和材质由项目代码及原有资源构造，沿用仓库许可。[实机对照与路线验证](proof/sorrow-annular-walk/README.md)

@@ -22,6 +22,7 @@ func _ready() -> void:
 	var first_positions := await _check_wrath_multi_wave()
 	await _check_fear_signatures()
 	await _check_sloth_depth_zero()
+	await _check_sloth_counterweight_waves()
 	await _check_determinism(first_positions)
 	await _check_wrath_high_depths()
 	await _check_direct_wrath_entry()
@@ -31,7 +32,7 @@ func _ready() -> void:
 
 func _check_tables() -> void:
 	var expected := [[[4],[6]],[[5],[5,4]],[[5,4],[6,5]],[[6,5],[6,5,4]]]
-	var sloth_expected := [[[5],[7]],[[6],[5,4]],[[5,4],[6,5]],[[6,5],[6,5,4]]]
+	var sloth_expected := [[[5],[5,3]],[[6],[5,4]],[[5,4],[6,5]],[[6,5],[8,7]]]
 	var elites := [[[0],[0]],[[0],[0,1]],[[1,0],[1,1]],[[1,1],[1,1,1]]]
 	var table_ok := true
 	var elite_ok := true
@@ -57,6 +58,8 @@ func _check_tables() -> void:
 							marked += 1
 							if slot.type != &"regular": elite_ok = false
 					var quotas: Array = elites[depth][room]
+					if realm == &"sloth" and depth == 3 and room == 1:
+						quotas = [1,2]
 					var quota: int = quotas[wave] if wave < quotas.size() else 0
 					if marked != quota or encounter.elite_count(wave) != quota:
 						elite_ok = false
@@ -237,6 +240,48 @@ func _check_sloth_depth_zero() -> void:
 	check("single-wave depth zero still clears into the orb",stage.cleared and is_instance_valid(stage.talent_orb))
 	stage.queue_free()
 	await frames(4)
+
+func _check_sloth_counterweight_waves() -> void:
+	var stage := (load("res://maps/realms/sloth_2.tscn") as PackedScene).instantiate() as RealmStage
+	add_child(stage)
+	stage.player.set_physics_process(false)
+	stage.player.set_process_unhandled_input(false)
+	stage.wave_spawned.connect(func(s: RealmStage, _wave: int, _total: int) -> void:
+		for actor in s.enemies:
+			actor.set_physics_process(false))
+	for actor in stage.enemies:
+		actor.set_physics_process(false)
+	await frames(4)
+	check("direct Sloth room two opens with five guards and a second wave pending",
+		stage.living_enemies() == 5 and stage.total_waves() == 2
+		and stage.current_wave() == 1 and stage.remaining_encounter_enemies() == 8)
+	_kill(stage, stage.enemies[0])
+	_kill(stage, stage.enemies[1])
+	await frames(4)
+	check("three survivors hold the second wave and the door stays closed",
+		stage.current_wave() == 1 and stage.living_enemies() == 3
+		and not stage.exit_ready and not stage.orb_pending())
+	_kill(stage, stage.enemies[2])
+	await frames(4)
+	var rear := (stage.geometry as SlothRealm).rear_spawn_points()
+	var arriving := stage.enemies.slice(5)
+	check("two survivors call three distinct reinforcements behind the service walk",
+		stage.current_wave() == 2 and stage.living_enemies() == 5 and arriving.size() == 3
+		and arriving.all(func(enemy: Enemy) -> bool: return rear.has(enemy.position))
+		and arriving[0].position != arriving[1].position
+		and arriving[0].position != arriving[2].position
+		and arriving[1].position != arriving[2].position)
+	check("entering wave two keeps the door and orb locked",
+		not stage.exit_ready and not stage.orb_pending())
+	for actor in stage.enemies:
+		if not actor.health.is_dead():
+			_kill(stage, actor)
+	await frames(4)
+	check("the second wave completes into the normal talent reward",
+		stage.cleared and stage.orb_pending() and not stage.has_pending_waves())
+	stage.queue_free()
+	await frames(4)
+
 
 func _check_determinism(expected: Array[Vector3]) -> void:
 	var stage := _make_stage("res://maps/realms/wrath_2.tscn",1,1.35,1.15,1.08)

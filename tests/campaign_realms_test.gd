@@ -133,7 +133,7 @@ func _ready()->void:
 			await frames(1)
 			loops+=1
 		check("room %d loads next scene without duplicate exit"%index,RunDirector.current_stage!=stage)
-	check("deeper floors add reinforcement waves (2/3/4/5)",depth_waves==[2,3,4,5])
+	check("the fixed route sees 3/3/4/5 encounter waves per floor",depth_waves==[3,3,4,5])
 	check("elite quotas escalate with depth (0/1/3/5)",depth_elites==[0,1,3,5])
 	check("all thirteen actual rooms visited without repetition",visited.size()==13 and _unique(visited)==13)
 	check("the Sloth floor runs combat, combat, sanctuary, boss",

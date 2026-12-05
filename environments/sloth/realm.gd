@@ -3,6 +3,7 @@ extends Node3D
 ## Generated maps instantiate this passive environment. Narrative state is injected.
 @export var boss_arena := false
 @export_range(0,1) var chamber_style := 0
+@export var counterweight_yard := false
 const TERRACE_HEIGHT := 1.25
 var rest_zones: Array[Node3D] = []
 var rest_lights: Array[OmniLight3D] = []
@@ -47,7 +48,7 @@ func _ready() -> void:
 	_worksite = SlothWorksite.new()
 	_worksite.name = "ClockRepairYard"
 	add_child(_worksite)
-	_worksite.build(chamber_style, boss_arena, _stone)
+	_worksite.build(chamber_style, boss_arena, _stone, counterweight_yard)
 	_clockwork = SlothClockwork.new()
 	_clockwork.name = "SuspendedClockwork"
 	add_child(_clockwork)
@@ -149,6 +150,16 @@ func wave_spawn_points() -> Array[Vector3]:
 		Vector3(9,0.08,8), Vector3(0,0.08,-18),
 	]
 	return points
+
+
+func rear_spawn_points() -> Array[Vector3]:
+	return [
+		Vector3(-13.2, 0.08, -16.4), Vector3(-9.7, 0.08, -14.2),
+		Vector3(-5.5, 0.08, -15.7), Vector3(0, 0.08, -18),
+		Vector3(5.2, 0.08, -17.8), Vector3(10.1, 0.08, -15.6),
+		Vector3(14.25, 0.08, -18.3), Vector3(16.5, 0.08, -12.4),
+	]
+
 
 func _build_rest(pos: Vector3,dark: Material) -> void:
 	var area := Node3D.new()

@@ -9,10 +9,10 @@ const WAVES := [
 	[[6,5],[6,5,4]],
 ]
 const SLOTH_WAVES := [
-	[[5],[7]],
+	[[5],[5,3]],
 	[[6],[5,4]],
 	[[5,4],[6,5]],
-	[[6,5],[6,5,4]],
+	[[6,5],[8,7]],
 ]
 ## Each kiln wave scales independently from the original count, rounding up.
 const WRATH_SECOND_WAVES := [[6, 6], [8, 9], [9, 11], [9, 9, 8]]
@@ -40,6 +40,8 @@ func wave_size(wave_index: int) -> int:
 	return _counts()[wave_index]
 
 func elite_count(wave_index: int) -> int:
+	if realm == &"sloth" and depth == 3 and room_index == 1 and wave_index == 1:
+		return 2
 	var quotas: Array = ELITES[depth][room_index]
 	return quotas[wave_index] if wave_index < quotas.size() else 0
 

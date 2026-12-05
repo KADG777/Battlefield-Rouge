@@ -16,7 +16,7 @@ func frames(count: int) -> void:
 	for index in count:
 		await get_tree().physics_frame
 
-func capture(label: String) -> void:
+func capture(label: String, jpeg := false) -> void:
 	if output.is_empty() or DisplayServer.get_name() == "headless":
 		return
 	var paused := get_tree().paused
@@ -24,12 +24,16 @@ func capture(label: String) -> void:
 	await get_tree().create_timer(0.17,true,false,true).timeout
 	await RenderingServer.frame_post_draw
 	DirAccess.make_dir_recursive_absolute(output)
-	var result := get_viewport().get_texture().get_image().save_png(output.path_join(label + ".png"))
+	var image := get_viewport().get_texture().get_image()
+	var result := image.save_jpg(output.path_join(label + ".jpg"), 0.89) if jpeg \
+		else image.save_png(output.path_join(label + ".png"))
 	check(label + " image captured",result == OK)
 	get_tree().paused = paused
 
-func load_room(path: String) -> void:
+func load_room(path: String, before_yard := false) -> void:
 	room = load(path).instantiate() as RealmStage
+	if before_yard:
+		(room.get_node("Geometry") as SlothRealm).counterweight_yard = false
 	add_child(room)
 	player = room.player
 	if "--free-mouse" in OS.get_cmdline_user_args():
@@ -43,7 +47,10 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
-			output = arg.trim_prefix("--out=")
+			output = ProjectSettings.globalize_path(arg.trim_prefix("--out="))
+	if "--second-yard-proof" in OS.get_cmdline_user_args():
+		await capture_second_yard("--before-yard" in OS.get_cmdline_user_args())
+		return
 	load_room("res://maps/realms/sloth_1.tscn")
 	await frames(40)
 	var lingerer := room.enemies[0] as SlothEnemy
@@ -74,13 +81,15 @@ func _ready() -> void:
 	await frames(4)
 	load_room("res://maps/realms/sloth_2.tscn")
 	await frames(5)
-	check("second room has three staff bearers and seven total opponents",
-		room.living_enemies() == 7 and room.enemies.filter(func(enemy: Enemy) -> bool: return enemy is SlothEnemy and enemy.kind == SlothEnemy.Kind.LINGERER).size() == 3)
+	check("the second room opens with two staff bearers among five guardians",
+		room.living_enemies() == 5 and room.enemies.filter(func(enemy: Enemy) -> bool:
+			return enemy is SlothEnemy and enemy.kind == SlothEnemy.Kind.LINGERER).size() == 2)
 	check("second room shifts both terraces",room.geometry.get_node("EastTerrace").position.z == -5.0 and room.geometry.get_node("WestTerrace").position.z == 3.0)
 	player.position = Vector3(10.2, 1.33, -3.8)
 	player.aim_at(Vector3(0, 8.8, -30))
 	await capture("sloth-belfry-side")
 	await verify_worksite(room.geometry as SlothRealm, false)
+	await verify_counterweight_yard(room.geometry as SlothRealm)
 	room.queue_free()
 	await frames(4)
 	load_room("res://maps/realms/sloth_boss.tscn")
@@ -101,6 +110,98 @@ func _ready() -> void:
 	OS.delay_msec(250)
 	print("SLOTH SANCTUM COMBAT: %d checks, %d failed" % [checks,failures])
 	get_tree().quit(1 if failures else 0)
+
+func capture_second_yard(before: bool) -> void:
+	load_room("res://maps/realms/sloth_2.tscn", before)
+	await frames(36)
+	player.aim_at(Vector3(0, 4.1, -16))
+	await capture("00-entry-before" if before else "01-entry", true)
+	if not before:
+		player.position = Vector3(-1.42, 0.60, 5.60)
+		player.aim_at(Vector3(1.1, 1.3, -8.4))
+		await capture("02-service-walk", true)
+		player.position = Vector3(3.65, 0.08, 12.55)
+		player.aim_at(Vector3(5.1, 1.5, 1.7))
+		await capture("03-counterweight-cover", true)
+		player.position = Vector3(1.60, 0.08, 8.8)
+		player.aim_at(Vector3(1.4, 8.1, -6.5))
+		await capture("04-hanging-weights", true)
+	room.queue_free()
+	await frames(5)
+	print("SLOTH YARD PROOF: %d checks, %d failed" % [checks, failures])
+	get_tree().quit(1 if failures else 0)
+
+
+func verify_counterweight_yard(realm: SlothRealm) -> void:
+	var yard := realm.get_node("ClockRepairYard") as SlothWorksite
+	var physics := realm.get_world_3d().direct_space_state
+	check("the second room keeps a 36m entry-to-door distance",
+		is_equal_approx(realm.player_spawn().z - room.gate.position.z, 36.0))
+	var gantries := yard.find_children("WeightGantry*", "Node3D", false, false)
+	check("the hanging counterweights remain visual only",
+		gantries.size() == 2 and gantries.all(func(crane: Node) -> bool:
+			return crane.find_children("*", "CollisionObject3D", true, false).is_empty()))
+	for index in SlothWorksite.COUNTERWEIGHT_FEET.size():
+		var foot: Vector3 = SlothWorksite.COUNTERWEIGHT_FEET[index]
+		var chest := foot + Vector3.UP * 1.55
+		var ray := PhysicsRayQueryParameters3D.create(chest + Vector3.BACK * 1.4,
+			chest + Vector3.FORWARD * 1.4, CollisionLayers.WORLD)
+		var cover := yard.get_node("CounterweightCover%d" % (index + 1))
+		check("%s blocks a WORLD ray at gun height" % cover.name,
+			physics.intersect_ray(ray).get("collider") == cover)
+
+	var anchor := room.enemies[1] as SlothEnemy
+	for enemy in room.enemies:
+		if enemy != anchor:
+			enemy.collision_layer = CollisionLayers.NONE
+	player.set_physics_process(true)
+	player.recover_from_fall(Vector3(-1.86, 0.08, 11.3))
+	await frames(5)
+	await walk_toward(Vector2(-1.86, 4.8))
+	check("the Player climbs the first flight to the lower deck", absf(player.position.y - 0.58) < 0.10)
+	await walk_toward(Vector2(-1.86, 3.0))
+	await walk_toward(Vector2(1.88, 0.54))
+	await walk_toward(Vector2(1.88, -1.75))
+	check("the Player takes the offset ramp to the upper deck", absf(player.position.y - 0.96) < 0.10)
+	await walk_toward(Vector2(1.88, -8.1))
+	check("the Player descends to the rear of the yard",
+		player.position.z < -7.6 and absf(player.position.y) < 0.10)
+	for x: float in [-8.50, 8.50]:
+		player.recover_from_fall(Vector3(x, 0.08, 13))
+		await frames(5)
+		await walk_toward(Vector2(x, -10.60))
+		check("the low flank at x=%.2f reaches the rear" % x,
+			player.position.z < -10.12 and absf(player.position.y) < 0.10)
+	player.set_physics_process(false)
+	player.recover_from_fall(Vector3(-4.54, 0.08, -6.02))
+	anchor.position = Vector3(-4.54, 0.08, -11.58)
+	anchor.velocity = Vector3.ZERO
+	anchor.cooldown_left = 0.0
+	anchor.begin_hunt()
+	await frames(3)
+	anchor._update_sight()
+	check("a grounded counterweight blocks the Anchor's opening sight ray", not anchor._sees_target)
+	var blocked := anchor.global_position
+	anchor.set_physics_process(true)
+	for tick in 420:
+		await frames(1)
+		if is_instance_valid(anchor.active_attack):
+			break
+	check("the Anchor routes around the counterweight and casts again",
+		anchor.global_position.distance_to(blocked) > 0.75 and is_instance_valid(anchor.active_attack))
+	anchor.set_physics_process(false)
+	anchor._cancel_attack()
+
+
+func walk_toward(target: Vector2) -> void:
+	Input.action_press("move_forward")
+	for tick in 410:
+		if Vector2(player.position.x, player.position.z).distance_to(target) < 0.26:
+			break
+		player.aim_at(Vector3(target.x, player.eye_position().y, target.y))
+		await frames(1)
+	Input.action_release("move_forward")
+
 
 func verify_clockwork(clockwork: SlothClockwork) -> void:
 	check("the dial has the articulated hand, separate pendulum, and two meshing drive assemblies",
@@ -153,7 +254,10 @@ func verify_worksite(realm: SlothRealm, capture_details: bool) -> void:
 	guard_query.shape = guard_shape
 	guard_query.collision_mask = CollisionLayers.WORLD
 	var guards_clear := true
-	for spawn in realm.wave_spawn_points():
+	var spawns := realm.wave_spawn_points()
+	if realm.counterweight_yard:
+		spawns.append_array(realm.rear_spawn_points())
+	for spawn in spawns:
 		guard_query.transform = Transform3D(Basis.IDENTITY, spawn + Vector3.UP)
 		for overlap in physics.intersect_shape(guard_query, 16):
 			var body := overlap.collider as Node
