@@ -7,6 +7,7 @@ const GLASS := preload("res://environments/fear/castle_glass.gdshader")
 
 var chamber := 0
 var boss_room := false
+var broken_crossing := false
 var landing_height := 0.0
 var environment: Environment
 var scenery: Node3D
@@ -14,7 +15,9 @@ var combat: Node3D
 var walk_stone: ShaderMaterial
 var decor_instances := 0
 var ghosts: Array[Node3D] = []
+var abyss_ghosts: Array[Node3D] = []
 var _ghost_routes: Array[Curve3D] = []
+var _abyss_routes: Array[Curve3D] = []
 var _ghost_time := 0.0
 var _batches: Dictionary[Material, SurfaceTool] = {}
 var _unit_box := BoxMesh.new()
@@ -55,9 +58,12 @@ func _ready() -> void:
 	_build_environment()
 	_vault()
 	_chancel()
-	_bridge_details()
+	if broken_crossing:
+		_crossing_details()
+	else:
+		_bridge_details()
 	_crypt()
-	if not boss_room:
+	if not boss_room and not broken_crossing:
 		_balconies()
 	_ghosts()
 	_commit_architecture()
@@ -330,6 +336,68 @@ func _bridge_details() -> void:
 			_box(Vector3(side * 7, -1.65, z), Vector3(5.7, 1.8, 5.7), _ashlar)
 			_box(Vector3(side * 7, -4.7, z), Vector3(2.3, 5.8, 2.3), _wall)
 
+func _crossing_details() -> void:
+	# Stone piers frame the shortcut while the center of the arch remains broken.
+	var portal_z := 7.24
+	for side: float in [-1.0, 1.0]:
+		var x := side * 3.14
+		_solid("ShortcutPier", Vector3(x, 2.33, portal_z), Vector3(1.20, 4.66, 1.0))
+		_box(Vector3(x, 0.18, portal_z), Vector3(1.40, 0.34, 1.16), _frame)
+		_box(Vector3(x, 4.55, portal_z), Vector3(1.47, 0.31, 1.34), _ashlar)
+		_box(Vector3(x, 4.75, portal_z), Vector3(1.52, 0.12, 1.40), _brass)
+		_rib(Vector3(x, 4.68, portal_z), Vector3(side * 2.32, 5.94, portal_z), 0.78, _ashlar)
+		_rib(Vector3(side * 2.32, 5.94, portal_z), Vector3(side * 0.76, 7.10, portal_z),
+			0.68, _ashlar)
+		_rib(Vector3(side * 2.55, 4.92, portal_z + 0.51),
+			Vector3(side * 1.16, 6.72, portal_z + 0.51), 0.11, _rim)
+		_box(Vector3(side * 0.80, 7.02, portal_z), Vector3(0.48, 0.62, 0.73), _frame,
+			Basis(Vector3.BACK, -side * 0.53))
+		_brazier(Vector3(x, 1.56, portal_z + 0.88))
+		for z: float in [-8.7, 8.15]:
+			var base := Vector3(side * 7.22, -1.48, z)
+			_box(base, Vector3(6.15, 1.74, 5.8), _ashlar)
+			_box(base + Vector3.DOWN * 2.85, Vector3(1.74, 5.4, 2.20), _wall)
+			_rib(base + Vector3(side * 2.42, 0, 0.42),
+				base + Vector3(0.0, -2.28, 0.42), 0.34, _frame)
+	for z: float in [-7.43, -2.5, 2.5]:
+		for side: float in [-1.0, 1.0]:
+			_box(Vector3(side * 1.93, 0.013, z), Vector3(0.075, 0.025, 1.02), _rim)
+			_box(Vector3(side * 1.03, -0.48, z), Vector3(0.27, 0.11, 1.08), _brass)
+	for side: float in [-1.0, 1.0]:
+		var lip := side * FearRealm.SHORTCUT_GAP_HALF
+		_box(Vector3(0, 0.013, lip + side * 0.11), Vector3(3.72, 0.028, 0.072), _rim)
+		for tooth in 7:
+			var x := (tooth - 3) * 0.55
+			var depth := 0.22 + 0.12 * (tooth % 3)
+			_box(Vector3(x, -0.44 - 0.09 * (tooth % 3), lip + side * 0.14), Vector3(0.46, 0.48, depth),
+				_ashlar, Basis(Vector3.BACK, side * (tooth - 3) * 0.075))
+
+	var west := FearRealm.WEST_GALLERY_X
+	var east := FearRealm.EAST_BRIDGE_X
+	var high := FearRealm.WEST_GALLERY_HEIGHT
+	# The inside edges expose the drop. Short outer parapets provide shooting cover.
+	_solid("GalleryParapet", Vector3(west - 1.54, high + 0.60, 0.25), Vector3(0.51, 1.20, 2.94))
+	_box(Vector3(west - 1.54, high + 1.24, 0.25), Vector3(0.64, 0.14, 3.09), _frame)
+	_solid("LowBridgeReliquary", Vector3(east + 1.31, 0.86, -0.03), Vector3(0.90, 1.72, 1.28))
+	_box(Vector3(east + 1.31, 1.74, -0.03), Vector3(1.04, 0.13, 1.54), _frame)
+	_brazier(Vector3(east + 1.31, 1.85, -0.03))
+	for z: float in [-2.92, 2.92]:
+		_brazier(Vector3(west - 1.57, high + 0.17, z))
+		for x: float in [west, east]:
+			var y := high if x < 0 else 0.0
+			var inner := x - signf(x) * 1.85
+			_box(Vector3(inner, y + 0.015, z), Vector3(0.095, 0.028, 4.01 if x > 0 else 0.37), _rim)
+			_rib(Vector3(x, y - 0.55, z), Vector3(x - signf(x) * 2.0, -3.8, z + 0.49),
+				0.39, _ashlar)
+	for index in 7:
+		var z := 4.15 - index * 1.30
+		_box(Vector3(east + 1.99, -0.49, z), Vector3(0.20, 0.61, 0.78), _ashlar,
+			Basis(Vector3.FORWARD, 0.02 + index * 0.024))
+	_box(Vector3(west + 1.86, high + 0.014, 0), Vector3(0.084, 0.028, 6.20), _rim)
+	_torn_banner(Vector3(west - 2.45, 7.28, 4.42), 2.16, 4.12)
+	_torn_banner(Vector3(east + 2.16, 6.32, -4.82), 1.74, 3.60)
+
+
 func dress_stairs(start_z: float, end_z: float, width: float) -> void:
 	var count := 18
 	var step_length := (start_z - end_z) / count
@@ -359,7 +427,7 @@ func _solid(label: String, point: Vector3, dimensions: Vector3, angles := Vector
 	body.position = point
 	body.rotation = angles
 	body.collision_layer = CollisionLayers.WORLD
-	body.collision_mask = 0
+	body.collision_mask = CollisionLayers.NONE
 	body.add_to_group("navigation_geometry")
 	body.set_meta("walkable_surface", label == "Balcony" or label == "Ramp")
 	combat.add_child(body, true)
@@ -416,17 +484,22 @@ func _process(delta: float) -> void:
 	_fly_ghosts()
 
 func _fly_ghosts() -> void:
-	for index in ghosts.size():
-		var route := _ghost_routes[index % _ghost_routes.size()]
+	_patrol_ghosts(ghosts, _ghost_routes, 2.45)
+	_patrol_ghosts(abyss_ghosts, _abyss_routes, 1.88)
+
+
+func _patrol_ghosts(actors: Array[Node3D], routes: Array[Curve3D], base_speed: float) -> void:
+	for index in actors.size():
+		var route := routes[index % routes.size()]
 		var length := route.get_baked_length()
-		var speed := 2.45 + 0.22 * (index % 3)
+		var speed := base_speed + 0.22 * (index % 3)
 		var distance := fposmod(_ghost_time * speed + length * (0.11 + index * 0.147), length)
 		var point := route.sample_baked(distance, true)
 		var ahead := route.sample_baked(fposmod(distance + 0.52, length), true)
 		var tangent := ahead - point
 		var phase := _ghost_time * 1.12 + index * 1.7
-		ghosts[index].position = point + Vector3.UP * (sin(phase) * 0.26)
-		ghosts[index].rotation = Vector3(-0.14 * tangent.y, atan2(tangent.x, tangent.z), 0.13 * cos(phase))
+		actors[index].position = point + Vector3.UP * (sin(phase) * 0.26)
+		actors[index].rotation = Vector3(-0.14 * tangent.y, atan2(tangent.x, tangent.z), 0.13 * cos(phase))
 
 func _make_ghost_route(points: Array[Vector3]) -> Curve3D:
 	var route := Curve3D.new()
@@ -470,11 +543,31 @@ func _ghosts() -> void:
 			Vector3(10, 10.1, -6), Vector3(3, 13.3, -21), Vector3(-8, 10.4, -13)]),
 	]
 	for index in 6:
-		var ghost := Node3D.new()
-		ghost.name = "DriftingGhost"
-		ghost.add_to_group("fear_ghost_scenery")
-		scenery.add_child(ghost)
-		ghosts.append(ghost)
-		_mesh(robe_mesh, cloth, Vector3.ZERO, "Shroud", ghost).scale = Vector3(0.83, 1.40, 0.9)
-		_mesh(hood, cloth, Vector3.UP * 0.83, "Hood", ghost).scale.x = 0.78
+		ghosts.append(_make_ghost(robe_mesh, hood, cloth, "DriftingGhost"))
+	if broken_crossing:
+		var pale := cloth.duplicate() as StandardMaterial3D
+		pale.albedo_color = Color(0.72, 0.58, 0.94, 0.50)
+		pale.emission = Color("a288eb")
+		pale.emission_energy_multiplier = 0.8
+		_abyss_routes = [
+			_make_ghost_route([Vector3(-4.8, -3.3, 0.75), Vector3(-1.5, -3.0, 0.24),
+				Vector3(2.9, -3.5, -0.2), Vector3(5.2, -4.2, 0.82), Vector3(1.6, -4.8, 2.48),
+				Vector3(-4.6, -3.9, 2.30)]),
+			_make_ghost_route([Vector3(4.0, -5.35, -0.65), Vector3(0.50, -5.0, -0.38),
+				Vector3(-4.6, -5.55, 0.47), Vector3(-5.6, -5.7, -2.7), Vector3(1.82, -5.7, -3.2)]),
+		]
+		for index in 3:
+			var ghost := _make_ghost(robe_mesh, hood, pale, "BridgeAbyssGhost")
+			ghost.scale = Vector3.ONE * (0.82 + index * 0.085)
+			abyss_ghosts.append(ghost)
 	_fly_ghosts()
+
+
+func _make_ghost(robe: Mesh, hood: Mesh, cloth: Material, label: String) -> Node3D:
+	var ghost := Node3D.new()
+	ghost.name = label
+	ghost.add_to_group("fear_ghost_scenery")
+	scenery.add_child(ghost, true)
+	_mesh(robe, cloth, Vector3.ZERO, "Shroud", ghost).scale = Vector3(0.83, 1.40, 0.9)
+	_mesh(hood, cloth, Vector3.UP * 0.83, "Hood", ghost).scale.x = 0.78
+	return ghost

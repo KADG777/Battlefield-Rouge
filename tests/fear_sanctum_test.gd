@@ -22,7 +22,7 @@ func capture(label: String) -> void:
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--out="): output = arg.trim_prefix("--out=")
+		if arg.begins_with("--out="): output = ProjectSettings.globalize_path(arg.trim_prefix("--out="))
 	for name in ["fear_1","fear_2","fear_boss"]: await _room(name)
 	check("all three production rooms finish",finished == 3)
 	OS.delay_msec(250)
@@ -41,7 +41,8 @@ func _room(name: String) -> void:
 	check(name+" the raised exit landing reaches the rear castle wall",
 		is_equal_approx(stage.gate.position.y, FearRealm.LANDING_HEIGHT)
 		and stage.gate.position.z < -25.0 and realm.has_node("ChancelBackWall"))
-	check(name+" retains the three trap slabs",realm.tiles.size() == 3)
+	check(name+" uses the authored number of rotating slabs",
+		realm.tiles.size() == (2 if realm.broken_crossing else 3))
 	var entry := realm.get_node("Entry") as StaticBody3D
 	var entry_shape := (entry.get_child(1) as CollisionShape3D).shape as BoxShape3D
 	check(name+" the spawn has an eleven metre stable entry platform",
@@ -70,13 +71,11 @@ func _room(name: String) -> void:
 	check(name+" keeps the abyss outside combat genuinely empty",stage.get_world_3d().direct_space_state.intersect_ray(ray).is_empty())
 	player.aim_at(Vector3(0,7.0,-16))
 	await capture(name)
-	if name == "fear_2" and not output.is_empty():
-		player.recover_from_fall(Vector3(0, 0.08, -2.9))
-		player.aim_at(Vector3(0, 5.3, -25.3))
-		await capture("fear_rear_stair")
 	await _walk_off_entry(name, realm, player)
 	await _climb_stairs(name, stage, realm, player)
-	if not stage.boss_room:
+	if realm.broken_crossing:
+		await _verify_broken_crossing(stage, realm, player)
+	elif not stage.boss_room:
 		# Real body motion along the new ramps, without teleporting onto the balcony.
 		for side in [-1,1]:
 			player.position = Vector3(side*9,0.1,8.7)
@@ -102,15 +101,101 @@ func _room(name: String) -> void:
 		var cover := stage.get_world_3d().direct_space_state.intersect_ray(ray_to_cover).get("collider") as Node
 		check(name+" a reliquary blocks the actual combat ray", is_instance_valid(cover)
 			and cover.name.begins_with("ReliquaryCover") and cover.is_in_group("navigation_geometry"))
-		if name == "fear_2":
-			player.position = Vector3(9,1.25,2.8)
-			player.aim_at(Vector3(0,-1.25,-2))
-			await capture("fear_balcony")
 	else:
 		check("Boss keeps the original combat dais and no balcony obstruction",realm.sanctum.combat.get_child_count() == 0 and is_instance_valid(stage.boss))
 	stage.queue_free()
 	await frames(3)
 	finished += 1
+
+
+func _verify_broken_crossing(stage: RealmStage, realm: FearRealm, player: Player) -> void:
+	var physics := stage.get_world_3d().direct_space_state
+	check("the short central break is an actual gap with stone landing lips",
+		physics.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(0, 1, 0),
+			Vector3(0, -5, 0), CollisionLayers.WORLD)).is_empty()
+		and not physics.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(0, 1, -1),
+			Vector3(0, -2, -1), CollisionLayers.WORLD)).is_empty())
+	var spirits := realm.sanctum.abyss_ghosts
+	check("three airborne spirits populate the opening beneath the bridge",
+		spirits.size() == 3 and spirits.all(func(ghost: Node3D) -> bool:
+			return ghost.position.y < -2.1 and ghost.find_children("*", "CollisionObject3D", true, false).is_empty()))
+	var before := spirits[0].position
+	await frames(44)
+	check("spirits in the abyss patrol freely", spirits[0].position.distance_to(before) > 0.75)
+	for actor in stage.enemies:
+		actor.collision_layer = CollisionLayers.NONE
+	var nav := stage._region.get_navigation_map()
+	var path := NavigationServer3D.map_get_path(nav, Vector3(0, 0, 10.2), Vector3(0, 0, -10.2), true)
+	check("the front and rear navigate around the gap and rotating slabs",
+		path.size() > 2 and path[-1].z < -9.9
+		and Array(path).any(func(point: Vector3) -> bool: return absf(point.x) > 7.0)
+		and realm.tiles.all(func(tile: FearFlipTile) -> bool: return not tile.is_in_group("navigation_geometry")))
+	for x in [FearRealm.WEST_GALLERY_X, FearRealm.EAST_BRIDGE_X]:
+		player.recover_from_fall(Vector3(x, 0.08, 8.30))
+		await frames(6)
+		player.aim_at(Vector3(x, player.eye_position().y, -13))
+		Input.action_press("move_forward")
+		var peak := 0.0
+		for tick in 270:
+			await frames(1)
+			peak = maxf(peak, player.position.y)
+			if player.position.z < -8.25: break
+		Input.action_release("move_forward")
+		check("the Player walks crossing x=%.2f without jumping" % x,
+			player.position.z < -8 and player.position.y > -0.10
+			and (peak > 1.36 if x < 0 else peak < 0.23))
+	var cover := physics.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(11.0, 1.24, 2.1),
+		Vector3(11.0, 1.24, -2.1), CollisionLayers.WORLD)).get("collider") as Node
+	check("the eastern reliquary blocks a real combat ray", is_instance_valid(cover) and cover.name == "LowBridgeReliquary")
+	player.recover_from_fall(Vector3(FearRealm.WEST_GALLERY_X, 1.54, 1.32))
+	player.aim_at(Vector3(0.5, -1.2, -0.25))
+	await capture("02-west-gallery")
+	player.recover_from_fall(Vector3(0.0, 0.08, 1.23))
+	player.aim_at(Vector3(0.2, -3.5, -0.12))
+	await capture("03-ghosts-under-the-break")
+	var hp := player.health.health
+	player.aim_at(Vector3(0, player.eye_position().y, -4))
+	await frames(6)
+	Input.action_press("move_forward")
+	Input.action_press("jump")
+	await frames(2)
+	Input.action_release("jump")
+	for tick in 58:
+		await frames(1)
+		if player.position.z < -1.1: break
+	Input.action_release("move_forward")
+	await frames(38)
+	check("one normal jump crosses the short break and lands safely",
+		player.position.z < -0.8 and player.position.y > -0.1 and is_equal_approx(player.health.health, hp))
+	player.recover_from_fall(Vector3(0, 0.08, 1.65))
+	player.aim_at(Vector3(0, player.eye_position().y, -4))
+	await frames(14)
+	Input.action_press("move_forward")
+	for tick in 60:
+		await frames(1)
+		if player.position.z < 0.34: break
+	Input.action_release("move_forward")
+	for tick in 180:
+		await frames(1)
+		if player.health.health < hp: break
+	check("walking over the fixed break costs 30 HP and returns the player to solid stone",
+		is_equal_approx(player.health.health, hp - 30.0) and player.position.y >= -0.10
+		and player.position.z > FearRealm.SHORTCUT_GAP_HALF)
+	hp = player.health.health
+	player.recover_from_fall(Vector3(1.13, 0.08, 8.3))
+	player.aim_at(Vector3(1.13, player.eye_position().y, 4.6))
+	await frames(5)
+	Input.action_press("move_forward")
+	for tick in 85:
+		await frames(1)
+		if realm.tiles[0].elapsed >= 0.0: break
+	Input.action_release("move_forward")
+	check("stepping far enough onto the bridge slab starts its warning", realm.tiles[0].warning.visible)
+	for tick in 220:
+		await frames(1)
+		if player.health.health < hp: break
+	check("waiting on the slab drops the player and restores them at a cost of 30 HP",
+		is_equal_approx(player.health.health, hp - 30.0) and player.position.z >= 6.9)
 
 
 func _walk_off_entry(name: String, realm: FearRealm, player: Player) -> void:

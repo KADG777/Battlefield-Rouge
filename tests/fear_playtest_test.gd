@@ -35,19 +35,41 @@ func capture(name: String) -> void:
 	check("native capture " + name,get_viewport().get_texture().get_image().save_png(output.path_join(name+".png")) == OK)
 
 func walk_to_gate(stage: RealmStage) -> void:
-	stage.player.rotation.y = 0
-	stage.player._pitch = 0
-	stage.player._visual_kick = Vector2.ZERO
-	stage.player._apply_look()
-	var approach_z := stage.gate.position.z + 1.9
+	var player := stage.player
+	player._visual_kick = Vector2.ZERO
+	var route: Array[Vector2] = []
+	var realm := stage.geometry as FearRealm
+	if realm != null and realm.broken_crossing:
+		# Turn on the two causeways to stay on supported stone all the way around.
+		route.assign([Vector2(0, 10.25), Vector2(FearRealm.EAST_BRIDGE_X, 10.25),
+			Vector2(FearRealm.EAST_BRIDGE_X, -10.2), Vector2(0, -10.2)])
+	route.append(Vector2(stage.gate.position.x, stage.gate.position.z + 1.9))
+	var starting_health := player.health.health
+	var reached := true
+	for target in route:
+		if not await walk_to_waypoint(player, target, starting_health):
+			reached = false
+			print("WALK STOP: ", player.position, " before ", target)
+			break
+	await frames(2)
+	check("real Player walks across Fear bridges to reachable gate without falling",
+		reached and not stage.fallen and is_equal_approx(player.health.health, starting_health)
+		and player.global_position.distance_to(stage.gate.global_position) <= 3.0)
+
+
+func walk_to_waypoint(player: Player, target: Vector2, starting_health: float) -> bool:
+	var arrived := false
 	Input.action_press("move_forward")
 	for tick in 780:
-		if stage.player.position.z <= approach_z or stage.fallen: break
+		if player.health.health < starting_health:
+			break
+		if Vector2(player.position.x, player.position.z).distance_to(target) < 0.28:
+			arrived = true
+			break
+		player.aim_at(Vector3(target.x, player.eye_position().y, target.y))
 		await get_tree().physics_frame
 	Input.action_release("move_forward")
-	await frames(2)
-	check("real Player walks across Fear bridges to reachable gate",not stage.fallen and stage.player.position.z < approach_z + 0.1 and stage.player.position.y > -1)
-	if stage.player.position.z >= approach_z + 0.1: print("WALK STOP: ",stage.player.position)
+	return arrived
 
 func interact() -> void:
 	var event := InputEventAction.new()

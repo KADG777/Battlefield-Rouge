@@ -92,16 +92,19 @@ func run() -> void:
 	await frames(2)
 	for side in [-1,1]:
 		for end in [-1,1]:
-			crawler.position = Vector3(side*9,0.05,end*8)
+			var x := FearRealm.WEST_GALLERY_X if side < 0 else FearRealm.EAST_BRIDGE_X
+			var y := FearRealm.WEST_GALLERY_HEIGHT if side < 0 else 0.0
+			crawler.position = Vector3(x, 0.05, end * 8)
 			crawler.velocity = Vector3.ZERO
 			crawler._finish_attack(999)
-			player.position = Vector3(side*9,1.25,0)
+			player.position = Vector3(x, y + 0.05, 0)
 			crawler.set_physics_process(true)
 			for tick in 250:
 				await frames(1)
-				if crawler.position.y > 1.1 and absf(crawler.position.z) < 2: break
-			check("crawler climbs actual slope side=%d end=%d" % [side,end],crawler.position.y > 1.1 and absf(crawler.position.z) < 2)
-			if side == 1 and end == 1:
+				if absf(crawler.position.y - y) < 0.23 and absf(crawler.position.z) < 2: break
+			check("crawler reaches the target height via side=%d end=%d" % [side,end],
+				absf(crawler.position.y - y) < 0.23 and absf(crawler.position.z) < 2)
+			if side == -1 and end == 1:
 				player.aim_at(crawler.position+Vector3.UP*0.7)
 				await capture("crawler-on-balcony")
 			var hp := player.health.health
@@ -113,10 +116,10 @@ func run() -> void:
 			crawler.set_physics_process(false)
 	check("crawler has stronger pursuit and shorter recovery without higher damage",crawler.run_speed == 5 and is_equal_approx(crawler.windup(),0.65))
 	# Reverse the route: gravity and navigation must also follow the slope down.
-	crawler.position = Vector3(9,1.24,0)
+	crawler.position = Vector3(FearRealm.WEST_GALLERY_X, FearRealm.WEST_GALLERY_HEIGHT + 0.04, 0)
 	crawler.velocity = Vector3.ZERO
 	crawler._finish_attack(999)
-	player.position = Vector3(9,0.1,9)
+	player.position = Vector3(FearRealm.WEST_GALLERY_X, 0.1, 9)
 	crawler.set_physics_process(true)
 	for tick in 300:
 		await frames(1)

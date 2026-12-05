@@ -50,6 +50,8 @@
 
 拱顶、桥下地窖、石阶、彩窗与其他建筑构件均由 `environments/fear/sanctum.gd` 和原创石材、彩窗着色器生成。用户图片用作室内光影和布局参考。取证使用 Godot 4.7.2 正式场景的玩家相机，沿用仓库许可。[实机画面与验证](proof/fear-violet-castle/README.md)
 
+第二关的断拱、残桥、斗篷幽灵及进深配件复用项目原有程序化几何、材质和巡飞逻辑，沿用仓库许可。[断桥与桥下幽灵](proof/fear-broken-crossing/README.md)
+
 ## 愤怒与悲伤的战场细节（2026-11-23）
 
 岩浆坑、坑缘、裂瓷石柱和镜潭残垣使用项目原创程序化网格，复用已有熔岩、瓷釉和湿石材质，沿用仓库许可。[实机图与验证](proof/arena-floor-details/README.md)
