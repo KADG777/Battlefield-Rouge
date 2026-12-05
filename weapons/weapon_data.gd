@@ -3,8 +3,10 @@ extends Resource
 ## Tunable obsidian pistol data. The weapon has one magazine and one view.
 
 enum FireMode { AUTO, SEMI }
+enum SecondaryMode { ADS, FAN_HAMMER, NONE }
 
 @export_category("Identity")
+@export var weapon_id := "obsidian_pistol"
 @export var display_name := ""
 ## First-person model. Null falls back to a placeholder box.
 @export var view_scene: PackedScene
@@ -75,3 +77,30 @@ enum FireMode { AUTO, SEMI }
 @export var ads_move_scale := 0.55
 @export var ads_position := Vector3(0.08, -0.12, -0.33)
 @export var hip_position := Vector3(0.23, -0.19, -0.37)
+
+@export_category("Secondary")
+@export var secondary_mode := SecondaryMode.ADS
+
+@export_category("Fan Hammer")
+@export var fan_fire_interval := 0.08
+@export var fan_spread_per_shot := 1.8
+@export var fan_max_spread := 10.0
+@export var fan_damage_scale := 0.85
+@export var fan_camera_kick := 1.6
+
+@export_category("Spin Up")
+@export var spin_up_time := 0.0
+@export var spin_down_time := 0.0
+@export var spin_move_scale := 1.0
+@export var overheat_per_shot := 0.0
+@export var overheat_cool_rate := 0.0
+@export var overheat_cooldown_time := 0.0
+
+@export_category("Beam")
+@export var is_beam := false
+@export var beam_dps := 0.0
+@export var beam_heat_rate := 0.0
+@export var beam_cool_rate := 0.0
+@export var beam_max_damage_scale := 1.0
+@export var beam_ramp_time := 0.0
+@export var beam_tick_interval := 0.1

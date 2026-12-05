@@ -15,6 +15,9 @@ var override_path := ""
 var will_shards := 0
 var reality_anchors := 0
 var levels: Dictionary = {}
+var unlocked_weapons: Array[String] = [WeaponCatalog.DEFAULT_WEAPON_ID]
+var equipped_weapon: String = WeaponCatalog.DEFAULT_WEAPON_ID
+var weapon_levels: Dictionary = {WeaponCatalog.DEFAULT_WEAPON_ID: WeaponCatalog.MIN_LEVEL}
 var settled_runs: Array[String] = []
 var load_status := "new"
 var last_error := ""
@@ -43,6 +46,12 @@ var _cleanup_profile := false
 func _init() -> void:
 	for id in IDS:
 		levels[id] = 0
+	_reset_weapon_defaults()
+
+func _reset_weapon_defaults() -> void:
+	unlocked_weapons = [WeaponCatalog.DEFAULT_WEAPON_ID]
+	equipped_weapon = WeaponCatalog.DEFAULT_WEAPON_ID
+	weapon_levels = {WeaponCatalog.DEFAULT_WEAPON_ID: WeaponCatalog.MIN_LEVEL}
 
 func _ready() -> void:
 	# Autoloads initialize before a test's _ready, so isolation must happen here.
@@ -127,6 +136,109 @@ func purchase(id: String) -> bool:
 	changed.emit()
 	return true
 
+func is_weapon_unlocked(id: String) -> bool:
+	return WeaponCatalog.is_valid(id) and unlocked_weapons.has(id)
+
+func get_weapon_level(id: String) -> int:
+	if not is_weapon_unlocked(id):
+		return 0
+	return int(weapon_levels.get(id, WeaponCatalog.MIN_LEVEL))
+
+func unlock_weapon_blocker(id: String) -> String:
+	if _read_only:
+		return "存档校验失败，原文件已保留"
+	if not WeaponCatalog.is_valid(id):
+		return "未知武器"
+	if is_weapon_unlocked(id):
+		return "武器已解锁"
+	if will_shards < WeaponCatalog.unlock_cost(id):
+		return "货币不足"
+	return ""
+
+func upgrade_weapon_blocker(id: String) -> String:
+	if _read_only:
+		return "存档校验失败，原文件已保留"
+	if not WeaponCatalog.is_valid(id):
+		return "未知武器"
+	if not is_weapon_unlocked(id):
+		return "武器未解锁"
+	var current_level := get_weapon_level(id)
+	if current_level >= WeaponCatalog.MAX_LEVEL:
+		return "已达最高等级"
+	var anchor_cost := WeaponCatalog.upgrade_anchor_cost(id, current_level)
+	if anchor_cost < 0:
+		return "无法升级"
+	if reality_anchors < anchor_cost:
+		return "货币不足"
+	return ""
+
+func equip_weapon_blocker(id: String) -> String:
+	if _read_only:
+		return "存档校验失败，原文件已保留"
+	if not WeaponCatalog.is_valid(id):
+		return "未知武器"
+	if not is_weapon_unlocked(id):
+		return "武器未解锁"
+	return ""
+
+func _snapshot_weapon_tx() -> Dictionary:
+	return {
+		"will_shards": will_shards,
+		"reality_anchors": reality_anchors,
+		"unlocked_weapons": unlocked_weapons.duplicate(),
+		"equipped_weapon": equipped_weapon,
+		"weapon_levels": weapon_levels.duplicate(),
+	}
+
+func _restore_weapon_tx(snap: Dictionary) -> void:
+	will_shards = int(snap.will_shards)
+	reality_anchors = int(snap.reality_anchors)
+	unlocked_weapons.assign(snap.unlocked_weapons)
+	equipped_weapon = str(snap.equipped_weapon)
+	weapon_levels = (snap.weapon_levels as Dictionary).duplicate()
+
+func unlock_weapon(id: String) -> bool:
+	last_error = unlock_weapon_blocker(id)
+	if not last_error.is_empty():
+		return false
+	var old := _snapshot_weapon_tx()
+	will_shards -= WeaponCatalog.unlock_cost(id)
+	unlocked_weapons.append(id)
+	weapon_levels[id] = WeaponCatalog.MIN_LEVEL
+	if not save():
+		_restore_weapon_tx(old)
+		return false
+	changed.emit()
+	return true
+
+func upgrade_weapon(id: String) -> bool:
+	last_error = upgrade_weapon_blocker(id)
+	if not last_error.is_empty():
+		return false
+	var old := _snapshot_weapon_tx()
+	var current_level := get_weapon_level(id)
+	reality_anchors -= WeaponCatalog.upgrade_anchor_cost(id, current_level)
+	weapon_levels[id] = current_level + 1
+	if not save():
+		_restore_weapon_tx(old)
+		return false
+	changed.emit()
+	return true
+
+func equip_weapon(id: String) -> bool:
+	last_error = equip_weapon_blocker(id)
+	if not last_error.is_empty():
+		return false
+	if equipped_weapon == id:
+		return true
+	var old := _snapshot_weapon_tx()
+	equipped_weapon = id
+	if not save():
+		_restore_weapon_tx(old)
+		return false
+	changed.emit()
+	return true
+
 func begin_run(run_id: String) -> void:
 	if active_run_id == run_id:
 		return
@@ -148,6 +260,11 @@ func has_profile() -> bool:
 		return true
 	for id in IDS:
 		if level(id) > 0:
+			return true
+	if unlocked_weapons.size() > 1:
+		return true
+	for id in weapon_levels:
+		if int(weapon_levels[id]) > WeaponCatalog.MIN_LEVEL:
 			return true
 	return false
 
@@ -231,6 +348,7 @@ func reset_profile() -> bool:
 	reality_anchors = 0
 	for id in IDS:
 		levels[id] = 0
+	_reset_weapon_defaults()
 	settled_runs.clear()
 	history = {"run_count":0,"last_depth":0,"death_cause":""}
 	discovered_boons.clear()
@@ -328,12 +446,24 @@ func describe(id: String) -> String:
 	return ""
 
 func _payload() -> Dictionary:
-	return {"version":VERSION,"will_shards":will_shards,"reality_anchors":reality_anchors,"levels":levels.duplicate(),"settled_runs":settled_runs.duplicate(),"history":history.duplicate(),"discovered_boons":discovered_boons.duplicate(),"archive":archive_snapshot(),"opening_completed":opening_completed,"active_run":active_run.duplicate(true)}
+	return {"version":VERSION,"will_shards":will_shards,"reality_anchors":reality_anchors,"levels":levels.duplicate(),"unlocked_weapons":unlocked_weapons.duplicate(),"equipped_weapon":equipped_weapon,"weapon_levels":weapon_levels.duplicate(),"settled_runs":settled_runs.duplicate(),"history":history.duplicate(),"discovered_boons":discovered_boons.duplicate(),"archive":archive_snapshot(),"opening_completed":opening_completed,"active_run":active_run.duplicate(true)}
 
 func _restore(payload: Dictionary) -> void:
 	will_shards = int(payload.will_shards)
 	reality_anchors = int(payload.reality_anchors)
 	levels = payload.levels.duplicate()
+	if payload.has("unlocked_weapons"):
+		var restored_unlocked: Array[String] = []
+		for id in payload.unlocked_weapons:
+			restored_unlocked.append(str(id))
+		unlocked_weapons = restored_unlocked
+	else:
+		unlocked_weapons = [WeaponCatalog.DEFAULT_WEAPON_ID]
+	equipped_weapon = str(payload.equipped_weapon) if payload.has("equipped_weapon") else WeaponCatalog.DEFAULT_WEAPON_ID
+	var raw_weapon_levels: Dictionary = payload.get("weapon_levels", {})
+	weapon_levels = {}
+	for id in unlocked_weapons:
+		weapon_levels[id] = int(raw_weapon_levels.get(id, WeaponCatalog.MIN_LEVEL))
 	settled_runs.assign(payload.settled_runs)
 	history = payload.get("history",{"run_count":0,"last_depth":0,"death_cause":""}).duplicate()
 	discovered_boons.assign(payload.get("discovered_boons",[]))
@@ -435,6 +565,31 @@ func _read_payload(path: String) -> Dictionary:
 		var legacy_rooms: bool = not (data.active_run as Dictionary).has("room_schema")
 		if not data.active_run.is_empty() and not _valid_active_run(data.active_run,seen,legacy_rooms):
 			return {}
+	var effective_unlocked := {WeaponCatalog.DEFAULT_WEAPON_ID: true}
+	if data.has("unlocked_weapons"):
+		var raw_unlocked: Variant = data.get("unlocked_weapons")
+		if not raw_unlocked is Array or raw_unlocked.is_empty() or raw_unlocked.size() > WeaponCatalog.IDS.size():
+			return {}
+		effective_unlocked = {}
+		for id in raw_unlocked:
+			if not id is String or not WeaponCatalog.is_valid(id) or effective_unlocked.has(id):
+				return {}
+			effective_unlocked[id] = true
+		if not effective_unlocked.has(WeaponCatalog.DEFAULT_WEAPON_ID):
+			return {}
+	if data.has("equipped_weapon"):
+		var raw_equipped: Variant = data.get("equipped_weapon")
+		if not raw_equipped is String or not WeaponCatalog.is_valid(raw_equipped) or not effective_unlocked.has(raw_equipped):
+			return {}
+	if data.has("weapon_levels"):
+		var raw_levels: Variant = data.get("weapon_levels")
+		if not raw_levels is Dictionary or raw_levels.size() > WeaponCatalog.IDS.size():
+			return {}
+		for id in raw_levels:
+			if not id is String or not WeaponCatalog.is_valid(id) or not effective_unlocked.has(id):
+				return {}
+			if not _valid_integer(raw_levels[id], WeaponCatalog.MIN_LEVEL, WeaponCatalog.MAX_LEVEL):
+				return {}
 	return data
 
 func _valid_integer(value: Variant,low: int,high: int) -> bool:
