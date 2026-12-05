@@ -134,7 +134,8 @@ func _test_hub_armory_flow() -> void:
 
 	# Equip rifle while in Hub: refreshes hub.player weapon & 3D ArmoryDisplay while keeping hub holstered.
 	(armory._cards["rifle"].equip_button as Button).pressed.emit()
-	var base_rifle := WeaponData.new()
+	var rifle_spec := WeaponCatalog.get_spec("rifle")
+	var base_rifle := load(rifle_spec.data_path) as WeaponData if rifle_spec != null and ResourceLoader.exists(rifle_spec.data_path) else WeaponData.new()
 	_check("equipping rifle updates MetaProgression, hub player weapon view/data, and keeps Hub holstered",
 		MetaProgression.equipped_weapon == "rifle"
 		and hub.player.equipped_weapon_id == "rifle"
@@ -211,7 +212,8 @@ func _test_combat_persistence_and_no_in_run_switch() -> void:
 
 	await _physics_frames(3)
 	var rifle_lv4 := WeaponCatalog.level_spec("rifle", 4)
-	var base_rifle := WeaponData.new()
+	var rifle_spec := WeaponCatalog.get_spec("rifle")
+	var base_rifle := load(rifle_spec.data_path) as WeaponData if rifle_spec != null and ResourceLoader.exists(rifle_spec.data_path) else WeaponData.new()
 	_check("combat player loads persisted rifle Lv.4 visible and ready to fire",
 		combat_player.combat_enabled
 		and combat_player.weapon.visible

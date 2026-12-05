@@ -1,0 +1,50 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://weapons/weapon_data.gd" id="1"]
+[ext_resource type="PackedScene" path="res://weapons/shotgun/shotgun_view.tscn" id="2"]
+
+[resource]
+script = ExtResource("1")
+weapon_id = "shotgun"
+display_name = "碎晶霰弹枪"
+view_scene = ExtResource("2")
+gunshot_sound = "gun_shotgun"
+fire_mode = 0
+fire_interval = 0.34
+damage = 15.0
+pellets = 8
+max_range = 75.0
+falloff_start = 10.0
+falloff_end = 28.0
+min_damage_scale = 0.3
+hip_spread = 5.4
+ads_spread = 3.8
+spread_per_shot = 1.1
+spread_recovery = 5.0
+max_spread = 9.5
+move_spread_scale = 1.25
+airborne_spread_scale = 1.75
+camera_kick = 2.6
+camera_yaw = 0.85
+camera_return_time = 0.18
+recoil_manual = 0.35
+view_kick_back = 0.085
+view_kick_pitch = 5.2
+view_kick_yaw = 0.9
+view_kick_roll = 2.2
+view_spring_stiffness = 340.0
+view_spring_damping = 19.0
+shake_degrees = 0.62
+shake_fov_punch = 0.032
+shake_duration = 0.17
+aim_feel_scale = 0.65
+max_tracers = 4
+magazine_size = 7
+reserve_ammo = -1
+reload_time_tactical = 1.65
+reload_time_empty = 1.95
+ads_fov = 66.0
+ads_move_scale = 0.78
+ads_position = Vector3(0.04, -0.135, -0.25)
+hip_position = Vector3(0.16, -0.18, -0.3)
+secondary_mode = 0

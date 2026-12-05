@@ -1,0 +1,56 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://weapons/weapon_data.gd" id="1"]
+[ext_resource type="PackedScene" path="res://weapons/gatling/gatling_view.tscn" id="2"]
+
+[resource]
+script = ExtResource("1")
+weapon_id = "gatling"
+display_name = "黑曜加特林"
+view_scene = ExtResource("2")
+gunshot_sound = "gun_gatling"
+fire_mode = 0
+fire_interval = 0.065
+damage = 16.0
+pellets = 1
+max_range = 160.0
+falloff_start = 24.0
+falloff_end = 75.0
+min_damage_scale = 0.45
+hip_spread = 2.2
+ads_spread = 2.2
+spread_per_shot = 0.16
+spread_recovery = 5.5
+max_spread = 5.8
+move_spread_scale = 1.25
+airborne_spread_scale = 2.2
+camera_kick = 0.36
+camera_yaw = 0.32
+camera_return_time = 0.09
+recoil_manual = 0.15
+view_kick_back = 0.022
+view_kick_pitch = 0.9
+view_kick_yaw = 0.55
+view_kick_roll = 0.85
+view_spring_stiffness = 460.0
+view_spring_damping = 26.0
+shake_degrees = 0.18
+shake_fov_punch = 0.007
+shake_duration = 0.07
+aim_feel_scale = 0.7
+max_tracers = 1
+magazine_size = 90
+reserve_ammo = -1
+reload_time_tactical = 2.1
+reload_time_empty = 2.4
+ads_fov = 75.0
+ads_move_scale = 1.0
+ads_position = Vector3(0.18, -0.22, -0.32)
+hip_position = Vector3(0.18, -0.22, -0.32)
+secondary_mode = 2
+spin_up_time = 0.55
+spin_down_time = 0.45
+spin_move_scale = 0.62
+overheat_per_shot = 0.012
+overheat_cool_rate = 0.38
+overheat_cooldown_time = 1.5

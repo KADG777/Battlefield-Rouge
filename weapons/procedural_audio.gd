@@ -31,11 +31,69 @@ const COMMON_KINDS := [
 	"clock_hit", "clock_perfect", "clock_break", "shockwave",
 	"hit_block", "pistol_low_ammo",
 ]
+const ARSENAL_KINDS := [
+	"gun_pistol", "gun_pistol_fan", "gun_rifle", "gun_shotgun",
+	"gun_gatling", "gun_laser",
+]
+const GUNSHOT_PROFILES := {
+	"enemy_shot": {
+		"duration": 0.34, "seed": 11,
+		"thump_from": 150.0, "thump_to": 58.0, "thump_decay": 30.0, "thump_amp": 0.72,
+		"crack_decay": 110.0, "crack_amp": 0.38,
+		"body_decay": 22.0, "body_amp": 0.82, "body_lp": 0.24,
+		"tail_decay": 9.0, "tail_amp": 0.16, "tail_lp": 0.07,
+	},
+	"gun_pistol": {
+		"duration": 0.23, "seed": 14,
+		"thump_from": 152.0, "thump_to": 45.0, "thump_decay": 21.0, "thump_amp": 0.86,
+		"crack_decay": 122.0, "crack_amp": 0.45,
+		"body_decay": 23.0, "body_amp": 0.68, "body_lp": 0.23,
+		"tail_decay": 11.5, "tail_amp": 0.14, "tail_lp": 0.07,
+		"mineral_amp": 0.65, "mineral_decay": 95.0,
+	},
+	"gun_pistol_fan": {
+		"duration": 0.14, "seed": 15,
+		"thump_from": 178.0, "thump_to": 54.0, "thump_decay": 34.0, "thump_amp": 0.72,
+		"crack_decay": 155.0, "crack_amp": 0.56,
+		"body_decay": 38.0, "body_amp": 0.58, "body_lp": 0.28,
+		"tail_decay": 20.0, "tail_amp": 0.08, "tail_lp": 0.09,
+		"mineral_amp": 0.52, "mineral_decay": 135.0,
+	},
+	"gun_rifle": {
+		"duration": 0.17, "seed": 16,
+		"thump_from": 195.0, "thump_to": 68.0, "thump_decay": 32.0, "thump_amp": 0.66,
+		"crack_decay": 145.0, "crack_amp": 0.64,
+		"body_decay": 32.0, "body_amp": 0.74, "body_lp": 0.34,
+		"tail_decay": 16.0, "tail_amp": 0.10, "tail_lp": 0.09,
+		"mineral_amp": 0.34, "mineral_decay": 125.0,
+	},
+	"gun_shotgun": {
+		"duration": 0.36, "seed": 17,
+		"thump_from": 135.0, "thump_to": 36.0, "thump_decay": 13.0, "thump_amp": 1.05,
+		"crack_decay": 75.0, "crack_amp": 0.58,
+		"body_decay": 14.0, "body_amp": 1.05, "body_lp": 0.21,
+		"tail_decay": 7.5, "tail_amp": 0.28, "tail_lp": 0.06,
+		"mineral_amp": 0.42, "mineral_decay": 65.0,
+	},
+	"gun_gatling": {
+		"duration": 0.11, "seed": 18,
+		"thump_from": 225.0, "thump_to": 82.0, "thump_decay": 48.0, "thump_amp": 0.68,
+		"crack_decay": 190.0, "crack_amp": 0.72,
+		"body_decay": 46.0, "body_amp": 0.76, "body_lp": 0.38,
+		"tail_decay": 26.0, "tail_amp": 0.07, "tail_lp": 0.11,
+		"mineral_amp": 0.22, "mineral_decay": 170.0,
+	},
+}
 static var _cache: Dictionary = {}
 
 
 static func prepare_common() -> void:
 	for kind in COMMON_KINDS:
+		generate(kind)
+
+
+static func prepare_arsenal() -> void:
+	for kind in ARSENAL_KINDS:
 		generate(kind)
 
 
@@ -48,24 +106,11 @@ static func generate(kind: String) -> AudioStreamWAV:
 
 
 static func _generate_uncached(kind: String) -> AudioStreamWAV:
+	if GUNSHOT_PROFILES.has(kind):
+		return _layered_gunshot(GUNSHOT_PROFILES[kind])
 	match kind:
-		# Layered player guns: a low thump, a bright crack, the body of the blast
-		# and a tail. The older single-burst kinds below stay for enemies.
-		"enemy_shot":
-			return _layered_gunshot({
-				"duration": 0.34, "seed": 11,
-				"thump_from": 150.0, "thump_to": 58.0, "thump_decay": 30.0, "thump_amp": 0.72,
-				"crack_decay": 110.0, "crack_amp": 0.38,
-				"body_decay": 22.0, "body_amp": 0.82, "body_lp": 0.24,
-				"tail_decay": 9.0, "tail_amp": 0.16, "tail_lp": 0.07})
-		"gun_pistol":
-			return _layered_gunshot({
-				"duration": 0.20, "seed": 14,
-				"thump_from": 165.0, "thump_to": 48.0, "thump_decay": 24.0, "thump_amp": 0.78,
-				"crack_decay": 130.0, "crack_amp": 0.42,
-				"body_decay": 26.0, "body_amp": 0.62, "body_lp": 0.24,
-				"tail_decay": 13.0, "tail_amp": 0.11, "tail_lp": 0.07,
-				"mineral_amp": 0.6, "mineral_decay": 100.0})
+		"gun_laser":
+			return _laser_beam_pulse()
 		"hit_kill":
 			return _kill_confirm(false)
 		"hit_kill_head":
@@ -201,6 +246,46 @@ static func _layered_gunshot(p: Dictionary) -> AudioStreamWAV:
 		var gain := float(tap[1])
 		for i in range(delay, sample_count):
 			samples[i] += samples[i - delay] * gain
+	return _make_normalised_wav(samples, PEAK_TARGET_DB)
+
+
+## Continuous prism laser tick: smooth attack/release window overlapping the
+## 0.10 s beam tick interval, built from harmonic crystal partials and airy
+## band-passed plasma shimmer instead of a ballistic explosion.
+static func _laser_beam_pulse() -> AudioStreamWAV:
+	var duration := 0.15
+	var sample_count := int(duration * SAMPLE_RATE)
+	var samples := PackedFloat32Array()
+	samples.resize(sample_count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20240712 + 19
+	var shimmer_low_alpha := _alpha(2800.0)
+	var shimmer_high_alpha := _alpha(6400.0)
+	var shimmer_low_lp := 0.0
+	var shimmer_high_lp := 0.0
+	var attack_time := 0.012
+	var release_start := duration - 0.045
+	var phase := 0.0
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		var env := 1.0
+		if t < attack_time:
+			env = 0.5 - 0.5 * cos(PI * t / attack_time)
+		elif t > release_start:
+			var rel := clampf((t - release_start) / (duration - release_start), 0.0, 1.0)
+			env = 0.5 + 0.5 * cos(PI * rel)
+		var vibrato := 1.0 + 0.014 * sin(TAU * 18.0 * t)
+		phase += TAU * 310.0 * vibrato / SAMPLE_RATE
+		var hum := sin(phase) * 0.48
+		var harmonics := sin(phase * 2.0) * 0.30 \
+			+ sin(phase * 4.0) * 0.18 \
+			+ sin(TAU * 2480.0 * t) * 0.12 \
+			+ sin(TAU * 3720.0 * t) * 0.07
+		shimmer_low_lp += (white - shimmer_low_lp) * shimmer_low_alpha
+		shimmer_high_lp += (white - shimmer_high_lp) * shimmer_high_alpha
+		var shimmer := (shimmer_low_lp - shimmer_high_lp) * 0.28
+		samples[i] = tanh((hum + harmonics + shimmer) * 1.25) * env
 	return _make_normalised_wav(samples, PEAK_TARGET_DB)
 
 

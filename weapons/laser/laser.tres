@@ -1,0 +1,57 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://weapons/weapon_data.gd" id="1"]
+[ext_resource type="PackedScene" path="res://weapons/laser/laser_view.tscn" id="2"]
+
+[resource]
+script = ExtResource("1")
+weapon_id = "laser"
+display_name = "棱镜光束枪"
+view_scene = ExtResource("2")
+gunshot_sound = "gun_laser"
+fire_mode = 0
+fire_interval = 0.1
+damage = 0.0
+pellets = 1
+max_range = 160.0
+falloff_start = 40.0
+falloff_end = 110.0
+min_damage_scale = 0.6
+hip_spread = 0.0
+ads_spread = 0.0
+spread_per_shot = 0.0
+spread_recovery = 10.0
+max_spread = 0.0
+move_spread_scale = 1.0
+airborne_spread_scale = 1.0
+camera_kick = 0.0
+camera_yaw = 0.0
+camera_return_time = 0.1
+recoil_manual = 0.0
+view_kick_back = 0.008
+view_kick_pitch = 0.2
+view_kick_yaw = 0.05
+view_kick_roll = 0.1
+view_spring_stiffness = 500.0
+view_spring_damping = 34.0
+shake_degrees = 0.04
+shake_fov_punch = 0.003
+shake_duration = 0.06
+aim_feel_scale = 0.5
+max_tracers = 0
+magazine_size = 60
+reserve_ammo = -1
+reload_time_tactical = 1.45
+reload_time_empty = 1.65
+ads_fov = 60.0
+ads_move_scale = 0.72
+ads_position = Vector3(0.02, -0.125, -0.23)
+hip_position = Vector3(0.15, -0.175, -0.28)
+secondary_mode = 0
+is_beam = true
+beam_dps = 72.0
+beam_heat_rate = 0.4
+beam_cool_rate = 0.55
+beam_max_damage_scale = 2.2
+beam_ramp_time = 2.5
+beam_tick_interval = 0.1
