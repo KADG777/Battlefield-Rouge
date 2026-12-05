@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://weapons/shotgun/shotgun.glb" id="1"]
+
+[node name="ShotgunView" type="Node3D"]
+
+[node name="Model" parent="." instance=ExtResource("1")]
+
+[node name="Muzzle" type="Marker3D" parent="."]
+position = Vector3(0.000239, 0.057145, -0.587303)
