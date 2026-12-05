@@ -636,7 +636,7 @@ func _run_codex_regressions() -> void:
 		check("sorrow reinforcement wave preserves global RNG", after_wave_rng == expected_rng)
 		check("sorrow wave spawns clear of world geometry and on reachable navmesh",
 			sorrow_stage.enemies.size() > before_count and _reinforcements_safe(sorrow_stage, before_count))
-		check("Sorrow 2 reinforcements arrive behind the collapsed bridge",
+		check("Sorrow 2 reinforcements arrive beyond the rear crescent",
 			sorrow_stage.enemies.slice(before_count).all(func(actor: Enemy) -> bool:
 				return actor.position.z < -12.0))
 		# HUD wave banner countdown freezes across zero physics ticks.

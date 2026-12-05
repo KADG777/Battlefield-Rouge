@@ -56,6 +56,8 @@ func dress_basin(floor_body: StaticBody3D, banks: Array[StaticBody3D], platforms
 
 
 func _dress_platforms(platforms: Array[StaticBody3D], deck_finish: Material) -> void:
+	if platforms.is_empty():
+		return
 	var trims := SurfaceTool.new()
 	trims.begin(Mesh.PRIMITIVE_TRIANGLES)
 	trims.set_smooth_group(-1)

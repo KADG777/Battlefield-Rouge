@@ -1,5 +1,9 @@
 # 素材登记
 
+## 悲伤第二关的环形祭池（2026-12-05）
+
+`environments/sorrow/procession_court.gd` 生成弧廊、可作为掩体的烛龛石屏、倒伏铜钟、小拱和浮在水线上的纸灯。几何、碰撞和材质由项目代码及原有资源构造，沿用仓库许可。[实机对照与路线验证](proof/sorrow-annular-walk/README.md)
+
 ## 悲伤普通关的送别遗迹（2026-12-03）
 
 `environments/sorrow/procession_court.gd` 生成低首石像、空座、烛龛、残帷、空舟、塌桥和干廊。几何由项目原创代码构造，复用悲伤石材和水面的着色器，沿用仓库许可。原生实机截图由 Godot 4.7.2 输出。[截图与验证](proof/sorrow-procession/README.md)

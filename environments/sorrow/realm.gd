@@ -72,8 +72,9 @@ func _ready() -> void:
 			banks.append(_block("Boundary", Vector3(side*20,2,0), Vector3(0.5,4,48)))
 		for z in [-24.0,24.0]:
 			banks.append(_block("Boundary", Vector3(0,2,z), Vector3(40,4,0.5)))
-	for pos in [Vector3(-7,0.3,6),Vector3(7,0.3,-5),Vector3(-7,0.6,-13),Vector3(8,0.6,14)]:
-		platforms.append(_block("DrowningPlatform",pos,Vector3(4, pos.y*2,4)))
+	if boss_arena or ordinary_layout != 2:
+		for pos in [Vector3(-7,0.3,6),Vector3(7,0.3,-5),Vector3(-7,0.6,-13),Vector3(8,0.6,14)]:
+			platforms.append(_block("DrowningPlatform",pos,Vector3(4, pos.y*2,4)))
 	if provides_stage_lighting():
 		if boss_arena:
 			_court = WHALE_BASIN.new()
@@ -422,9 +423,9 @@ func player_spawn() -> Vector3:
 func spawn_points() -> Array[Vector3]:
 	if ordinary_layout == 2:
 		return [
-			Vector3(-6.7,0.1,6.2),Vector3(6.5,0.1,4.1),Vector3(0,0.1,0.3),
-			Vector3(-10.7,0.1,2.4),Vector3(10.6,0.1,7.2),Vector3(-3.7,0.1,8),
-			Vector3(2.4,0.1,8.2),Vector3(-4.2,0.1,13.1),Vector3(4.6,0.1,12),
+			Vector3(-9.6,0.1,7.0),Vector3(9.5,0.1,8.4),Vector3(3.2,0.86,4.25),
+			Vector3(-11.5,0.1,-1.8),Vector3(13,0.1,-1.6),Vector3(-5.2,0.1,9.7),
+			Vector3(4.8,0.1,11.5),Vector3(-4.2,0.1,14),Vector3(4.7,0.1,13.9),
 		]
 	return [
 		Vector3(-8, 0.1, 3), Vector3(11.5, 0.1, -4), Vector3(0, 0.1, -12),
@@ -435,9 +436,9 @@ func spawn_points() -> Array[Vector3]:
 
 func rear_spawn_points() -> Array[Vector3]:
 	return [
-		Vector3(-13,0.1,-14.7),Vector3(-11.1,0.1,-19),Vector3(-5.8,0.1,-19.2),
-		Vector3(-2.6,0.1,-15.1),Vector3(2,0.1,-15.1),Vector3(4.6,0.1,-20.1),
-		Vector3(8.2,0.1,-13.2),Vector3(12.5,0.1,-17.1),Vector3(15.4,0.1,-13.5),
+		Vector3(-13,0.1,-14.9),Vector3(-10.9,0.1,-19),Vector3(-5.2,0.1,-20.1),
+		Vector3(-3.6,0.1,-14.9),Vector3(3.8,0.1,-15.6),Vector3(4.4,0.1,-20.2),
+		Vector3(8.7,0.1,-12.9),Vector3(14,0.1,-16.5),Vector3(15.8,0.1,-13.6),
 	]
 
 

@@ -6,13 +6,21 @@ const PALE := Color("aab8bf")
 const TARNISH := Color("626c68")
 const LINEN := Color("626d7d")
 const ARCHIVE_SITES := [
-	Vector2(1,10),Vector2(1,4),Vector2(0,-14),Vector2(15.5,9),
-	Vector2(15,0),Vector2(14,-8),Vector2(14,-17),Vector2(-6.8,9),
-	Vector2(-13,-17),Vector2(-5,-16),Vector2(5,16),Vector2(7,-19),
+	Vector2(0,-1.5),Vector2(-14.5,8.7),Vector2(14.8,8.0),Vector2(-15.3,-0.4),
+	Vector2(15.6,0),Vector2(-14.6,-11.9),Vector2(15.7,-10.5),
+	Vector2(-11.9,-17),Vector2(11.8,-17.3),Vector2(-5.9,15.4),Vector2(7.6,17.1),
+	Vector2(-5.3,-18.9),Vector2(5.6,-19.2),
 ]
+const RING_CENTER := Vector3(0,0,-2.5)
+const INNER_RADIUS := 5.48
+const OUTER_RADIUS := 8.66
+const WALK_HEIGHT := 0.76
+const SCREEN_ANGLES := [53.0,126.0,233.0,301.0]
+const SCREEN_RADIUS := 8.13
 var archive := false
 var _solids: Array[StaticBody3D] = []
 var _wicks: SurfaceTool
+var _ring_footprints: Array[PackedVector2Array] = []
 
 func _ready() -> void:
 	_wicks = SurfaceTool.new()
@@ -114,51 +122,197 @@ func _build_vigil(st: SurfaceTool) -> void:
 				Basis(Vector3.UP,0.16*sin(i*2.4+side)))
 
 func _build_archive(st: SurfaceTool) -> void:
-	# The collapsed bridge cuts the centre sightline. Staggered screens leave
-	# flanks with different elevations and keep the rear arch partly visible.
-	_vigil_statue(st,Vector3(-11.8,0,7.0),0.29,true)
-	_vigil_statue(st,Vector3(12.4,0,-12.1),-0.21,false)
-	for i in 5:
-		var x := -4.28+i*2.13
-		var top: float = [2.48,3.17,3.54,2.87,2.35][i]
-		var z := -4.3+0.34*sin(i*2.1)
-		_cover(st,Vector3(x,top*0.5,z),Vector3(2.18,top,2.16))
-		_box(st,Vector3(x,top+0.12,z),Vector3(2.02,0.28,2.29),MARBLE,
-			Basis(Vector3.BACK,0.11*sin(i*1.82)))
-	for side: float in [-1.0,1.0]:
-		var pier := Vector3(side*5.55,0,-4.9)
-		_pier(st,pier,5.0 if side<0 else 3.75,0.66)
-		_solid(pier+Vector3.UP*1.75,Vector3(1.28,3.5,1.28))
-		var screen := Vector3(side*8.35,0,-9.0 if side>0 else -10.9)
-		_stele(st,screen-side*Vector3.RIGHT,side*0.13,2.60)
-		_cover(st,screen+Vector3.UP*0.9+Vector3.RIGHT*side,Vector3(3.15,1.8,1.25),Basis(Vector3.UP,-side*0.24))
-		_pew(st,Vector3(side*7.1,0,13.1-side*0.8),-side*0.31)
-		_stele(st,Vector3(side*8.1,0,-17.3),side*0.23,2.7+side*0.42)
-	_elevated_lane(st)
-	# East side stays at water level. The two broken slabs provide knee-high cover.
-	for i in 2:
-		_cover(st,Vector3(11.65+i*0.72,0.52,2.9-i*7.8),Vector3(2.7,1.04,1.12),
-			Basis(Vector3.UP,0.28-i*0.62))
+	# Two curved walks wrap the flooded centre. The wide breaks to east and
+	# west let players cut across the lower water in either direction.
+	var circuit := _stone_body("AnnularWalk")
+	_ring_arc(st,circuit,28.0,153.0)
+	_ring_arc(st,circuit,199.0,333.0)
+	_radial_ramp(st,6.10,9.72,3.24)
+	_radial_ramp(st,-11.10,-14.75,3.24)
+	_radial_ramp(st,-7.97,-5.19,2.62)
+	_memorial_stones(st)
+	_memorial_cover(st)
+	_crescent_canopy(st)
+	_sunken_bell(st)
 
-func _elevated_lane(st: SurfaceTool) -> void:
-	const X := -15.75
-	const H := 0.72
-	const RAMP_RUN := 3.65
-	const HALF_LENGTH := 7.3
-	_cover(st,Vector3(X,H*0.5,0.8),Vector3(3.72,H,HALF_LENGTH*2.0))
+func _ring_arc(st: SurfaceTool, body: StaticBody3D, from_deg: float, to_deg: float) -> void:
+	const SECTIONS := 15
+	for i in SECTIONS:
+		var start := deg_to_rad(lerpf(from_deg,to_deg,float(i)/SECTIONS))
+		var end := deg_to_rad(lerpf(from_deg,to_deg,float(i+1)/SECTIONS))
+		var rise_a := _arc_height(i,SECTIONS)
+		var rise_b := _arc_height(i+1,SECTIONS)
+		var a := _radial(start,INNER_RADIUS,rise_a)
+		var b := _radial(start,OUTER_RADIUS,rise_a)
+		var c := _radial(end,OUTER_RADIUS,rise_b)
+		var d := _radial(end,INNER_RADIUS,rise_b)
+		var tint := INDIGO.lightened(0.17-0.027*(i%4))
+		_quad(st,a,b,c,d,tint)
+		_quad(st,_under(a),a,d,_under(d),INDIGO)
+		_quad(st,_under(c),c,b,_under(b),INDIGO)
+		if i==0:
+			_quad(st,_under(b),b,a,_under(a),INDIGO)
+		if i==SECTIONS-1:
+			_quad(st,_under(d),d,c,_under(c),INDIGO)
+		if i>0:
+			_quad(st,a+Vector3.UP*0.009,b+Vector3.UP*0.009,
+				b.lerp(c,0.031)+Vector3.UP*0.009,a.lerp(d,0.031)+Vector3.UP*0.009,INDIGO)
+		# A thin surviving inlay follows the curve on the outer shoulder.
+		var stripe_a := _radial(start,OUTER_RADIUS-0.29,rise_a+0.019)
+		var stripe_b := _radial(start,OUTER_RADIUS-0.12,rise_a+0.019)
+		var stripe_c := _radial(end,OUTER_RADIUS-0.12,rise_b+0.019)
+		var stripe_d := _radial(end,OUTER_RADIUS-0.29,rise_b+0.019)
+		_quad(st,stripe_a,stripe_b,stripe_c,stripe_d,PALE)
+		if i%4!=1:
+			var lip_a := _radial(start,INNER_RADIUS-0.035,rise_a-0.13)
+			var lip_b := _radial(end,INNER_RADIUS-0.035,rise_b-0.13)
+			_quad(st,lip_a,lip_b,lip_b-Vector3.UP*0.092,lip_a-Vector3.UP*0.092,TARNISH)
+		_ring_collision(body,[a,b,c,d])
+
+func _arc_height(index: int, length: int) -> float:
+	var end_distance := mini(index,length-index)
+	return WALK_HEIGHT*clampf(end_distance/3.0,0,1)
+
+func _radial(angle: float, radius: float, height: float) -> Vector3:
+	return RING_CENTER+Vector3(cos(angle)*radius,height,sin(angle)*radius)
+
+func _under(point: Vector3) -> Vector3:
+	return Vector3(point.x,-0.26,point.z)
+
+func _ring_collision(body: StaticBody3D, top: Array[Vector3]) -> void:
+	var hull := PackedVector3Array(top)
+	var footprint := PackedVector2Array()
+	for point in top:
+		hull.append(_under(point))
+		footprint.append(Vector2(point.x,point.z))
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = hull
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	body.add_child(collider)
+	_ring_footprints.append(footprint)
+
+func _radial_ramp(st: SurfaceTool, near_z: float, far_z: float, width: float) -> void:
+	var slope := Basis(Vector3.RIGHT,atan(WALK_HEIGHT/(far_z-near_z)))
+	var size := Vector3(width,0.28,Vector2(absf(far_z-near_z),WALK_HEIGHT).length()+0.10)
+	var top := Vector3(0,WALK_HEIGHT*0.5,(near_z+far_z)*0.5)
+	_cover(st,top+slope*Vector3.DOWN*size.y*0.5,size,slope,false)
 	for side: float in [-1.0,1.0]:
-		var slope := Basis(Vector3.RIGHT,side*atan2(H,RAMP_RUN))
-		var center := Vector3(X,H*0.5,0.8+side*(HALF_LENGTH+RAMP_RUN*0.5))
-		var size := Vector3(3.72,0.24,Vector2(RAMP_RUN,H).length())
-		var underside := center+slope*Vector3.DOWN*size.y*0.5
-		_cover(st,underside,size,slope,false)
+		_box(st,top+Vector3(side*(width*0.5-0.17),0.026,0),Vector3(0.105,0.035,size.z-0.14),PALE,slope)
+	for i in 6:
+		var at := top+slope*Vector3(0,0.014,(i-2.5)*0.44)
+		_box(st,at,Vector3(width-0.40,0.021,0.052),INDIGO,slope)
+
+func _memorial_stones(st: SurfaceTool) -> void:
+	# Empty niches sit outside the low crossing. Their niches are visible from
+	# the raised walk, with one surviving flame among the drowned votives.
+	_vigil_statue(st,Vector3(-10.9,0,8.8),0.32,true)
+	_vigil_statue(st,Vector3(10.9,0,-14.1),-0.54,false)
+	_stele(st,Vector3(-11.0,0,-8.2),-0.43,2.58)
+	_stele(st,Vector3(11.7,0,5.0),0.34,2.05)
+	_stele(st,Vector3(10.15,0,-10.6),0.52,1.71)
+	for side: float in [-1.0,1.0]:
+		var stone := Vector3(side*6.8,0,-15.4)
+		_pew(st,stone,side*0.38)
+		var foot := Vector3(side*11.0,0,1.4)
+		_pier(st,foot,2.55 if side<0.0 else 3.95,0.78)
+		_solid(foot+Vector3.UP*1.28,Vector3(1.68,2.56,1.68))
+		for i in 4:
+			var point := Vector3(side*(12.8+0.85*i),0.08,7.3-0.42*i)
+			var axis := Basis.from_euler(Vector3(0.02*i,side*0.22-0.17*i,side*(-0.17+0.039*i)))
+			_box(st,point,Vector3(0.65+0.35*(i%2),0.48,1.19+0.24*i),INDIGO,axis)
+	# Small paper boats with muted candles cluster in quiet corners near the
+	# ring ends. Their wax lights are batched with the old votives.
+	for i in 9:
+		var angle := deg_to_rad(25.0+34.4*i)
+		var at := _radial(angle,9.45+0.13*(i%3),0.145)
+		_paper_lantern(st,at,angle+0.42*sin(i*1.4))
+
+func _paper_lantern(st: SurfaceTool, at: Vector3, yaw: float) -> void:
+	var axis := Basis(Vector3.UP,yaw)
+	_box(st,at,Vector3(0.51,0.06,0.72),INDIGO.darkened(0.26),axis)
+	for side: float in [-1.0,1.0]:
+		_quad(st,at+axis*Vector3(side*0.19,0.02,-0.34),at+axis*Vector3(side*0.19,0.02,0.34),
+			at+axis*Vector3(side*0.28,0.20,0.26),at+axis*Vector3(side*0.28,0.20,-0.26),TARNISH.lightened(0.19))
+	_candle(st,at,0.185,true)
+
+func _memorial_cover(st: SurfaceTool) -> void:
+	# Screens sit on the outer shoulder, leaving the inside of each walk clear.
+	for i in SCREEN_ANGLES.size():
+		var angle := deg_to_rad(SCREEN_ANGLES[i])
+		var foot := _radial(angle,SCREEN_RADIUS,WALK_HEIGHT)
+		var yaw := -angle-PI*0.5
+		_votive_screen(st,foot,yaw,1.65+0.09*i)
+	_votive_screen(st,Vector3(12.55,0,3.7),-0.44,1.89)
+	_votive_screen(st,Vector3(-12.6,0,-6.1),0.75,1.72)
+
+func _votive_screen(st: SurfaceTool, foot: Vector3, yaw: float, height: float) -> void:
+	var axis := Basis(Vector3.UP,yaw)
+	var foot_size := Vector3(2.30,0.26,0.79)
+	_box(st,foot+Vector3.UP*0.13,foot_size,MARBLE,axis)
+	_solid(foot+Vector3.UP*0.13,foot_size,axis,"VotiveFooting")
+	var center := foot+Vector3.UP*(height*0.5+0.08)
+	var panel := Vector3(1.98,height,0.46)
+	_box(st,center,panel,INDIGO,axis)
+	_solid(center,panel,axis,"VotiveScreen")
+	var frame := foot+axis*Vector3(0,height-0.40,0.255)
+	_box(st,frame,Vector3(1.18,0.48,0.07),BASALT,axis)
+	for side: float in [-1.0,1.0]:
+		_box(st,foot+axis*Vector3(side*0.84,height*0.53,0.28),Vector3(0.16,height*0.82,0.18),MARBLE,axis)
+		var ridge := foot+axis*Vector3(side*0.49,height+0.12+side*0.06,0)
+		_box(st,ridge,Vector3(1.01,0.17,0.68),PALE,axis*Basis(Vector3.BACK,side*0.10))
+	_box(st,frame+axis*Vector3(-0.38,-0.31,0.18),Vector3(0.87,0.08,0.44),MARBLE,axis)
+	_candle(st,frame+axis*Vector3(-0.49,-0.26,0.22),0.14,false)
+	_candle(st,frame+axis*Vector3(-0.23,-0.26,0.20),0.21,true)
+
+func _crescent_canopy(st: SurfaceTool) -> void:
+	# A little canopy over the far crescent frames the gate across the water.
+	# One of its aisles has collapsed, leaving the roof ribs at different depths.
+	for z: float in [-9.36,-11.1]:
+		var spring := Vector3(0,3.58,z)
+		_arch(st,spring,0.0,2.28,2.05,0.42,0.57,13)
+		for side: float in [-1.0,1.0]:
+			var base := Vector3(side*2.50,0.74 if z> -10.0 else 0.0,z)
+			var height := spring.y-base.y
+			_pier(st,base,height,0.44)
+			_solid(base+Vector3.UP*height*0.5,Vector3(0.81,height,0.81))
+		_banner(st,Vector3(1.4 if z> -10.0 else -1.55,4.08,z+0.36),0.0,1.32 if z> -10.0 else 0.90)
+	_box(st,Vector3(0.37,5.54,-10.2),Vector3(2.16,0.26,2.34),INDIGO,
+		Basis.from_euler(Vector3(0.065,-0.16,-0.12)))
+	# Broken paired posts face the two shallow openings from the outer edge.
+	for angle_deg: float in [63.0,125.0,225.0,307.0]:
+		var angle := deg_to_rad(angle_deg)
+		var foot := _radial(angle,9.39,0.0)
+		_pier(st,foot,1.10 if angle_deg<150.0 else 1.56,0.30)
+		_solid(foot+Vector3.UP*0.57,Vector3(0.72,1.14,0.72))
+		_box(st,foot+Vector3.UP*1.10,Vector3(0.51,0.23,0.96),TARNISH,
+			Basis.from_euler(Vector3(0.04,angle-0.19,-0.19)))
+
+func _sunken_bell(st: SurfaceTool) -> void:
+	var origin := Vector3(-3.62,0.23,-5.53)
+	var tilt := Basis.from_euler(Vector3(-0.94,0.31,0.26))
+	# The broad lip and hollow interior remain distinct above the waterline.
+	var rim := [[1.11,0.0],[1.02,0.16],[0.81,0.31],[0.65,0.71],[0.57,1.09],
+		[0.43,1.26],[0.26,1.36],[0.08,1.42]]
+	for strip in rim.size()-1:
+		for face in 16:
+			var a := Vector2.from_angle(TAU*face/16.0)
+			var b := Vector2.from_angle(TAU*(face+1)/16.0)
+			var low: Array = rim[strip]
+			var high: Array = rim[strip+1]
+			var tint := TARNISH.lightened(0.13 if strip in [0,3] else 0.02*(face%3))
+			_quad(st,origin+tilt*Vector3(a.x*low[0],low[1],a.y*low[0]),
+				origin+tilt*Vector3(b.x*low[0],low[1],b.y*low[0]),
+				origin+tilt*Vector3(b.x*high[0],high[1],b.y*high[0]),
+				origin+tilt*Vector3(a.x*high[0],high[1],a.y*high[0]),tint)
+			if strip == 0:
+				_quad(st,origin+tilt*Vector3(a.x*low[0],0,a.y*low[0]),origin+tilt*Vector3(b.x*low[0],0,b.y*low[0]),
+					origin+tilt*Vector3(b.x*0.83,0.43,b.y*0.83),origin+tilt*Vector3(a.x*0.83,0.43,a.y*0.83),BASALT)
+	_box(st,origin+tilt*Vector3(0,0.21,0),Vector3(0.14,0.74,0.14),INDIGO,tilt)
+	_solid(origin+Vector3.UP*0.39,Vector3(1.61,1.19,1.08),tilt)
 	for i in 5:
-		var z := 6.4-i*2.65
-		_box(st,Vector3(X-1.74,1.07,z),Vector3(0.24,0.64,0.28),MARBLE)
-		if i%2==0:
-			_box(st,Vector3(X-1.74,1.40,z-0.67),Vector3(0.27,0.15,1.53),INDIGO)
-	for edge: float in [-1.0,1.0]:
-		_box(st,Vector3(X+edge*1.57,0.733,0.8),Vector3(0.11,0.027,14.30),PALE)
+		var shard := Vector3(-3.0+i*0.33,0.15,-6.41-0.14*i)
+		_box(st,shard,Vector3(0.25,0.12,0.36),TARNISH,Basis(Vector3.UP,i*0.72))
 
 func _pew(st: SurfaceTool, center: Vector3, yaw: float) -> void:
 	var axis := Basis(Vector3.UP,yaw)
@@ -284,22 +438,33 @@ func _cover(st: SurfaceTool, center: Vector3, size: Vector3, axis := Basis.IDENT
 		_box(st,center+axis*Vector3.UP*(size.y*0.5-0.10),Vector3(size.x+0.075,0.12,size.z+0.08),MARBLE,axis)
 	_solid(center,size,axis)
 
-func _solid(center: Vector3, size: Vector3, axis := Basis.IDENTITY) -> void:
+func _stone_body(label: String) -> StaticBody3D:
 	var body := StaticBody3D.new()
-	body.name = "ProcessionMasonry"
+	body.name = label
 	body.collision_layer = CollisionLayers.WORLD
 	body.collision_mask = CollisionLayers.NONE
-	body.transform = Transform3D(axis,center)
 	body.add_to_group("navigation_geometry")
+	add_child(body)
+	return body
+
+func _solid(center: Vector3, size: Vector3, axis := Basis.IDENTITY, label := "ProcessionMasonry") -> void:
+	var body := _stone_body(label)
+	body.transform = Transform3D(axis,center)
 	var shape := BoxShape3D.new()
 	shape.size = size
 	var collider := CollisionShape3D.new()
 	collider.shape = shape
 	body.add_child(collider)
-	add_child(body)
 	_solids.append(body)
 
 func funnel_clear(point: Vector2, radius: float) -> bool:
+	for footprint in _ring_footprints:
+		if Geometry2D.is_point_in_polygon(point,footprint):
+			return false
+		for i in footprint.size():
+			var nearest := Geometry2D.get_closest_point_to_segment(point,footprint[i],footprint[(i+1)%footprint.size()])
+			if point.distance_squared_to(nearest) < radius*radius:
+				return false
 	for body in _solids:
 		var box := (body.get_child(0) as CollisionShape3D).shape as BoxShape3D
 		var local := body.transform.affine_inverse()*Vector3(point.x,body.position.y,point.y)

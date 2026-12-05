@@ -8,6 +8,7 @@ var _output := ""
 var _baseline := false
 var _visual_only := false
 var _legacy_ordinary := false
+var _only_archive := false
 var _checks := 0
 var _failures := 0
 
@@ -23,10 +24,13 @@ func _ready() -> void:
 			_visual_only = true
 		elif arg == "--legacy-ordinary":
 			_legacy_ordinary = true
+		elif arg == "--only-archive":
+			_only_archive = true
 	if not _output.is_empty():
 		DirAccess.make_dir_recursive_absolute(_output)
 	for index in ROOMS.size():
-		await _room(ROOMS[index], index)
+		if not _only_archive or index == 1:
+			await _room(ROOMS[index], index)
 	if not _baseline and not _visual_only:
 		var boss := BOSS.instantiate() as RealmStage
 		add_child(boss)
@@ -63,12 +67,20 @@ func _room(scene: PackedScene, index: int) -> void:
 			player.aim_at(Vector3(-18,2.4,-4))
 			await _capture("room-1-votives")
 		else:
-			player.position = Vector3(-15.75,0.78,3.8)
-			player.aim_at(Vector3(-2,1.8,-17.8))
-			await _capture("room-2-raised-walk")
-			player.position = Vector3(14.9,0.1,-12.4)
-			player.aim_at(Vector3(0,4.3,-25))
-			await _capture("room-2-rear-archive")
+			for actor in stage.enemies:
+				actor.hide()
+			player.position = Vector3(-5.5,0.84,2.5)
+			player.aim_at(Vector3(4.9,0.6,-5.3))
+			await _capture("room-2-crescent")
+			player.position = Vector3(12.3,0.1,-3.1)
+			player.aim_at(Vector3(-5.0,1.0,-3.6))
+			await _capture("room-2-flooded-cut")
+			player.position = Vector3(1.9,0.84,5.5)
+			player.aim_at(Vector3(6.0,1.55,3.35))
+			await _capture("room-2-cover")
+			player.position = Vector3(-8.2,0.1,11.85)
+			player.aim_at(Vector3(-10.8,1.45,8.55))
+			await _capture("room-2-votive-lights")
 		stage.queue_free()
 		await _frames(5)
 		return
@@ -114,16 +126,18 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 	var masonry := court.find_children("*", "StaticBody3D", false, false)
 	var scenery := court.get_node("Masonry") as MeshInstance3D
 	_check(room + "only combat stone enters navigation while the overhead bridge stays visual",
-		scenery.get_child_count() == 0 and realm.platforms.size() == 4
+		scenery.get_child_count() == 0 and (realm.platforms.size() == 4 if index == 0 else court.has_node("AnnularWalk"))
 		and stage._region.navigation_mesh.get_polygon_count() > 0)
 	var ray := PhysicsRayQueryParameters3D.create(
-		Vector3(-12,0.72,-6.0) if index == 0 else Vector3(0,1.45,7),
-		Vector3(-6,0.72,-6.0) if index == 0 else Vector3(0,1.45,-14),
+		Vector3(-12,0.72,-6.0) if index == 0 else Vector3(10.15,1.25,-7.0),
+		Vector3(-6,0.72,-6.0) if index == 0 else Vector3(10.15,1.25,-13.5),
 		CollisionLayers.WORLD)
 	var hit := stage.get_world_3d().direct_space_state.intersect_ray(ray)
 	_check(room + "new masonry blocks weapon rays and supplies collision to navigation",
 		masonry.size() >= 10 and hit.get("collider") in masonry
 		and masonry.all(func(stone: Node) -> bool: return stone.is_in_group("navigation_geometry")))
+	if index == 1:
+		_verify_crescent_cover(court)
 	_check(room + "water stays at ankle height with its reflection environment",
 		is_equal_approx(realm.water_level, 0.14) and realm.mirror_environment.ssr_enabled
 		and stage.player.view_camera.environment == realm.mirror_environment)
@@ -161,26 +175,51 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 		_check(room + "the west bank offers an alternate route between the pews and piers", walked)
 	else:
 		player.recover_from_fall(spawn)
-		var ramp := await _walk(player,[Vector3(-15.75,0,16),Vector3(-15.75,0.72,5)])
-		_check(room + "the west ramp climbs onto the dry route with no jump",ramp and player.position.y > 0.65)
-		var west := await _walk(player,[Vector3(-15.75,0,-13.6),Vector3(-13,0,-15.7),
-			Vector3(0,0,-15.7),Vector3(0,0,-18.5)])
-		_check(room + "the raised route connects through to the rear archive",west)
+		var ramp := await _walk(player,[Vector3(0,0,10.8),Vector3(0,0.76,5.3)])
+		_check(room + "the entry ramp leads to the raised crescent without a jump",ramp and player.position.y > 0.67)
+		var curve := await _walk(player,[Vector3(3.8,0,3.9),Vector3(4.9,0,2.8)])
+		_check(room + "players can follow the dry arc above the flooded centre",curve and player.position.y > 0.52)
 		player.recover_from_fall(spawn)
-		var east := await _walk(player,[Vector3(0,0,18.6),Vector3(15.1,0,18.6),
-			Vector3(15.1,0,0.0),Vector3(15.1,0,-14.8),Vector3(0,0,-14.8),Vector3(0,0,-18.5)])
-		_check(room + "the submerged east flank also walks through to the rear archive",east and player.position.y < 0.16)
+		var cut := await _walk(player,[Vector3(14.6,0,14.4),Vector3(14.6,0,-2.8),
+			Vector3(0,0,-2.7),Vector3(-12.7,0,-2.7)])
+		_check(room + "both open breaks connect through the flooded centre",cut and player.position.y < 0.16)
+		var rear := await _walk(player,[Vector3(0,0,-2.7),Vector3(0,0.76,-8.65)])
+		_check(room + "the submerged centre links onto the rear crescent by its inner ramp",rear and player.position.y > 0.60)
+		var gate := await _walk(player,[Vector3(0,0,-18.5)])
+		_check(room + "the rear crescent ramp descends straight to the gate",gate and player.position.y < 0.16)
 	_check(room + "real movement adds ripples on the wet floor", realm.movement_ripple_count > 4)
 	player.set_physics_process(false)
 	if index == 1:
 		await _verify_guard_route(stage)
 	await _clear_and_exit(stage, room)
 
+func _verify_crescent_cover(court: Node3D) -> void:
+	var space := court.get_world_3d().direct_space_state
+	var hits := 0
+	var bypasses := 0
+	var center := Vector3(0,2.22,-2.5)
+	for angle_deg: float in [53.0,126.0,233.0,301.0]:
+		var angle := deg_to_rad(angle_deg)
+		var radius := Vector3(cos(angle),0,sin(angle))
+		var tangent := Vector3(-radius.z,0,radius.x)
+		var from := center+radius*6.1
+		var to := center+radius*10.1
+		var ray := PhysicsRayQueryParameters3D.create(from,to,CollisionLayers.WORLD)
+		var struck := space.intersect_ray(ray).get("collider") as Node
+		if is_instance_valid(struck) and struck.get_parent()==court:
+			hits += 1
+		var offset := tangent*1.52
+		var side := PhysicsRayQueryParameters3D.create(from+offset,to+offset,CollisionLayers.WORLD)
+		if space.intersect_ray(side).is_empty():
+			bypasses += 1
+	_check("Sorrow 2: four separate screens stop standing-height shots and leave flanking sightlines",
+		hits==4 and bypasses==4)
+
 func _verify_guard_route(stage: RealmStage) -> void:
 	var mourner := stage.enemies[2] as SorrowRealmEnemy
 	var player := stage.player
-	player.recover_from_fall(Vector3(3.7,0.08,-8.5))
-	mourner.position = Vector3(3.7,0.08,0)
+	player.recover_from_fall(Vector3(-11,0.08,-11.8))
+	mourner.position = Vector3(-11,0.08,-5.3)
 	mourner.action_left = 100.0
 	mourner.collision_layer = CollisionLayers.ENEMIES
 	var before := mourner.position
@@ -192,8 +231,8 @@ func _verify_guard_route(stage: RealmStage) -> void:
 		if mourner._line_clear(mark):
 			break
 	print("Mourner route ",before," -> ",mourner.position," sight restored=",mourner._line_clear(mark))
-	_check("Sorrow 2: a real Mourner follows the flank until it can see past the bridge",
-		blocked and mourner._line_clear(mark) and mourner.position.distance_to(before) > 3.0)
+	_check("Sorrow 2: a real Mourner paths around a memorial stele and regains sight",
+		blocked and mourner._line_clear(mark) and mourner.position.distance_to(before) > 1.0)
 	mourner.set_physics_process(false)
 
 
