@@ -1,5 +1,9 @@
 # 素材登记
 
+## 愤怒 Boss 战台的熔窑光影（2026-12-06）
+
+`WrathRealm` 与 `BossValley` 共用前两关的石材表面、地面嵌纹、天光和熔窑照明。复用已登记的程序化材质与光学配置，沿用仓库许可。[同机位截图与验证](proof/wrath-boss-kiln-look/README.md)
+
 ## 怠惰第二关配重检修庭（2026-12-05）
 
 `environments/sloth/sloth_worksite.gd` 生成检修坡道、八边形石质配重、铆钉、旧金包边、手轮和吊架。使用项目原有石材与金属材质，程序几何与 Godot 原生截图沿用仓库许可。[实机对照与验证](proof/sloth-counterweight-yard/README.md)

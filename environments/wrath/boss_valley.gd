@@ -3,7 +3,6 @@ extends Node3D
 
 const TOWERS := preload("res://environments/wrath/boss_ruin_towers.gd")
 const MONUMENT := preload("res://environments/wrath/boss_kiln_monument.gd")
-const FLOOR := preload("res://assets/materials/wrath_kiln_floor.gdshader")
 const MELT := preload("res://environments/wrath/boss_valley_lava.gdshader")
 const LAVA_Y := -2.6
 const BED_Y := -3.35
@@ -29,6 +28,7 @@ const FRONT_RUNS := {1: Vector2(0.38, 0.39), 2: Vector2(0.75, 0.18),
 const STRATUM_UV := [Vector2(0, 0), Vector2(0, 1), Vector2(1, 1), Vector2(1, 0)]
 
 var player: Player
+var paving: ShaderMaterial
 var _towers: TOWERS
 var _rock := StandardMaterial3D.new()
 var _lava := ShaderMaterial.new()
@@ -55,16 +55,13 @@ func _ready() -> void:
 	var monument := MONUMENT.new()
 	monument.name = "KilnMonument"
 	add_child(monument)
-	_build_lighting()
 
 
 func _build_shelf() -> void:
 	var top := _surface()
 	for i in SECTIONS.size() - 1:
 		_quad(top, _shore(-1.0, i), _shore(1.0, i), _shore(1.0, i + 1), _shore(-1.0, i + 1), Vector3.UP)
-	var porcelain := ShaderMaterial.new()
-	porcelain.shader = FLOOR
-	_install("ValleyCombatShelf", top, porcelain, true, true)
+	_install("ValleyCombatShelf", top, paving, true, true)
 	# Low broken masonry gives cover on the flanks without cutting across the charge lane.
 	_outcrop("WestKilnRemnant", Vector3(-10.7, -0.18, 4.3), Vector3(2.15, 1.62, 0.91), 0.32, true)
 	_outcrop("EastKilnRemnant", Vector3(10.8, -0.15, -9.4), Vector3(2.42, 1.86, 1.22), -0.37, true)
@@ -324,38 +321,6 @@ func set_deprivation(active: bool) -> void:
 	for glow in _glows:
 		glow.visible = not active
 	_towers.set_deprivation(active)
-
-
-func _build_lighting() -> void:
-	var world := WorldEnvironment.new()
-	world.name = "WrathValleyEnvironment"
-	world.environment = preload("res://environments/default_env.tres").duplicate() as Environment
-	var sky := Sky.new()
-	var ash := ProceduralSkyMaterial.new()
-	ash.sky_top_color = Color("242132")
-	ash.sky_horizon_color = Color("725963")
-	ash.ground_horizon_color = Color("725963")
-	ash.ground_bottom_color = Color("302634")
-	sky.sky_material = ash
-	world.environment.sky = sky
-	world.environment.background_mode = Environment.BG_SKY
-	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	world.environment.ambient_light_color = Color("c2bece")
-	world.environment.ambient_light_energy = 0.50
-	world.environment.fog_enabled = true
-	world.environment.fog_light_color = Color("54434e")
-	world.environment.fog_density = 0.0055
-	world.environment.fog_sky_affect = 0.28
-	world.environment.volumetric_fog_enabled = false
-	world.environment.glow_enabled = true
-	add_child(world)
-	var sun := DirectionalLight3D.new()
-	sun.name = "GorgeSkylight"
-	sun.rotation_degrees = Vector3(-61, -36, 0)
-	sun.light_color = Color("ffe5ce")
-	sun.light_energy = 1.25
-	sun.shadow_enabled = true
-	add_child(sun)
 
 
 func _light_pool(at: Vector3) -> void:

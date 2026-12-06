@@ -32,6 +32,23 @@ func _run() -> void:
 	boss.setup(player, [])
 	boss.realm_defeated.connect(func(id: int): defeats += 1 if id == 2 else 100)
 	await _frames(3)
+	var kiln := realm.get_node_or_null("WrathEnvironment") as WorldEnvironment
+	var preset := MonumentOptics.realm_preset("wrath")
+	var shelf := realm.get_node("BossValley/ValleyCombatShelf") as MeshInstance3D
+	var paving := shelf.material_override as ShaderMaterial
+	_check("the boss shelf uses the kiln's carved floor with inlay and cracks",
+		is_instance_valid(paving) and paving.shader == MonumentOptics.STONE_SHADER
+		and paving.get_shader_parameter("court_inlay_enabled")
+		and is_equal_approx(paving.get_shader_parameter("crack_density"), preset["floor"]["crack_density"]))
+	_check("the valley uses a single kiln environment and sun, with the shared shaft and reflection probe",
+		is_instance_valid(kiln)
+		and kiln.environment.tonemap_mode == Environment.TONE_MAPPER_AGX
+		and kiln.environment.volumetric_fog_enabled
+		and is_equal_approx(kiln.environment.tonemap_exposure, preset["env"]["tonemap_exposure"])
+		and realm.find_children("*", "WorldEnvironment", true, false).size() == 1
+		and realm.find_children("*", "DirectionalLight3D", true, false).size() == 1
+		and realm.has_node("LavaForegroundBounce") and realm.has_node("VolumetricShaft")
+		and realm.has_node("MonumentReflectionProbe"))
 	_check("boss exposes production Enemy and Health contract", boss.is_boss and boss.health.max_health == WrathSpire.BASE_HEALTH and boss.health.max_health == 1450.0 and boss.health.team == 1)
 	var rim_start := Transform3D(Basis.IDENTITY, Vector3(12, 0.25, 0))
 	var rim_crossing := Vector3.RIGHT * 8.0

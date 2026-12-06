@@ -2,8 +2,6 @@ class_name WrathRealm
 extends Node3D
 ## White porcelain plates split around hot fissures; all walking geometry is explicit.
 const KILN_SHELL := preload("res://environments/wrath/cracked_kiln.gd")
-const KILN_FLOOR := preload("res://assets/materials/wrath_kiln_floor.gdshader")
-const KILN_SKY := preload("res://assets/materials/wrath_kiln_sky.gdshader")
 const LAVA_POOLS := preload("res://environments/wrath/lava_pools.gd")
 const BOSS_VALLEY := preload("res://environments/wrath/boss_valley.gd")
 const WORKYARD := preload("res://environments/wrath/kiln_workyard.gd")
@@ -28,12 +26,16 @@ var player: Player
 var void_fall: RealmVoid
 
 func _ready() -> void:
+	var preset := MonumentOptics.realm_preset("wrath")
+	var paving := MonumentOptics.make_stone_material(preset["floor"], true)
 	if boss_arena:
 		_boss_valley = BOSS_VALLEY.new()
 		_boss_valley.name = "BossValley"
 		_boss_valley.player = player
+		_boss_valley.paving = paving
 		add_child(_boss_valley)
 		_boss_valley.set_deprivation(deprived)
+		_install_kiln_lighting(preset)
 		_install_ambience()
 		_install_void()
 		return
@@ -47,9 +49,7 @@ func _ready() -> void:
 	var length := 64.0 if divided_kiln else 48.0
 	var floor := _block("WalkableKiln", Vector3(0, -0.6, 0), Vector3(width, 1.2, length), true)
 	if cracked_kiln:
-		var porcelain := ShaderMaterial.new()
-		porcelain.shader = KILN_FLOOR
-		(floor.get_child(1) as MeshInstance3D).material_override = porcelain
+		(floor.get_child(1) as MeshInstance3D).material_override = paving
 	for side in [-1.0, 1.0]:
 		var bank_count := 7 if divided_kiln else 5
 		var bank_spacing := 9.2 if divided_kiln else 9.0
@@ -95,17 +95,21 @@ func _ready() -> void:
 			for pos in [Vector3(-8, 0.7, 1), Vector3(8, 0.7, -10)]:
 				var cover := _block("BrokenCover", pos, Vector3(3, 1.4, 3), true)
 				cover.rotation.z = 0.12
-	var preset := MonumentOptics.realm_preset("wrath")
 	var wall_mat := MonumentOptics.make_stone_material(preset["wall"], false)
-	var floor_mat := MonumentOptics.make_stone_material(preset["floor"], true)
 	var trim_mat := MonumentOptics.make_trim_material(preset["trim_color"])
 	var dark_mat := MonumentOptics.make_obsidian_material(preset["obsidian_color"])
-	MonumentOptics.apply_monument_override(self, wall_mat, floor_mat, trim_mat, dark_mat)
+	MonumentOptics.apply_monument_override(self, wall_mat, paving, trim_mat, dark_mat)
 	if divided_kiln:
 		_workyard = WORKYARD.new()
 		_workyard.name = "KilnWorkyard"
 		add_child(_workyard)
 		_workyard.set_deprivation(deprived)
+	_install_kiln_lighting(preset)
+	_install_ambience()
+	_install_void()
+
+
+func _install_kiln_lighting(preset: Dictionary) -> void:
 	var world := WorldEnvironment.new()
 	world.name = "WrathEnvironment"
 	world.environment = preload("res://environments/default_env.tres").duplicate() as Environment
@@ -129,8 +133,6 @@ func _ready() -> void:
 		Color("ffc280"), 14.0, 4.0, 48.0, 36.0, true
 	)
 	MonumentOptics.add_reflection_probe(self)
-	_install_ambience()
-	_install_void()
 
 
 func _install_ambience() -> void:

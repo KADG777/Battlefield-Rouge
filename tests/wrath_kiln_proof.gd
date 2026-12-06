@@ -16,12 +16,18 @@ var checks := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	var boss_look := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			output = ProjectSettings.globalize_path(arg.trim_prefix("--out="))
 		elif arg == "--verify":
 			verify = true
-	await run()
+		elif arg == "--boss-look":
+			boss_look = true
+	if boss_look:
+		await capture_boss_look()
+	else:
+		await run()
 	print("WRATH KILN: %d checks, %d failed" % [checks, failures])
 	get_tree().quit(1 if failures else 0)
 
@@ -355,12 +361,56 @@ func verify_other_rooms() -> void:
 	await frames(4)
 
 
+func capture_boss_look() -> void:
+	room = BOSS_ROOM.instantiate() as RealmStage
+	add_child(room)
+	player = room.player
+	player.set_physics_process(false)
+	player.set_process_unhandled_input(false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var boss := room.boss as WrathSpire
+	boss.attack_phase = WrathRealmEnemy.Attack.RECOVER
+	boss.attack_left = 30.0
+	boss.position = Vector3(0, 0.06, -6)
+	get_tree().paused = false
+	await frames(12)
+	pose_camera(Vector3(0, 0.08, 16), Vector3(-1, 1.2, -10))
+	await capture("entrance", 0.75, true)
+	pose_camera(Vector3(12.1, 0.08, 7.8), Vector3(21.0, -0.85, -10.0))
+	await capture("shore", 0.28, true)
+
+	pose_camera(Vector3(2.8, 0.08, 3.9), Vector3(0, 1.1, -6))
+	boss.begin_move(WrathSpire.Move.VORTEX)
+	await frames(18)
+	await capture("windup", 0.04, true)
+	check("the live vortex telegraph is active in the hero frame",
+		boss.attack_phase == WrathRealmEnemy.Attack.WINDUP
+		and (boss.visual as WrathSpireVisual).telegraph > 0.0)
+	var shelf := room.geometry.get_node("BossValley/ValleyCombatShelf") as MeshInstance3D
+	var boss_floor := shelf.material_override as ShaderMaterial
+	room.queue_free()
+	await frames(4)
+	if verify:
+		for arena: PackedScene in [FIRST_ROOM, ROOM]:
+			room = arena.instantiate() as RealmStage
+			add_child(room)
+			var floor := room.geometry.get_node("WalkableKiln").get_child(1) as MeshInstance3D
+			var material := floor.material_override as ShaderMaterial
+			check("boss platform matches the rendered floor in " + arena.resource_path.get_file(),
+				boss_floor.shader == material.shader
+				and boss_floor.get_shader_parameter("stone_albedo") == material.get_shader_parameter("stone_albedo")
+				and boss_floor.get_shader_parameter("crack_density") == material.get_shader_parameter("crack_density")
+				and boss_floor.get_shader_parameter("court_inlay_enabled") == material.get_shader_parameter("court_inlay_enabled"))
+			room.queue_free()
+			await frames(4)
+
+
 func pose_camera(feet: Vector3, focus: Vector3) -> void:
 	player.position = feet
 	player.aim_at(focus)
 
 
-func capture(label: String, settle_seconds := 0.18) -> void:
+func capture(label: String, settle_seconds := 0.18, jpeg := false) -> void:
 	if output.is_empty() or DisplayServer.get_name() == "headless":
 		return
 	await get_tree().create_timer(settle_seconds).timeout
@@ -368,7 +418,9 @@ func capture(label: String, settle_seconds := 0.18) -> void:
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	DirAccess.make_dir_recursive_absolute(output)
-	var result := get_viewport().get_texture().get_image().save_png(output.path_join(label + ".png"))
+	var image := get_viewport().get_texture().get_image()
+	var result := image.save_jpg(output.path_join(label + ".jpg"), 0.90) if jpeg \
+		else image.save_png(output.path_join(label + ".png"))
 	get_tree().paused = false
 	check("captured " + label, result == OK)
 
