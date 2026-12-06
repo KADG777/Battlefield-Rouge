@@ -32,7 +32,7 @@ func _ready() -> void:
 
 func _check_tables() -> void:
 	var expected := [[[4],[6]],[[5],[5,4]],[[5,4],[6,5]],[[6,5],[6,5,4]]]
-	var sloth_expected := [[[5],[5,3]],[[6],[5,4]],[[5,4],[6,5]],[[6,5],[8,7]]]
+	var sloth_expected := [[[4],[4,3]],[[5],[4,3]],[[4,3],[5,4]],[[5,4],[7,6]]]
 	var elites := [[[0],[0]],[[0],[0,1]],[[1,0],[1,1]],[[1,1],[1,1,1]]]
 	var table_ok := true
 	var elite_ok := true
@@ -65,7 +65,14 @@ func _check_tables() -> void:
 						elite_ok = false
 					var last: StringName = slots[-1].type
 					if wave == 0 and realm == &"fear" and last != &"fear_reaper": signature_ok = false
-					if wave == 0 and realm == &"sloth" and last != &"sloth_mire": signature_ok = false
+					if realm == &"sloth":
+						var charge_mages := slots.filter(func(slot: Dictionary) -> bool:
+							return slot.type == &"sloth_charge_mage").size()
+						if charge_mages != (1 if wave == 0 else 0):
+							signature_ok = false
+						var expects_husk: bool = room == 1 or want[0] >= 5
+						if wave == 0 and (last != &"sloth_charge_mage" or (slots[-2].type == &"sloth_mire") != expects_husk):
+							signature_ok = false
 					if wave == 1 and realm == &"fear" and room == 1 and (last == &"fear_reaper") != (depth >= 2): signature_ok = false
 					if wave == 1 and realm == &"sloth" and (last == &"sloth_mire") != (depth >= 2): signature_ok = false
 					if realm == &"wrath" and room == 1 and wave == 0 and slots[3].variant != 3: signature_ok = false
@@ -232,7 +239,9 @@ func _check_fear_signatures() -> void:
 func _check_sloth_depth_zero() -> void:
 	var stage := _make_stage("res://maps/realms/sloth_1.tscn",0,1.0,1.0,1.0)
 	await frames(4)
-	check("depth zero sloth keeps a single wave of five with a mire",stage.enemies.size() == 5 and stage.enemies[4] is SlothMire and stage.total_waves() == 1 and not stage.has_pending_waves())
+	check("depth zero Sloth opens with three guardians and a charge mage",
+		stage.enemies.size() == 4 and stage.enemies[3] is SlothChargeMage
+		and stage.total_waves() == 1 and not stage.has_pending_waves())
 	check("depth zero fields no elites",not stage.enemies[0].is_elite)
 	for actor in stage.enemies.duplicate():
 		_kill(stage,actor)
@@ -252,19 +261,19 @@ func _check_sloth_counterweight_waves() -> void:
 	for actor in stage.enemies:
 		actor.set_physics_process(false)
 	await frames(4)
-	check("direct Sloth room two opens with five guards and a second wave pending",
-		stage.living_enemies() == 5 and stage.total_waves() == 2
-		and stage.current_wave() == 1 and stage.remaining_encounter_enemies() == 8)
+	check("direct Sloth room two opens with four enemies and three reinforcements pending",
+		stage.living_enemies() == 4 and stage.total_waves() == 2
+		and stage.enemies[2] is SlothMire and stage.enemies[3] is SlothChargeMage
+		and stage.current_wave() == 1 and stage.remaining_encounter_enemies() == 7)
 	_kill(stage, stage.enemies[0])
-	_kill(stage, stage.enemies[1])
 	await frames(4)
 	check("three survivors hold the second wave and the door stays closed",
 		stage.current_wave() == 1 and stage.living_enemies() == 3
 		and not stage.exit_ready and not stage.orb_pending())
-	_kill(stage, stage.enemies[2])
+	_kill(stage, stage.enemies[1])
 	await frames(4)
 	var rear := (stage.geometry as SlothRealm).rear_spawn_points()
-	var arriving := stage.enemies.slice(5)
+	var arriving := stage.enemies.slice(4)
 	check("two survivors call three distinct reinforcements behind the service walk",
 		stage.current_wave() == 2 and stage.living_enemies() == 5 and arriving.size() == 3
 		and arriving.all(func(enemy: Enemy) -> bool: return rear.has(enemy.position))

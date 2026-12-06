@@ -91,18 +91,7 @@ func _build() -> void:
 	for child in model.find_children("*", "AnimationPlayer", true, false):
 		animation = child as AnimationPlayer
 		break
-	if _outfit_templates.has(kind):
-		_restore_outfit(_outfit_templates[kind])
-	else:
-		_outfit = Node3D.new()
-		_outfit.name = "SlothOutfit"
-		add_child(_outfit)
-		match kind:
-			0: _build_lingerer()
-			1: _build_anchor()
-			2: _build_recluse()
-		_batch_meshes(_outfit)
-		_cache_outfit()
+	_build_outfit()
 	if staff_enabled:
 		_build_staff()
 	play_motion("idle")
@@ -112,6 +101,22 @@ func _build() -> void:
 	set_cast(_cast)
 	set_shell_open(_opening)
 	_prepare_shatter()
+
+
+func _build_outfit() -> void:
+	if _outfit_templates.has(kind):
+		_restore_outfit(_outfit_templates[kind])
+		return
+	_outfit = Node3D.new()
+	_outfit.name = "SlothOutfit"
+	add_child(_outfit)
+	match kind:
+		0: _build_lingerer()
+		1: _build_anchor()
+		2: _build_recluse()
+	_batch_meshes(_outfit)
+	_cache_outfit()
+
 
 func _prepare_shatter() -> void:
 	SlothShatter.prepare_for(self, _crystal)

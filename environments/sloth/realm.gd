@@ -128,6 +128,10 @@ func _terrace_z(side: float) -> float:
 		return -2.0 if side < 0.0 else 0.0
 	return 3.0 if side < 0.0 else -5.0
 
+func charge_mage_spawn() -> Vector3:
+	return Vector3(2.55, 0.08, 11.0)
+
+
 func guard_positions() -> Array[Vector3]:
 	var points: Array[Vector3] = [
 		Vector3(-7.8,0.08,3), Vector3(7.7,0.08,-6), Vector3(0,0.08,-12),

@@ -178,7 +178,7 @@ func _run_depth_curve() -> void:
 		for actor in stage.enemies:
 			vector_ok = vector_ok \
 				and is_equal_approx(actor.realm_hp_scale,float(profile["hp_scale"])) \
-				and is_equal_approx(actor.realm_damage_scale,float(profile["damage_scale"])) \
+				and (actor is SlothChargeMage or is_equal_approx(actor.realm_damage_scale,float(profile["damage_scale"]))) \
 				and is_equal_approx(actor.realm_tempo_scale,tempo)
 			var authored := _authored_base_stats(actor)
 			var elite_hp := 1.25 if actor.is_elite else 1.0
@@ -493,6 +493,8 @@ func _authored_base_stats(actor: Enemy) -> Dictionary:
 		return {"hp":[90.0,140.0,180.0][k],"speed":[2.8,2.1,2.4][k]}
 	if actor is SlothMire:
 		return {"hp":105.0,"speed":2.45}
+	if actor is SlothChargeMage:
+		return {"hp":SlothChargeMage.BASE_HEALTH,"speed":0.0}
 	if actor is FearReaper:
 		return {"hp":140.0,"speed":2.4}
 	if actor is FearRealmEnemy:

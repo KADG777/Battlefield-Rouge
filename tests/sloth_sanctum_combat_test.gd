@@ -56,11 +56,11 @@ func _ready() -> void:
 	var lingerer := room.enemies[0] as SlothEnemy
 	var anchor := room.enemies[1] as SlothEnemy
 	var recluse := room.enemies[2] as SlothEnemy
-	var mire := room.enemies[-1] as SlothMire
-	check("first room contains two staff bearers, one Anchor, one Recluse and one Resin Husk",
-		room.enemies.size() == 5 and lingerer.kind == SlothEnemy.Kind.LINGERER and anchor.kind == SlothEnemy.Kind.ANCHOR
-		and recluse.kind == SlothEnemy.Kind.RECLUSE and room.enemies[3] is SlothEnemy and mire != null)
-	check("all four variants are real counted guardians",room.living_enemies() == 5)
+	var mage := room.enemies[-1] as SlothChargeMage
+	check("first room contains a Lingerer, an Anchor, a Recluse and a Charge Mage",
+		room.enemies.size() == 4 and lingerer.kind == SlothEnemy.Kind.LINGERER and anchor.kind == SlothEnemy.Kind.ANCHOR
+		and recluse.kind == SlothEnemy.Kind.RECLUSE and is_instance_valid(mage))
+	check("all four enemies count towards clearing the room", room.living_enemies() == 4)
 	check("staff has an authored physical tip attached to the hand",lingerer.visual.staff_tip != null and lingerer.visual._outfit.find_child("LingererStaff",true,false) != null)
 	var scenery := room.geometry.get_node("SuspendedClockwork")
 	check("overhead scenery adds no physical obstacles",scenery.find_children("*","PhysicsBody3D",true,false).is_empty())
@@ -68,6 +68,7 @@ func _ready() -> void:
 	player.aim_at(Vector3(0,12,-26))
 	await capture("sloth-clockwork")
 	await verify_clockwork(scenery as SlothClockwork)
+	await verify_charge_mage(mage)
 	await verify_worksite(room.geometry as SlothRealm, true)
 	await verify_anchor_navigation(anchor)
 	await verify_ramp()
@@ -76,20 +77,20 @@ func _ready() -> void:
 	await frames(3)
 	await verify_staff(lingerer)
 	await verify_anchor_and_recluse(anchor,recluse)
-	await verify_resin(mire)
 	room.queue_free()
 	await frames(4)
 	load_room("res://maps/realms/sloth_2.tscn")
 	await frames(5)
-	check("the second room opens with two staff bearers among five guardians",
-		room.living_enemies() == 5 and room.enemies.filter(func(enemy: Enemy) -> bool:
-			return enemy is SlothEnemy and enemy.kind == SlothEnemy.Kind.LINGERER).size() == 2)
+	var mire := room.enemies[2] as SlothMire
+	check("the second room opens with four enemies including the resin husk and charge mage",
+		room.living_enemies() == 4 and is_instance_valid(mire) and room.enemies[3] is SlothChargeMage)
 	check("second room shifts both terraces",room.geometry.get_node("EastTerrace").position.z == -5.0 and room.geometry.get_node("WestTerrace").position.z == 3.0)
 	player.position = Vector3(10.2, 1.33, -3.8)
 	player.aim_at(Vector3(0, 8.8, -30))
 	await capture("sloth-belfry-side")
 	await verify_worksite(room.geometry as SlothRealm, false)
 	await verify_counterweight_yard(room.geometry as SlothRealm)
+	await verify_resin(mire)
 	room.queue_free()
 	await frames(4)
 	load_room("res://maps/realms/sloth_boss.tscn")
@@ -136,6 +137,74 @@ func capture_second_yard(before: bool) -> void:
 	await frames(5)
 	print("SLOTH YARD PROOF: %d checks, %d failed" % [checks, failures])
 	get_tree().quit(1 if failures else 0)
+
+
+func verify_charge_mage(mage: SlothChargeMage) -> void:
+	player.position = Vector3(3.5, 0.08, 15.1)
+	player.aim_at(mage.global_position + Vector3(0.0, 1.65, 0.0))
+	var hp := player.health.health
+	mage.set_physics_process(true)
+	await frames(144)
+	var hat := mage.visual.find_child("WovenStrawHat", true, false) as Node3D
+	check("the mage wears a straw hat on the existing skinned yellow-crystal body",
+		is_instance_valid(hat) and mage.visual.skeleton.get_bone_count() == 24
+		and mage.visual.crystal_material().get_shader_parameter("base_color") == Color("9a5e21")
+		and hat.get_parent().name == "HatFollow")
+	check("the straw-hat mage gathers the orb over the staff without attacking",
+		mage.charge_elapsed > 2.2 and mage.charge_elapsed < 2.6 and not mage.released
+		and mage.visual.staff_tip.has_node("ChargeAssembly")
+		and is_equal_approx(player.health.health, hp))
+	await capture("charge-countdown", true)
+	player.position = Vector3(4.45, 0.08, 13.52)
+	player.aim_at(mage.global_position + Vector3.UP * 1.53)
+	await capture("charge-mantle-profile", true)
+	player.position = Vector3(3.5, 0.08, 15.1)
+	var elapsed := mage.charge_elapsed
+	get_tree().paused = true
+	await frames(15)
+	check("pausing holds the charge countdown", is_equal_approx(mage.charge_elapsed, elapsed))
+	get_tree().paused = false
+	var from := player.eye_position()
+	var center := mage.global_position + Vector3.UP * 0.88
+	for shot in 4:
+		if mage.health.is_dead():
+			break
+		player.weapon._shoot_ray(from, from.direction_to(center))
+	await frames(230)
+	check("real shots kill the mage during charging and prevent the launch",
+		mage.health.is_dead() and not mage.released and is_equal_approx(player.health.health, hp))
+
+	var caster := preload("res://actors/enemy/sloth/sloth_charge_mage.tscn").instantiate() as SlothChargeMage
+	caster.position = Vector3(1.0, 0.08, 9.0)
+	room.add_child(caster)
+	caster.setup(player, [])
+	player.aim_at(caster.position + Vector3.UP * 1.61)
+	await frames(344)
+	check("the mage stays harmless until six seconds of charge",
+		caster.charge_elapsed > 5.6 and not caster.released and is_equal_approx(player.health.health, hp))
+	await frames(18)
+	var launched := room.get_node_or_null("SlothHomingOrb") as Node3D
+	check("the orb leaves the staff while the caster remains alive and shootable",
+		caster.released and is_instance_valid(launched) and not caster.health.is_dead()
+		and not caster.visual.staff_tip.has_node("ChargeAssembly"))
+	await capture("charge-locked", true)
+	caster.health.apply_damage(1000.0, Hitbox.BodyPart.BODY, player)
+	var wall := SlothRealm.box(room, Vector3(1.5, 1.2, 12), Vector3(8, 2.4, 0.6),
+		SlothRealm.material(Color.WHITE, 0, 1), true)
+	player.position = Vector3(5.1, 0.08, 16.4)
+	player.health.dash_invulnerable = true
+	await frames(70)
+	player.health.dash_invulnerable = false
+	check("the released orb follows a new position behind solid cover and hits through dash immunity",
+		caster.health.is_dead() and not is_instance_valid(launched) and is_equal_approx(player.health.health, hp - 50)
+		and player.health.last_damage_context.get("tag") == &"sloth_charge_orb")
+	await frames(20)
+	check("one orb deals one 50-point hit", is_equal_approx(player.health.health, hp - 50))
+	player.health.health = hp
+	wall.queue_free()
+	caster.queue_free()
+	player.recover_from_fall((room.geometry as SlothRealm).player_spawn() + Vector3.UP * 0.1)
+	await frames(2)
 
 
 func verify_counterweight_yard(realm: SlothRealm) -> void:
@@ -549,8 +618,9 @@ func verify_resin(mire: SlothMire) -> void:
 
 	# On the real east ramp, the wet surface follows the rising ground and
 	# remains out of reach of feet on the floor level underneath.
-	var slope_feet := ground_below(Vector3(12.4,2.0,6.0))
-	var raised_feet := ground_below(Vector3(12.4,2.0,4.8))
+	var terrace_z := (room.geometry.get_node("EastTerrace") as Node3D).position.z
+	var slope_feet := ground_below(Vector3(12.4, 2.0, terrace_z + 6.0))
+	var raised_feet := ground_below(Vector3(12.4, 2.0, terrace_z + 4.8))
 	player.position = slope_feet
 	mire.start_cast()
 	mire._update_cast(0.85)

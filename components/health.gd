@@ -82,7 +82,7 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 	if parrying and source != null:
 		parried.emit(amount, source)
 		return 0.0
-	if (invulnerable and not unbuffered) or dash_invulnerable:
+	if (invulnerable and not unbuffered) or (dash_invulnerable and not context.get("ignore_dash_immunity", false)):
 		blocked.emit(amount, source)
 		return 0.0
 

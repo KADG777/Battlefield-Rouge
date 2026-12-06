@@ -34,7 +34,7 @@ func _ready()->void:
 		check("room %d has baked traversable geometry"%index,stage._region.navigation_mesh.get_polygon_count()>0)
 		var vector_ok:=stage.enemies.all(func(enemy):
 			return is_equal_approx(enemy.realm_hp_scale,RunDirector.hp_scale()) \
-				and is_equal_approx(enemy.realm_damage_scale,RunDirector.damage_scale()) \
+				and (enemy is SlothChargeMage or is_equal_approx(enemy.realm_damage_scale,RunDirector.damage_scale())) \
 				and is_equal_approx(enemy.realm_tempo_scale,RunDirector.tempo_scale()) \
 				and is_equal_approx(enemy.health.max_health,enemy._base_max_health*RunDirector.hp_scale()))
 		check("room %d injects the three-axis depth vector"%index,vector_ok)

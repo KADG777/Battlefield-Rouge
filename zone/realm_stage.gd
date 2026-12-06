@@ -259,12 +259,9 @@ func _spawn_encounter() -> void:
 		_spawn_wave(0)
 		set_physics_process(true)
 		return
-	if _has_counterweight_yard() or _multi_wave_enabled():
+	if geometry is SlothRealm or _multi_wave_enabled():
 		_encounter = RealmEncounter.new(depth,room_index,StringName(REALMS[realm]))
 		_spawn_wave(0)
-		return
-	if geometry is SlothRealm:
-		_spawn_sloth_encounter(geometry as SlothRealm)
 		return
 	var path := "res://actors/enemy/%s/%s_realm_enemy.tscn" % [REALMS[realm],REALMS[realm]]
 	if not ResourceLoader.exists(path):
@@ -298,24 +295,6 @@ func _spawn_encounter() -> void:
 		add_child(reaper)
 		_register_actor(reaper)
 
-func _spawn_sloth_encounter(court: SlothRealm) -> void:
-	var positions := court.guard_positions()
-	var roster := [SlothEnemy.Kind.LINGERER, SlothEnemy.Kind.ANCHOR, SlothEnemy.Kind.RECLUSE, SlothEnemy.Kind.LINGERER]
-	if court.chamber_style == 1:
-		roster.append_array([SlothEnemy.Kind.ANCHOR, SlothEnemy.Kind.LINGERER])
-	for i in roster.size():
-		var guardian := preload("res://actors/enemy/sloth/sloth_enemy.tscn").instantiate() as SlothEnemy
-		guardian.kind = roster[i]
-		guardian.realm_encounter = true
-		guardian.opening_delay = 0.75 + i * 0.22
-		guardian.position = positions[i]
-		add_child(guardian)
-		_register_actor(guardian)
-	var mire := preload("res://actors/enemy/sloth/sloth_mire.tscn").instantiate() as SlothMire
-	mire.position = positions[-1]
-	add_child(mire)
-	_register_actor(mire)
-
 func current_wave() -> int:
 	return maxi(1,_waves_spawned)
 
@@ -338,6 +317,8 @@ func _spawn_wave(wave_index: int) -> void:
 	for i in slots.size():
 		var actor := _instantiate_slot(slots[i])
 		actor.position = points[i]
+		if actor is SlothChargeMage:
+			actor.position = (geometry as SlothRealm).charge_mage_spawn()
 		if is_instance_valid(_divided_kiln) and actor is WrathRealmEnemy:
 			(actor as WrathRealmEnemy).shield_standoff_requires_sight = true
 		if actor is SlothEnemy:
@@ -361,6 +342,8 @@ func _instantiate_slot(slot: Dictionary) -> Enemy:
 			return preload("res://actors/enemy/fear/fear_reaper.tscn").instantiate() as FearReaper
 		&"sloth_mire":
 			return preload("res://actors/enemy/sloth/sloth_mire.tscn").instantiate() as SlothMire
+		&"sloth_charge_mage":
+			return preload("res://actors/enemy/sloth/sloth_charge_mage.tscn").instantiate() as SlothChargeMage
 	if realm == 0:
 		var guardian := preload("res://actors/enemy/sloth/sloth_enemy.tscn").instantiate() as SlothEnemy
 		guardian.kind = slot.variant as int

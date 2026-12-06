@@ -10,7 +10,7 @@ func _ready() -> void:
 	stage = preload("res://maps/realms/sloth_1.tscn").instantiate() as RealmStage
 	stage.campaign = true
 	stage.difficulty_multiplier = 1.5
-	stage.configure_run(2,[0,1],[],65,[])
+	stage.configure_run(1,[0,1],[],65,[])
 	add_child(stage)
 	await frames(5)
 	stage.player.set_physics_process(false)
@@ -18,7 +18,7 @@ func _ready() -> void:
 		enemy.set_physics_process(false)
 	check("generated map constructs geometry, player, HUD and the five-guardian opening encounter",stage.geometry != null and stage.player != null and stage.hud != null and stage.enemies.size()==5)
 	check("baked WORLD geometry produces a navigation polygon",stage._region.navigation_mesh.get_polygon_count()>0)
-	check("injected HP, depth and deprivations survive stage setup",stage.player.health.health==65 and stage.depth==2 and stage.deprivations==[0,1])
+	check("injected HP, depth and deprivations survive stage setup",stage.player.health.health==65 and stage.depth==1 and stage.deprivations==[0,1])
 	check("inherited loss of Sloth extinguishes all Rest Zones",not stage.geometry.get("rest_enabled"))
 	check("inherited loss of Fear removes enemy tells and damage arrows",not stage.enemies[0].get("warnings_enabled") and not stage.player.realm_effects.warnings_enabled)
 	check("injected difficulty changes both enemy HP and damage",is_equal_approx(stage.enemies[0].health.max_health,135) and stage.enemies[0].get("realm_damage_scale")==1.5)
@@ -98,9 +98,9 @@ func _ready() -> void:
 	for actor in next.enemies:
 		actor.set_physics_process(false)
 	await frames(2)
-	check("second generated room at depth three opens with six guards and five reinforcements pending",
-		next.enemies.size()==6 and next.living_enemies()==6 and next.total_waves()==2
-		and next.remaining_encounter_enemies()==11)
+	check("second generated room at depth three opens with five enemies and four reinforcements pending",
+		next.enemies.size()==5 and next.living_enemies()==5 and next.total_waves()==2
+		and next.remaining_encounter_enemies()==9)
 	check("room handoff restores actual HP, boons and independent shard",next.player.health.health==47 and next.player.boons.all_equipped()==carried and next.player.fragments.has_shard(0))
 	check("restoring Slumber still preserves inherited dark Rest Zones",not next.geometry.get("rest_enabled"))
 	next.queue_free()

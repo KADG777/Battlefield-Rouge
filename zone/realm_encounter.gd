@@ -9,10 +9,10 @@ const WAVES := [
 	[[6,5],[6,5,4]],
 ]
 const SLOTH_WAVES := [
-	[[5],[5,3]],
-	[[6],[5,4]],
-	[[5,4],[6,5]],
-	[[6,5],[8,7]],
+	[[4],[4,3]],
+	[[5],[4,3]],
+	[[4,3],[5,4]],
+	[[5,4],[7,6]],
 ]
 ## Each kiln wave scales independently from the original count, rounding up.
 const WRATH_SECOND_WAVES := [[6, 6], [8, 9], [9, 11], [9, 9, 8]]
@@ -50,16 +50,18 @@ func total_enemies() -> int:
 	for count in _counts(): total += count
 	return total
 
-## Slots are ordered: regular units first, signature unit last. Elite quota
-## marks the trailing regular slots; signature units are never elite.
+## Specials follow regular units and never consume the elite quota.
 func wave_slots(wave_index: int) -> Array[Dictionary]:
 	var slots: Array[Dictionary] = []
 	var signature := _signature_unit(wave_index)
-	var regular := wave_size(wave_index) - (1 if signature != &"" else 0)
+	var charge_mage := realm == &"sloth" and wave_index == 0
+	var regular := wave_size(wave_index) - int(signature != &"") - int(charge_mage)
 	for index in regular:
 		slots.append({"type": &"regular", "variant": _regular_variant(wave_index,index), "elite": false})
 	if signature != &"":
 		slots.append({"type": signature, "variant": 0, "elite": false})
+	if charge_mage:
+		slots.append({"type": &"sloth_charge_mage", "variant": 0, "elite": false})
 	_mark_elites(slots, regular, wave_index)
 	return slots
 
@@ -97,7 +99,8 @@ func _counts() -> Array:
 func _signature_unit(wave_index: int) -> StringName:
 	if wave_index == 0:
 		if realm == &"fear": return &"fear_reaper"
-		if realm == &"sloth": return &"sloth_mire"
+		if realm == &"sloth" and (room_index == 1 or wave_size(0) >= 5):
+			return &"sloth_mire"
 	if wave_index == 1 and depth >= 2:
 		if realm == &"fear" and room_index == 1: return &"fear_reaper"
 		if realm == &"sloth": return &"sloth_mire"
