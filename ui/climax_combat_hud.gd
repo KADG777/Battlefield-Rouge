@@ -22,6 +22,7 @@ var combat_feedback: CombatFeedbackLayer
 var pause_layer: CanvasLayer
 var inspector: BuildInspector
 var pause_menu: PauseMenu
+var mind_dust_badge: MindDustBadge
 var _boss_header: PanelContainer
 var _boss_name: Label
 var _boss_hp: Label
@@ -271,6 +272,16 @@ func _build_top_right_slots() -> void:
 	_tab_badge.add_theme_stylebox_override("normal",
 		EditorialStyle.plaque(EditorialStyle.INK_SOFT, Color(EditorialStyle.PAPER, 0.35), 1, Vector2.ZERO, Color.TRANSPARENT, 8, 3))
 	row.add_child(_tab_badge)
+
+	mind_dust_badge = MindDustBadge.new()
+	mind_dust_badge.name = "MindDustBadge"
+	mind_dust_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	mind_dust_badge.offset_left = -208
+	mind_dust_badge.offset_right = -28
+	mind_dust_badge.offset_top = 74
+	mind_dust_badge.offset_bottom = 114
+	combat_root.add_child(mind_dust_badge)
+	mind_dust_badge.bind(RunDirector)
 
 
 func _refresh_boons() -> void:

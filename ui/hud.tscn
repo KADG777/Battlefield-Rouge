@@ -1,4 +1,4 @@
-[gd_scene load_steps=19 format=3]
+[gd_scene load_steps=20 format=3]
 
 [ext_resource type="Script" path="res://ui/hud.gd" id="1_hud"]
 [ext_resource type="Script" path="res://ui/crosshair.gd" id="2_crosshair"]
@@ -17,6 +17,7 @@
 [ext_resource type="Script" path="res://ui/minimap.gd" id="16_minimap"]
 [ext_resource type="Script" path="res://ui/phase_banner.gd" id="17_banner"]
 [ext_resource type="Script" path="res://ui/pause_menu.gd" id="18_pause"]
+[ext_resource type="Script" path="res://ui/mind_dust_badge.gd" id="19_mind_dust"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_hurt"]
 shader = ExtResource("14_vignette")
@@ -201,6 +202,19 @@ grow_horizontal = 0
 grow_vertical = 1
 mouse_filter = 2
 script = ExtResource("16_minimap")
+
+[node name="MindDustBadge" type="Control" parent="."]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -220.0
+offset_top = 230.0
+offset_right = -20.0
+offset_bottom = 270.0
+grow_horizontal = 0
+grow_vertical = 1
+mouse_filter = 2
+script = ExtResource("19_mind_dust")
 
 [node name="Top" type="Control" parent="."]
 offset_left = 32.0

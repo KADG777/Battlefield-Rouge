@@ -1,6 +1,7 @@
 extends Node
 ## Campaign state and composition root. Actors receive values, never this object.
 signal changed
+signal mind_dust_changed(amount: int, delta: int)
 signal realm_completed(realm: int, count: int)
 signal run_failed(depth: int, cause: StringName)
 signal threshold_reached
@@ -36,6 +37,10 @@ var _starter_given := false
 var _epoch := 0
 const KILL_WILL := 5
 const ROOM_WILL := 20
+const DUST_ROOM_CLEAR := 30
+const DUST_ELITE_KILL := 15
+const DUST_BOSS_KILL := 80
+const DUST_DOOR_REWARD := 100
 ## Room slots inside one realm floor. A rest sanctuary sits between the second
 ## combat room and the boss while the Sloth deprivation has not been taken.
 const ROOM_COMBAT_1 := 0
@@ -53,6 +58,7 @@ const SLOTH_HASTE := 0.12
 var run_id := ""
 var earned_will := 0
 var earned_anchors := 0
+var mind_dust: int = 0
 ## True once the first room's opening three-card choice has been taken. A
 ## resumed 0:0 run must never offer that choice again.
 var entry_reward_claimed := false
@@ -63,6 +69,7 @@ var _settled := false
 var _pending_checkpoint: Dictionary = {}
 var _rewarded_kills := {}
 var _rewarded_rooms := {}
+var _rewarded_boss_dust := {}
 var settlement_error := ""
 var _save_notice: CanvasLayer
 var _save_retry: Button
@@ -91,8 +98,10 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	run_id = "%d-%d-%d" % [int(Time.get_unix_time_from_system()*1000000),OS.get_process_id(),randi()]
 	earned_will = 0
 	earned_anchors = 0
+	_clear_mind_dust()
 	_rewarded_kills.clear()
 	_rewarded_rooms.clear()
+	_rewarded_boss_dust.clear()
 	_settled = false
 	_departure_prepared = false
 	MetaProgression.begin_run(run_id)
@@ -167,6 +176,36 @@ func _checkpoint_active_run(completes_opening := false) -> bool:
 		_pending_checkpoint = snapshot.duplicate(true)
 	return ok
 
+func add_mind_dust(amount: int) -> void:
+	if amount <= 0:
+		return
+	mind_dust += amount
+	mind_dust_changed.emit(mind_dust, amount)
+	changed.emit()
+
+func spend_mind_dust(amount: int) -> bool:
+	if amount <= 0 or mind_dust < amount:
+		return false
+	mind_dust -= amount
+	mind_dust_changed.emit(mind_dust, -amount)
+	changed.emit()
+	return true
+
+func _clear_mind_dust() -> void:
+	if mind_dust == 0:
+		return
+	mind_dust = 0
+	mind_dust_changed.emit(0, 0)
+
+func _grant_boss_kill_dust(key: String) -> void:
+	if _rewarded_boss_dust.has(key):
+		return
+	_rewarded_boss_dust[key] = true
+	add_mind_dust(DUST_BOSS_KILL)
+
+func snapshot() -> Dictionary:
+	return _active_run_snapshot()
+
 func _active_run_snapshot() -> Dictionary:
 	var boon_ids: Array[String] = []
 	for card in boons:
@@ -190,6 +229,7 @@ func _active_run_snapshot() -> Dictionary:
 		"entry_reward_claimed":entry_reward_claimed,
 		"earned_will":earned_will,
 		"earned_anchors":earned_anchors,
+		"mind_dust":mind_dust,
 		"defiance_consumed":MetaProgression.defiance_consumed,
 	}
 
@@ -251,14 +291,15 @@ func _show_checkpoint_save_failure() -> void:
 	column.add_child(_save_retry)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-## Rebuilds the whole campaign from the stored room-start snapshot and installs
-## that room. Callers route here instead of begin_run when a checkpoint exists.
-func resume_run(stage_scene: PackedScene = null) -> bool:
-	var snapshot: Dictionary = MetaProgression.active_run
-	if snapshot.is_empty():
+## Restores campaign run fields (including mind_dust) from a room-start snapshot.
+func restore_snapshot(data: Dictionary) -> bool:
+	if data.is_empty():
+		return false
+	var raw_dust: Variant = data.get("mind_dust", 0)
+	if not (raw_dust is int or (raw_dust is float and is_equal_approx(raw_dust, floorf(raw_dust)))) or int(raw_dust) < 0:
 		return false
 	var restored_boons: Array = []
-	for boon_id in snapshot.get("boon_ids",[]):
+	for boon_id in data.get("boon_ids",[]):
 		var card := _boon_by_id(str(boon_id))
 		if card == null:
 			return false
@@ -268,36 +309,48 @@ func resume_run(stage_scene: PackedScene = null) -> bool:
 	_dead = false
 	_settled = false
 	_transitioning = false
-	run_id = str(snapshot.get("run_id",""))
-	run_seed = int(snapshot.get("run_seed",0))
-	order.assign(snapshot.get("order",[]))
-	floor_index = int(snapshot.get("floor_index",0))
-	room_index = int(snapshot.get("room_index",0))
-	defeated.assign(snapshot.get("defeated",[]))
-	deprivations.assign(snapshot.get("deprivations",[]))
-	shards.assign(snapshot.get("shards",[]))
-	hp = float(snapshot.get("hp",MetaProgression.maximum_health()))
+	run_id = str(data.get("run_id",""))
+	run_seed = int(data.get("run_seed",0))
+	order.assign(data.get("order",[]))
+	floor_index = int(data.get("floor_index",0))
+	room_index = int(data.get("room_index",0))
+	defeated.assign(data.get("defeated",[]))
+	deprivations.assign(data.get("deprivations",[]))
+	shards.assign(data.get("shards",[]))
+	hp = float(data.get("hp",MetaProgression.maximum_health()))
 	boons = restored_boons
-	fragment_state = snapshot.get("fragment_state",{}).duplicate(true)
-	rerolls = int(snapshot.get("rerolls",0))
+	fragment_state = data.get("fragment_state",{}).duplicate(true)
+	rerolls = int(data.get("rerolls",0))
 	selections.clear()
-	for entry in snapshot.get("selections",[]):
+	for entry in data.get("selections",[]):
 		if entry is Dictionary:
 			selections.append(entry.duplicate(true))
-	entry_reward_claimed = bool(snapshot.get("entry_reward_claimed",false))
-	earned_will = int(snapshot.get("earned_will",0))
-	earned_anchors = int(snapshot.get("earned_anchors",0))
+	entry_reward_claimed = bool(data.get("entry_reward_claimed",false))
+	earned_will = int(data.get("earned_will",0))
+	earned_anchors = int(data.get("earned_anchors",0))
+	var restored_dust := int(raw_dust)
+	if mind_dust != restored_dust:
+		mind_dust = restored_dust
+		mind_dust_changed.emit(mind_dust, 0)
 	crown_strength = 0.5 * pow(2.4,defeated.size())
 	_rewarded_kills.clear()
 	_rewarded_rooms.clear()
+	_rewarded_boss_dust.clear()
 	_starter_given = false
 	_departure_prepared = true
 	_pending_checkpoint.clear()
 	suppress_entry_history_voice = true
 	MetaProgression.active_run_id = run_id
-	MetaProgression.defiance_consumed = bool(snapshot.get("defiance_consumed",false))
+	MetaProgression.defiance_consumed = bool(data.get("defiance_consumed",false))
 	_epoch += 1
 	changed.emit()
+	return true
+
+## Rebuilds the whole campaign from the stored room-start snapshot and installs
+## that room. Callers route here instead of begin_run when a checkpoint exists.
+func resume_run(stage_scene: PackedScene = null) -> bool:
+	if not restore_snapshot(MetaProgression.active_run):
+		return false
 	var packed := stage_scene if stage_scene != null else load(scene_path()) as PackedScene
 	if packed == null:
 		return false
@@ -319,7 +372,7 @@ func abandon_active_run() -> bool:
 	_finish_abandoned_run()
 	return true
 
-func _finish_abandoned_run() -> void:
+func reset_run() -> void:
 	active = false
 	completed = false
 	_dead = false
@@ -327,6 +380,7 @@ func _finish_abandoned_run() -> void:
 	run_id = ""
 	earned_will = 0
 	earned_anchors = 0
+	_clear_mind_dust()
 	boons.clear()
 	fragment_state.clear()
 	defeated.clear()
@@ -342,6 +396,7 @@ func _finish_abandoned_run() -> void:
 	crown_strength = 0.5
 	_rewarded_kills.clear()
 	_rewarded_rooms.clear()
+	_rewarded_boss_dust.clear()
 	entry_reward_claimed = false
 	suppress_entry_history_voice = false
 	_departure_prepared = false
@@ -350,6 +405,9 @@ func _finish_abandoned_run() -> void:
 	current_stage = null
 	_epoch += 1
 	changed.emit()
+
+func _finish_abandoned_run() -> void:
+	reset_run()
 
 func reset_campaign() -> bool:
 	if not MetaProgression.reset_profile():
@@ -435,6 +493,7 @@ func final_duel_defeated(stage: Node, actor: Enemy) -> void:
 	if not _rewarded_rooms.has(room_key):
 		_rewarded_rooms[room_key] = true
 		earned_will += ROOM_WILL
+	_grant_boss_kill_dust(room_key)
 	changed.emit()
 
 func _enemy_defeated(stage: Node, actor: Enemy) -> void:
@@ -445,6 +504,10 @@ func _enemy_defeated(stage: Node, actor: Enemy) -> void:
 		return
 	_rewarded_kills[id] = true
 	earned_will += KILL_WILL
+	if bool(stage.get("boss_room")) and actor == stage.get("boss"):
+		_grant_boss_kill_dust("%d:%d" % [floor_index, room_index])
+	elif actor.is_elite:
+		add_mind_dust(DUST_ELITE_KILL)
 	changed.emit()
 
 func _stage_cleared(stage: Node) -> void:
@@ -458,6 +521,8 @@ func _stage_cleared(stage: Node) -> void:
 		return
 	_rewarded_rooms[key] = true
 	earned_will += ROOM_WILL
+	if not bool(stage.get("boss_room")):
+		add_mind_dust(DUST_ROOM_CLEAR)
 	changed.emit()
 
 func _depth_index(depth: int) -> int:
@@ -646,6 +711,7 @@ func _realm_defeated(stage: Node) -> void:
 	if stage != current_stage or not defeat_realm(int(stage.get("realm"))):
 		return
 	earned_anchors += 1
+	_grant_boss_kill_dust("%d:%d" % [floor_index, room_index])
 	stage.player.fragments.configure_deprivation(deprivations)
 	stage.deprivations.assign(deprivations)
 	capture_player(stage.player)
@@ -782,6 +848,8 @@ func enter_hub(reason := "") -> void:
 	hub.last_death_cause = last_death_cause
 	hub.departure_requested.connect(_depart_from_hub.bind(hub), CONNECT_DEFERRED)
 	hub.title_requested.connect(return_to_title, CONNECT_DEFERRED)
+	_clear_mind_dust()
+	_rewarded_boss_dust.clear()
 	_install_noncombat_scene(hub)
 
 func _depart_from_hub(hub: StasisHub) -> void:
@@ -831,6 +899,8 @@ func record_death(cause: StringName) -> void:
 	if settle_rewards() and not run_id.is_empty():
 		_pending_checkpoint.clear()
 		MetaProgression.clear_active_run()
+	_clear_mind_dust()
+	_rewarded_boss_dust.clear()
 	run_failed.emit(last_death_depth,cause)
 	changed.emit()
 
@@ -853,6 +923,8 @@ func finish_campaign() -> void:
 		MetaProgression.record_archive(-1,false,true)
 	if settle_rewards() and not run_id.is_empty():
 		MetaProgression.clear_active_run()
+	_clear_mind_dust()
+	_rewarded_boss_dust.clear()
 	completed = true
 	active = false
 	_dead = false

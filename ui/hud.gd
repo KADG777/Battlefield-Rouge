@@ -88,6 +88,7 @@ var _reinforcement_banner_shown := false
 @onready var _boss_health: BossHealth = $BossHealth
 @onready var _markers: Control = $WorldMarkers
 @onready var _minimap: Minimap = $Minimap
+@onready var mind_dust_badge: MindDustBadge = $MindDustBadge
 @onready var _buffs: BuffBar = $BuffBar
 @onready var _combat_feedback: Label = $CombatFeedback
 @onready var _strike_bar: StrikeBar = $StrikeBar
@@ -135,6 +136,7 @@ func _ready() -> void:
 		marker.setup(kind, _director, _player)
 	_strike_bar.setup(_director.capture_point, _player.stats)
 	_minimap.setup(_director, _player)
+	mind_dust_badge.bind(RunState, RunDirector)
 	_pause_menu.setup(settings, _player, _director)
 	inspector = preload("res://ui/codex/build_inspector.tscn").instantiate() as BuildInspector
 	inspector.player = _player
@@ -188,6 +190,7 @@ func _process(delta: float) -> void:
 	_crosshair.queue_redraw()
 	_minimap.visible = not _player.health.is_dead() \
 		and _director.phase != ZoneDirector.Phase.BUFF_SELECT
+	mind_dust_badge.visible = _minimap.visible
 	_banner.set_hidden(_player.health.is_dead() \
 		or _director.phase == ZoneDirector.Phase.BUFF_SELECT)
 

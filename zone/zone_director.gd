@@ -207,6 +207,8 @@ func _on_enemy_killed(enemy: Node) -> void:
 			if enemy == boss and _combat_started and not _ended:
 				_open_boss_core()
 			return
+		if enemy is Enemy and (enemy as Enemy).is_elite and _combat_started and not _ended:
+			RunState.add_mind_dust(RunState.DUST_ELITE_KILL)
 		if _guards.is_empty() and _combat_started and not _ended:
 			_open_capture_point()
 		return
@@ -217,6 +219,7 @@ func _on_enemy_killed(enemy: Node) -> void:
 func _open_boss_core() -> void:
 	if phase != Phase.BOSS_STANDING or _ended:
 		return
+	RunState.add_mind_dust(RunState.DUST_BOSS_KILL)
 	capture_point.open()
 	_set_phase(Phase.CLOCK_POINT, "砸碎城市核心，按 %s" % KeyHint.of("melee"))
 
@@ -224,6 +227,7 @@ func _open_boss_core() -> void:
 func _open_capture_point() -> void:
 	if phase != Phase.CLEAR_GUARDS:
 		return
+	RunState.add_mind_dust(RunState.DUST_ROOM_CLEAR)
 	Events.zone_cleared.emit(zone_index)
 	capture_point.open()
 	_set_phase(Phase.CLOCK_POINT, "前往据点，按 %s 挥刃敲钟" % KeyHint.of("melee"))

@@ -13,6 +13,7 @@ var crosshair: Crosshair
 var damage_indicator: DamageIndicator
 var inspector: BuildInspector
 var pause_menu: PauseMenu
+var mind_dust_badge: MindDustBadge
 var _objective: Label
 var _time_warp: SlumberTimeWarp
 var _ammo: Label
@@ -355,6 +356,16 @@ func _build_top_right_slots() -> void:
 	_boons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_boons)
 
+	mind_dust_badge = MindDustBadge.new()
+	mind_dust_badge.name = "MindDustBadge"
+	mind_dust_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	mind_dust_badge.offset_left = -208
+	mind_dust_badge.offset_right = -28
+	mind_dust_badge.offset_top = 74
+	mind_dust_badge.offset_bottom = 114
+	_root.add_child(mind_dust_badge)
+	mind_dust_badge.bind(RunDirector)
+
 
 func _build_bottom_chrome() -> void:
 	vitals = Vitals.new()
@@ -672,6 +683,7 @@ func _process(delta: float) -> void:
 	var show_chrome := not selecting and not stage.fallen
 	_realm_plaque.visible = show_chrome
 	_boon_strip.visible = show_chrome
+	mind_dust_badge.visible = show_chrome
 	vitals.visible = show_chrome
 	weapon_panel.visible = show_chrome
 

@@ -678,6 +678,8 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 		return false
 	if not _valid_integer(run.get("earned_will"),0,1000000000) or not _valid_integer(run.get("earned_anchors"),0,1000000000):
 		return false
+	if run.has("mind_dust") and not _valid_integer(run.get("mind_dust"),0,1000000000):
+		return false
 	if not run.get("entry_reward_claimed") is bool or not run.get("defiance_consumed") is bool:
 		return false
 	if run.has("fragment_state"):

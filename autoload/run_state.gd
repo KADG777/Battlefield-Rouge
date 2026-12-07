@@ -4,6 +4,12 @@ extends Node
 ## Only RunState and the zone director may change it. See ARCHITECTURE.md.
 
 signal changed
+signal mind_dust_changed(amount: int, delta: int)
+
+const DUST_ROOM_CLEAR := 30
+const DUST_ELITE_KILL := 15
+const DUST_BOSS_KILL := 80
+const DUST_DOOR_REWARD := 100
 
 ## One scene per zone, in play order. Clearing the last one wins the run.
 const ZONE_SCENES: Array[String] = [
@@ -18,6 +24,7 @@ var boons: Array[Resource] = []
 ## Local run allowance; metaprogression is outside Epic 2.
 const STARTING_REROLLS := 2
 var boon_rerolls := STARTING_REROLLS
+var mind_dust: int = 0
 ## Accepted choices in order, including the zone and entry/clear context (AC-04).
 var selection_history: Array[Dictionary] = []
 ## Every random choice in a zone is drawn after the zone director seeds the
@@ -47,6 +54,7 @@ func start_new_run() -> void:
 	buffs.clear()
 	boons.clear()
 	boon_rerolls = STARTING_REROLLS
+	reset_mind_dust()
 	selection_history.clear()
 	run_seed = randi()
 	BuffPool.reset()
@@ -96,6 +104,30 @@ func spend_boon_reroll() -> bool:
 	return true
 
 
+func add_mind_dust(amount: int) -> void:
+	if amount <= 0:
+		return
+	mind_dust += amount
+	mind_dust_changed.emit(mind_dust, amount)
+	changed.emit()
+
+
+func spend_mind_dust(amount: int) -> bool:
+	if amount <= 0 or mind_dust < amount:
+		return false
+	mind_dust -= amount
+	mind_dust_changed.emit(mind_dust, -amount)
+	changed.emit()
+	return true
+
+
+func reset_mind_dust() -> void:
+	if mind_dust == 0:
+		return
+	mind_dust = 0
+	mind_dust_changed.emit(0, 0)
+
+
 ## Moves to the next zone. Returns false once the last zone is done.
 func advance_zone() -> bool:
 	if zone_index + 1 >= ZONE_SCENES.size():
@@ -124,6 +156,7 @@ func _apply(start: RunFixture) -> void:
 	buffs.assign(start.buffs)
 	boons.clear()
 	boon_rerolls = STARTING_REROLLS
+	reset_mind_dust()
 	run_seed = start.run_seed
 	selection_history.clear()
 	BuffPool.reset()
