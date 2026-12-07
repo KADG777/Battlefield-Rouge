@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="BoonData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_data.gd" id="1"]
+[ext_resource type="Script" path="res://buffs/effects/sorrow_effect.gd" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "sorrow_pulse_surge"
+name = "脉冲·潮汐回涌印"
+sin = 3
+slot = 4
+rarity = 0
+core = true
+description = "按 C 释放 7 米扇形蓝光水浪，造成 40 伤
+消除扇形内的普通敌弹
+对命中敌人群体施加潮湿与 2 层侵蚀
+冷却 7.5 秒"
+stat_modifiers = {}
+parameters = {"cooldown": 7.5, "damage": 40.0, "range": 7.0, "half_angle_deg": 55.0, "erosion_stacks": 2, "wet_duration": 4.0, "wet_move_scale": 0.65}
+script_hook = ExtResource("2")

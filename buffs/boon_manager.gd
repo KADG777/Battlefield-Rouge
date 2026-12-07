@@ -6,6 +6,7 @@ signal changed
 signal loadout_changed(cards: Array[BoonData])
 signal replacement_requested(previous: BoonData, replacement: BoonData)
 signal event_dispatched(event: StringName, context: Dictionary)
+signal pulse_casted(card: BoonData, context: Dictionary)
 
 const BOSS_HARD_CC_WINDOW := 12.0
 const BOSS_HARD_CC_CAP := 2.0
@@ -24,6 +25,8 @@ var rng := RandomNumberGenerator.new()
 var slots: Array[BoonSlot] = []
 var traits: Array[BoonData] = []
 var shield_amount := 0.0
+var pulse_cooldown_remaining := 0.0
+var pulse_cooldown_duration := 0.0
 var _pending: BoonData
 var _effects: Dictionary = {}
 var _enemies: Dictionary = {}
@@ -38,7 +41,7 @@ var _feedback: Array[Node3D] = []
 var _active := true
 
 func _init() -> void:
-	for index in 4:
+	for index in 5:
 		slots.append(BoonSlot.new(index))
 	rng.seed = 0xB001
 
@@ -137,8 +140,13 @@ func equip(card: BoonData) -> bool:
 	if card.core:
 		var previous := slots[card.slot].data
 		if previous != null:
+			if card.slot == BoonData.Slot.PULSE:
+				_reset_pulse_state(previous)
 			stats.remove_modifier(StringName("boon:" + previous.id))
 		slots[card.slot].data = card
+		if card.slot == BoonData.Slot.PULSE:
+			pulse_cooldown_remaining = 0.0
+			pulse_cooldown_duration = 0.0
 	else:
 		traits.append(card)
 	stats.set_modifier(StringName("boon:" + card.id), card.stat_modifiers)
@@ -151,6 +159,8 @@ func remove(id: String) -> bool:
 	if card == null:
 		return false
 	if card.core:
+		if card.slot == BoonData.Slot.PULSE:
+			_reset_pulse_state(card)
 		slots[card.slot].data = null
 	else:
 		traits.erase(card)
@@ -158,6 +168,89 @@ func remove(id: String) -> bool:
 	_sync_effects()
 	_changed()
 	return true
+
+func pulse_card() -> BoonData:
+	if slots.size() <= BoonData.Slot.PULSE:
+		return null
+	return slots[BoonData.Slot.PULSE].data
+
+func has_pulse_boon() -> bool:
+	return pulse_card() != null
+
+func pulse_cooldown_max() -> float:
+	var card := pulse_card()
+	if card == null:
+		return 0.0
+	return maxf(0.1, float(card.parameters.get("cooldown", 8.0)))
+
+func can_cast_pulse() -> bool:
+	if not _active or not has_pulse_boon() or pulse_cooldown_remaining > 0.0:
+		return false
+	if health != null and health.is_dead():
+		return false
+	if is_inside_tree() and get_tree().paused:
+		return false
+	return true
+
+func refund_pulse_cooldown(fraction: float) -> void:
+	if pulse_cooldown_remaining <= 0.0 or pulse_cooldown_duration <= 0.0:
+		return
+	var reduction := pulse_cooldown_duration * clampf(fraction, 0.0, 1.0)
+	pulse_cooldown_remaining = maxf(0.0, pulse_cooldown_remaining - reduction)
+
+func try_cast_pulse(origin := Vector3.ZERO, direction := Vector3.ZERO) -> bool:
+	if not can_cast_pulse():
+		return false
+	var card := pulse_card()
+	var cast_origin := origin
+	var cast_dir := direction
+	if cast_dir.length_squared() < 0.0001:
+		var aim_cam: Node3D = null
+		if is_instance_valid(player):
+			if "aim_camera" in player and is_instance_valid(player.aim_camera):
+				aim_cam = player.aim_camera
+			elif "camera" in player and is_instance_valid(player.camera):
+				aim_cam = player.camera
+		if aim_cam != null:
+			cast_dir = -aim_cam.global_basis.z
+			if cast_origin == Vector3.ZERO:
+				cast_origin = aim_cam.global_position + cast_dir * 0.65
+		elif is_instance_valid(player):
+			cast_dir = -player.global_basis.z
+			if cast_origin == Vector3.ZERO:
+				cast_origin = player.global_position + Vector3.UP * 1.45 + cast_dir * 0.6
+		else:
+			cast_dir = Vector3.FORWARD
+	else:
+		cast_dir = cast_dir.normalized()
+		if cast_origin == Vector3.ZERO and is_instance_valid(player):
+			cast_origin = player.global_position + Vector3.UP * 1.45 + cast_dir * 0.6
+	var ctx := {
+		"kind": &"pulse",
+		"card": card,
+		"card_id": card.id,
+		"source": player,
+		"origin": cast_origin,
+		"position": cast_origin,
+		"direction": cast_dir.normalized(),
+		"proc_depth": 0,
+		"handled": false,
+		"cooldown": pulse_cooldown_max(),
+	}
+	dispatch(&"pulse_cast", ctx)
+	if not bool(ctx.get("handled", false)):
+		return false
+	pulse_cooldown_duration = maxf(0.1, float(ctx.get("cooldown", pulse_cooldown_max())))
+	pulse_cooldown_remaining = pulse_cooldown_duration
+	pulse_casted.emit(card, ctx)
+	return true
+
+func _reset_pulse_state(previous: BoonData) -> void:
+	pulse_cooldown_remaining = 0.0
+	pulse_cooldown_duration = 0.0
+	if previous != null:
+		for effect: BoonEffect in _effects.values():
+			effect.on_event(&"pulse_unequipped", {"card": previous, "card_id": previous.id})
 
 func restore(cards: Array) -> void:
 	clear()
@@ -532,6 +625,8 @@ func feedback(position: Vector3, color: Color, radius: float = 0.5) -> void:
 func _physics_process(delta: float) -> void:
 	if not _active or get_tree().paused:
 		return
+	if pulse_cooldown_remaining > 0.0:
+		pulse_cooldown_remaining = maxf(0.0, pulse_cooldown_remaining - delta)
 	for source in _modifiers.keys():
 		if not _modifiers.has(source):
 			continue
@@ -599,6 +694,8 @@ func clear(notify: bool = true) -> void:
 	traits.clear()
 	_pending = null
 	shield_amount = 0.0
+	pulse_cooldown_remaining = 0.0
+	pulse_cooldown_duration = 0.0
 	_freezes.clear()
 	for entry: Dictionary in _statuses.values():
 		entry.sources.clear()

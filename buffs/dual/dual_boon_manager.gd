@@ -26,8 +26,10 @@ static func install(owner_manager: BoonManager) -> void:
 
 static func has_pair(owner_manager: BoonManager, first: int, second: int) -> bool:
 	var sins: Array[int] = []
-	for i in 3:
-		var card: BoonData = owner_manager.slots[i].data
+	for slot_index in BoonData.CORE_SLOTS:
+		if slot_index >= owner_manager.slots.size():
+			continue
+		var card: BoonData = owner_manager.slots[slot_index].data
 		if card != null and card.core and not sins.has(card.sin):
 			sins.append(card.sin)
 	return sins.has(first) and sins.has(second)

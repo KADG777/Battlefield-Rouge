@@ -16,7 +16,7 @@ func _ready() -> void:
 	player.set_physics_process(false)
 	var manager := player.boons
 	var cards := BoonCatalog.all()
-	_check("Epic 2 catalog has 48 family cards and 6 duals", cards.size() == 54)
+	_check("catalog has 52 family cards and 6 duals", cards.size() == 58)
 	var ids: Dictionary = {}
 	var family_counts := [0, 0, 0, 0]
 	var duals := 0
@@ -27,11 +27,15 @@ func _ready() -> void:
 			duals += 1
 		else:
 			family_counts[card.sin] += 1
-	_check("each family has twelve cards", family_counts == [12, 12, 12, 12] and duals == 6)
+	_check("each family has thirteen cards", family_counts == [13, 13, 13, 13] and duals == 6)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 124
 	var opening := BoonOffers.pick(manager, rng, 3, -1, [], true)
-	_check("entry offers gun blade and dash cores", opening.size() == 3 and opening[0].slot == BoonData.Slot.GUN and opening[1].slot == BoonData.Slot.BLADE and opening[2].slot == BoonData.Slot.DASH)
+	var opening_slots: Array[int] = []
+	for card in opening:
+		if card.core and BoonData.CORE_SLOTS.has(card.slot) and not opening_slots.has(card.slot):
+			opening_slots.append(card.slot)
+	_check("entry offers three distinct core slots from one realm", opening.size() == 3 and opening_slots.size() == 3 and opening[0].sin == opening[1].sin and opening[1].sin == opening[2].sin)
 	var changed := BoonOffers.pick(manager, rng, 3, -1, opening, true)
 	_check("entry reroll produces alternatives", changed.size() == 3 and not changed.any(func(card): return opening.has(card)))
 	rng.seed = 124

@@ -19,7 +19,7 @@ func _ready() -> void:
 	file.close()
 	check("v1 saves without discovery fields still load",store.load_save() and store.discovered_boons.is_empty())
 	var cards := BoonCatalog.all()
-	check("catalog contains 48 realm cards and six duos",cards.size()==54)
+	check("catalog contains 52 realm cards and six duos",cards.size()==58)
 	check("chosen authored cards are discovered",store.record_discoveries([cards[0],cards[1]]) and store.discovered_boons.size()==2)
 	check("repeated choices do not duplicate progress",store.record_discoveries([cards[0]]) and store.discovered_boons.size()==2)
 	var fake := BoonData.new()

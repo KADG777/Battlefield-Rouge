@@ -17,7 +17,7 @@ func _ready() -> void:
 func _run() -> void:
 	await _world()
 	var pool := load("res://buffs/resources/wrath/pool.tres") as BoonPool
-	_check("Wrath pool has 12 distinct ids", pool.cards.size() == 12 and _unique_ids(pool.cards) == 12)
+	_check("Wrath pool has 13 distinct ids", pool.cards.size() == 13 and _unique_ids(pool.cards) == 13)
 	_check("high tier breaker is unavailable without a gun/blade", not manager.can_equip(_data("wrath_breaker")))
 	manager.equip(_data("wrath_gun_cannon"))
 	_check("owning a gun satisfies breaker OR prerequisite", manager.can_equip(_data("wrath_breaker")))

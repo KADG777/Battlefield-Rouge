@@ -135,6 +135,7 @@ func _ready() -> void:
 	boons.name = "BoonManager"
 	add_child(boons)
 	boons.bind(self, stats, health, weapon, melee, dash)
+	combat_traits.boons = boons
 	boons.loadout_changed.connect(_on_boon_loadout_changed)
 	_sync_weapon_boon_accent()
 	DualBoonManager.install(boons)

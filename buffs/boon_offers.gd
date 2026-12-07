@@ -35,7 +35,14 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 			if not elsewhere.is_empty():
 				realms = elsewhere
 		var opening_sin: int = realms[rng.randi_range(0, realms.size() - 1)]
-		for slot in [BoonData.Slot.GUN, BoonData.Slot.BLADE, BoonData.Slot.DASH]:
+		var opening_slots: Array[int] = BoonData.CORE_SLOTS.duplicate()
+		if opening_slots.size() > count:
+			for i in range(opening_slots.size() - 1, 0, -1):
+				var j := rng.randi_range(0, i)
+				var tmp := opening_slots[i]
+				opening_slots[i] = opening_slots[j]
+				opening_slots[j] = tmp
+		for slot in opening_slots:
 			var matching: Array[BoonData] = []
 			for card in candidates:
 				if card.core and card.slot == slot and card.sin == opening_sin:

@@ -132,10 +132,10 @@ func _test_archive() -> void:
 			all_cards[id] = true
 			known_count += int(known.has(id) and button.text.contains("已发现"))
 			unknown_count += int(not known.has(id) and button.text.contains("未发现"))
-		var expected_count := 6 if page == 0 else 12
+		var expected_count := 6 if page == 0 else 13
 		_check("codex page %d shows %d cards with discovery states" % [page, expected_count],
 			known_count == 1 and unknown_count == expected_count - 1)
-	_check("all 54 card IDs are unique across the displayed pages", all_cards.size() == 54)
+	_check("all 58 card IDs are unique across the displayed pages", all_cards.size() == 58)
 	var edge := topology._edges[known[0]] as Button
 	edge.pressed.emit()
 	_check("topology opens a real dual card and its prerequisites", codex._selected.id == known[0]

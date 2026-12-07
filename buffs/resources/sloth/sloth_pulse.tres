@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="BoonData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_data.gd" id="1"]
+[ext_resource type="Script" path="res://buffs/effects/sloth_effect.gd" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "sloth_pulse_amber"
+name = "脉冲·滞时琥珀球"
+sin = 0
+slot = 4
+rarity = 0
+core = true
+description = "按 C 抛射滞时琥珀球，落点展开 4.5 米滞时场
+场内敌人时间流速降至 0.45×（首领受下限钳位）
+进入滞时场的敌人会立即挂上怠惰时钟
+冷却 9 秒"
+stat_modifiers = {}
+parameters = {"cooldown": 9.0, "projectile_speed": 18.0, "max_distance": 16.0, "field_radius": 4.5, "field_duration": 4.5, "time_scale": 0.45, "move_scale": 0.45, "latency_duration": 1.5, "burst_damage": 60.0, "burst_radius": 3.0}
+script_hook = ExtResource("2")

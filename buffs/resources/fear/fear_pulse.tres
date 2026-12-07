@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="BoonData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_data.gd" id="1"]
+[ext_resource type="Script" path="res://buffs/effects/fear_effect.gd" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "fear_pulse_shuttle"
+name = "脉冲·裂瞳追猎梭"
+sin = 1
+slot = 4
+rarity = 0
+core = true
+description = "按 C 发射高速自导飞梭直追准星目标，造成 45 伤
+命中后挂载 6 秒「惊惧破绽」与恐惧切面
+惊惧破绽使弱点暴击率 +25%，击杀返还 50% C 键冷却
+冷却 7 秒"
+stat_modifiers = {}
+parameters = {"cooldown": 7.0, "damage": 45.0, "speed": 42.0, "homing_range": 28.0, "homing_cone_deg": 24.0, "mark_duration": 6.0, "weakpoint_crit_bonus": 0.25, "kill_cooldown_refund": 0.5}
+script_hook = ExtResource("2")

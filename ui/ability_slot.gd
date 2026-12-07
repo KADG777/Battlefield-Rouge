@@ -31,6 +31,8 @@ var count_text := ""
 var current_icon: Texture2D
 var shield_counter_mode := false
 var shield_charge_fraction := 0.0
+var pulse_mode := false
+var accent_color := HudStyle.ACCENT
 
 var _pulse := 0.0
 
@@ -96,6 +98,26 @@ func _sync_melee() -> void:
 
 
 func _sync_magazine() -> void:
+	var pulse_card: BoonData = player.boons.pulse_card() if player.boons != null else null
+	if pulse_card != null:
+		pulse_mode = true
+		accent_color = BoonIdentity.accent(pulse_card)
+		current_icon = BoonIdentity.icon(pulse_card)
+		locked = false
+		active = false
+		cooldown_seconds = player.boons.pulse_cooldown_remaining
+		var max_cd := player.boons.pulse_cooldown_duration if player.boons.pulse_cooldown_duration > 0.0 else player.boons.pulse_cooldown_max()
+		cooling = cooldown_seconds > 0.001
+		cooldown_fraction = clampf(cooldown_seconds / maxf(max_cd, 0.1), 0.0, 1.0) if cooling else 0.0
+		slot_ready = not cooling and not player.health.is_dead()
+		count_text = ""
+		parry_flash = false
+		stored_visible = false
+		stored_capacity = 0
+		stored_rounds = 0
+		return
+	pulse_mode = false
+	accent_color = HudStyle.ACCENT
 	locked = player.stats.get_value(Stats.RELOAD_BLAST_DAMAGE) <= 0.0
 	slot_ready = not locked and player.combat_traits.has_reload_charge() and not player.health.is_dead()
 	count_text = "" if locked else ("1/1" if slot_ready else "0/1")
@@ -113,30 +135,33 @@ func _sync_magazine() -> void:
 func _draw() -> void:
 	var box := Rect2(0.0, 0.0, size.x, size.y - KEY_AREA)
 	var cut := 9.0
-	var border := Color(HudStyle.MUTED, 0.5)
+	var slot_accent := accent_color if pulse_mode else HudStyle.ACCENT
+	var border := Color(slot_accent, 0.48) if pulse_mode else Color(HudStyle.MUTED, 0.5)
 	var fill := HudStyle.PANEL_FILL
 	if locked:
 		border = Color(0.38, 0.44, 0.48, 0.55)
 		fill = Color(0.01, 0.025, 0.03, 0.78)
 	elif active:
-		border = Color(HudStyle.ACCENT, 0.95)
-		fill = Color(HudStyle.ACCENT, 0.18)
-		HudStyle.draw_glow(self, box, HudStyle.ACCENT, cut)
+		border = Color(slot_accent, 0.95)
+		fill = Color(slot_accent, 0.18)
+		HudStyle.draw_glow(self, box, slot_accent, cut)
 	elif parry_flash:
 		var flash := 0.55 + 0.45 * sin(_pulse * 18.0)
 		border = Color(0.95, 1.0, 1.0, flash)
 		HudStyle.draw_glow(self, box, Color(0.9, 1.0, 1.0, flash), cut)
 	elif slot_ready:
-		border = Color(HudStyle.ACCENT, 0.75)
+		border = Color(slot_accent, 0.9 if pulse_mode else 0.75)
+		if pulse_mode:
+			fill = Color(slot_accent, 0.14)
 		if mode == Mode.MAGAZINE:
-			HudStyle.draw_glow(self, box, HudStyle.ACCENT, cut)
+			HudStyle.draw_glow(self, box, slot_accent, cut)
 	HudStyle.draw_panel(self, box, border, cut, fill)
 
-	var tint := Color(0.9, 1.0, 1.0, 1.0)
+	var tint := slot_accent.lightened(0.28) if pulse_mode else Color(0.9, 1.0, 1.0, 1.0)
 	if locked:
 		tint = Color(0.5, 0.56, 0.6, 0.55)
 	elif not slot_ready and not active:
-		tint = Color(0.68, 0.8, 0.85, 0.75)
+		tint = Color(slot_accent, 0.55) if pulse_mode else Color(0.68, 0.8, 0.85, 0.75)
 	var icon_rect := box.grow(-12.0)
 	if not count_text.is_empty():
 		icon_rect.size.y -= 12.0
@@ -151,6 +176,11 @@ func _draw() -> void:
 
 	if cooling:
 		_draw_cooldown(box.get_center(), minf(box.size.x, box.size.y) * 0.36)
+		if pulse_mode:
+			var track := Rect2(box.position.x + 6.0, box.end.y - 7.0, box.size.x - 12.0, 4.0)
+			draw_rect(track, Color(0.0, 0.0, 0.0, 0.72))
+			var ready_ratio := clampf(1.0 - cooldown_fraction, 0.0, 1.0)
+			draw_rect(Rect2(track.position, Vector2(track.size.x * ready_ratio, track.size.y)), slot_accent)
 	if locked:
 		_draw_lock(box.get_center())
 	if stored_visible:

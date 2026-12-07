@@ -475,9 +475,11 @@ func _skip_empty() -> void:
 func _refresh_owned() -> void:
 	var parts: PackedStringArray = []
 	if manager != null:
-		for i in 3:
-			var data: BoonData = manager.slots[i].data
-			parts.append(BoonPresentation.SLOT_NAMES[i] + " / " + (data.name if data != null else "未赋能"))
+		for slot_index in BoonData.CORE_SLOTS:
+			if slot_index >= manager.slots.size():
+				continue
+			var data: BoonData = manager.slots[slot_index].data
+			parts.append(BoonPresentation.SLOT_NAMES[slot_index] + " / " + (data.name if data != null else "未赋能"))
 	_owned.text = "    ·    ".join(parts)
 
 

@@ -37,7 +37,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	for card in BoonCatalog.all():
 		_cards[card.id] = card
-	_check("real catalog contains 54 unique cards", _cards.size() == 54)
+	_check("real catalog contains 58 unique cards", _cards.size() == 58)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	_codex = CODEX.instantiate() as DualBoonCodex
@@ -89,7 +89,7 @@ func _test_pages() -> void:
 	for page in range(1, 5):
 		_shoulder(JOY_BUTTON_RIGHT_SHOULDER)
 		_check("RB switches to family %d" % page, _codex._page == page)
-		_check("family page has all twelve real cards", _codex._buttons.size() == 12)
+		_check("family page has all thirteen real cards", _codex._buttons.size() == 13)
 		await _frames()
 		for id in _codex._buttons:
 			visited[id] = true
@@ -102,16 +102,16 @@ func _test_pages() -> void:
 		_shoulder(JOY_BUTTON_DPAD_DOWN)
 		await _frames()
 		_check("D-pad down enters card grid", _codex.get_viewport().gui_get_focus_owner() == _codex._buttons[_codex._page_cards()[0].id])
-		for row in 5:
+		for row in 6:
 			_shoulder(JOY_BUTTON_DPAD_DOWN)
 			await _frames(1)
-		_check("D-pad follows card rows with scrolling", _codex._selected == _codex._page_cards()[10] and (_codex._list_scroll.scroll_vertical > 0 or _codex._grid.size.y <= _codex._list_scroll.size.y))
+		_check("D-pad follows card rows with scrolling", _codex._selected == _codex._page_cards()[12] and (_codex._list_scroll.scroll_vertical > 0 or _codex._grid.size.y <= _codex._list_scroll.size.y))
 		_shoulder(JOY_BUTTON_DPAD_DOWN)
 		await _frames()
 		_check("D-pad reaches scrollable detail", _codex._detail_scroll.has_focus())
 		_check("last card has detail focus route", _codex._buttons[_codex._page_cards().back().id].focus_neighbor_bottom == _codex._detail_scroll.get_path())
 		await _shot("03-family-%d-last-card" % page)
-	_check("all 48 real family cards browsed", visited.size() == 48)
+	_check("all 52 real family cards browsed", visited.size() == 52)
 	_shoulder(JOY_BUTTON_RIGHT_SHOULDER)
 	_check("RB wraps to dual page", _codex._page == 0)
 	_shoulder(JOY_BUTTON_LEFT_SHOULDER)

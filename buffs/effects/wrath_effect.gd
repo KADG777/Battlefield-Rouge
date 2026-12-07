@@ -5,6 +5,7 @@ const COLOR := Color(0.95, 0.16, 0.1)
 const GUN := "wrath_gun_cannon"
 const BLADE := "wrath_blade_sweep"
 const DASH := "wrath_dash_ram"
+const PULSE := "wrath_pulse_shrapnel"
 const BASE_FORCE := 8.0
 const SLAM_DAMAGE := 60.0
 const SLAM_RADIUS := 3.0
@@ -12,6 +13,9 @@ var _spite: Dictionary = {}
 var _dash_active := false
 var _dash_previous := Vector3.ZERO
 var _dash_hits: Dictionary = {}
+var _pulse_bombs: Array[Dictionary] = []
+var _pulse_embers: Array[Node3D] = []
+var _pulse_vfx: Array[Dictionary] = []
 var traits: WrathTraits
 var _slam_fallback: AudioStreamPlayer3D
 
@@ -49,6 +53,14 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 				_dash_collision(ctx.position)
 				_dash_active = false
 				manager.remove_modifier(&"wrath_dash_armor")
+		&"pulse_cast":
+			if manager.has(PULSE):
+				ctx["handled"] = true
+				ctx["cooldown"] = _parameter(PULSE, "cooldown", 8.0)
+				ctx["vfx_node"] = _launch_pulse_bomb(ctx.get("origin", manager.player.global_position + Vector3.UP), ctx.get("direction", -manager.player.global_basis.z))
+		&"pulse_unequipped":
+			if String(ctx.get("card_id", "")) == PULSE:
+				_clear_pulse()
 
 func tick(delta: float) -> void:
 	traits.tick(delta)
@@ -59,6 +71,9 @@ func tick(delta: float) -> void:
 			_spite.erase(id)
 		else:
 			_spite[id].legendary = manager.has(WrathTraits.LEGENDARY)
+	_tick_pulse_bombs(delta)
+	_tick_pulse_vfx(delta)
+	_pulse_embers = _pulse_embers.filter(func(node): return is_instance_valid(node))
 
 func has_spite(enemy: Node) -> bool:
 	return is_instance_valid(enemy) and _spite.has(enemy.get_instance_id()) and is_instance_valid(_spite[enemy.get_instance_id()]) and _spite[enemy.get_instance_id()].is_active()
@@ -190,6 +205,7 @@ func _play_slam_fallback(ctx: Dictionary) -> void:
 	_slam_fallback.play()
 
 func cleanup() -> void:
+	_clear_pulse()
 	if is_instance_valid(_slam_fallback):
 		_slam_fallback.stop()
 		_slam_fallback.queue_free()
@@ -202,3 +218,231 @@ func cleanup() -> void:
 			status.cancel()
 			status.queue_free()
 	_spite.clear()
+
+
+func _parameter(id: String, key: String, fallback: float) -> float:
+	var data := manager.get_boon(id)
+	return float(data.parameters.get(key, fallback)) if data != null else fallback
+
+
+func _launch_pulse_bomb(origin: Vector3, direction: Vector3) -> Node3D:
+	var dir := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.FORWARD
+	var launch_speed := _parameter(PULSE, "launch_speed", 17.0)
+	var launch_up := _parameter(PULSE, "launch_up", 4.2)
+	var velocity := dir * launch_speed + Vector3.UP * launch_up
+	var node := _build_pulse_bomb_vfx(origin)
+	_pulse_bombs.append({
+		"position": origin,
+		"velocity": velocity,
+		"gravity": _parameter(PULSE, "gravity", 16.0),
+		"remaining": 2.2,
+		"damage": _parameter(PULSE, "damage", 70.0),
+		"blast_radius": _parameter(PULSE, "blast_radius", 5.0),
+		"shield_multiplier": _parameter(PULSE, "shield_multiplier", 1.5),
+		"knock_strength": _parameter(PULSE, "knock_strength", 3.5),
+		"ember_count": int(_parameter(PULSE, "ember_count", 4.0)),
+		"node": node,
+	})
+	return node
+
+
+func _build_pulse_bomb_vfx(origin: Vector3) -> Node3D:
+	var root := Node3D.new()
+	root.name = "WrathPulseShrapnel"
+	var core := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.22
+	sphere.height = 0.44
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.45, 0.14, 1.0)
+	mat.emission_enabled = true
+	mat.emission = COLOR
+	mat.emission_energy_multiplier = 3.0
+	sphere.material = mat
+	core.mesh = sphere
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
+	for i in 4:
+		var fin := MeshInstance3D.new()
+		var prism := PrismMesh.new()
+		prism.size = Vector3(0.14, 0.34, 0.14)
+		var fmat := StandardMaterial3D.new()
+		fmat.albedo_color = Color(0.14, 0.03, 0.02)
+		fmat.emission_enabled = true
+		fmat.emission = Color(1.0, 0.32, 0.08)
+		fmat.emission_energy_multiplier = 2.0
+		prism.material = fmat
+		fin.mesh = prism
+		var angle := float(i) * PI * 0.5
+		fin.position = Vector3(cos(angle) * 0.24, 0.0, sin(angle) * 0.24)
+		fin.rotation = Vector3(0.3, angle, 0.5)
+		fin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(fin)
+	manager.player.get_parent().add_child(root)
+	root.global_position = origin
+	return root
+
+
+func _tick_pulse_bombs(delta: float) -> void:
+	if _pulse_bombs.is_empty():
+		return
+	var space := manager.player.get_world_3d().direct_space_state
+	for index in range(_pulse_bombs.size() - 1, -1, -1):
+		var bomb: Dictionary = _pulse_bombs[index]
+		var prev_pos: Vector3 = bomb.position
+		var vel: Vector3 = bomb.velocity
+		vel.y -= float(bomb.gravity) * delta
+		bomb.velocity = vel
+		var next_pos: Vector3 = prev_pos + vel * delta
+		bomb.remaining = float(bomb.remaining) - delta
+		var impact := next_pos
+		var exploded := false
+		var query := PhysicsRayQueryParameters3D.create(prev_pos, next_pos, CollisionLayers.WORLD | CollisionLayers.HITBOXES)
+		query.collide_with_areas = true
+		query.exclude = [manager.player.get_rid()]
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			var collider: Object = hit.get("collider")
+			if not (collider is Hitbox and collider.get_parent() == manager.player):
+				impact = hit.position
+				exploded = true
+		if not exploded:
+			for enemy: Node3D in manager.enemies():
+				if not manager.is_enemy(enemy):
+					continue
+				var eh := manager.health_of(enemy)
+				if eh != null and not eh.is_dead() and (enemy.global_position + Vector3.UP).distance_to(next_pos) <= 0.95:
+					impact = enemy.global_position + Vector3.UP * 0.5
+					exploded = true
+					break
+		if exploded or float(bomb.remaining) <= 0.0:
+			if is_instance_valid(bomb.node):
+				bomb.node.queue_free()
+			_pulse_bombs.remove_at(index)
+			_detonate_pulse_bomb(bomb, impact)
+		else:
+			bomb.position = next_pos
+			if is_instance_valid(bomb.node):
+				bomb.node.global_position = next_pos
+				bomb.node.rotate_x(delta * 7.5)
+				bomb.node.rotate_y(delta * 5.2)
+
+
+func _detonate_pulse_bomb(bomb: Dictionary, impact: Vector3) -> void:
+	var radius := float(bomb.blast_radius)
+	var damage := float(bomb.damage)
+	var shield_mult := float(bomb.shield_multiplier)
+	var knock_strength := float(bomb.knock_strength)
+	var blast_origin := impact + Vector3.UP * 0.35
+	for victim: Node3D in manager.enemies():
+		if not manager.is_enemy(victim):
+			continue
+		var h := manager.health_of(victim)
+		if h == null or h.is_dead():
+			continue
+		var target_pos := victim.global_position + Vector3.UP
+		var dist := target_pos.distance_to(blast_origin)
+		if dist > radius:
+			continue
+		if dist > 1.2 and not manager.line_clear(blast_origin, target_pos):
+			continue
+		var outward := victim.global_position - impact
+		outward.y = 0.0
+		if outward.length_squared() < 0.001:
+			outward = -manager.player.global_basis.z
+			outward.y = 0.0
+		outward = outward.normalized() if outward.length_squared() > 0.001 else Vector3.FORWARD
+		var ctx := {
+			"kind": &"pulse",
+			"tag": &"wrath_pulse",
+			"shield_multiplier": shield_mult,
+			"position": target_pos,
+			"direction": outward,
+			"proc_depth": 0,
+		}
+		manager.apply_damage(victim, damage, ctx)
+		if not h.is_dead():
+			knock(victim, outward, knock_strength, ctx)
+	var count := maxi(1, int(bomb.ember_count))
+	var space := manager.player.get_world_3d().direct_space_state
+	for i in count:
+		var angle := float(i) * TAU / float(count) + 0.35
+		var probe := impact + Vector3(cos(angle) * 1.85, 0.8, sin(angle) * 1.85)
+		var ghit := space.intersect_ray(PhysicsRayQueryParameters3D.create(probe, probe - Vector3.UP * 8.0, CollisionLayers.WORLD))
+		var ember_pos: Vector3 = ghit.position if not ghit.is_empty() else (impact + Vector3(cos(angle) * 1.85, 0.0, sin(angle) * 1.85))
+		_pulse_embers.append(WrathEmbers.create(manager, ember_pos, Vector3.UP, 1))
+	_spawn_pulse_blast_vfx(impact, radius)
+	manager.feedback(blast_origin, COLOR, 1.35)
+
+
+func _spawn_pulse_blast_vfx(center: Vector3, radius: float) -> void:
+	var root := Node3D.new()
+	root.name = "WrathPulseBlast"
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.86
+	torus.outer_radius = 1.0
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.albedo_color = Color(1.0, 0.36, 0.1, 0.92)
+	rmat.emission_enabled = true
+	rmat.emission = COLOR
+	rmat.emission_energy_multiplier = 3.2
+	torus.material = rmat
+	ring.mesh = torus
+	ring.position.y = 0.15
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(ring)
+	var flash := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.0
+	sphere.height = 2.0
+	var smat := StandardMaterial3D.new()
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	smat.albedo_color = Color(1.0, 0.42, 0.12, 0.42)
+	smat.emission_enabled = true
+	smat.emission = Color(1.0, 0.3, 0.08)
+	smat.emission_energy_multiplier = 2.6
+	sphere.material = smat
+	flash.mesh = sphere
+	flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(flash)
+	manager.player.get_parent().add_child(root)
+	root.global_position = center
+	root.scale = Vector3.ONE * 0.35
+	_pulse_vfx.append({"node": root, "elapsed": 0.0, "duration": 0.42, "radius": radius, "rmat": rmat, "smat": smat})
+
+
+func _tick_pulse_vfx(delta: float) -> void:
+	for index in range(_pulse_vfx.size() - 1, -1, -1):
+		var item: Dictionary = _pulse_vfx[index]
+		item.elapsed = float(item.elapsed) + delta
+		var t := clampf(float(item.elapsed) / float(item.duration), 0.0, 1.0)
+		if is_instance_valid(item.node):
+			var s := lerpf(0.4, float(item.radius), 1.0 - pow(1.0 - t, 2.0))
+			(item.node as Node3D).scale = Vector3(s, maxf(0.4, s * 0.45), s)
+			(item.rmat as StandardMaterial3D).albedo_color.a = 0.92 * (1.0 - t)
+			(item.smat as StandardMaterial3D).albedo_color.a = 0.42 * (1.0 - t)
+		if t >= 1.0:
+			if is_instance_valid(item.node):
+				(item.node as Node3D).queue_free()
+			_pulse_vfx.remove_at(index)
+
+
+func _clear_pulse() -> void:
+	for bomb: Dictionary in _pulse_bombs:
+		if is_instance_valid(bomb.node):
+			bomb.node.queue_free()
+	_pulse_bombs.clear()
+	for ember: Node3D in _pulse_embers:
+		if is_instance_valid(ember):
+			ember.queue_free()
+	_pulse_embers.clear()
+	for item: Dictionary in _pulse_vfx:
+		if is_instance_valid(item.node):
+			(item.node as Node3D).queue_free()
+	_pulse_vfx.clear()

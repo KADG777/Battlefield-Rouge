@@ -6,12 +6,15 @@ extends BoonEffect
 const GUN := "fear_gaze_pierce"
 const BLADE := "fear_flash_backstab"
 const DASH := "fear_tremor_decoy"
+const PULSE := "fear_pulse_shuttle"
 const STATUS_NAME := "PanicFlawStatus"
 
 var _statuses: Dictionary = {}
 var _decoys: Array[FearDecoy] = []
 var _decoy_targets: Dictionary = {}
 var _homing: Array[FearHomingCrystal] = []
+var _pulse_shuttles: Array[Dictionary] = []
+var _pulse_marks: Dictionary = {}
 var _traits: FearTraitsRuntime
 
 
@@ -29,6 +32,8 @@ func tick(delta: float) -> void:
 	for id in _statuses.keys():
 		if not is_instance_valid(_statuses[id]):
 			_statuses.erase(id)
+	_tick_pulse_shuttles(delta)
+	_tick_pulse_marks(delta)
 
 
 func on_event(event: StringName, context: Dictionary) -> void:
@@ -47,6 +52,16 @@ func on_event(event: StringName, context: Dictionary) -> void:
 		&"clock_struck":
 			if manager.has(BLADE):
 				manager.feedback(context.get("position", manager.player.global_position), PanicFlawStatus.COLOR, 1.1)
+		&"pulse_cast":
+			if manager.has(PULSE):
+				context["handled"] = true
+				context["cooldown"] = _parameter(PULSE, "cooldown", 7.0)
+				context["vfx_node"] = _launch_pulse_shuttle(context.get("origin", manager.player.global_position + Vector3.UP), context.get("direction", -manager.player.global_basis.z))
+		&"pulse_unequipped":
+			if String(context.get("card_id", "")) == PULSE:
+				_clear_pulse()
+		&"enemy_killed":
+			_on_enemy_killed_pulse(context.get("enemy") as Node3D)
 
 	_traits.on_event(event, context)
 
@@ -80,6 +95,19 @@ func has_panic(target: Node3D) -> bool:
 	return status != null and status.is_active()
 
 
+func has_pulse_mark(target: Node) -> bool:
+	if not is_instance_valid(target):
+		return false
+	var entry: Dictionary = _pulse_marks.get(target.get_instance_id(), {})
+	return not entry.is_empty() and float(entry.get("remaining", 0.0)) > 0.0
+
+
+func pulse_mark_crit_bonus(target: Node) -> float:
+	if not has_pulse_mark(target):
+		return 0.0
+	return float(_pulse_marks[target.get_instance_id()].get("bonus", 0.25))
+
+
 func set_flaw_area_multiplier(target: Node3D, source: StringName, multiplier: float) -> void:
 	var status := status_for(target)
 	if status != null:
@@ -94,6 +122,8 @@ func _before_hit(context: Dictionary) -> void:
 	var target := context.get("target") as Node3D
 	if not manager.is_enemy(target):
 		return
+	if has_pulse_mark(target):
+		context["crit_chance_add"] = float(context.get("crit_chance_add", 0.0)) + pulse_mark_crit_bonus(target)
 	var status := status_for(target)
 	var active := status != null and status.is_active()
 	var point: Vector3 = context.get("position", target.global_position + Vector3.UP)
@@ -267,6 +297,7 @@ func _parameter(id: String, key: String, fallback: float) -> float:
 
 
 func cleanup() -> void:
+	_clear_pulse()
 	if _traits != null:
 		_traits.cleanup()
 		_traits.fear = null
@@ -288,3 +319,248 @@ func cleanup() -> void:
 			status.clear()
 			status.queue_free()
 	_statuses.clear()
+
+
+func _launch_pulse_shuttle(origin: Vector3, direction: Vector3) -> Node3D:
+	var dir := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.FORWARD
+	var max_range := _parameter(PULSE, "homing_range", 28.0)
+	var cone_cos := cos(deg_to_rad(_parameter(PULSE, "homing_cone_deg", 24.0)))
+	var target := _pick_shuttle_target(origin, dir, max_range, cone_cos)
+	var node := _build_shuttle_vfx(origin, dir)
+	_pulse_shuttles.append({
+		"position": origin,
+		"direction": dir,
+		"speed": _parameter(PULSE, "speed", 42.0),
+		"traveled": 0.0,
+		"max_distance": max_range + 8.0,
+		"damage": _parameter(PULSE, "damage", 45.0),
+		"mark_duration": _parameter(PULSE, "mark_duration", 6.0),
+		"target": weakref(target) if target != null else null,
+		"node": node,
+	})
+	return node
+
+
+func _pick_shuttle_target(origin: Vector3, direction: Vector3, max_range: float, cone_cos: float) -> Node3D:
+	var best: Node3D = null
+	var best_score := -INF
+	for enemy: Node3D in manager.enemies():
+		if not manager.is_enemy(enemy):
+			continue
+		var h := manager.health_of(enemy)
+		if h == null or h.is_dead():
+			continue
+		var aim_pos := enemy.global_position + Vector3.UP
+		var offset := aim_pos - origin
+		var dist := offset.length()
+		if dist <= 0.01 or dist > max_range:
+			continue
+		var alignment := (offset / dist).dot(direction)
+		if alignment < cone_cos:
+			continue
+		if not manager.line_clear(origin, aim_pos):
+			continue
+		var score := alignment * 2.0 - dist / max_range
+		if score > best_score:
+			best_score = score
+			best = enemy
+	return best
+
+
+func _build_shuttle_vfx(origin: Vector3, direction: Vector3) -> Node3D:
+	var root := Node3D.new()
+	root.name = "FearPulseShuttle"
+	var spear := MeshInstance3D.new()
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.02
+	cone.bottom_radius = 0.14
+	cone.height = 0.95
+	cone.radial_segments = 8
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.95, 0.72, 1.0, 1.0)
+	mat.emission_enabled = true
+	mat.emission = PanicFlawStatus.COLOR
+	mat.emission_energy_multiplier = 3.2
+	cone.material = mat
+	spear.mesh = cone
+	spear.rotation.x = -PI * 0.5
+	spear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(spear)
+	var halo := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.18
+	torus.outer_radius = 0.26
+	var halo_mat := StandardMaterial3D.new()
+	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	halo_mat.albedo_color = Color(PanicFlawStatus.COLOR, 0.85)
+	halo_mat.emission_enabled = true
+	halo_mat.emission = PanicFlawStatus.COLOR
+	halo_mat.emission_energy_multiplier = 2.4
+	torus.material = halo_mat
+	halo.mesh = torus
+	halo.rotation.x = PI * 0.5
+	halo.position.z = 0.18
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(halo)
+	manager.player.get_parent().add_child(root)
+	root.global_position = origin
+	if direction.length_squared() > 0.0001 and absf(direction.dot(Vector3.UP)) < 0.98:
+		root.look_at(origin + direction, Vector3.UP)
+	return root
+
+
+func _tick_pulse_shuttles(delta: float) -> void:
+	if _pulse_shuttles.is_empty():
+		return
+	var space := manager.player.get_world_3d().direct_space_state
+	for index in range(_pulse_shuttles.size() - 1, -1, -1):
+		var shuttle: Dictionary = _pulse_shuttles[index]
+		var target_ref = shuttle.target
+		var locked_target: Node3D = target_ref.get_ref() as Node3D if target_ref != null else null
+		if is_instance_valid(locked_target):
+			var th := manager.health_of(locked_target)
+			if th == null or th.is_dead():
+				locked_target = null
+		if locked_target != null:
+			var desired := (locked_target.global_position + Vector3.UP - (shuttle.position as Vector3)).normalized()
+			shuttle.direction = (shuttle.direction as Vector3).lerp(desired, minf(1.0, delta * 16.0)).normalized()
+		var prev_pos: Vector3 = shuttle.position
+		var step := float(shuttle.speed) * delta
+		var next_pos: Vector3 = prev_pos + (shuttle.direction as Vector3) * step
+		var hit_enemy: Node3D = null
+		var hit_point := next_pos
+		var hit_world := false
+		if locked_target != null and (locked_target.global_position + Vector3.UP).distance_to(next_pos) <= 1.15:
+			hit_enemy = locked_target
+			hit_point = locked_target.global_position + Vector3.UP
+		else:
+			var query := PhysicsRayQueryParameters3D.create(prev_pos, next_pos, CollisionLayers.WORLD | CollisionLayers.HITBOXES)
+			query.collide_with_areas = true
+			query.exclude = [manager.player.get_rid()]
+			var hit := space.intersect_ray(query)
+			if not hit.is_empty():
+				var collider: Object = hit.get("collider")
+				if collider is Hitbox:
+					var owner_node := collider.get_parent() as Node3D
+					if owner_node != manager.player and manager.is_enemy(owner_node):
+						hit_enemy = owner_node
+						hit_point = hit.position
+				else:
+					hit_world = true
+					hit_point = hit.position
+		if hit_enemy == null and not hit_world:
+			for enemy: Node3D in manager.enemies():
+				if not manager.is_enemy(enemy):
+					continue
+				var eh := manager.health_of(enemy)
+				if eh != null and not eh.is_dead() and (enemy.global_position + Vector3.UP).distance_to(next_pos) <= 0.9:
+					hit_enemy = enemy
+					hit_point = enemy.global_position + Vector3.UP
+					break
+		shuttle.traveled = float(shuttle.traveled) + step
+		if hit_enemy != null:
+			_apply_pulse_mark(hit_enemy, float(shuttle.mark_duration))
+			apply_panic(hit_enemy, float(shuttle.mark_duration))
+			manager.apply_damage(hit_enemy, float(shuttle.damage), {
+				"kind": &"pulse",
+				"tag": &"fear_pulse",
+				"position": hit_point,
+				"direction": shuttle.direction,
+				"proc_depth": 0,
+			})
+			manager.feedback(hit_point, PanicFlawStatus.COLOR, 0.85)
+			if is_instance_valid(shuttle.node):
+				shuttle.node.queue_free()
+			_pulse_shuttles.remove_at(index)
+		elif hit_world or float(shuttle.traveled) >= float(shuttle.max_distance):
+			manager.feedback(hit_point, PanicFlawStatus.COLOR, 0.45)
+			if is_instance_valid(shuttle.node):
+				shuttle.node.queue_free()
+			_pulse_shuttles.remove_at(index)
+		else:
+			shuttle.position = next_pos
+			if is_instance_valid(shuttle.node):
+				shuttle.node.global_position = next_pos
+				var dir: Vector3 = shuttle.direction
+				if dir.length_squared() > 0.0001 and absf(dir.dot(Vector3.UP)) < 0.98:
+					shuttle.node.look_at(next_pos + dir, Vector3.UP)
+
+
+func _apply_pulse_mark(target: Node3D, duration: float) -> void:
+	if not is_instance_valid(target):
+		return
+	var id := target.get_instance_id()
+	var existing: Dictionary = _pulse_marks.get(id, {})
+	var marker: Node3D = existing.get("marker") as Node3D if not existing.is_empty() else null
+	if not is_instance_valid(marker):
+		marker = _build_mark_vfx(target)
+	_pulse_marks[id] = {
+		"enemy": weakref(target),
+		"remaining": duration,
+		"bonus": _parameter(PULSE, "weakpoint_crit_bonus", 0.25),
+		"marker": marker,
+	}
+
+
+func _build_mark_vfx(target: Node3D) -> Node3D:
+	var root := Node3D.new()
+	root.name = "FearPulseMark"
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.28
+	torus.outer_radius = 0.36
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.95, 0.7, 1.0, 0.95)
+	mat.emission_enabled = true
+	mat.emission = PanicFlawStatus.COLOR
+	mat.emission_energy_multiplier = 2.6
+	torus.material = mat
+	ring.mesh = torus
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(ring)
+	target.add_child(root)
+	root.position = Vector3(0.0, 2.35, 0.0)
+	return root
+
+
+func _tick_pulse_marks(delta: float) -> void:
+	for id: int in _pulse_marks.keys():
+		var entry: Dictionary = _pulse_marks[id]
+		var enemy: Node3D = entry.enemy.get_ref() as Node3D if entry.enemy != null else null
+		entry.remaining = float(entry.remaining) - delta
+		var dead := not is_instance_valid(enemy) or (manager.health_of(enemy) != null and manager.health_of(enemy).is_dead())
+		if dead or float(entry.remaining) <= 0.0:
+			if is_instance_valid(entry.marker):
+				entry.marker.queue_free()
+			_pulse_marks.erase(id)
+		elif is_instance_valid(entry.marker):
+			entry.marker.rotate_y(delta * 3.8)
+
+
+func _on_enemy_killed_pulse(victim: Node3D) -> void:
+	if not is_instance_valid(victim):
+		return
+	var id := victim.get_instance_id()
+	if not _pulse_marks.has(id):
+		return
+	var entry: Dictionary = _pulse_marks[id]
+	if is_instance_valid(entry.marker):
+		entry.marker.queue_free()
+	_pulse_marks.erase(id)
+	if manager.has(PULSE):
+		manager.refund_pulse_cooldown(_parameter(PULSE, "kill_cooldown_refund", 0.5))
+		manager.feedback(victim.global_position + Vector3.UP, PanicFlawStatus.COLOR, 0.9)
+
+
+func _clear_pulse() -> void:
+	for shuttle: Dictionary in _pulse_shuttles:
+		if is_instance_valid(shuttle.node):
+			shuttle.node.queue_free()
+	_pulse_shuttles.clear()
+	for entry: Dictionary in _pulse_marks.values():
+		if is_instance_valid(entry.marker):
+			entry.marker.queue_free()
+	_pulse_marks.clear()

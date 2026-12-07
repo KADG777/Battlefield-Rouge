@@ -5,12 +5,16 @@ extends BoonEffect
 const GUN := "sloth_gun_pulse"
 const BLADE := "sloth_blade_cleave"
 const DASH := "sloth_dash_ripple"
+const PULSE := "sloth_pulse_amber"
 const STATUS := &"sloth_latency"
 const ROOT := &"sloth_ripple_root"
+const PULSE_FIELD := &"sloth_pulse_field"
 var clocks: Dictionary = {}
 var auras: Array[Dictionary] = []
+var pulse_fields: Array[Dictionary] = []
 var _burst_depth := 0
 var _waves: Array[Node3D] = []
+var _pulse_orbs: Array[Dictionary] = []
 var _traits: SlothTraits
 var _dash_settling := false
 var _still_elapsed := 0.0
@@ -86,6 +90,14 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 				_dash_settling = true
 				_still_elapsed = 0.0
 				_last_position = manager.player.global_position
+		&"pulse_cast":
+			if manager.has(PULSE):
+				ctx["handled"] = true
+				ctx["cooldown"] = parameter(PULSE, "cooldown", 9.0)
+				ctx["vfx_node"] = _launch_pulse_orb(ctx.get("origin", manager.player.global_position + Vector3.UP), ctx.get("direction", -manager.player.global_basis.z))
+		&"pulse_unequipped":
+			if String(ctx.get("card_id", "")) == PULSE:
+				_clear_pulse()
 
 
 func tick(delta: float) -> void:
@@ -122,6 +134,8 @@ func tick(delta: float) -> void:
 		if _still_elapsed >= parameter(DASH, "settle_duration", 0.5):
 			_dash_settling = false
 			_attack_ready = true
+	_tick_pulse_orbs(delta)
+	_tick_pulse_fields(delta)
 
 
 func has_latency(victim: Node) -> bool:
@@ -173,7 +187,7 @@ func _on_detonated(clock: LatencyStatus, origin: Vector3, damage: float) -> void
 
 
 func _burst_radius() -> float:
-	for id: String in [GUN, BLADE, DASH]:
+	for id: String in [GUN, BLADE, DASH, PULSE]:
 		if manager.has(id):
 			return parameter(id, "burst_radius", 3.0) * _traits.radius_multiplier()
 	return parameter(SlothTraits.HEAVY, "burst_radius", 3.0) * _traits.radius_multiplier()
@@ -197,6 +211,7 @@ func _spawn_aura(origin: Vector3) -> void:
 
 
 func cleanup() -> void:
+	_clear_pulse()
 	_waves = _waves.filter(func(wave): return is_instance_valid(wave))
 	_traits.cleanup()
 	_traits = null
@@ -228,4 +243,220 @@ func aura_regions() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for aura: Dictionary in auras:
 		result.append({"center": aura.origin, "radius": aura.radius, "remaining": aura.remaining})
+	for field: Dictionary in pulse_fields:
+		result.append({"center": field.center, "radius": field.radius, "remaining": field.remaining})
 	return result
+
+
+func _launch_pulse_orb(origin: Vector3, direction: Vector3) -> Node3D:
+	var dir := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.FORWARD
+	var speed := parameter(PULSE, "projectile_speed", 18.0)
+	var max_dist := parameter(PULSE, "max_distance", 16.0)
+	var orb_node := _build_amber_orb_vfx(origin)
+	_pulse_orbs.append({
+		"position": origin,
+		"direction": dir,
+		"speed": speed,
+		"traveled": 0.0,
+		"max_distance": max_dist,
+		"node": orb_node,
+	})
+	return orb_node
+
+
+func _build_amber_orb_vfx(origin: Vector3) -> Node3D:
+	var root := Node3D.new()
+	root.name = "SlothAmberOrb"
+	var core := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.24
+	sphere.height = 0.48
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(BoonPalette.COLORS[0], 0.92)
+	mat.emission_enabled = true
+	mat.emission = BoonPalette.COLORS[0]
+	mat.emission_energy_multiplier = 2.4
+	sphere.material = mat
+	core.mesh = sphere
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.28
+	torus.outer_radius = 0.36
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_mat.albedo_color = Color(1.0, 0.88, 0.45, 0.78)
+	torus.material = ring_mat
+	ring.mesh = torus
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(ring)
+	manager.player.get_parent().add_child(root)
+	root.global_position = origin
+	return root
+
+
+func _tick_pulse_orbs(delta: float) -> void:
+	if _pulse_orbs.is_empty():
+		return
+	var space := manager.player.get_world_3d().direct_space_state
+	for index in range(_pulse_orbs.size() - 1, -1, -1):
+		var orb: Dictionary = _pulse_orbs[index]
+		var prev_pos: Vector3 = orb.position
+		var step := float(orb.speed) * delta
+		var next_pos: Vector3 = prev_pos + (orb.direction as Vector3) * step
+		var impact := Vector3.ZERO
+		var hit_found := false
+		var query := PhysicsRayQueryParameters3D.create(prev_pos, next_pos, CollisionLayers.WORLD | CollisionLayers.HITBOXES)
+		query.collide_with_areas = true
+		query.exclude = [manager.player.get_rid()]
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			var collider: Object = hit.get("collider")
+			if not (collider is Hitbox and collider.get_parent() == manager.player):
+				impact = hit.position
+				hit_found = true
+		if not hit_found:
+			for enemy: Node3D in manager.enemies():
+				if _alive(enemy) and (enemy.global_position + Vector3.UP).distance_to(next_pos) <= 0.95:
+					impact = enemy.global_position
+					hit_found = true
+					break
+		orb.traveled = float(orb.traveled) + step
+		if hit_found or float(orb.traveled) >= float(orb.max_distance):
+			if not hit_found:
+				impact = next_pos
+			if is_instance_valid(orb.node):
+				orb.node.queue_free()
+			_pulse_orbs.remove_at(index)
+			_open_pulse_field(impact)
+		else:
+			orb.position = next_pos
+			if is_instance_valid(orb.node):
+				orb.node.global_position = next_pos
+				orb.node.rotate_y(delta * 5.0)
+				orb.node.rotate_x(delta * 3.0)
+
+
+func _open_pulse_field(impact: Vector3) -> void:
+	var center := _ground_point(impact)
+	var radius := parameter(PULSE, "field_radius", 4.5)
+	var duration := parameter(PULSE, "field_duration", 4.5)
+	var field_node := _build_amber_field_vfx(center, radius)
+	_waves.append(SlothWave.spawn(manager.player.get_parent(), center + Vector3.UP * 0.04, radius, minf(duration, 1.4), false))
+	var entry := {
+		"center": center,
+		"radius": radius,
+		"remaining": duration,
+		"duration": duration,
+		"touched": {},
+		"node": field_node,
+	}
+	pulse_fields.append(entry)
+	_apply_pulse_field_tick(entry)
+
+
+func _build_amber_field_vfx(center: Vector3, radius: float) -> Node3D:
+	var root := Node3D.new()
+	root.name = "SlothAmberField"
+	var dome := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 2.0
+	sphere.radial_segments = 28
+	sphere.rings = 14
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(BoonPalette.COLORS[0].r, BoonPalette.COLORS[0].g, BoonPalette.COLORS[0].b, 0.22)
+	mat.emission_enabled = true
+	mat.emission = BoonPalette.COLORS[0]
+	mat.emission_energy_multiplier = 1.2
+	sphere.material = mat
+	dome.mesh = sphere
+	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(dome)
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = maxf(0.1, radius - 0.14)
+	torus.outer_radius = radius
+	torus.rings = 28
+	torus.ring_segments = 12
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_mat.albedo_color = Color(1.0, 0.86, 0.36, 0.9)
+	ring_mat.emission_enabled = true
+	ring_mat.emission = Color(1.0, 0.82, 0.28)
+	ring_mat.emission_energy_multiplier = 2.0
+	torus.material = ring_mat
+	ring.mesh = torus
+	ring.position.y = 0.06
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(ring)
+	manager.player.get_parent().add_child(root)
+	root.global_position = center
+	return root
+
+
+func _apply_pulse_field_tick(field: Dictionary) -> void:
+	var center: Vector3 = field.center
+	var radius: float = float(field.radius)
+	var time_scale := parameter(PULSE, "time_scale", 0.45)
+	var move_scale := parameter(PULSE, "move_scale", 0.45)
+	for victim: Node3D in manager.enemies():
+		if not _alive(victim):
+			continue
+		var offset := victim.global_position - center
+		var horiz := Vector2(offset.x, offset.z).length()
+		if horiz > radius or absf(offset.y) > radius + 1.5:
+			continue
+		manager.set_status(victim, PULSE_FIELD, 0.2, move_scale, time_scale, false)
+		var key := victim.get_instance_id()
+		if not field.touched.has(key):
+			field.touched[key] = true
+			apply_latency(victim, PULSE)
+
+
+func _tick_pulse_fields(delta: float) -> void:
+	for index in range(pulse_fields.size() - 1, -1, -1):
+		var field: Dictionary = pulse_fields[index]
+		field.remaining = float(field.remaining) - delta
+		_apply_pulse_field_tick(field)
+		if is_instance_valid(field.node):
+			var frac := clampf(float(field.remaining) / maxf(float(field.duration), 0.1), 0.0, 1.0)
+			field.node.rotate_y(delta * 0.45)
+			if field.node.get_child_count() > 0:
+				var dome := field.node.get_child(0) as MeshInstance3D
+				if dome != null and dome.mesh is SphereMesh and dome.mesh.material is StandardMaterial3D:
+					(dome.mesh.material as StandardMaterial3D).albedo_color.a = 0.22 * minf(1.0, frac * 2.0)
+		if float(field.remaining) <= 0.0:
+			if is_instance_valid(field.node):
+				field.node.queue_free()
+			pulse_fields.remove_at(index)
+
+
+func _ground_point(point: Vector3) -> Vector3:
+	var space := manager.player.get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 1.2, point - Vector3.UP * 14.0, CollisionLayers.WORLD)
+	var hit := space.intersect_ray(query)
+	if not hit.is_empty() and (hit.normal as Vector3).y > 0.45:
+		return hit.position
+	return point
+
+
+func _clear_pulse() -> void:
+	for orb: Dictionary in _pulse_orbs:
+		if is_instance_valid(orb.node):
+			orb.node.queue_free()
+	_pulse_orbs.clear()
+	for field: Dictionary in pulse_fields:
+		if is_instance_valid(field.node):
+			field.node.queue_free()
+	pulse_fields.clear()
+	for victim: Node3D in manager.enemies():
+		manager.clear_status(victim, PULSE_FIELD)

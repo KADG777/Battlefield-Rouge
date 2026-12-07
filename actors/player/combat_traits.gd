@@ -21,6 +21,7 @@ const COLLECTED_ROUND_DAMAGE := 18.0
 @export var camera: Camera3D
 @export var shooter: CharacterBody3D
 
+var boons: BoonManager
 var stored_rounds := 0
 var parry_remaining := 0.0
 var feedback := ""
@@ -84,9 +85,10 @@ func clear() -> void:
 
 
 func _process(delta: float) -> void:
-	_held_magazine.visible = _reload_charge_stored and not health.is_dead()
+	var pulse_equipped := boons != null and boons.has_pulse_boon()
+	_held_magazine.visible = _reload_charge_stored and not health.is_dead() and not pulse_equipped
 	if Input.is_action_just_pressed("throw_magazine") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		try_throw_reload_charge()
+		try_activate_c_slot()
 	parry_remaining = maxf(0.0, parry_remaining - delta)
 	feedback_remaining = maxf(0.0, feedback_remaining - delta)
 	health.parrying = parry_remaining > 0.0 and not health.is_dead()
@@ -111,6 +113,14 @@ func _store_empty_magazine() -> void:
 
 func has_reload_charge() -> bool:
 	return _reload_charge_stored
+
+
+## Shared C-key dispatcher: casts the equipped PULSE core boon when present,
+## otherwise falls back to the legacy dangerous magazine throw.
+func try_activate_c_slot() -> bool:
+	if boons != null and boons.has_pulse_boon():
+		return boons.try_cast_pulse()
+	return try_throw_reload_charge()
 
 
 ## The held magazine has no running fuse. Damage is sampled when it is thrown,

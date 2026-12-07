@@ -222,8 +222,9 @@ func _request_refresh() -> void:
 
 func snapshot() -> Dictionary:
 	var data := {"slots": [], "traits": [], "shards": player.fragments.shards.duplicate(), "stats": {}}
-	for slot in player.boons.slots:
-		data.slots.append(slot.data.id if slot.data != null else "")
+	for slot_index in BoonData.CORE_SLOTS:
+		var slot: BoonSlot = player.boons.slots[slot_index] if slot_index < player.boons.slots.size() else null
+		data.slots.append(slot.data.id if slot != null and slot.data != null else "")
 	for card in player.boons.traits:
 		data.traits.append(card.id)
 	data.stats = {
@@ -264,8 +265,9 @@ func refresh() -> void:
 	grid.add_theme_constant_override("h_separation", 18)
 	grid.add_theme_constant_override("v_separation", 14)
 	content.add_child(grid)
-	for slot in player.boons.slots:
-		var card := slot.data
+	for slot_index in BoonData.CORE_SLOTS:
+		var slot: BoonSlot = player.boons.slots[slot_index] if slot_index < player.boons.slots.size() else null
+		var card: BoonData = slot.data if slot != null else null
 		var frame := PanelContainer.new()
 		frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var accent := BoonPresentation.paper_accent(card) if card != null else EditorialStyle.PAPER_DIM
@@ -292,7 +294,7 @@ func refresh() -> void:
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", 4)
 		inner.add_child(box)
-		box.add_child(EditorialStyle.make_label(BoonIdentity.SLOT_NAMES[slot.index], 14, EditorialStyle.SLATE, 700, true, 1))
+		box.add_child(EditorialStyle.make_label(BoonIdentity.SLOT_NAMES[slot_index], 14, EditorialStyle.SLATE, 700, true, 1))
 		add_card(box, card)
 
 	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))

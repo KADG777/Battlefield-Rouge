@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="BoonData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_data.gd" id="1"]
+[ext_resource type="Script" path="res://buffs/effects/wrath_effect.gd" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "wrath_pulse_shrapnel"
+name = "脉冲·熔核破片弹"
+sin = 2
+slot = 4
+rarity = 0
+core = true
+description = "按 C 抛物线投出熔核破片弹，触地爆裂 5 米造成 70 伤
+对晶盾造成 1.5× 破盾伤害并施加强击退
+爆点四周散落 4 簇灼烧余烬
+冷却 8 秒"
+stat_modifiers = {}
+parameters = {"cooldown": 8.0, "damage": 70.0, "blast_radius": 5.0, "shield_multiplier": 1.5, "knock_strength": 3.5, "launch_speed": 17.0, "launch_up": 4.2, "gravity": 16.0, "ember_count": 4}
+script_hook = ExtResource("2")

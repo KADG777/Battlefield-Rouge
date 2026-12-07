@@ -111,9 +111,10 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 		absorbed = dealt - remainder
 		dealt = remainder
 	if dealt > 0.0 and shield_points > 0.0 and not unbuffered and not ctx.get("true_damage", false):
-		var caught := minf(dealt, shield_points)
+		var shield_mult := maxf(float(ctx.get("shield_multiplier", 1.0)), 1.0)
+		var caught := minf(dealt * shield_mult, shield_points)
 		shield_points -= caught
-		dealt -= caught
+		dealt = maxf(0.0, dealt - caught / shield_mult)
 		absorbed += caught
 		shield_changed.emit(shield_points)
 	if dealt > 0.0 and boon_absorber.is_valid() and not unbuffered and not ctx.get("true_damage", false):

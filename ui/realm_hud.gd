@@ -2,7 +2,7 @@ class_name RealmHUD
 extends CanvasLayer
 ## Reads the injected stage/player. Architectural Editorial (Scheme B) combat HUD.
 
-const SLOT_SHORT: Array[String] = ["枪", "刃", "步", "域"]
+const SLOT_SHORT: Array[String] = ["枪", "刃", "步", "脉"]
 const PANIC_BANNER_HALF_WIDTH := 178.0
 
 var stage: RealmStage
@@ -779,9 +779,10 @@ func _refresh_boons() -> void:
 		names.append(card.name)
 	_boons.text = "%s 心智矩阵\n%s" % [KeyHint.of("inspect_build"), "\n".join(names)]
 
-	for i in mini(_slot_badges.size(), stage.player.boons.slots.size()):
+	for i in mini(_slot_badges.size(), BoonData.CORE_SLOTS.size()):
 		var badge := _slot_badges[i]
-		var card: BoonData = stage.player.boons.slots[i].data
+		var slot_index := BoonData.CORE_SLOTS[i]
+		var card: BoonData = stage.player.boons.slots[slot_index].data if slot_index < stage.player.boons.slots.size() else null
 		if card != null:
 			var accent := EditorialStyle.GOLD_BRIGHT if card.rarity == BoonData.Rarity.DUAL else EditorialStyle.realm_accent(card.sin)
 			var text_col := EditorialStyle.INK if card.sin == PsycheFragments.SLOTH or card.rarity == BoonData.Rarity.DUAL else EditorialStyle.PAPER

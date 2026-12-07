@@ -3,7 +3,7 @@ extends RefCounted
 ## Shared data identity; world markers do not depend on UI controls.
 const COLORS: Array[Color] = BoonPalette.COLORS
 const SIN_NAMES: Array[String] = ["怠惰", "恐惧", "暴怒", "悲伤"]
-const SLOT_NAMES: Array[String] = ["枪械", "战刃", "冲刺", "被动"]
+const SLOT_NAMES: Array[String] = ["枪械", "战刃", "冲刺", "被动", "脉冲"]
 const RARITIES: Array[String] = ["普通", "稀有", "史诗", "传奇", "双重共鸣"]
 const ICONS: Array[Texture2D] = [
 	preload("res://assets/ui/boons/sloth.svg"), preload("res://assets/ui/boons/fear.svg"),

@@ -8,7 +8,7 @@ class ScopedPauseMenu extends PauseMenu:
 		if is_open():
 			close()
 
-const SLOT_SHORT: Array[String] = ["枪", "刃", "步", "域"]
+const SLOT_SHORT: Array[String] = ["枪", "刃", "步", "脉"]
 
 var player: Player
 var boss: Enemy
@@ -287,9 +287,10 @@ func _build_top_right_slots() -> void:
 func _refresh_boons() -> void:
 	if not is_instance_valid(player) or player.boons == null:
 		return
-	for i in mini(_slot_badges.size(), player.boons.slots.size()):
+	for i in mini(_slot_badges.size(), BoonData.CORE_SLOTS.size()):
 		var badge := _slot_badges[i]
-		var card: BoonData = player.boons.slots[i].data
+		var slot_index := BoonData.CORE_SLOTS[i]
+		var card: BoonData = player.boons.slots[slot_index].data if slot_index < player.boons.slots.size() else null
 		if card != null:
 			var accent := EditorialStyle.GOLD_BRIGHT if card.rarity == BoonData.Rarity.DUAL else EditorialStyle.realm_accent(card.sin)
 			var text_col := EditorialStyle.INK if card.sin == PsycheFragments.SLOTH or card.rarity == BoonData.Rarity.DUAL else EditorialStyle.PAPER

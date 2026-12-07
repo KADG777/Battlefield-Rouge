@@ -14,7 +14,7 @@ func _ready() -> void:
 		var manager: BoonManager = bench.player.boons
 		_check("preset %d installs three actual core slots" % preset, manager.slots[0].data != null and manager.slots[1].data != null and manager.slots[2].data != null)
 		if preset < 4:
-			_check("family %d installs twelve cards" % preset, manager.all_equipped().size() == 12)
+			_check("family %d installs thirteen cards including PULSE" % preset, manager.all_equipped().size() == 13 and manager.slots[BoonData.Slot.PULSE].data != null)
 		else:
 			var dual: BoonData = manager.traits.back()
 			var effect := manager.effect_for(preload("res://buffs/dual/dual_boon_manager.gd")) as DualBoonManager

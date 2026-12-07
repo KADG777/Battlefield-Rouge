@@ -3,9 +3,12 @@ extends BoonEffect
 const GUN := "sorrow_gun_needles"
 const BLADE := "sorrow_blade_tide"
 const DASH := "sorrow_dash_ribbon"
+const PULSE := "sorrow_pulse_surge"
+const PULSE_WET := &"sorrow_pulse_wet"
 var states: Dictionary = {}
 var tears: Array[TearCrystal] = []
 var waters: Array[Dictionary] = []
+var _pulse_waves: Array[Dictionary] = []
 var _wet_time: Dictionary = {}
 var _dashing := false
 var _last_dash := Vector3.ZERO
@@ -39,7 +42,7 @@ func setup(value: BoonManager) -> void:
 func parameter(id: String, key: String, fallback: float) -> float:
 	var data := manager.get_boon(id)
 	if data == null and id == GUN:
-		for core_id: String in [BLADE, DASH]:
+		for core_id: String in [BLADE, DASH, PULSE]:
 			if manager.has(core_id):
 				data = manager.get_boon(core_id)
 				break
@@ -80,6 +83,14 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 			if _dashing:
 				_dashing = false
 				_cast_dash_splash(ctx)
+		&"pulse_cast":
+			if manager.has(PULSE):
+				ctx["handled"] = true
+				ctx["cooldown"] = parameter(PULSE, "cooldown", 7.5)
+				ctx["vfx_node"] = _cast_pulse_surge(ctx.get("origin", manager.player.global_position + Vector3.UP), ctx.get("direction", -manager.player.global_basis.z))
+		&"pulse_unequipped":
+			if String(ctx.get("card_id", "")) == PULSE:
+				_clear_pulse()
 		&"enemy_killed":
 			var enemy := ctx.get("enemy") as Node3D
 			if is_instance_valid(enemy):
@@ -106,6 +117,7 @@ func tick(delta: float) -> void:
 	# 水波的逐目标冷却与蓄能条呼吸都吃这个仿真时钟，不吃墙钟。
 	SorrowSplash.advance_clock(delta)
 	_tear_drop_cooldown = maxf(0.0, _tear_drop_cooldown - delta)
+	_tick_pulse_waves(delta)
 	_traits.tick(delta)
 	if manager.health.is_dead():
 		return
@@ -548,6 +560,7 @@ func water_regions() -> Array[Dictionary]:
 
 
 func cleanup() -> void:
+	_clear_pulse()
 	_traits.cleanup()
 	_traits = null
 	_prune_transients()
@@ -578,3 +591,186 @@ func _tear_ground(point: Vector3) -> Vector3:
 	if not hit.is_empty() and (hit.normal as Vector3).y > 0.5:
 		return hit.position + Vector3.UP * 0.28
 	return point + Vector3.UP * 0.28
+
+
+func _cast_pulse_surge(origin: Vector3, direction: Vector3) -> Node3D:
+	var flat_dir := Vector3(direction.x, 0.0, direction.z)
+	if flat_dir.length_squared() < 0.0001:
+		flat_dir = -manager.player.global_basis.z
+		flat_dir.y = 0.0
+	flat_dir = flat_dir.normalized() if flat_dir.length_squared() > 0.0001 else Vector3.FORWARD
+	var max_range := parameter(PULSE, "range", 7.0)
+	var half_angle_deg := parameter(PULSE, "half_angle_deg", 55.0)
+	var half_angle_rad := deg_to_rad(half_angle_deg)
+	var vfx_origin := Vector3(manager.player.global_position.x, manager.player.global_position.y + 0.18, manager.player.global_position.z)
+	var vfx := _build_pulse_surge_vfx(vfx_origin, flat_dir, half_angle_rad)
+	var wave := {
+		"origin": origin,
+		"direction": flat_dir,
+		"max_range": max_range,
+		"half_angle_cos": cos(half_angle_rad),
+		"damage": parameter(PULSE, "damage", 40.0),
+		"erosion_stacks": int(parameter(PULSE, "erosion_stacks", 2.0)),
+		"wet_duration": parameter(PULSE, "wet_duration", 4.0),
+		"wet_move_scale": parameter(PULSE, "wet_move_scale", 0.65),
+		"elapsed": 0.0,
+		"duration": 0.45,
+		"hit_enemies": {},
+		"node": vfx.node,
+		"material": vfx.material,
+		"crest_material": vfx.crest_material,
+	}
+	_pulse_waves.append(wave)
+	_apply_pulse_surge_sweep(wave, max_range)
+	return vfx.node
+
+
+func _in_pulse_fan(point: Vector3, origin: Vector3, flat_dir: Vector3, reach: float, half_angle_cos: float) -> bool:
+	var offset := point - origin
+	if absf(offset.y) > 3.5:
+		return false
+	var horiz := Vector3(offset.x, 0.0, offset.z)
+	var dist := horiz.length()
+	if dist > reach:
+		return false
+	if dist > 0.001 and (horiz / dist).dot(flat_dir) < half_angle_cos:
+		return false
+	return dist <= 1.1 or manager.line_clear(origin, point)
+
+
+func _apply_pulse_surge_sweep(wave: Dictionary, reach: float) -> void:
+	var origin: Vector3 = wave.origin
+	var flat_dir: Vector3 = wave.direction
+	var half_cos: float = float(wave.half_angle_cos)
+	for shot: Node3D in manager.projectiles():
+		if not is_instance_valid(shot):
+			continue
+		if not manager.is_enemy(shot.get("source")):
+			continue
+		if shot.has_meta("unblockable") and bool(shot.get_meta("unblockable")):
+			continue
+		if _in_pulse_fan(shot.global_position, origin, flat_dir, reach, half_cos):
+			manager.feedback(shot.global_position, ErosionStatus.CYAN, 0.22)
+			shot.queue_free()
+	var hit_enemies: Dictionary = wave.hit_enemies
+	for enemy: Node3D in manager.enemies():
+		if not _alive(enemy):
+			continue
+		var key := enemy.get_instance_id()
+		if hit_enemies.has(key):
+			continue
+		var target_pos := enemy.global_position + Vector3.UP
+		if not _in_pulse_fan(target_pos, origin, flat_dir, reach, half_cos):
+			continue
+		hit_enemies[key] = true
+		manager.set_status(enemy, PULSE_WET, float(wave.wet_duration), float(wave.wet_move_scale))
+		add_erosion(enemy, int(wave.erosion_stacks), {"kind": &"pulse", "tag": &"sorrow_pulse"})
+		manager.apply_damage(enemy, float(wave.damage), {
+			"kind": &"pulse",
+			"tag": &"sorrow_pulse",
+			"position": target_pos,
+			"direction": flat_dir,
+			"proc_depth": 0,
+		})
+		manager.feedback(target_pos, ErosionStatus.CYAN, 0.65)
+
+
+func _build_pulse_surge_vfx(origin: Vector3, flat_dir: Vector3, half_angle_rad: float) -> Dictionary:
+	var root := Node3D.new()
+	root.name = "SorrowPulseSurge"
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segments := 20
+	var inner_r := 0.22
+	var outer_r := 1.0
+	for i in segments:
+		var a0 := -half_angle_rad + (2.0 * half_angle_rad) * float(i) / float(segments)
+		var a1 := -half_angle_rad + (2.0 * half_angle_rad) * float(i + 1) / float(segments)
+		var p0i := Vector3(sin(a0) * inner_r, 0.04, -cos(a0) * inner_r)
+		var p0o := Vector3(sin(a0) * outer_r, 0.14, -cos(a0) * outer_r)
+		var p1i := Vector3(sin(a1) * inner_r, 0.04, -cos(a1) * inner_r)
+		var p1o := Vector3(sin(a1) * outer_r, 0.14, -cos(a1) * outer_r)
+		st.add_vertex(p0i)
+		st.add_vertex(p0o)
+		st.add_vertex(p1o)
+		st.add_vertex(p0i)
+		st.add_vertex(p1o)
+		st.add_vertex(p1i)
+	st.generate_normals()
+	var fan_mesh := MeshInstance3D.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(0.18, 0.72, 1.0, 0.52)
+	mat.emission_enabled = true
+	mat.emission = ErosionStatus.CYAN
+	mat.emission_energy_multiplier = 2.4
+	fan_mesh.mesh = st.commit()
+	fan_mesh.material_override = mat
+	fan_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(fan_mesh)
+
+	var crest_st := SurfaceTool.new()
+	crest_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in segments:
+		var a0 := -half_angle_rad + (2.0 * half_angle_rad) * float(i) / float(segments)
+		var a1 := -half_angle_rad + (2.0 * half_angle_rad) * float(i + 1) / float(segments)
+		var b0 := Vector3(sin(a0) * 0.96, 0.0, -cos(a0) * 0.96)
+		var t0 := Vector3(sin(a0) * 1.02, 0.85, -cos(a0) * 1.02)
+		var b1 := Vector3(sin(a1) * 0.96, 0.0, -cos(a1) * 0.96)
+		var t1 := Vector3(sin(a1) * 1.02, 0.85, -cos(a1) * 1.02)
+		crest_st.add_vertex(b0)
+		crest_st.add_vertex(t0)
+		crest_st.add_vertex(t1)
+		crest_st.add_vertex(b0)
+		crest_st.add_vertex(t1)
+		crest_st.add_vertex(b1)
+	crest_st.generate_normals()
+	var crest_mesh := MeshInstance3D.new()
+	var crest_mat := StandardMaterial3D.new()
+	crest_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	crest_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	crest_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	crest_mat.albedo_color = Color(0.55, 0.92, 1.0, 0.78)
+	crest_mat.emission_enabled = true
+	crest_mat.emission = Color(0.32, 0.84, 1.0)
+	crest_mat.emission_energy_multiplier = 3.0
+	crest_mesh.mesh = crest_st.commit()
+	crest_mesh.material_override = crest_mat
+	crest_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(crest_mesh)
+
+	manager.player.get_parent().add_child(root)
+	root.global_position = origin
+	if flat_dir.length_squared() > 0.0001:
+		root.look_at(origin + flat_dir, Vector3.UP)
+	root.scale = Vector3(1.6, 1.0, 1.6)
+	return {"node": root, "material": mat, "crest_material": crest_mat}
+
+
+func _tick_pulse_waves(delta: float) -> void:
+	for index in range(_pulse_waves.size() - 1, -1, -1):
+		var wave: Dictionary = _pulse_waves[index]
+		wave.elapsed = float(wave.elapsed) + delta
+		var t := clampf(float(wave.elapsed) / maxf(float(wave.duration), 0.05), 0.0, 1.0)
+		var current_reach := lerpf(1.6, float(wave.max_range), 1.0 - pow(1.0 - t, 2.0))
+		_apply_pulse_surge_sweep(wave, current_reach)
+		if is_instance_valid(wave.node):
+			(wave.node as Node3D).scale = Vector3(current_reach, 1.0 + 0.35 * sin(t * PI), current_reach)
+			var alpha := 1.0 - pow(t, 1.6)
+			(wave.material as StandardMaterial3D).albedo_color.a = 0.52 * alpha
+			(wave.crest_material as StandardMaterial3D).albedo_color.a = 0.78 * alpha
+		if t >= 1.0:
+			if is_instance_valid(wave.node):
+				(wave.node as Node3D).queue_free()
+			_pulse_waves.remove_at(index)
+
+
+func _clear_pulse() -> void:
+	for wave: Dictionary in _pulse_waves:
+		if is_instance_valid(wave.node):
+			(wave.node as Node3D).queue_free()
+	_pulse_waves.clear()
+	for enemy: Node3D in manager.enemies():
+		manager.clear_status(enemy, PULSE_WET)

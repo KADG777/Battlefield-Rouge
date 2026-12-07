@@ -50,7 +50,7 @@ func accent_for(id: StringName) -> Color:
 func count_label(index: int) -> String:
 	var card: Resource = entries[index]["buff"]
 	if card is BoonData:
-		return ["枪", "刃", "步", "·"][card.slot]
+		return ["枪", "刃", "步", "·", "脉"][card.slot]
 	return "×%d" % int(entries[index]["count"])
 
 
