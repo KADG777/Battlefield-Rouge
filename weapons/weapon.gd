@@ -139,6 +139,7 @@ var _cached_level_weapon_id := ""
 var _cached_level_value := -1
 var _cached_level_spec: WeaponCatalog.WeaponLevelSpec
 var _runtime_special_muls: Dictionary = {}
+var _energy_hammers: EnergyHammerBehaviors
 
 
 func _ready() -> void:
@@ -178,6 +179,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if _energy_hammers != null:
+		_energy_hammers.cleanup()
 	_beam_hit_collider = null
 	if is_instance_valid(_beam_visual):
 		_beam_visual.visible = false
@@ -245,6 +248,7 @@ func set_active_hammers(ids: Array[String]) -> void:
 	if active_hammers == clean:
 		return
 	active_hammers.assign(clean)
+	_ensure_energy_hammers().on_hammers_changed()
 	hammers_changed.emit(active_hammers.duplicate())
 
 
@@ -260,7 +264,23 @@ func clear_hammers() -> void:
 	if active_hammers.is_empty():
 		return
 	active_hammers.clear()
+	if _energy_hammers != null:
+		_energy_hammers.on_hammers_changed()
 	hammers_changed.emit(active_hammers.duplicate())
+
+
+func _ensure_energy_hammers() -> EnergyHammerBehaviors:
+	if _energy_hammers == null:
+		_energy_hammers = EnergyHammerBehaviors.new(self)
+	return _energy_hammers
+
+
+func get_energy_hammers() -> EnergyHammerBehaviors:
+	return _ensure_energy_hammers()
+
+
+func try_vent_blast() -> bool:
+	return _ensure_energy_hammers().try_vent_blast()
 
 
 func get_level_multipliers() -> Dictionary:
@@ -294,6 +314,8 @@ func get_spin_progress() -> float:
 
 
 func is_spun_up() -> bool:
+	if _energy_hammers != null and _energy_hammers.has_maglev_spin():
+		return true
 	return data == null or data.spin_up_time <= 0.0 or spin_progress >= 1.0 - 0.0001
 
 
@@ -314,7 +336,8 @@ func get_move_speed_scale() -> float:
 	if can_ads() and aiming:
 		scale *= data.ads_move_scale
 	if data != null and data.spin_up_time > 0.0 and spin_progress > 0.0:
-		scale *= lerpf(1.0, data.spin_move_scale, spin_progress)
+		var effective_spin_move := _energy_hammers.gatling_move_speed_scale(data.spin_move_scale) if _energy_hammers != null else data.spin_move_scale
+		scale *= lerpf(1.0, effective_spin_move, spin_progress)
 	return scale
 
 
@@ -356,6 +379,8 @@ func spread_degrees() -> float:
 	var total := _base_spread_degrees()
 	if is_fan_hammering():
 		total += _fan_spread
+	if _energy_hammers != null:
+		total *= _energy_hammers.gatling_spread_multiplier()
 	return total
 
 
@@ -373,6 +398,8 @@ func _base_spread_degrees() -> float:
 func _process(delta: float) -> void:
 	if get_tree().paused or data == null:
 		return
+	if _energy_hammers != null:
+		_energy_hammers.step_frame(delta)
 	if is_fan_hammering():
 		_cooldown -= delta
 	else:
@@ -425,10 +452,26 @@ func _process(delta: float) -> void:
 		if try_fan_hammer():
 			return
 
+	if captured and trigger_enabled and Input.is_action_just_pressed("aim") \
+			and _energy_hammers != null and _energy_hammers.try_vent_blast():
+		return
+
 	var fire_held := _trigger_held_override or (captured and Input.is_action_pressed("fire"))
 
 	if data.is_beam:
 		_step_spin_down(delta)
+		if _energy_hammers != null and _energy_hammers.is_pulse_cannon_mode():
+			_stop_beam()
+			_cool_beam(delta)
+			var can_charge := fire_held and trigger_enabled and not is_overheated() and camera != null \
+				and (data.magazine_size <= 0 or ammo > 0)
+			_energy_hammers.step_pulse_cannon(delta, can_charge)
+			if fire_held and trigger_enabled and not is_overheated() and data.magazine_size > 0 and ammo <= 0:
+				if reserve != 0:
+					try_reload()
+				elif captured and Input.is_action_just_pressed("fire"):
+					_play_handling(_dry_sound, -4.0)
+			return
 		if fire_held and trigger_enabled and not is_overheated() and camera != null \
 				and (data.magazine_size <= 0 or ammo > 0):
 			_step_beam(delta)
@@ -446,15 +489,21 @@ func _process(delta: float) -> void:
 
 	if data.spin_up_time > 0.0:
 		if fire_held and trigger_enabled and not is_overheated() and ammo > 0:
-			var effective_spin_up := maxf(data.spin_up_time * _level_special_mul("spin_up_mul"), 0.001)
-			spin_progress = minf(spin_progress + delta / effective_spin_up, 1.0)
-			if spin_progress < 1.0 - 0.0001:
-				_state = ActionState.SPINNING_UP
-				_cool_overheat(delta)
-			else:
+			if _energy_hammers != null and _energy_hammers.has_maglev_spin():
+				spin_progress = 1.0
 				if _state == ActionState.SPINNING_UP:
 					_state = ActionState.IDLE
 				try_fire()
+			else:
+				var effective_spin_up := maxf(data.spin_up_time * _level_special_mul("spin_up_mul"), 0.001)
+				spin_progress = minf(spin_progress + delta / effective_spin_up, 1.0)
+				if spin_progress < 1.0 - 0.0001:
+					_state = ActionState.SPINNING_UP
+					_cool_overheat(delta)
+				else:
+					if _state == ActionState.SPINNING_UP:
+						_state = ActionState.IDLE
+					try_fire()
 		else:
 			if _state == ActionState.SPINNING_UP:
 				_state = ActionState.IDLE
@@ -499,6 +548,8 @@ func deactivate() -> void:
 	if is_fan_hammering():
 		_end_fan_hammer()
 	_stop_beam()
+	if _energy_hammers != null:
+		_energy_hammers.deactivate()
 	_state = ActionState.IDLE
 	_reload_left = 0.0
 	_overheat_left = 0.0
@@ -564,8 +615,9 @@ func try_fire() -> bool:
 	_detail_left = 3
 	_tracers_left = data.max_tracers
 	if not _shot_context.get("cancel_primary", false):
-		for pellet in maxi(data.pellets, 1):
-			_shoot_ray(_shot_context.origin, _spread_direction(_shot_context.direction, spread))
+		if not (_energy_hammers != null and _energy_hammers.handle_gatling_primary_override(_shot_context, spread)):
+			for pellet in maxi(data.pellets, 1):
+				_shoot_ray(_shot_context.origin, _spread_direction(_shot_context.direction, spread))
 	_spread = minf(_spread + data.spread_per_shot, data.max_spread)
 
 	_play_shot(_gunshot)
@@ -582,13 +634,15 @@ func try_fire() -> bool:
 	fired.emit()
 	_boon(&"shoot_fired", _shot_context)
 	_hammer(&"fire_after", _shot_context)
+	if _energy_hammers != null:
+		_energy_hammers.on_gatling_shot_fired()
 	Events.gunshot.emit(global_position)
 	ammo_changed.emit(ammo, reserve)
 	if data.overheat_per_shot > 0.0:
 		overheat_heat = minf(overheat_heat + data.overheat_per_shot, 1.0)
 		if hammer_hook.is_valid() and not active_hammers.is_empty():
 			_hammer(&"overheat_changed", {"weapon": self, "heat": overheat_heat, "overheated": overheat_heat >= 1.0 - 0.0001})
-		if overheat_heat >= 1.0 - 0.0001:
+		if overheat_heat >= 1.0 - 0.0001 and not (_energy_hammers != null and _energy_hammers.blocks_overheat_lockout()):
 			_state = ActionState.OVERHEATED
 			_overheat_left = data.overheat_cooldown_time
 	if ammo == 0 and reserve != 0 and not is_overheated():
@@ -641,8 +695,9 @@ func _fire_fan_shot() -> void:
 	_detail_left = 3
 	_tracers_left = data.max_tracers
 	if not _shot_context.get("cancel_primary", false):
-		for pellet in maxi(data.pellets, 1):
-			_shoot_ray(_shot_context.origin, _spread_direction(_shot_context.direction, spread))
+		if not (_energy_hammers != null and _energy_hammers.handle_gatling_primary_override(_shot_context, spread)):
+			for pellet in maxi(data.pellets, 1):
+				_shoot_ray(_shot_context.origin, _spread_direction(_shot_context.direction, spread))
 	var fan_spread_mul := _level_special_mul("fan_spread_mul")
 	_fan_spread = minf(
 		_fan_spread + data.fan_spread_per_shot * fan_spread_mul,
@@ -783,6 +838,9 @@ func _step_beam(delta: float) -> void:
 	_state = ActionState.BEAMING
 	var heat_rate := data.beam_heat_rate if data.beam_heat_rate > 0.0 \
 		else (1.0 / data.beam_ramp_time if data.beam_ramp_time > 0.0 else 0.0)
+	if _energy_hammers != null:
+		heat_rate = _energy_hammers.effective_beam_heat_rate(heat_rate)
+		_energy_hammers.on_beam_firing()
 	var heat_before := beam_heat
 	beam_heat = minf(beam_heat + heat_rate * delta, 1.0)
 	var mid_heat := (heat_before + beam_heat) * 0.5
@@ -812,12 +870,14 @@ func _step_beam(delta: float) -> void:
 			_flash_left = minf(tick_interval, 0.05)
 
 	var effects_parent := _effects_parent()
+	var primary_beam_damage := 0.0
 	if _beam_hitting:
 		var collider: Object = _beam_hit_collider
 		if collider is Hitbox:
 			var hitbox := collider as Hitbox
 			var distance := ray_origin.distance_to(hit.position)
 			var damage := data.beam_dps * delta * ramp_scale * _level_damage_mul() * _stat(Stats.DAMAGE) * _falloff(distance)
+			primary_beam_damage = damage
 			if damage > 0.0:
 				if can_ads() and aiming and hitbox.body_part == Hitbox.BodyPart.HEAD:
 					damage *= _level_special_mul("ads_crit_mul")
@@ -861,6 +921,8 @@ func _step_beam(delta: float) -> void:
 			Impact.spawn(effects_parent, hit.position, hit.normal, false, false)
 
 	_update_beam_visual()
+	if _energy_hammers != null and not active_hammers.is_empty():
+		_energy_hammers.on_beam_tick(delta, ray_origin, dir, hit, ramp_scale, primary_beam_damage, fx_tick)
 	if hammer_hook.is_valid() and not active_hammers.is_empty():
 		_hammer(&"beam_tick", {
 			"weapon": self,
@@ -896,15 +958,20 @@ func _stop_beam() -> void:
 	_beam_fx_left = 0.0
 	if is_instance_valid(_beam_visual):
 		_beam_visual.visible = false
+	if _energy_hammers != null:
+		_energy_hammers.on_beam_stopped()
 
 
 func _cool_beam(delta: float) -> void:
 	if beam_heat <= 0.0 or data == null:
 		return
+	var cool_delta := _energy_hammers.consume_beam_cool_delta(delta) if _energy_hammers != null else delta
+	if cool_delta <= 0.0:
+		return
 	var cool_rate := data.beam_cool_rate if data.beam_cool_rate > 0.0 \
 		else (data.beam_heat_rate if data.beam_heat_rate > 0.0 else 0.5)
 	var heat_mul := maxf(_level_special_mul("beam_heat_mul"), 0.1)
-	beam_heat = maxf(beam_heat - (cool_rate / heat_mul) * delta, 0.0)
+	beam_heat = maxf(beam_heat - (cool_rate / heat_mul) * cool_delta, 0.0)
 	if hammer_hook.is_valid() and not active_hammers.is_empty():
 		_hammer(&"beam_cool", {"weapon": self, "delta": delta, "heat": beam_heat})
 
@@ -1054,6 +1121,8 @@ func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 					hitbox.body_part == Hitbox.BodyPart.HEAD)
 		if dealt > 0.0:
 			hit_landed.emit(hitbox.body_part == Hitbox.BodyPart.HEAD, hitbox.health.is_dead())
+			if ctx.killed and _energy_hammers != null:
+				_energy_hammers.on_energy_kill()
 	else:
 		Impact.spawn(effects_parent, hit.position, hit.normal, false, _detail_left > 0)
 		if hammer_hook.is_valid() and not active_hammers.is_empty():
@@ -1120,7 +1189,8 @@ func _level_special_mul(key: String) -> float:
 
 
 func _effective_fire_rate() -> float:
-	return maxf(_stat(Stats.FIRE_RATE) * _stat(Stats.PRIMARY_FIRE_RATE) * _level_fire_rate_mul(), 0.001)
+	var hammer_mul := _energy_hammers.gatling_fire_rate_multiplier() if _energy_hammers != null else 1.0
+	return maxf(_stat(Stats.FIRE_RATE) * _stat(Stats.PRIMARY_FIRE_RATE) * _level_fire_rate_mul() * hammer_mul, 0.001)
 
 
 ## Where a tracer or beam starts: the model's muzzle, or the eye when the model has none.

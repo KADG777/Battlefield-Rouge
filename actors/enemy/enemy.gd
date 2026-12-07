@@ -148,6 +148,7 @@ const BOSS_FLINCH_SCALE := 0.30
 
 
 var boon_movement_scale := 1.0
+var _external_slow_sources: Dictionary = {}
 var boon_time_scale := 1.0
 var boon_stunned := false
 var boon_windup_scale := 1.0
@@ -856,8 +857,27 @@ func _snapshot_max_health() -> void:
 	if _base_max_health < 0.0 and health != null:
 		_base_max_health = health.max_health
 
+func set_external_slow(source: StringName, scale: float) -> void:
+	var clamped := clampf(scale, 0.05, 1.0)
+	if clamped >= 0.9999:
+		_external_slow_sources.erase(source)
+	else:
+		_external_slow_sources[source] = clamped
+
+
+func clear_external_slow(source: StringName) -> void:
+	_external_slow_sources.erase(source)
+
+
+func effective_external_slow_scale() -> float:
+	var scale := 1.0
+	for value in _external_slow_sources.values():
+		scale = minf(scale, float(value))
+	return scale
+
+
 func _boon_move_and_slide() -> void:
-	var scale_value := boon_time_scale * boon_movement_scale
+	var scale_value := boon_time_scale * boon_movement_scale * effective_external_slow_scale()
 	if is_equal_approx(scale_value, 1.0):
 		move_and_slide()
 		return

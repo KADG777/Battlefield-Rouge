@@ -1,0 +1,247 @@
+class_name CrystalCasingMine
+extends Node3D
+## High-temp obsidian-gold crystal casing mine spawned by Gatling H4
+## (`gatling_casing_mines`). Tossed near player feet/front, arms briefly,
+## triggers on enemy proximity, and detonates for 55 AoE damage.
+
+const BASE_DAMAGE := 55.0
+const TRIGGER_RADIUS := 2.2
+const BLAST_RADIUS := 3.8
+const ARM_DELAY := 0.15
+const LIFETIME := 14.0
+const GRAVITY := 18.0
+
+var owner_actor: Node
+var owner_team := 0
+var damage := BASE_DAMAGE
+var boon_hook: Callable
+var on_kill_callback: Callable
+var armed := false
+var detonated := false
+var _age := 0.0
+var _velocity := Vector3.ZERO
+var _grounded := false
+var _pulse_phase := 0.0
+var _core_mat: StandardMaterial3D
+var _ring_mat: StandardMaterial3D
+var _ring_mesh_node: MeshInstance3D
+var _body_root: Node3D
+
+
+func setup(p_origin: Vector3, p_velocity: Vector3, p_owner: Node, p_damage: float,
+		p_boon_hook: Callable = Callable(), p_on_kill: Callable = Callable()) -> void:
+	top_level = true
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+	global_position = p_origin
+	_velocity = p_velocity
+	owner_actor = p_owner
+	owner_team = int(p_owner.get("team")) if p_owner != null and "team" in p_owner else 0
+	damage = maxf(p_damage, 1.0)
+	boon_hook = p_boon_hook
+	on_kill_callback = p_on_kill
+	_build_visual()
+
+
+func _build_visual() -> void:
+	_body_root = Node3D.new()
+	_body_root.name = "ObsidianCasing"
+	add_child(_body_root)
+
+	# Octagonal dark obsidian crystal casing body
+	var body_mesh := CylinderMesh.new()
+	body_mesh.top_radius = 0.16
+	body_mesh.bottom_radius = 0.22
+	body_mesh.height = 0.14
+	body_mesh.radial_segments = 6
+	body_mesh.rings = 1
+	var body := MeshInstance3D.new()
+	body.mesh = body_mesh
+	body.position = Vector3(0.0, 0.07, 0.0)
+	body.material_override = EnergyHammerVfx._make_obsidian_mat(EnergyHammerVfx.MOLTEN_AMBER, 0.7)
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_body_root.add_child(body)
+
+	# Brushed-gold chamfered locking band
+	var collar_mesh := TorusMesh.new()
+	collar_mesh.inner_radius = 0.155
+	collar_mesh.outer_radius = 0.195
+	collar_mesh.rings = 6
+	collar_mesh.ring_segments = 4
+	var collar := MeshInstance3D.new()
+	collar.mesh = collar_mesh
+	collar.position = Vector3(0.0, 0.12, 0.0)
+	collar.material_override = EnergyHammerVfx._make_gold_mat(0.85)
+	collar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_body_root.add_child(collar)
+
+	# Central glowing high-temp crystal core spire
+	_core_mat = EnergyHammerVfx._make_prism_mat(EnergyHammerVfx.MOLTEN_AMBER, EnergyHammerVfx.MOLTEN_CORE, 2.0, false)
+	var spire := MeshInstance3D.new()
+	spire.mesh = EnergyHammerVfx._octa_crystal_mesh(0.09, 0.22)
+	spire.position = Vector3(0.0, 0.21, 0.0)
+	spire.material_override = _core_mat
+	spire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_body_root.add_child(spire)
+
+	# Three radial molten crystal veins embedded in the obsidian shell
+	var vein_mesh := BoxMesh.new()
+	vein_mesh.size = Vector3(0.03, 0.05, 0.24)
+	for i in 3:
+		var vein := MeshInstance3D.new()
+		vein.mesh = vein_mesh
+		vein.position = Vector3(0.0, 0.13, 0.0)
+		vein.rotation.y = float(i) * (PI / 3.0)
+		vein.material_override = _core_mat
+		vein.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_body_root.add_child(vein)
+
+	# Subtle razor-thin crystalline proximity perimeter halo
+	_ring_mat = EnergyHammerVfx._make_prism_mat(Color(0.95, 0.62, 0.22, 0.18), EnergyHammerVfx.BRUSHED_GOLD, 0.9, true)
+	var ring_mesh := TorusMesh.new()
+	ring_mesh.inner_radius = TRIGGER_RADIUS * 0.982
+	ring_mesh.outer_radius = TRIGGER_RADIUS
+	ring_mesh.rings = 12
+	ring_mesh.ring_segments = 3
+	_ring_mesh_node = MeshInstance3D.new()
+	_ring_mesh_node.name = "ProximityHalo"
+	_ring_mesh_node.mesh = ring_mesh
+	_ring_mesh_node.position = Vector3(0.0, 0.03, 0.0)
+	_ring_mesh_node.scale = Vector3(1.0, 0.2, 1.0)
+	_ring_mesh_node.material_override = _ring_mat
+	_ring_mesh_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_ring_mesh_node)
+
+
+func _physics_process(delta: float) -> void:
+	if get_tree().paused or detonated:
+		return
+	step(delta)
+
+
+func step(delta: float) -> void:
+	if detonated or not is_inside_tree():
+		return
+	_age += delta
+	if _age >= LIFETIME:
+		queue_free()
+		return
+	if not _grounded:
+		_step_ballistic(delta)
+	if not armed and _age >= ARM_DELAY:
+		armed = true
+	_pulse_phase += delta * (6.0 if armed else 2.2)
+	if _core_mat != null:
+		_core_mat.emission_energy_multiplier = 1.6 + 0.8 * sin(_pulse_phase)
+	if _ring_mat != null:
+		_ring_mat.albedo_color.a = (0.16 + 0.06 * sin(_pulse_phase)) if armed else 0.08
+	if armed and _has_enemy_in_radius(TRIGGER_RADIUS):
+		detonate()
+
+
+func _step_ballistic(delta: float) -> void:
+	var prev := global_position
+	_velocity.y -= GRAVITY * delta
+	var next := prev + _velocity * delta
+	var space := get_world_3d().direct_space_state
+	if space != null:
+		var query := PhysicsRayQueryParameters3D.create(prev + Vector3.UP * 0.08, next, CollisionLayers.WORLD)
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			global_position = hit.position + hit.normal * 0.02
+			_velocity = Vector3.ZERO
+			_grounded = true
+			return
+	global_position = next
+	if global_position.y <= 0.02 and _velocity.y < 0.0:
+		# Fallback ground clamp in minimal test worlds without floor collider.
+		global_position.y = 0.02
+		_velocity = Vector3.ZERO
+		_grounded = true
+
+
+func _collect_enemy_hitboxes(radius: float) -> Dictionary:
+	var targets: Dictionary = {}
+	var world := get_world_3d()
+	if world == null or world.direct_space_state == null:
+		return targets
+	var shape := SphereShape3D.new()
+	shape.radius = radius
+	var params := PhysicsShapeQueryParameters3D.new()
+	params.shape = shape
+	params.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * 0.45)
+	params.collision_mask = CollisionLayers.HITBOXES
+	var hits := world.direct_space_state.intersect_shape(params, 32)
+	for hit in hits:
+		var collider: Object = hit.get("collider")
+		if not (collider is Hitbox):
+			continue
+		var hitbox := collider as Hitbox
+		if hitbox.health == null or hitbox.health.is_dead():
+			continue
+		if hitbox.health.team == owner_team:
+			continue
+		var hid := hitbox.health.get_instance_id()
+		if not targets.has(hid):
+			targets[hid] = hitbox
+	return targets
+
+
+func _has_enemy_in_radius(radius: float) -> bool:
+	return not _collect_enemy_hitboxes(radius).is_empty()
+
+
+func detonate() -> int:
+	if detonated:
+		return 0
+	detonated = true
+	var hit_count := 0
+	var targets := _collect_enemy_hitboxes(BLAST_RADIUS)
+	for hid in targets:
+		var hitbox := targets[hid] as Hitbox
+		if not is_instance_valid(hitbox) or hitbox.health == null or hitbox.health.is_dead():
+			continue
+		var target_node := hitbox.health.get_parent()
+		var hit_pos := hitbox.global_position
+		var push_dir := hit_pos - global_position
+		if push_dir.length_squared() < 0.0001:
+			push_dir = Vector3.FORWARD
+		else:
+			push_dir = push_dir.normalized()
+		var ctx := {
+			"kind": &"gun",
+			"tag": &"gatling_casing_mine",
+			"proc_depth": 1,
+			"source": owner_actor,
+			"target": target_node,
+			"health": hitbox.health,
+			"hitbox": hitbox,
+			"position": hit_pos,
+			"direction": push_dir,
+			"damage": damage,
+			"base_damage": damage,
+			"body_part": Hitbox.BodyPart.BODY,
+			"critical": false,
+			"critical_multiplier": 1.0,
+			"cancelled": false,
+			"damage_scaled": true,
+		}
+		if boon_hook.is_valid():
+			boon_hook.call(&"hit_before", ctx)
+		var hp_before := hitbox.health.health
+		var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), owner_actor, hit_pos, push_dir, false, ctx)
+		ctx.dealt = minf(dealt, hp_before)
+		ctx.killed = hitbox.health != null and hitbox.health.is_dead()
+		if boon_hook.is_valid():
+			boon_hook.call(&"hit_after", ctx)
+		if dealt > 0.0:
+			hit_count += 1
+		if ctx.killed and on_kill_callback.is_valid():
+			on_kill_callback.call(target_node)
+
+	var parent_node := get_parent()
+	if parent_node != null:
+		EnergyHammerVfx.spawn_vent_shockwave(parent_node, global_position + Vector3.UP * 0.25,
+			global_position + Vector3.UP * 0.25, BLAST_RADIUS * 0.78, 0.55)
+	visible = false
+	queue_free()
+	return hit_count
