@@ -40,17 +40,17 @@ func _run() -> void:
 	var forge := hub.get_node_or_null("CrownForge") as CrownForge
 	check("title Continue reaches the real Hub forge altar",forge!=null and RunDirector.current_stage==null and get_tree().paused and hub.hub_reason=="title")
 	await capture("campaign-forge-start.png")
-	for id in ["resolve","resolve","reflex","reflex","reflex","focus","focus","focus","reroll","reroll","keepsake_slots","keepsake_slots","defiance","first_edge"]:
+	for id in ["resolve","resolve","reflex","reflex","reflex","focus","focus","focus","reroll","reroll","reroll","defiance","first_edge"]:
 		(forge._cards[id].button as Button).pressed.emit()
-	check("real Forge button transactions unlock talents and deduct saved currency",MetaProgression.maximum_health()==120 and MetaProgression.level("first_edge")==1 and MetaProgression.slots_used()==2 and MetaProgression.will_shards<2000 and MetaProgression.reality_anchors<30)
+	check("real Forge button transactions unlock talents and deduct saved currency",MetaProgression.maximum_health()==120 and MetaProgression.level("first_edge")==1 and MetaProgression.will_shards<2000 and MetaProgression.reality_anchors<30)
 	await capture("campaign-forge-upgraded.png")
 	forge.close()
 	hub.player.position = Vector3(0, 0.02, -11.5)
 	while not is_instance_valid(RunDirector.current_stage): await frames(1)
 	await frames(4)
 	var stage: RealmStage = RunDirector.current_stage
-	check("talents and exactly one starting boon are prepared before first room",stage.player.health.max_health>=120 and stage.player.health.health==120 and RunDirector.boons.size()==1 and stage.player.boons.all_equipped().size()==1 and RunDirector.rerolls==3)
-	check("production pistol and dash receive capacity upgrades",stage.player.weapon.magazine_capacity()==9 and stage.player.dash.max_charges==3)
+	check("talents and rerolls are prepared before first room",stage.player.health.max_health>=120 and stage.player.health.health==120 and RunDirector.rerolls==3)
+	check("production crit multiplier and dash receive upgrades",is_equal_approx(stage.player.stats.get_value(Stats.CRIT_MULTIPLIER),2.0*1.36) and stage.player.dash.max_charges==3)
 	# 进场现在会先给一次三选一；选掉它，房间才会继续推进。
 	check("a fresh run waits on its opening choice",is_instance_valid(stage.selection) and stage._reward_context=="enter")
 	if is_instance_valid(stage.selection) and not stage.selection._offered.is_empty():
@@ -76,7 +76,7 @@ func _run() -> void:
 	await frames()
 	stage.player.health.health = 100
 	stage.player.health.apply_damage(99999,Hitbox.BodyPart.BODY)
-	check("real fatal combat uses one revival without settling or recording death",MetaProgression.defiance_consumed and not RunDirector._dead and stage.player.health.health==stage.player.health.max_health*0.4)
+	check("real fatal combat uses one revival without settling or recording death",MetaProgression.defiance_consumed and not RunDirector._dead and is_equal_approx(stage.player.health.health,stage.player.health.max_health*0.5))
 	stage.player.health.health = 37
 	RunDirector.capture_player(stage.player)
 	RunDirector.room_index=1
@@ -84,7 +84,7 @@ func _run() -> void:
 	await frames(4)
 	stage=RunDirector.current_stage
 	stage.player.set_physics_process(false)
-	check("room transfer retains 37 HP and spent revival without talent stacking",stage.player.health.health==37 and MetaProgression.defiance_consumed and stage.player.weapon.magazine_capacity()==9)
+	check("room transfer retains 37 HP and spent revival without talent stacking",stage.player.health.health==37 and MetaProgression.defiance_consumed and is_equal_approx(stage.player.stats.get_value(Stats.CRIT_MULTIPLIER),2.0*1.36))
 	check("ordinary room transition suppresses historical voice repetition",stage.player.get_node("CrownVoiceSystem").played_keys.is_empty())
 	# Enter the actual boss map, then use its real Health death and pickup signals.
 	RunDirector.capture_player(stage.player)
@@ -121,7 +121,7 @@ func _run() -> void:
 	await frames(4)
 	stage=RunDirector.current_stage
 	check("instant retry enters combat with banked rewards and old history intact",get_tree().current_scene==stage and MetaProgression.will_shards==wallet+earned and RunDirector.run_count==2 and MetaProgression.history.death_cause=="abyss")
-	check("new run refreshes one revival and maximum HP without duplicate starter",not MetaProgression.defiance_consumed and stage.player.health.health==120 and stage.player.boons.all_equipped().size()==1)
+	check("new run refreshes one revival and maximum HP without duplicate starter",not MetaProgression.defiance_consumed and stage.player.health.health==120 and stage.player.boons.all_equipped().is_empty())
 	check("re-entry uses actual persisted abyss response",stage.player.get_node("CrownVoiceSystem").played_keys.has("early_abyss"))
 	if is_instance_valid(stage.selection): stage.selection._buttons[0].pressed.emit()
 	await frames()

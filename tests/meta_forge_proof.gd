@@ -7,7 +7,7 @@ func _ready() -> void:
 	add_child(bench)
 	await get_tree().create_timer(0.5,true).timeout
 	await capture("forge-before")
-	for id in ["resolve","resolve","reflex","focus","reroll","keepsake_slots","defiance"]:
+	for id in ["resolve","resolve","reflex","focus","reroll","defiance"]:
 		(bench.forge._cards[id].button as Button).pressed.emit()
 	await get_tree().create_timer(0.3,true).timeout
 	await capture("forge-after")

@@ -185,28 +185,45 @@ static func build_shop_offers(run_seed: int, depth: int, realm: int, room_index:
 		if not custom.is_empty():
 			return custom
 
-	var rng := RandomNumberGenerator.new()
-	rng.seed = run_seed + 42719 + realm * 131 + depth * 1009 + room_index * 17
-
+	var reroll_count := maxi(0, int(options.get("reroll_count", 0)))
 	var slot1_pool: Array[int] = [ItemKind.BOON]
 	var pride_ok: bool = bool(options["pride_pool_available"]) if options.has("pride_pool_available") else has_pride_pool(manager)
 	if pride_ok:
 		slot1_pool.append(ItemKind.PRIDE_EDICT)
 	if bool(options.get("allow_hammer", false)):
 		slot1_pool.append(ItemKind.HAMMER)
-	var slot1_kind: int = slot1_pool[rng.randi_range(0, slot1_pool.size() - 1)]
-
 	var slot2_pool: Array[int] = [ItemKind.RESONANCE, ItemKind.VITALITY]
-	var slot2_kind: int = slot2_pool[rng.randi_range(0, slot2_pool.size() - 1)]
-
 	var slot3_pool: Array[int] = [ItemKind.HEAL, ItemKind.REROLL]
-	var slot3_kind: int = slot3_pool[rng.randi_range(0, slot3_pool.size() - 1)]
+
+	var slot1_kind := -1
+	var slot2_kind := -1
+	var slot3_kind := -1
+	for step in reroll_count + 1:
+		var rng := RandomNumberGenerator.new()
+		var seed_val := run_seed + 42719 + realm * 131 + depth * 1009 + room_index * 17
+		if step > 0:
+			seed_val += step * 65537
+		rng.seed = seed_val
+		slot1_kind = _pick_slot_kind(rng, slot1_pool, slot1_kind)
+		slot2_kind = _pick_slot_kind(rng, slot2_pool, slot2_kind)
+		slot3_kind = _pick_slot_kind(rng, slot3_pool, slot3_kind)
 
 	return [
 		make_offer(0, slot1_kind),
 		make_offer(1, slot2_kind),
 		make_offer(2, slot3_kind),
 	]
+
+
+static func _pick_slot_kind(rng: RandomNumberGenerator, pool: Array[int], previous_kind: int) -> int:
+	if previous_kind >= 0 and pool.size() > 1:
+		var alternatives: Array[int] = []
+		for kind in pool:
+			if kind != previous_kind:
+				alternatives.append(kind)
+		if not alternatives.is_empty():
+			return alternatives[rng.randi_range(0, alternatives.size() - 1)]
+	return pool[rng.randi_range(0, pool.size() - 1)]
 
 
 func configure(offer: Dictionary) -> void:

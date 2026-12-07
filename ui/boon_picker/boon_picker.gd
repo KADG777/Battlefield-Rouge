@@ -6,6 +6,7 @@ extends RewardPicker
 signal chosen(boon: BoonData)
 signal reroll_requested
 signal skipped
+signal renounced(reward: Dictionary)
 
 class SelectionAudio extends AudioStreamPlayer:
 	func _exit_tree() -> void:
@@ -31,6 +32,7 @@ var _confirmation: PanelContainer
 var _confirm_text: Label
 var _reroll: Button
 var _continue: Button
+var _renunciation_override: Dictionary = {}
 var _notice: Label
 var _eyebrow: Label
 var _title: Label
@@ -62,10 +64,56 @@ func _ready() -> void:
 	prebuild_ui()
 
 
-func setup(boons: Array[BoonData], owner_manager: BoonManager, title: String = "选择心魔的馈赠", charges: int = 0) -> void:
+func setup(boons: Array[BoonData], owner_manager: BoonManager, title: String = "选择心魔的馈赠", charges: int = 0, renunciation_offer: Dictionary = {}) -> void:
 	manager = owner_manager
+	_renunciation_override = renunciation_offer.duplicate(true)
 	_title.text = title
 	update_offer(boons, charges)
+
+
+func _active_renunciation() -> Dictionary:
+	if not _renunciation_override.is_empty():
+		return _renunciation_override
+	if manager != null and manager.has_method("mirror_renunciation_reward"):
+		return manager.mirror_renunciation_reward()
+	return {}
+
+
+func _apply_renunciation_button_style(active_renounce: bool) -> void:
+	if not is_instance_valid(_continue):
+		return
+	if not active_renounce:
+		_continue.custom_minimum_size = Vector2(196, 46)
+		EditorialStyle.style_button(_continue, false, false, 17)
+		return
+	_continue.custom_minimum_size = Vector2(368, 46)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color("1b1526")
+	normal.border_color = Color("b686f5")
+	normal.set_border_width_all(2)
+	normal.set_corner_radius_all(0)
+	normal.content_margin_left = 18
+	normal.content_margin_right = 18
+	normal.content_margin_top = 8
+	normal.content_margin_bottom = 8
+	normal.shadow_color = Color(0.03, 0.02, 0.06, 0.92)
+	normal.shadow_size = 1
+	normal.shadow_offset = Vector2(3, 3)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color("291d3b")
+	hover.border_color = Color("e3b963")
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color("140f1d")
+	pressed.border_color = Color("e3b963")
+	_continue.add_theme_stylebox_override("normal", normal)
+	_continue.add_theme_stylebox_override("hover", hover)
+	_continue.add_theme_stylebox_override("focus", hover)
+	_continue.add_theme_stylebox_override("pressed", pressed)
+	_continue.add_theme_color_override("font_color", Color("f4ebff"))
+	_continue.add_theme_color_override("font_hover_color", Color("fff4d4"))
+	_continue.add_theme_color_override("font_focus_color", Color("fff4d4"))
+	_continue.add_theme_color_override("font_pressed_color", Color("e3b963"))
+	_continue.add_theme_font_size_override("font_size", 16)
 
 
 func update_offer(boons: Array[BoonData], charges: int) -> void:
@@ -86,12 +134,26 @@ func update_offer(boons: Array[BoonData], charges: int) -> void:
 		_choices.add_child(button)
 		_buttons.append(button)
 	var all_replace := _all_replacements()
+	var renounce := _active_renunciation()
+	var can_renounce := not _offered.is_empty() and not renounce.is_empty() and int(renounce.get("rank", 0)) > 0
 	_reroll.text = "重抽   /   剩余 %d 次" % _charges
 	_reroll.disabled = _charges <= 0 or _offered.is_empty()
-	_continue.visible = _offered.is_empty() or all_replace
-	_continue.text = "继续前进" if _offered.is_empty() else "放弃这次馈赠"
+	_continue.visible = _offered.is_empty() or all_replace or can_renounce
+	_apply_renunciation_button_style(can_renounce)
+	if can_renounce:
+		var hp_add := int(renounce.get("max_health_add", 0))
+		var dust_add := int(renounce.get("mind_dust", 0))
+		_continue.text = "断舍离 [X]  ·  +%d 生命上限 / +%d 思绪尘" % [hp_add, dust_add]
+		_continue.tooltip_text = "R6-B 圣镜裂隙面：放弃本次赐福，永久 +%d 最大生命并获得 +%d 思绪尘" % [hp_add, dust_add]
+	else:
+		_continue.text = "继续前进" if _offered.is_empty() else "放弃这次馈赠"
+		_continue.tooltip_text = ""
 	if _offered.is_empty():
 		_notice.text = "当前没有可选赐福"
+	elif can_renounce:
+		var hp_add := int(renounce.get("max_health_add", 0))
+		var dust_add := int(renounce.get("mind_dust", 0))
+		_notice.text = "按 1 / 2 / 3 选择  ·  R 重抽  ·  X 断舍离（+%d 生命 / +%d 思绪尘）" % [hp_add, dust_add]
 	elif all_replace:
 		_notice.text = "三张都会替换现有赐福   ·   可以放弃   ·   R 重抽"
 	else:
@@ -532,15 +594,27 @@ func show_reroll_cost() -> void:
 	_audio.play()
 
 
-## 空池、或整轮都会替换现有构筑时都能直接放弃。
+## 空池、整轮都会替换现有构筑、或激活 R6-B「断舍离」时可直接跳过。
 func _skip_empty() -> void:
-	if _selected or not (_offered.is_empty() or _all_replacements()):
+	if _selected or _pending != null:
+		return
+	var renounce := _active_renunciation()
+	var can_renounce := not _offered.is_empty() and not renounce.is_empty() and int(renounce.get("rank", 0)) > 0
+	if not (_offered.is_empty() or _all_replacements() or can_renounce):
 		return
 	_selected = true
 	_completed = true
+	if can_renounce and is_instance_valid(_audio) and manager != null:
+		remove_child(_audio)
+		manager.add_child(_audio)
+		_audio.play()
+		_audio.finished.connect(_audio.queue_free)
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	skipped.emit()
+	if can_renounce:
+		renounced.emit(renounce.duplicate(true))
+	else:
+		skipped.emit()
 	queue_free()
 
 
@@ -570,6 +644,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.physical_keycode == KEY_R:
 		_request_reroll()
 		get_viewport().set_input_as_handled()
+	elif event.physical_keycode == KEY_X:
+		var renounce := _active_renunciation()
+		if not _offered.is_empty() and not renounce.is_empty() and int(renounce.get("rank", 0)) > 0:
+			_skip_empty()
+			get_viewport().set_input_as_handled()
 
 
 func _exit_tree() -> void:

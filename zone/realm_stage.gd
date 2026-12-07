@@ -13,6 +13,9 @@ signal resonance_requested(stage: RealmStage, offers: Array[BoonData], title: St
 signal resonance_upgraded(stage: RealmStage, card: BoonData, from_level: int, to_level: int)
 signal resonance_fallback_granted(stage: RealmStage, reward_kind: StringName, amount: int, message: String)
 signal reroll_spent(stage: RealmStage)
+signal door_rerolled(stage: RealmStage, door_index: int, new_door: Dictionary)
+signal shop_rerolled(stage: RealmStage, reroll_count: int)
+signal boon_renounced(stage: RealmStage, reward: Dictionary)
 signal player_fallen(stage: RealmStage, cause: StringName)
 signal retry_requested(stage: RealmStage)
 signal hub_requested(stage: RealmStage)
@@ -138,6 +141,11 @@ var _gate_label: Label3D
 var _sealed_gate_label: Label3D
 var run_seed := 13800
 var rerolls_remaining := 2
+var door_rerolls_remaining := 0
+var room_door_reroll_count := 0
+var shop_reroll_count := 0
+var _resonance_offer: Array[BoonData] = []
+var _renunciation_hp_bonus := 0.0
 ## Injected by the run director when resuming a run whose opening three-card
 ## choice was already taken: the room must not offer the same gift again.
 var skip_entry_reward := false
@@ -719,6 +727,8 @@ func _check_clear() -> void:
 	if living_enemies() > 0:
 		return
 	cleared = true
+	if not rest_room and not shop_room and not rift_room and is_instance_valid(player) and player.boons != null:
+		player.boons.apply_mirror_room_clear_mend("%d:%d:%d" % [depth, realm, room_index])
 	stage_cleared.emit(self)
 	_spawn_talent_orb()
 
@@ -953,7 +963,10 @@ func _build_shop_pedestals() -> void:
 	if geometry != null:
 		anchor = geometry.to_global(anchor)
 	var manager := player.boons if is_instance_valid(player) else null
-	var offers := ShopPedestal.build_shop_offers(run_seed, depth, realm, room_index, manager, shop_offer_options)
+	var build_opts := shop_offer_options.duplicate(true)
+	if shop_reroll_count > 0:
+		build_opts["reroll_count"] = shop_reroll_count
+	var offers := ShopPedestal.build_shop_offers(run_seed, depth, realm, room_index, manager, build_opts)
 	for i in mini(offers.size(), SHOP_PEDESTAL_OFFSETS.size()):
 		var pedestal := ShopPedestal.new()
 		pedestal.name = "ShopPedestal%d" % i
@@ -982,6 +995,36 @@ func all_shop_sold_out() -> bool:
 	for pedestal in shop_pedestals:
 		if is_instance_valid(pedestal) and not pedestal.sold_out:
 			return false
+	return true
+
+
+func can_reroll_shop() -> bool:
+	if not shop_room or fallen or transitioning or get_tree().paused:
+		return false
+	if is_instance_valid(selection) or is_instance_valid(resonance_selection) or is_instance_valid(hammer_selection) or is_instance_valid(rift_selection):
+		return false
+	return rerolls_remaining > 0 and not all_shop_sold_out() and not shop_pedestals.is_empty()
+
+
+func request_shop_reroll() -> bool:
+	if not can_reroll_shop():
+		return false
+	rerolls_remaining -= 1
+	shop_reroll_count += 1
+	var manager := player.boons if is_instance_valid(player) else null
+	var build_opts := shop_offer_options.duplicate(true)
+	build_opts["reroll_count"] = shop_reroll_count
+	var fresh_offers := ShopPedestal.build_shop_offers(run_seed, depth, realm, room_index, manager, build_opts)
+	for i in mini(shop_pedestals.size(), fresh_offers.size()):
+		var pedestal := shop_pedestals[i]
+		if not is_instance_valid(pedestal) or pedestal.sold_out or shop_purchased_slots.has(i):
+			continue
+		pedestal.configure(fresh_offers[i])
+	_update_shop_pedestals()
+	if is_instance_valid(player) and player.boons != null:
+		player.boons.feedback(player.global_position + Vector3.UP * 1.4, Color("e5b756"), 0.85)
+	reroll_spent.emit(self)
+	shop_rerolled.emit(self, shop_reroll_count)
 	return true
 
 
@@ -1250,6 +1293,7 @@ func _offer_resonance_reward(custom_title := "", upgrade_delta := 1, context := 
 	_reward_context = context
 	pending_resonance_delta = maxi(upgrade_delta, 1)
 	var offers := BoonOffers.pick_resonance(player.boons, _offer_rng, 3)
+	_resonance_offer = offers.duplicate()
 	if offers.is_empty():
 		if campaign:
 			var dust_amt := RESONANCE_FALLBACK_DUST * pending_resonance_delta
@@ -1274,8 +1318,24 @@ func attach_resonance_picker(picker: RewardPicker) -> void:
 	resonance_selection = picker
 	if picker.has_signal("upgraded"):
 		picker.connect("upgraded", _resonance_chosen)
+	if picker.has_signal("reroll_requested"):
+		picker.connect("reroll_requested", _reroll_resonance)
 	if picker.has_signal("skipped"):
 		picker.connect("skipped", _reward_skipped)
+
+
+func _reroll_resonance() -> void:
+	if rerolls_remaining <= 0 or not is_instance_valid(resonance_selection) or not is_instance_valid(player):
+		return
+	rerolls_remaining -= 1
+	var next_offer := BoonOffers.pick_resonance(player.boons, _offer_rng, 3, _resonance_offer)
+	if not next_offer.is_empty():
+		_resonance_offer = next_offer
+	if resonance_selection.has_method("update_offer"):
+		resonance_selection.call("update_offer", _resonance_offer, rerolls_remaining)
+	if resonance_selection.has_method("show_reroll_cost"):
+		resonance_selection.call("show_reroll_cost")
+	reroll_spent.emit(self)
 
 
 func _resonance_chosen(card: BoonData, from_lv: int, to_lv: int) -> void:
@@ -1476,6 +1536,8 @@ func _build_picker(custom_title := "") -> void:
 	selection.reroll_requested.connect(_reroll_reward)
 	selection.chosen.connect(_reward_chosen)
 	selection.skipped.connect(_reward_skipped)
+	if selection.has_signal("renounced"):
+		selection.renounced.connect(_reward_renounced)
 
 func _reroll_reward() -> void:
 	if rerolls_remaining <= 0 or not is_instance_valid(selection):
@@ -1497,6 +1559,22 @@ func _reward_chosen(card: BoonData) -> void:
 	_finish_reward()
 
 func _reward_skipped() -> void:
+	_finish_reward()
+
+func _reward_renounced(reward: Dictionary) -> void:
+	var hp_add := float(reward.get("max_health_add", 0))
+	var dust_add := int(reward.get("mind_dust", 0))
+	if not campaign and hp_add > 0.0 and is_instance_valid(player):
+		_renunciation_hp_bonus += hp_add
+		player.stats.set_modifier(&"mirror_renunciation_hp", {Stats.MAX_HEALTH: {"add": _renunciation_hp_bonus}})
+	if is_instance_valid(player) and player.boons != null:
+		player.boons.feedback(player.global_position + Vector3.UP * 1.2, Color("b686f5"), 0.9)
+	room_reward_granted.emit(self, -1, {
+		"max_health_add": hp_add,
+		"mind_dust": dust_add,
+		"source": "renunciation",
+	})
+	boon_renounced.emit(self, reward.duplicate(true))
 	_finish_reward()
 
 func _finish_reward() -> void:
@@ -1842,6 +1920,99 @@ func find_nearest_exit_door() -> int:
 	return best_idx
 
 
+func can_reroll_exit_door(door_index: int) -> bool:
+	if not exit_ready or fallen or transitioning or get_tree().paused:
+		return false
+	if is_instance_valid(selection) or is_instance_valid(resonance_selection) or is_instance_valid(hammer_selection) or is_instance_valid(rift_selection):
+		return false
+	if door_rerolls_remaining <= 0 or door_index < 0 or door_index >= exit_door_entries.size():
+		return false
+	var entry := exit_door_entries[door_index]
+	if bool(entry.get("locked", false)):
+		return false
+	var data: Dictionary = entry.get("data", {})
+	var reward_val := int(data.get("reward_type", -1))
+	if reward_val < 0:
+		return false
+	var rt := str(data.get("room_type", "combat"))
+	return rt == "combat" or rt == "miniboss" or rt == "shop"
+
+
+func request_reroll_exit_door(door_index: int = -1) -> bool:
+	var idx := door_index if door_index >= 0 else find_nearest_exit_door()
+	if not can_reroll_exit_door(idx):
+		return false
+	var entry := exit_door_entries[idx]
+	var data: Dictionary = (entry.get("data", {}) as Dictionary).duplicate(true)
+	var old_reward := int(data.get("reward_type", -1))
+	var blocked_rewards := {}
+	for other in exit_door_entries:
+		var other_data: Dictionary = other.get("data", {})
+		var r_val := int(other_data.get("reward_type", -1))
+		if r_val >= 0:
+			blocked_rewards[r_val] = true
+	var is_mb := bool(data.get("is_miniboss", false))
+	var base_pool: Array[int] = []
+	if is_mb:
+		base_pool = [
+			int(DoorRewardMarker.Reward.SLOTH),
+			int(DoorRewardMarker.Reward.FEAR),
+			int(DoorRewardMarker.Reward.WRATH),
+			int(DoorRewardMarker.Reward.SORROW),
+			int(DoorRewardMarker.Reward.RESONANCE),
+		]
+	else:
+		base_pool = [
+			int(DoorRewardMarker.Reward.SLOTH),
+			int(DoorRewardMarker.Reward.FEAR),
+			int(DoorRewardMarker.Reward.WRATH),
+			int(DoorRewardMarker.Reward.SORROW),
+			int(DoorRewardMarker.Reward.RESONANCE),
+			int(DoorRewardMarker.Reward.VITALITY),
+			int(DoorRewardMarker.Reward.MIND_DUST),
+		]
+		var owned_cards: Array = player.boons.all_equipped() if is_instance_valid(player) and player.boons != null else []
+		if BoonOffers.has_unowned_pride(owned_cards):
+			base_pool.append(int(DoorRewardMarker.Reward.PRIDE))
+	var candidates: Array[int] = []
+	for reward_id in base_pool:
+		if not blocked_rewards.has(reward_id):
+			candidates.append(reward_id)
+	if candidates.is_empty():
+		return false
+	door_rerolls_remaining -= 1
+	room_door_reroll_count += 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(abs(run_seed * 197 + (depth + 1) * 7919 + (room_index + 1) * 104729 + (idx + 1) * 3571 + room_door_reroll_count * 65537 + old_reward * 521))
+	var new_reward := candidates[rng.randi_range(0, candidates.size() - 1)]
+	data["reward_type"] = new_reward
+	if str(data.get("room_type", "combat")) == "shop" and new_reward != int(DoorRewardMarker.Reward.SHOP):
+		data["room_type"] = "combat"
+	entry["data"] = data
+	if idx < exit_door_options.size():
+		exit_door_options[idx] = data.duplicate(true)
+	var accent := _door_accent_color(data)
+	var frame_mat: StandardMaterial3D = entry.get("frame_material")
+	var portal_mat: StandardMaterial3D = entry.get("portal_material")
+	var label: Label3D = entry.get("label")
+	var marker: DoorRewardMarker = entry.get("marker")
+	if frame_mat != null:
+		frame_mat.albedo_color = accent
+		frame_mat.emission = accent
+	if portal_mat != null:
+		portal_mat.albedo_color = Color(accent.r, accent.g, accent.b, 0.40)
+		portal_mat.emission = accent
+	if is_instance_valid(label):
+		label.modulate = accent.lerp(Color.WHITE, 0.45)
+	if is_instance_valid(marker):
+		marker.reward = new_reward as DoorRewardMarker.Reward
+	var door_node: Node3D = entry.get("node")
+	if is_instance_valid(player) and player.boons != null and is_instance_valid(door_node):
+		player.boons.feedback(door_node.global_position + Vector3.UP * 2.8, Color("b686f5"), 1.05)
+	door_rerolled.emit(self, idx, data.duplicate(true))
+	return true
+
+
 func request_exit_door(door_index: int) -> bool:
 	if not exit_ready or fallen or transitioning or get_tree().paused:
 		return false
@@ -1912,8 +2083,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if request_exit():
 			get_viewport().set_input_as_handled()
-	elif fallen and event is InputEventKey and event.pressed and event.physical_keycode == KEY_R and not campaign:
-		retry()
+	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
+		if fallen and not campaign:
+			retry()
+			get_viewport().set_input_as_handled()
+		elif not fallen and not get_tree().paused:
+			var near_door := find_nearest_exit_door() if exit_ready else -1
+			if near_door >= 0 and can_reroll_exit_door(near_door):
+				if request_reroll_exit_door(near_door):
+					get_viewport().set_input_as_handled()
+			elif shop_room and can_reroll_shop() and nearest_shop_pedestal() != null:
+				if request_shop_reroll():
+					get_viewport().set_input_as_handled()
 
 func retry() -> void:
 	if not fallen:
@@ -1972,6 +2153,7 @@ func _standalone_next() -> void:
 	next.tempo_multiplier = tempo_multiplier
 	next.run_seed = run_seed
 	next.rerolls_remaining = rerolls_remaining
+	next.door_rerolls_remaining = door_rerolls_remaining
 	get_tree().root.add_child(next)
 	get_tree().current_scene = next
 	queue_free()

@@ -4,6 +4,7 @@ extends RewardPicker
 ## Displays live Lv.N -> Lv.N+1 before/after diffs computed by BoonManager.preview_upgrade().
 
 signal upgraded(boon: BoonData, from_level: int, to_level: int)
+signal reroll_requested
 signal skipped
 
 class SelectionAudio extends AudioStreamPlayer:
@@ -33,7 +34,9 @@ var _subtitle: Label
 var _choices: HBoxContainer
 var _owned: Label
 var _notice: Label
+var _reroll: Button
 var _continue: Button
+var _charges := 0
 var _audio: AudioStreamPlayer
 
 
@@ -54,19 +57,22 @@ func _ready() -> void:
 	prebuild_ui()
 
 
-func setup(boons: Array[BoonData], owner_manager: BoonManager, title: String = "选择心智共振", upgrade_delta: int = 1) -> void:
+func setup(boons: Array[BoonData], owner_manager: BoonManager, title: String = "选择心智共振", upgrade_delta: int = 1, charges: int = 0) -> void:
 	prebuild_ui()
 	manager = owner_manager
 	level_delta = maxi(upgrade_delta, 1)
+	_charges = maxi(0, charges)
 	_title.text = title
 	if is_instance_valid(_subtitle):
 		_subtitle.text = ("精英试炼 · 双倍心智共振（单次强化 Lv+%d）   ·   按 1 / 2 / 3 选择" % level_delta) if level_delta > 1 else IDLE_HINT
-	update_offer(boons)
+	update_offer(boons, _charges)
 
 
-func update_offer(boons: Array[BoonData]) -> void:
+func update_offer(boons: Array[BoonData], charges: int = -1) -> void:
 	if _selected:
 		return
+	if charges >= 0:
+		_charges = charges
 	_offered.assign(boons)
 	_previews.clear()
 	for tween in _tweens:
@@ -84,16 +90,20 @@ func update_offer(boons: Array[BoonData]) -> void:
 		var button := _make_card(card, preview, i)
 		_choices.add_child(button)
 		_buttons.append(button)
+	if is_instance_valid(_reroll):
+		_reroll.text = "重抽   /   剩余 %d 次" % _charges
+		_reroll.disabled = _charges <= 0 or _offered.is_empty()
+		_reroll.visible = _charges > 0 or not _offered.is_empty()
 	_continue.visible = _offered.is_empty()
 	if _offered.is_empty():
 		_notice.text = "当前无可强化的赐福"
 	elif _offered.size() == 1:
-		_notice.text = "按 1 或点击卡片完成强化"
+		_notice.text = "按 1 或点击卡片完成强化" + ("   ·   R 重抽" if _charges > 0 else "")
 	else:
 		var keys: PackedStringArray = []
 		for i in _offered.size():
 			keys.append(str(i + 1))
-		_notice.text = "按 %s 选择强化" % " / ".join(keys)
+		_notice.text = ("按 %s 选择强化" % " / ".join(keys)) + ("   ·   R 重抽" if _charges > 0 else "")
 	_refresh_owned()
 	_animate_cards.call_deferred()
 
@@ -146,6 +156,13 @@ func _build() -> void:
 
 	_notice = EditorialStyle.make_label("", 16, MUTED, 600)
 	footer.add_child(_notice)
+
+	_reroll = Button.new()
+	_reroll.name = "Reroll"
+	_reroll.custom_minimum_size = Vector2(228, 46)
+	EditorialStyle.style_button(_reroll, false, false, 17)
+	_reroll.pressed.connect(_request_reroll)
+	footer.add_child(_reroll)
 
 	_continue = Button.new()
 	_continue.name = "Continue"
@@ -387,6 +404,20 @@ func _choose(data: BoonData) -> void:
 	queue_free()
 
 
+func _request_reroll() -> void:
+	if _selected or _charges <= 0 or _offered.is_empty():
+		return
+	if is_instance_valid(_reroll):
+		_reroll.disabled = true
+	reroll_requested.emit()
+
+
+func show_reroll_cost() -> void:
+	_notice.text = "重抽消耗 −1   ·   余下 %d 次" % _charges
+	if is_instance_valid(_audio):
+		_audio.play()
+
+
 func _skip_empty() -> void:
 	if _selected:
 		return
@@ -433,3 +464,6 @@ func _input(event: InputEvent) -> void:
 	if pick_idx >= 0 and pick_idx < _offered.size():
 		get_viewport().set_input_as_handled()
 		_choose(_offered[pick_idx])
+	elif key == KEY_R and _charges > 0 and not _offered.is_empty():
+		get_viewport().set_input_as_handled()
+		_request_reroll()

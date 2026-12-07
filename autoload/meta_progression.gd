@@ -3,19 +3,182 @@ extends Node
 ## Local progression. Rewards arrive from the run controller, never from the UI.
 signal changed
 signal revived(player: Player)
+signal mirror_b_first_flipped(row_id: String, line: String)
 const SAVE_PATH := "user://meta_progression.json"
-const VERSION := 1
+const VERSION := 2
+const LEGACY_VERSION := 1
 const ACTIVE_RUN_ROOM_SCHEMA := 3
 const VALID_ROOM_TYPES := ["combat","shop","miniboss","rest","boss","rift"]
 const VALID_DOOR_ROOM_TYPES := ["combat","shop","miniboss","rest","boss","rift","next_floor","threshold"]
-const IDS := ["resolve","reflex","defiance","focus","reroll","first_edge","keepsake_slots"]
-const NAMES := {"resolve":"坚韧心智","reflex":"突触反射","defiance":"不屈意志","focus":"专注容量","reroll":"重构决意","first_edge":"初见锋芒","keepsake_slots":"高阶信物槽"}
-const MAX_LEVEL := {"resolve":5,"reflex":3,"defiance":1,"focus":3,"reroll":2,"first_edge":1,"keepsake_slots":2}
-const WILL_COST := {"resolve":20,"reflex":30,"defiance":50,"focus":25,"reroll":35,"first_edge":40,"keepsake_slots":0}
-const ANCHOR_COST := {"resolve":0,"reflex":0,"defiance":1,"focus":0,"reroll":0,"first_edge":2,"keepsake_slots":3}
+const LEGACY_IDS := ["resolve","reflex","defiance","focus","reroll","first_edge","keepsake_slots"]
+const LEGACY_MAX_LEVEL := {"resolve":5,"reflex":3,"defiance":1,"focus":3,"reroll":2,"first_edge":1,"keepsake_slots":2}
+const LEGACY_KEEPSAKE_ANCHOR_REFUND := 3
+const MIRROR_ROW_IDS: Array[String] = ["r1","r2","r3","r4","r5","r6","r7","r8"]
+const MIRROR_ROWS := {
+	"r1": {
+		"title": "核心输出",
+		"en_title": "CORE OUTPUT",
+		"a": "first_edge",
+		"b": "scar_resonance",
+		"pride_b_line": "故意带着伤痕去作战？……很冒险。不过如果痛苦真能换来更高的暴击效率，我会替你算清这笔账。",
+	},
+	"r2": {
+		"title": "生存底盘",
+		"en_title": "VITAL FOUNDATION",
+		"a": "resolve",
+		"b": "breathing_mend",
+		"pride_b_line": "不把上限堆满，反而靠战后喘息来修补……听起来像某种克制的妥协。只要能撑到下一道门，我也认可。",
+	},
+	"r3": {
+		"title": "容错机制",
+		"en_title": "DEFIANCE MARGIN",
+		"a": "defiance",
+		"b": "stubborn_ember",
+		"pride_b_line": "放弃全局容错，改在每个房间紧握一丝余息……你在逼自己把每场战斗都打得恰到好处。有点意思。",
+	},
+	"r4": {
+		"title": "机动闪避",
+		"en_title": "EVASIVE CADENCE",
+		"a": "reflex",
+		"b": "unbalanced_counter",
+		"pride_b_line": "刻意贴着攻击边缘冲刺？我不建议拿失衡当策略——但若那零点八秒能让你反手击穿对手，算你赢。",
+	},
+	"r5": {
+		"title": "构筑乘区",
+		"en_title": "AMPLIFIER MATRIX",
+		"a": "focus",
+		"b": "emotion_confluence",
+		"pride_b_line": "不再只信精密校准，转而放大交织的心魔状态……你开始摸清它们的共振规律了。记得别被它们反客为主。",
+	},
+	"r6": {
+		"title": "局内经济",
+		"en_title": "RUN ECONOMY",
+		"a": "order_ration",
+		"b": "renunciation",
+		"pride_b_line": "主动舍弃赐福来换取体魄与思绪尘？听上去像是挑食……但懂得拒绝多余选项，确实是高效者的素养。",
+	},
+	"r7": {
+		"title": "稀有权重",
+		"en_title": "RARITY WEIGHT",
+		"a": "edict_selection",
+		"b": "twin_resonance",
+		"pride_b_line": "把砝码压在两股心魔交汇的双生共鸣上……很反常规。既然你想看看杂质能熔出什么，我陪你试一次。",
+	},
+	"r8": {
+		"title": "随机掌控",
+		"en_title": "FATE AUTHORITY",
+		"a": "reroll",
+		"b": "reroute_authority",
+		"pride_b_line": "不去重塑手里的牌，而是直接改写门后的去向……你越来越习惯自己挑路了。很好，效率归你负责。",
+	},
+}
+const MIRROR_NODES := {
+	"first_edge": {
+		"row": "r1", "side": "A", "name": "无瑕锋芒", "en_name": "FLAWLESS EDGE",
+		"max_rank": 3, "will_costs": [30, 60, 100], "anchor_costs": [0, 0, 0],
+	},
+	"scar_resonance": {
+		"row": "r1", "side": "B", "name": "伤痕共振", "en_name": "SCAR RESONANCE",
+		"max_rank": 3, "will_costs": [30, 60, 100], "anchor_costs": [0, 0, 0],
+	},
+	"resolve": {
+		"row": "r2", "side": "A", "name": "坚韧心智", "en_name": "RESOLVE",
+		"max_rank": 5, "will_costs": [20, 35, 55, 80, 110], "anchor_costs": [0, 0, 0, 0, 0],
+	},
+	"breathing_mend": {
+		"row": "r2", "side": "B", "name": "呼吸愈合", "en_name": "BREATHING MEND",
+		"max_rank": 5, "will_costs": [20, 35, 55, 80, 110], "anchor_costs": [0, 0, 0, 0, 0],
+	},
+	"defiance": {
+		"row": "r3", "side": "A", "name": "不屈意志", "en_name": "DEFIANCE",
+		"max_rank": 3, "will_costs": [50, 100, 150], "anchor_costs": [1, 2, 3],
+	},
+	"stubborn_ember": {
+		"row": "r3", "side": "B", "name": "倔强余息", "en_name": "STUBBORN EMBER",
+		"max_rank": 1, "will_costs": [100], "anchor_costs": [1],
+	},
+	"reflex": {
+		"row": "r4", "side": "A", "name": "突触反射", "en_name": "SYNAPTIC REFLEX",
+		"max_rank": 3, "will_costs": [30, 65, 110], "anchor_costs": [0, 0, 0],
+	},
+	"unbalanced_counter": {
+		"row": "r4", "side": "B", "name": "失衡反击", "en_name": "UNBALANCED COUNTER",
+		"max_rank": 3, "will_costs": [30, 65, 110], "anchor_costs": [0, 0, 0],
+	},
+	"focus": {
+		"row": "r5", "side": "A", "name": "专注校准", "en_name": "FOCUS CALIBRATION",
+		"max_rank": 3, "will_costs": [35, 70, 120], "anchor_costs": [0, 0, 0],
+	},
+	"emotion_confluence": {
+		"row": "r5", "side": "B", "name": "情绪交融", "en_name": "EMOTION CONFLUENCE",
+		"max_rank": 3, "will_costs": [35, 70, 120], "anchor_costs": [0, 0, 0],
+	},
+	"order_ration": {
+		"row": "r6", "side": "A", "name": "秩序配给", "en_name": "ORDER RATION",
+		"max_rank": 3, "will_costs": [40, 80, 130], "anchor_costs": [0, 0, 0],
+	},
+	"renunciation": {
+		"row": "r6", "side": "B", "name": "断舍离", "en_name": "RENUNCIATION",
+		"max_rank": 3, "will_costs": [40, 80, 130], "anchor_costs": [0, 0, 0],
+	},
+	"edict_selection": {
+		"row": "r7", "side": "A", "name": "律令精选", "en_name": "EDICT SELECTION",
+		"max_rank": 3, "will_costs": [50, 100, 160], "anchor_costs": [0, 0, 1],
+	},
+	"twin_resonance": {
+		"row": "r7", "side": "B", "name": "双生共鸣", "en_name": "TWIN RESONANCE",
+		"max_rank": 3, "will_costs": [50, 100, 160], "anchor_costs": [0, 0, 1],
+	},
+	"reroll": {
+		"row": "r8", "side": "A", "name": "重构决意", "en_name": "REROLL RESOLVE",
+		"max_rank": 3, "will_costs": [45, 95, 160], "anchor_costs": [0, 0, 1],
+	},
+	"reroute_authority": {
+		"row": "r8", "side": "B", "name": "改道权柄", "en_name": "REROUTE AUTHORITY",
+		"max_rank": 3, "will_costs": [45, 95, 160], "anchor_costs": [0, 0, 1],
+	},
+}
+const IDS := [
+	"first_edge","scar_resonance",
+	"resolve","breathing_mend",
+	"defiance","stubborn_ember",
+	"reflex","unbalanced_counter",
+	"focus","emotion_confluence",
+	"order_ration","renunciation",
+	"edict_selection","twin_resonance",
+	"reroll","reroute_authority",
+]
+const NAMES := {
+	"first_edge":"无瑕锋芒","scar_resonance":"伤痕共振",
+	"resolve":"坚韧心智","breathing_mend":"呼吸愈合",
+	"defiance":"不屈意志","stubborn_ember":"倔强余息",
+	"reflex":"突触反射","unbalanced_counter":"失衡反击",
+	"focus":"专注校准","emotion_confluence":"情绪交融",
+	"order_ration":"秩序配给","renunciation":"断舍离",
+	"edict_selection":"律令精选","twin_resonance":"双生共鸣",
+	"reroll":"重构决意","reroute_authority":"改道权柄",
+}
+const MAX_LEVEL := {
+	"first_edge":3,"scar_resonance":3,
+	"resolve":5,"breathing_mend":5,
+	"defiance":3,"stubborn_ember":1,
+	"reflex":3,"unbalanced_counter":3,
+	"focus":3,"emotion_confluence":3,
+	"order_ration":3,"renunciation":3,
+	"edict_selection":3,"twin_resonance":3,
+	"reroll":3,"reroute_authority":3,
+}
+const WILL_COST := {"resolve":20,"reflex":30,"defiance":50,"focus":35,"reroll":45,"first_edge":30}
+const ANCHOR_COST := {"resolve":0,"reflex":0,"defiance":1,"focus":0,"reroll":0,"first_edge":0}
 var override_path := ""
 var will_shards := 0
 var reality_anchors := 0
+var mirror_sides: Dictionary = {}
+var mirror_ranks: Dictionary = {}
+var pride_mirror_b_seen: Array[String] = []
+var last_pride_reaction := ""
+var last_migrated_from_version := 0
+var last_migration_anchor_refund := 0
 var levels: Dictionary = {}
 var unlocked_weapons: Array[String] = [WeaponCatalog.DEFAULT_WEAPON_ID]
 var equipped_weapon: String = WeaponCatalog.DEFAULT_WEAPON_ID
@@ -23,7 +186,10 @@ var weapon_levels: Dictionary = {WeaponCatalog.DEFAULT_WEAPON_ID: WeaponCatalog.
 var settled_runs: Array[String] = []
 var load_status := "new"
 var last_error := ""
+var defiance_used_count := 0
 var defiance_consumed := false
+var stubborn_ember_used_in_room := false
+var _current_room_key := ""
 var active_run_id := ""
 var _bound_player: WeakRef
 var _read_only := false
@@ -46,9 +212,24 @@ var active_run: Dictionary = {}
 var _cleanup_profile := false
 
 func _init() -> void:
-	for id in IDS:
-		levels[id] = 0
+	_reset_mirror_defaults()
 	_reset_weapon_defaults()
+
+func _reset_mirror_defaults() -> void:
+	mirror_sides = {}
+	for row_id in MIRROR_ROW_IDS:
+		mirror_sides[row_id] = "A"
+	mirror_ranks = {}
+	for node_id in MIRROR_NODES:
+		mirror_ranks[node_id] = 0
+	pride_mirror_b_seen.clear()
+	last_pride_reaction = ""
+	_sync_legacy_levels()
+
+func _sync_legacy_levels() -> void:
+	levels = {}
+	for node_id in MIRROR_NODES:
+		levels[node_id] = mirror_rank(node_id)
 
 func _reset_weapon_defaults() -> void:
 	unlocked_weapons = [WeaponCatalog.DEFAULT_WEAPON_ID]
@@ -92,43 +273,117 @@ func record_history(count: int,depth: int,cause: String) -> bool:
 func save_path() -> String:
 	return override_path if not override_path.is_empty() else SAVE_PATH
 
-func level(id: String) -> int:
-	return int(levels.get(id,0))
+func mirror_side(row_id: String) -> String:
+	if not MIRROR_ROWS.has(row_id):
+		return "A"
+	var side := str(mirror_sides.get(row_id, "A"))
+	return "B" if side == "B" else "A"
 
-func cost(id: String) -> Vector2i:
-	if not IDS.has(id):
+func active_node(row_id: String) -> String:
+	if not MIRROR_ROWS.has(row_id):
+		return ""
+	var row: Dictionary = MIRROR_ROWS[row_id]
+	return str(row["b"]) if mirror_side(row_id) == "B" else str(row["a"])
+
+func raw_mirror_rank(node_id: String) -> int:
+	if not MIRROR_NODES.has(node_id):
+		return 0
+	return int(mirror_ranks.get(node_id, 0))
+
+## Returns the active rank for `node_id`. If the row is currently flipped to
+## the opposite side, this strictly returns 0 so inactive effects never apply.
+func mirror_rank(node_id: String) -> int:
+	if not MIRROR_NODES.has(node_id):
+		return 0
+	var spec: Dictionary = MIRROR_NODES[node_id]
+	if mirror_side(str(spec["row"])) != str(spec["side"]):
+		return 0
+	return int(mirror_ranks.get(node_id, 0))
+
+func is_mirror_node_active(node_id: String) -> bool:
+	if not MIRROR_NODES.has(node_id):
+		return false
+	var spec: Dictionary = MIRROR_NODES[node_id]
+	return mirror_side(str(spec["row"])) == str(spec["side"])
+
+func has_seen_mirror_b_intro(row_id: String) -> bool:
+	return pride_mirror_b_seen.has(row_id)
+
+func pride_b_line_for(row_id: String) -> String:
+	if not MIRROR_ROWS.has(row_id):
+		return ""
+	return str(MIRROR_ROWS[row_id].get("pride_b_line", ""))
+
+func set_mirror_side(row_id: String, target_side: String) -> bool:
+	if _read_only:
+		last_error = "存档校验失败，原文件已保留"
+		return false
+	if not MIRROR_ROWS.has(row_id) or (target_side != "A" and target_side != "B"):
+		last_error = "无效的圣镜行或面"
+		return false
+	if mirror_side(row_id) == target_side:
+		return true
+	var old := _payload()
+	var triggered_line := ""
+	mirror_sides[row_id] = target_side
+	if target_side == "B" and not pride_mirror_b_seen.has(row_id):
+		pride_mirror_b_seen.append(row_id)
+		triggered_line = pride_b_line_for(row_id)
+	_sync_legacy_levels()
+	if not save():
+		_restore(old)
+		return false
+	var player := _bound_player.get_ref() as Player if _bound_player != null else null
+	if is_instance_valid(player):
+		apply_to_player(player)
+	if not triggered_line.is_empty():
+		last_pride_reaction = triggered_line
+		mirror_b_first_flipped.emit(row_id, triggered_line)
+	changed.emit()
+	return true
+
+func toggle_mirror_side(row_id: String) -> bool:
+	if not MIRROR_ROWS.has(row_id):
+		last_error = "未知圣镜行"
+		return false
+	var next_side := "B" if mirror_side(row_id) == "A" else "A"
+	return set_mirror_side(row_id, next_side)
+
+func mirror_cost(node_id: String) -> Vector2i:
+	if not MIRROR_NODES.has(node_id):
 		return Vector2i.ZERO
-	return Vector2i(WILL_COST[id]*(level(id)+1),ANCHOR_COST[id]*(level(id)+1))
+	var spec: Dictionary = MIRROR_NODES[node_id]
+	var current := raw_mirror_rank(node_id)
+	var max_rank := int(spec["max_rank"])
+	if current >= max_rank:
+		return Vector2i.ZERO
+	var will_costs: Array = spec["will_costs"]
+	var anchor_costs: Array = spec["anchor_costs"]
+	return Vector2i(int(will_costs[current]), int(anchor_costs[current]))
 
-func slots_used() -> int:
-	return level("defiance")+level("first_edge")
-
-func slots_capacity() -> int:
-	return level("keepsake_slots")
-
-func purchase_blocker(id: String) -> String:
+func purchase_mirror_blocker(node_id: String) -> String:
 	if _read_only:
 		return "存档校验失败，原文件已保留"
-	if not IDS.has(id):
-		return "未知天赋"
-	if level(id)>=MAX_LEVEL[id]:
+	if not MIRROR_NODES.has(node_id):
+		return "未知圣镜节点"
+	var spec: Dictionary = MIRROR_NODES[node_id]
+	if raw_mirror_rank(node_id) >= int(spec["max_rank"]):
 		return "已达最高等级"
-	if id in ["defiance","first_edge"] and slots_used()>=slots_capacity():
-		return "需要空闲高阶信物槽"
-	var price := cost(id)
-	if will_shards<price.x or reality_anchors<price.y:
+	var price := mirror_cost(node_id)
+	if will_shards < price.x or reality_anchors < price.y:
 		return "货币不足"
 	return ""
 
-func purchase(id: String) -> bool:
-	last_error = purchase_blocker(id)
+func purchase_mirror(node_id: String) -> bool:
+	last_error = purchase_mirror_blocker(node_id)
 	if not last_error.is_empty():
 		return false
 	var old := _payload()
-	var price := cost(id)
+	var price := mirror_cost(node_id)
 	will_shards -= price.x
 	reality_anchors -= price.y
-	levels[id] = level(id)+1
+	mirror_ranks[node_id] = raw_mirror_rank(node_id) + 1
+	_sync_legacy_levels()
 	if not save():
 		_restore(old)
 		return false
@@ -137,6 +392,30 @@ func purchase(id: String) -> bool:
 		apply_to_player(player)
 	changed.emit()
 	return true
+
+## Backwards-compatible forwarder: returns active rank (0 when row is on the other side).
+func level(id: String) -> int:
+	return mirror_rank(id)
+
+func cost(id: String) -> Vector2i:
+	return mirror_cost(id)
+
+## Legacy keepsake slot counts retained as read-only summaries (no longer block purchases).
+func slots_used() -> int:
+	var active_invested := 0
+	for row_id in MIRROR_ROW_IDS:
+		if mirror_rank(active_node(row_id)) > 0:
+			active_invested += 1
+	return active_invested
+
+func slots_capacity() -> int:
+	return MIRROR_ROW_IDS.size()
+
+func purchase_blocker(id: String) -> String:
+	return purchase_mirror_blocker(id)
+
+func purchase(id: String) -> bool:
+	return purchase_mirror(id)
 
 func is_weapon_unlocked(id: String) -> bool:
 	return WeaponCatalog.is_valid(id) and unlocked_weapons.has(id)
@@ -245,8 +524,24 @@ func begin_run(run_id: String) -> void:
 	if active_run_id == run_id:
 		return
 	active_run_id = run_id
+	defiance_used_count = 0
 	defiance_consumed = false
+	stubborn_ember_used_in_room = false
+	_current_room_key = ""
 	_bound_player = null
+
+## Marks entry into a new room so per-room mirror effects (R3-B Stubborn Ember)
+## reset across room boundaries while staying spent within the same room.
+func begin_room(room_key: String) -> void:
+	if room_key.is_empty():
+		return
+	if room_key != _current_room_key:
+		_current_room_key = room_key
+		stubborn_ember_used_in_room = false
+
+func reset_room_mirror_state() -> void:
+	stubborn_ember_used_in_room = false
+	_current_room_key = ""
 
 ## A profile exists as soon as anything about the journey is remembered. A
 ## blank isolated test save must not count, or the title screen would offer
@@ -260,8 +555,13 @@ func has_profile() -> bool:
 		return true
 	if not visited_realms.is_empty() or not defeated_realms.is_empty() or not introduced_realms.is_empty() or reconciled:
 		return true
-	for id in IDS:
-		if level(id) > 0:
+	if not pride_mirror_b_seen.is_empty():
+		return true
+	for row_id in MIRROR_ROW_IDS:
+		if mirror_side(row_id) == "B":
+			return true
+	for id in MIRROR_NODES:
+		if raw_mirror_rank(id) > 0:
 			return true
 	if unlocked_weapons.size() > 1:
 		return true
@@ -274,8 +574,8 @@ func has_active_run() -> bool:
 	return not active_run.is_empty()
 
 func has_affordable_upgrade() -> bool:
-	for id in IDS:
-		if purchase_blocker(id).is_empty():
+	for id in MIRROR_NODES:
+		if purchase_mirror_blocker(id).is_empty():
 			return true
 	return false
 
@@ -314,17 +614,26 @@ func _save_active_run(snapshot: Dictionary, completes_opening: bool, run_history
 		return false
 	var old := _payload()
 	var was_defiance := defiance_consumed
+	var was_defiance_used := defiance_used_count
 	var prior_run_id := active_run_id
 	opening_completed = opening_completed or completes_opening
 	if not run_history.is_empty():
 		history = run_history.duplicate()
 	active_run = snapshot.duplicate(true)
 	active_run_id = str(active_run.get("run_id",""))
-	defiance_consumed = bool(active_run.get("defiance_consumed",defiance_consumed))
+	if active_run.has("defiance_used_count"):
+		defiance_used_count = clampi(int(active_run.get("defiance_used_count", 0)), 0, 3)
+	elif active_run.has("defiance_consumed"):
+		defiance_used_count = maxi(defiance_used_count, 1) if bool(active_run.get("defiance_consumed", false)) else 0
+	var max_charges := defiance_charges_max()
+	defiance_consumed = (defiance_used_count >= max_charges) if max_charges > 0 else bool(active_run.get("defiance_consumed", defiance_consumed))
 	if not save():
 		_restore(old)
-		if was_defiance and active_run_id == prior_run_id:
-			defiance_consumed = true
+		if active_run_id == prior_run_id:
+			if was_defiance_used > defiance_used_count:
+				defiance_used_count = was_defiance_used
+			if was_defiance:
+				defiance_consumed = true
 		return false
 	changed.emit()
 	return true
@@ -354,8 +663,7 @@ func reset_profile() -> bool:
 	var was_read_only := _read_only
 	will_shards = 0
 	reality_anchors = 0
-	for id in IDS:
-		levels[id] = 0
+	_reset_mirror_defaults()
 	_reset_weapon_defaults()
 	settled_runs.clear()
 	history = {"run_count":0,"last_depth":0,"death_cause":""}
@@ -367,7 +675,12 @@ func reset_profile() -> bool:
 	opening_completed = false
 	active_run = {}
 	active_run_id = ""
+	defiance_used_count = 0
 	defiance_consumed = false
+	stubborn_ember_used_in_room = false
+	_current_room_key = ""
+	last_migrated_from_version = 0
+	last_migration_anchor_refund = 0
 	codex_save_pending = false
 	_bound_player = null
 	_read_only = false
@@ -402,46 +715,119 @@ func settle_run(run_id: String,will: int,anchors: int,run_history: Dictionary = 
 	return true
 
 func maximum_health() -> float:
-	return 100.0+10.0*level("resolve")
+	return 100.0 + 10.0 * mirror_rank("resolve")
+
+func starting_mind_dust() -> int:
+	return [0, 40, 80, 120][mirror_rank("order_ration")]
 
 func starting_rerolls() -> int:
-	return 1+level("reroll")
+	return mirror_rank("reroll")
 
-func starting_boon(rng: RandomNumberGenerator) -> BoonData:
-	if level("first_edge")==0 or rng==null:
-		return null
-	var candidates: Array[BoonData] = []
-	for card in BoonCatalog.all():
-		if card.core and card.rarity==BoonData.Rarity.COMMON and card.prerequisites.is_empty() and card.prerequisite_any.is_empty() and card.required_sins.is_empty():
-			candidates.append(card)
-	return null if candidates.is_empty() else candidates[rng.randi_range(0,candidates.size()-1)]
+func starting_door_rerolls() -> int:
+	return mirror_rank("reroute_authority")
+
+func defiance_charges_max() -> int:
+	return mirror_rank("defiance")
+
+func defiance_remaining() -> int:
+	return maxi(0, defiance_charges_max() - defiance_used_count)
+
+func first_edge_damage_bonus() -> float:
+	return [0.0, 0.10, 0.20, 0.30][mirror_rank("first_edge")]
+
+func scar_resonance_per_10pct() -> float:
+	return [0.0, 0.04, 0.06, 0.08][mirror_rank("scar_resonance")]
+
+func breathing_mend_ratio() -> float:
+	return [0.0, 0.08, 0.14, 0.20, 0.26, 0.32][mirror_rank("breathing_mend")]
+
+func reflex_cd_reduction() -> float:
+	return [0.0, 0.10, 0.18, 0.25][mirror_rank("reflex")]
+
+func reflex_recharge_multiplier() -> float:
+	var reduction := reflex_cd_reduction()
+	return 1.0 / (1.0 - reduction) if reduction > 0.0 else 1.0
+
+func unbalanced_counter_damage_bonus() -> float:
+	return [0.0, 0.25, 0.40, 0.55][mirror_rank("unbalanced_counter")]
+
+func focus_multiplier_bonus() -> float:
+	return [0.0, 0.12, 0.24, 0.36][mirror_rank("focus")]
+
+func emotion_confluence_bonus() -> float:
+	return [0.0, 0.15, 0.30, 0.45][mirror_rank("emotion_confluence")]
+
+func renunciation_reward() -> Dictionary:
+	var rank := mirror_rank("renunciation")
+	if rank <= 0:
+		return {}
+	return {
+		"rank": rank,
+		"max_health_add": [0, 15, 20, 25][rank],
+		"mind_dust": [0, 45, 65, 85][rank],
+	}
+
+func rare_epic_rate_bonus() -> float:
+	return [0.0, 0.10, 0.20, 0.30][mirror_rank("edict_selection")]
+
+func dual_legendary_rate_bonus() -> float:
+	return [0.0, 0.08, 0.16, 0.24][mirror_rank("twin_resonance")]
+
+func mirror_runtime_bonuses() -> Dictionary:
+	var renounce := renunciation_reward()
+	return {
+		"first_edge_bonus": first_edge_damage_bonus(),
+		"scar_resonance_per_10pct": scar_resonance_per_10pct(),
+		"breathing_mend_ratio": breathing_mend_ratio(),
+		"unbalanced_counter_bonus": unbalanced_counter_damage_bonus(),
+		"focus_weakpoint_bonus": focus_multiplier_bonus(),
+		"privileged_status_add": emotion_confluence_bonus(),
+		"renunciation_rank": int(renounce.get("rank", 0)),
+		"renunciation_hp": int(renounce.get("max_health_add", 0)),
+		"renunciation_dust": int(renounce.get("mind_dust", 0)),
+		"rare_epic_rate_bonus": rare_epic_rate_bonus(),
+		"dual_legendary_rate_bonus": dual_legendary_rate_bonus(),
+	}
+
+## Retained for backwards API compatibility; R1-A is now Flawless Edge damage bonus.
+func starting_boon(_rng: RandomNumberGenerator) -> BoonData:
+	return null
 
 func apply_to_player(player: Player) -> void:
 	if not is_instance_valid(player):
 		return
 	_bound_player = weakref(player)
 	var hp := player.health.health
-	var reflex := level("reflex")
+	var reflex := mirror_rank("reflex")
+	var focus_bonus := focus_multiplier_bonus()
 	player.stats.set_modifier(&"meta_talents",{
-		Stats.MAX_HEALTH:{"add":10.0*level("resolve")},
-		Stats.DASH_RECHARGE:{"mul":[1.0,1.1,1.2,1.25][reflex]},
-		Stats.MAGAZINE_SIZE:{"add":float(level("focus"))/8.0},
-		Stats.RELOAD_SPEED:{"add":0.1*level("focus")}})
+		Stats.MAX_HEALTH:{"add":10.0 * mirror_rank("resolve")},
+		Stats.DASH_RECHARGE:{"mul":reflex_recharge_multiplier()},
+		Stats.CRIT_MULTIPLIER:{"mul":1.0 + focus_bonus}})
 	# Changing MAX_HEALTH normally heals by the delta; room rebinding must not heal.
 	player.health.health = minf(hp,player.health.max_health)
 	if not player.dash.has_meta("meta_base_capacity"):
 		var base_cap := int(player.dash.base_max_charges()) if player.dash.has_method("base_max_charges") else player.dash.max_charges
 		player.dash.set_meta("meta_base_capacity", base_cap)
 	player.dash.set_max_charges(int(player.dash.get_meta("meta_base_capacity"))+(1 if reflex>=3 else 0))
+	if player.boons != null and player.boons.has_method("set_mirror_bonuses"):
+		player.boons.set_mirror_bonuses(mirror_runtime_bonuses())
 	player.health.lethal_guard = _prevent_death.bind(player)
 	player.equip_weapon(equipped_weapon, get_weapon_level(equipped_weapon))
 
 func _prevent_death(_context: Dictionary,player: Player) -> float:
-	if level("defiance") > 0 and not defiance_consumed and not active_run_id.is_empty():
-		defiance_consumed = true
+	if defiance_remaining() > 0 and not active_run_id.is_empty():
+		defiance_used_count += 1
+		defiance_consumed = defiance_used_count >= defiance_charges_max()
+		player.health.grant_revival_invulnerability(1.5)
 		# Defer feedback until Health has restored HP and emitted accurate damage context.
 		revived.emit.call_deferred(player)
-		return player.health.max_health * 0.4
+		return player.health.max_health * 0.5
+	if mirror_rank("stubborn_ember") > 0 and not stubborn_ember_used_in_room and not active_run_id.is_empty():
+		stubborn_ember_used_in_room = true
+		player.health.grant_revival_invulnerability(0.6)
+		revived.emit.call_deferred(player)
+		return player.health.max_health * 0.3
 	if player != null and player.boons != null and player.boons.rift != null and player.boons.rift.consume_extra_defiance():
 		player.boons.rift.defiance_triggered.emit.call_deferred(player)
 		revived.emit.call_deferred(player)
@@ -449,23 +835,96 @@ func _prevent_death(_context: Dictionary,player: Player) -> float:
 	return 0.0
 
 func describe(id: String) -> String:
+	var r := raw_mirror_rank(id)
 	match id:
-		"resolve": return "初始生命上限 %d / 150 · 每级 +10" % maximum_health()
-		"reflex": return "冲刺充能速率 +%d%% · 3级充能次数 +1" % [0,10,20,25][level(id)]
-		"defiance": return "每局一次抵御致死打击，恢复40%生命；占1槽。深渊坠落除外。"
-		"focus": return "弹匣 +%d 发 · 重组速度 +%d%%" % [level(id),level(id)*10]
-		"reroll": return "每局重抽额度 %d / 3 次" % starting_rerolls()
-		"first_edge": return "新局自带一枚随机基础心魔赐福；占1槽。"
-		"keepsake_slots": return "解锁不屈意志 / 初见锋芒，已用 %d / %d 槽" % [slots_used(),slots_capacity()]
+		"first_edge":
+			var pct: int = [0, 10, 20, 30][r]
+			return "满血或拥有护盾时，全伤害 +%d%%（10/20/30%%）。" % pct
+		"scar_resonance":
+			var pct: int = [0, 4, 6, 8][r]
+			return "每损失 10%% 生命，全伤害与暴击率 +%d%%（4/6/8%%）。" % pct
+		"resolve":
+			return "初始最大生命 +%d（每级 +10，满级 +50 HP）。" % (10 * r)
+		"breathing_mend":
+			var pct: int = [0, 8, 14, 20, 26, 32][r]
+			return "每清 1 个战斗房，回复已损生命的 %d%%（8/14/20/26/32%%）。" % pct
+		"defiance":
+			return "整局 %d 次抵御致死打击，回复 50%% 生命并获得 1.5s 无敌。" % r
+		"stubborn_ember":
+			return "每个房间限 1 次濒死复活，回复 30% 生命（不消耗全局次数，跨房重置）。"
+		"reflex":
+			var cd: int = [0, 10, 18, 25][r]
+			return "冲刺冷却 -%d%%（10/18/25%%），满级冲刺充能 +1。" % cd
+		"unbalanced_counter":
+			var dmg: int = [0, 25, 40, 55][r]
+			return "极限擦弹冲刺触发 0.8s 微慢动作，下 2s 全伤害 +%d%%（25/40/55%%）。" % dmg
+		"focus":
+			var pct: int = [0, 12, 24, 36][r]
+			return "弱点/爆头与暴击倍率 +%d%%（12/24/36%%）。" % pct
+		"emotion_confluence":
+			var pct: int = [40, 55, 70, 85][r]
+			return "敌人挂 >=2 种心魔状态时，特权增伤提至 +%d%%（55/70/85%%）。" % pct
+		"order_ration":
+			var dust: int = [0, 40, 80, 120][r]
+			return "每局开局自带 +%d 思绪尘（40/80/120）。" % dust
+		"renunciation":
+			var hp_add: int = [0, 15, 20, 25][r]
+			var dust: int = [0, 45, 65, 85][r]
+			return "选牌跳过转为「断舍离」：永久 +%d 最大生命与 +%d 思绪尘。" % [hp_add, dust]
+		"edict_selection":
+			var pct: int = [0, 10, 20, 30][r]
+			return "常规祝福稀有/史诗出现率 +%d%%（10/20/30%%）。" % pct
+		"twin_resonance":
+			var pct: int = [0, 8, 16, 24][r]
+			return "双重祝福（Dual）与传说祝福出现率 +%d%%（8/16/24%%）。" % pct
+		"reroll":
+			return "每局自带 %d 枚选牌骰子（重抽祝福 / 共振 / 商店货架）。" % r
+		"reroute_authority":
+			return "每局自带 %d 枚门扉骰子（出口门前按 R 重掷门顶奖励，去重保快照）。" % r
 	return ""
 
 func _payload() -> Dictionary:
-	return {"version":VERSION,"will_shards":will_shards,"reality_anchors":reality_anchors,"levels":levels.duplicate(),"unlocked_weapons":unlocked_weapons.duplicate(),"equipped_weapon":equipped_weapon,"weapon_levels":weapon_levels.duplicate(),"settled_runs":settled_runs.duplicate(),"history":history.duplicate(),"discovered_boons":discovered_boons.duplicate(),"archive":archive_snapshot(),"opening_completed":opening_completed,"active_run":active_run.duplicate(true)}
+	return {
+		"version": VERSION,
+		"will_shards": will_shards,
+		"reality_anchors": reality_anchors,
+		"mirror_sides": mirror_sides.duplicate(),
+		"mirror_ranks": mirror_ranks.duplicate(),
+		"pride_mirror_b_seen": pride_mirror_b_seen.duplicate(),
+		"unlocked_weapons": unlocked_weapons.duplicate(),
+		"equipped_weapon": equipped_weapon,
+		"weapon_levels": weapon_levels.duplicate(),
+		"settled_runs": settled_runs.duplicate(),
+		"history": history.duplicate(),
+		"discovered_boons": discovered_boons.duplicate(),
+		"archive": archive_snapshot(),
+		"opening_completed": opening_completed,
+		"active_run": active_run.duplicate(true),
+	}
 
 func _restore(payload: Dictionary) -> void:
 	will_shards = int(payload.will_shards)
 	reality_anchors = int(payload.reality_anchors)
-	levels = payload.levels.duplicate()
+	last_migrated_from_version = 1 if bool(payload.get("_migrated_from_v1", false)) else 0
+	last_migration_anchor_refund = int(payload.get("_migration_anchor_refund", 0))
+	mirror_sides = {}
+	var raw_sides: Dictionary = payload.get("mirror_sides", {})
+	for row_id in MIRROR_ROW_IDS:
+		var side := str(raw_sides.get(row_id, "A"))
+		mirror_sides[row_id] = "B" if side == "B" else "A"
+	mirror_ranks = {}
+	var raw_ranks: Dictionary = payload.get("mirror_ranks", {})
+	for node_id in MIRROR_NODES:
+		var spec: Dictionary = MIRROR_NODES[node_id]
+		mirror_ranks[node_id] = clampi(int(raw_ranks.get(node_id, 0)), 0, int(spec["max_rank"]))
+	pride_mirror_b_seen.clear()
+	var raw_seen: Variant = payload.get("pride_mirror_b_seen", [])
+	if raw_seen is Array:
+		for row_id in raw_seen:
+			var key := str(row_id)
+			if MIRROR_ROWS.has(key) and not pride_mirror_b_seen.has(key):
+				pride_mirror_b_seen.append(key)
+	_sync_legacy_levels()
 	if payload.has("unlocked_weapons"):
 		var restored_unlocked: Array[String] = []
 		for id in payload.unlocked_weapons:
@@ -519,7 +978,17 @@ func _restore(payload: Dictionary) -> void:
 			active_run["room_schema"] = ACTIVE_RUN_ROOM_SCHEMA
 	active_run_id = str(active_run.get("run_id","")) if not active_run.is_empty() else ""
 	if not active_run.is_empty():
-		defiance_consumed = bool(active_run.get("defiance_consumed",defiance_consumed))
+		if active_run.has("defiance_used_count"):
+			defiance_used_count = clampi(int(active_run.get("defiance_used_count", 0)), 0, 3)
+		else:
+			defiance_used_count = 1 if bool(active_run.get("defiance_consumed", false)) else 0
+		var max_charges := defiance_charges_max()
+		defiance_consumed = (defiance_used_count >= max_charges) if max_charges > 0 else bool(active_run.get("defiance_consumed", false))
+	else:
+		defiance_used_count = 0
+		defiance_consumed = false
+		stubborn_ember_used_in_room = false
+		_current_room_key = ""
 
 func _checksum(payload: Dictionary) -> String:
 	var normalized: Variant = JSON.parse_string(JSON.stringify(payload,"",true))
@@ -538,19 +1007,53 @@ func _read_payload(path: String) -> Dictionary:
 	if not parsed is Dictionary or not parsed.get("payload") is Dictionary or not parsed.get("checksum") is String:
 		return {}
 	var data: Dictionary = parsed.payload
-	if parsed.checksum!=_checksum(data) or not _valid_integer(data.get("version"),VERSION,VERSION):
+	if parsed.checksum!=_checksum(data):
 		return {}
+	var save_version := LEGACY_VERSION
+	if data.has("version"):
+		if not _valid_integer(data.get("version"), LEGACY_VERSION, VERSION):
+			return {}
+		save_version = int(data.get("version"))
 	if not _valid_integer(data.get("will_shards"),0,1000000000) or not _valid_integer(data.get("reality_anchors"),0,1000000000):
 		return {}
-	if not data.get("levels") is Dictionary or not data.get("settled_runs") is Array:
+	if not data.get("settled_runs") is Array:
 		return {}
-	if data.levels.size()!=IDS.size():
-		return {}
-	for id in IDS:
-		if not _valid_integer(data.levels.get(id),0,MAX_LEVEL[id]):
+	if save_version == LEGACY_VERSION:
+		if not data.get("levels") is Dictionary:
 			return {}
-	if int(data.levels.defiance)+int(data.levels.first_edge)>int(data.levels.keepsake_slots):
-		return {}
+		if data.levels.size()!=LEGACY_IDS.size():
+			return {}
+		for id in LEGACY_IDS:
+			if not _valid_integer(data.levels.get(id),0,LEGACY_MAX_LEVEL[id]):
+				return {}
+		if int(data.levels.defiance)+int(data.levels.first_edge)>int(data.levels.keepsake_slots):
+			return {}
+	else:
+		var raw_sides: Variant = data.get("mirror_sides")
+		var raw_ranks: Variant = data.get("mirror_ranks")
+		if not raw_sides is Dictionary or not raw_ranks is Dictionary:
+			return {}
+		if (raw_sides as Dictionary).size() != MIRROR_ROW_IDS.size():
+			return {}
+		for row_id in MIRROR_ROW_IDS:
+			var side_v: Variant = (raw_sides as Dictionary).get(row_id)
+			if not side_v is String or (str(side_v) != "A" and str(side_v) != "B"):
+				return {}
+		if (raw_ranks as Dictionary).size() != MIRROR_NODES.size():
+			return {}
+		for node_id in MIRROR_NODES:
+			var spec: Dictionary = MIRROR_NODES[node_id]
+			if not _valid_integer((raw_ranks as Dictionary).get(node_id), 0, int(spec["max_rank"])):
+				return {}
+		if data.has("pride_mirror_b_seen"):
+			var raw_seen: Variant = data.get("pride_mirror_b_seen")
+			if not raw_seen is Array or (raw_seen as Array).size() > MIRROR_ROW_IDS.size():
+				return {}
+			var seen_rows := {}
+			for item in raw_seen:
+				if not item is String or not MIRROR_ROWS.has(str(item)) or seen_rows.has(str(item)):
+					return {}
+				seen_rows[str(item)] = true
 	if data.has("history"):
 		if not data.history is Dictionary or not _valid_integer(data.history.get("run_count"),0,1000000000) or not _valid_integer(data.history.get("last_depth"),0,5):
 			return {}
@@ -622,7 +1125,34 @@ func _read_payload(path: String) -> Dictionary:
 				return {}
 			if not _valid_integer(raw_levels[id], WeaponCatalog.MIN_LEVEL, WeaponCatalog.MAX_LEVEL):
 				return {}
+	if save_version == LEGACY_VERSION:
+		return _migrate_v1_payload(data)
 	return data
+
+func _migrate_v1_payload(legacy: Dictionary) -> Dictionary:
+	var migrated := legacy.duplicate(true)
+	var old_levels: Dictionary = legacy.get("levels", {})
+	var new_sides := {}
+	for row_id in MIRROR_ROW_IDS:
+		new_sides[row_id] = "A"
+	var new_ranks := {}
+	for node_id in MIRROR_NODES:
+		new_ranks[node_id] = 0
+	for legacy_id in ["first_edge", "resolve", "defiance", "reflex", "focus", "reroll"]:
+		var spec: Dictionary = MIRROR_NODES[legacy_id]
+		new_ranks[legacy_id] = clampi(int(old_levels.get(legacy_id, 0)), 0, int(spec["max_rank"]))
+	var old_keepsakes := clampi(int(old_levels.get("keepsake_slots", 0)), 0, LEGACY_MAX_LEVEL["keepsake_slots"])
+	# v1 pricing was ANCHOR_COST["keepsake_slots"] * (level + 1): Lv1=3, Lv2=6 (total 9).
+	var anchor_refund := LEGACY_KEEPSAKE_ANCHOR_REFUND * old_keepsakes * (old_keepsakes + 1) / 2
+	migrated["version"] = VERSION
+	migrated["reality_anchors"] = mini(1000000000, int(legacy.get("reality_anchors", 0)) + anchor_refund)
+	migrated["mirror_sides"] = new_sides
+	migrated["mirror_ranks"] = new_ranks
+	migrated["pride_mirror_b_seen"] = []
+	migrated.erase("levels")
+	migrated["_migrated_from_v1"] = true
+	migrated["_migration_anchor_refund"] = anchor_refund
+	return migrated
 
 func _valid_integer(value: Variant,low: int,high: int) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value)==floor(float(value)) and value>=low and value<=high
@@ -727,6 +1257,14 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 			if not _valid_integer(raw_rarities[key],0,4):
 				return false
 	if not run.get("entry_reward_claimed") is bool or not run.get("defiance_consumed") is bool:
+		return false
+	if run.has("defiance_used_count") and not _valid_integer(run.get("defiance_used_count"),0,3):
+		return false
+	if run.has("door_rerolls") and not _valid_integer(run.get("door_rerolls"),0,10):
+		return false
+	if run.has("room_door_reroll_count") and not _valid_integer(run.get("room_door_reroll_count"),0,32):
+		return false
+	if run.has("shop_reroll_count") and not _valid_integer(run.get("shop_reroll_count"),0,32):
 		return false
 	if run.has("fragment_state"):
 		if not run.fragment_state is Dictionary or run.fragment_state.size() > 16:

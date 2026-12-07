@@ -35,6 +35,9 @@ var floor_hammer_offered := false
 var hammers_offered_floor_band: Dictionary = {"band_1_2": false, "band_3_4": false}
 var fragment_state: Dictionary = {}
 var rerolls := 2
+var door_rerolls := 0
+var room_door_reroll_count := 0
+var shop_reroll_count := 0
 var selections: Array[Dictionary] = []
 var crown_strength := 0.5
 var current_stage: Node
@@ -209,6 +212,13 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	selections.clear()
 	hp = MetaProgression.maximum_health()
 	rerolls = MetaProgression.starting_rerolls()
+	door_rerolls = MetaProgression.starting_door_rerolls()
+	room_door_reroll_count = 0
+	shop_reroll_count = 0
+	var start_dust := MetaProgression.starting_mind_dust()
+	if start_dust > 0:
+		mind_dust = start_dust
+		mind_dust_changed.emit(mind_dust, start_dust)
 	crown_strength = 0.5
 	_transitioning = false
 	_dead = false
@@ -216,6 +226,8 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	entry_reward_claimed = false
 	suppress_entry_history_voice = false
 	_epoch += 1
+	room_door_reroll_count = 0
+	shop_reroll_count = 0
 	_refresh_pending_doors()
 	if persist_history:
 		MetaProgression.record_history(run_count,last_death_depth,str(last_death_cause))
@@ -236,6 +248,12 @@ func prepare_departure(completes_opening := false) -> void:
 	_departure_prepared = true
 	hp = MetaProgression.maximum_health()
 	rerolls = MetaProgression.starting_rerolls()
+	door_rerolls = MetaProgression.starting_door_rerolls()
+	if mind_dust == 0:
+		var start_dust := MetaProgression.starting_mind_dust()
+		if start_dust > 0:
+			mind_dust = start_dust
+			mind_dust_changed.emit(mind_dust, start_dust)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = run_seed ^ 152013
 	var starting := MetaProgression.starting_boon(rng)
@@ -380,12 +398,16 @@ func _active_run_snapshot() -> Dictionary:
 		"boon_rarities":serialized_rarities,
 		"fragment_state":fragment_state.duplicate(true),
 		"rerolls":rerolls,
+		"door_rerolls":door_rerolls,
+		"room_door_reroll_count":room_door_reroll_count,
+		"shop_reroll_count":shop_reroll_count,
 		"selections":selections.duplicate(true),
 		"entry_reward_claimed":entry_reward_claimed,
 		"earned_will":earned_will,
 		"earned_anchors":earned_anchors,
 		"mind_dust":mind_dust,
 		"defiance_consumed":MetaProgression.defiance_consumed,
+		"defiance_used_count":MetaProgression.defiance_used_count,
 	}
 
 func _revived_for_checkpoint(player: Player) -> void:
@@ -398,6 +420,7 @@ func _revived_for_checkpoint(player: Player) -> void:
 		rift_state = player.boons.export_rift_state()
 	var updated: Dictionary = base.duplicate(true)
 	updated["defiance_consumed"] = MetaProgression.defiance_consumed
+	updated["defiance_used_count"] = MetaProgression.defiance_used_count
 	updated["rift_state"] = rift_state.duplicate(true)
 	if MetaProgression.save_active_run(updated):
 		_pending_checkpoint.clear()
@@ -590,6 +613,9 @@ func restore_snapshot(data: Dictionary) -> bool:
 	boon_rarities = restored_rarities
 	fragment_state = data.get("fragment_state",{}).duplicate(true)
 	rerolls = int(data.get("rerolls",0))
+	door_rerolls = clampi(int(data.get("door_rerolls", 0)), 0, 10)
+	room_door_reroll_count = clampi(int(data.get("room_door_reroll_count", 0)), 0, 32)
+	shop_reroll_count = clampi(int(data.get("shop_reroll_count", 0)), 0, 32)
 	selections.clear()
 	for entry in data.get("selections",[]):
 		if entry is Dictionary:
@@ -611,7 +637,12 @@ func restore_snapshot(data: Dictionary) -> bool:
 	_pending_checkpoint.clear()
 	suppress_entry_history_voice = true
 	MetaProgression.active_run_id = run_id
-	MetaProgression.defiance_consumed = bool(data.get("defiance_consumed",false))
+	if data.has("defiance_used_count"):
+		MetaProgression.defiance_used_count = clampi(int(data.get("defiance_used_count", 0)), 0, 3)
+	else:
+		MetaProgression.defiance_used_count = 1 if bool(data.get("defiance_consumed", false)) else 0
+	var max_def := MetaProgression.defiance_charges_max()
+	MetaProgression.defiance_consumed = (MetaProgression.defiance_used_count >= max_def) if max_def > 0 else bool(data.get("defiance_consumed", false))
 	_epoch += 1
 	changed.emit()
 	return true
@@ -688,6 +719,9 @@ func reset_run() -> void:
 	run_seed = 0
 	order.clear()
 	rerolls = RunState.STARTING_REROLLS
+	door_rerolls = 0
+	room_door_reroll_count = 0
+	shop_reroll_count = 0
 	crown_strength = 0.5
 	_rewarded_kills.clear()
 	_rewarded_rooms.clear()
@@ -1284,6 +1318,12 @@ func install_stage(packed: PackedScene) -> Error:
 		next.set("tempo_includes_sloth_haste",deprivations.has(0))
 		next.set("run_seed",run_seed)
 		next.set("rerolls_remaining",rerolls)
+		if "door_rerolls_remaining" in next:
+			next.set("door_rerolls_remaining", door_rerolls)
+		if "room_door_reroll_count" in next:
+			next.set("room_door_reroll_count", room_door_reroll_count)
+		if "shop_reroll_count" in next:
+			next.set("shop_reroll_count", shop_reroll_count)
 		if "skip_entry_reward" in next:
 			next.set("skip_entry_reward",floor_index == 0 and room_index == 0 and entry_reward_claimed)
 		if "room_reward" in next:
@@ -1306,6 +1346,10 @@ func install_stage(packed: PackedScene) -> Error:
 		next.title_requested.connect(_stage_title, CONNECT_DEFERRED)
 		next.reward_selected.connect(_reward_selected)
 		next.reroll_spent.connect(_reroll_spent)
+		if next.has_signal("door_rerolled"):
+			next.connect("door_rerolled", _door_rerolled)
+		if next.has_signal("shop_rerolled"):
+			next.connect("shop_rerolled", _shop_rerolled)
 		if next.has_signal("resonance_upgraded"):
 			next.connect("resonance_upgraded", _resonance_upgraded)
 		if next.has_signal("resonance_fallback_granted"):
@@ -1333,6 +1377,8 @@ func install_stage(packed: PackedScene) -> Error:
 		previous.queue_free()
 	if "player" in next and next.get("player") is Player:
 		var stage_player := next.get("player") as Player
+		if active and next is RealmStage:
+			MetaProgression.begin_room("%d:%d:%s" % [floor_index, room_index, current_room_type])
 		restore_player(stage_player)
 		if active and next is RealmStage and current_room_type != ROOM_TYPE_RIFT:
 			var enter_key := "%d:%d" % [floor_index, room_index]
@@ -1377,6 +1423,42 @@ func _reroll_spent(stage: Node) -> void:
 			rift_reroll_count = clampi(int(stage.get("rift_reroll_count")), 0, 32)
 			_checkpoint_active_run()
 		changed.emit()
+
+
+func _door_rerolled(stage: Node, door_index: int, new_door: Dictionary) -> void:
+	if stage != current_stage or not active or _dead:
+		return
+	if "door_rerolls_remaining" in stage:
+		door_rerolls = clampi(int(stage.get("door_rerolls_remaining")), 0, 10)
+	if "room_door_reroll_count" in stage:
+		room_door_reroll_count = clampi(int(stage.get("room_door_reroll_count")), 0, 32)
+	if door_index >= 0 and door_index < pending_doors.size():
+		pending_doors[door_index] = new_door.duplicate(true)
+	elif stage.get("exit_door_options") is Array:
+		pending_doors = _copy_doors(stage.get("exit_door_options"))
+	# Patch only door-reroll fields onto the existing room-start checkpoint
+	# (never snapshot mid-room earned_will/boons/mind_dust from a cleared combat room).
+	var base: Dictionary = _pending_checkpoint if not _pending_checkpoint.is_empty() else MetaProgression.active_run
+	if not run_id.is_empty() and not base.is_empty() and str(base.get("run_id", "")) == run_id:
+		var updated: Dictionary = base.duplicate(true)
+		updated["door_rerolls"] = door_rerolls
+		updated["room_door_reroll_count"] = room_door_reroll_count
+		updated["pending_doors"] = _copy_doors(pending_doors)
+		if MetaProgression.save_active_run(updated):
+			_pending_checkpoint.clear()
+		else:
+			_pending_checkpoint = updated
+	changed.emit()
+
+
+func _shop_rerolled(stage: Node, count: int) -> void:
+	if stage != current_stage or not active or _dead:
+		return
+	if "rerolls_remaining" in stage:
+		rerolls = clampi(int(stage.get("rerolls_remaining")), 0, 10)
+	shop_reroll_count = clampi(count, 0, 32)
+	_checkpoint_active_run()
+	changed.emit()
 
 func _resonance_upgraded(stage: Node, _card: BoonData, _from_lv: int, _to_lv: int) -> void:
 	if stage != current_stage or _dead:
@@ -1427,6 +1509,10 @@ func _room_reward_granted(stage: Node, reward_type: int, payload: Dictionary) ->
 	var hp_add := float(payload.get("max_health_add", 0.0))
 	if hp_add > 0.0:
 		bonus_max_health += hp_add
+		if str(payload.get("source", "")) == "renunciation" and "player" in stage and stage.get("player") is Player:
+			var p := stage.get("player") as Player
+			p.stats.set_modifier(&"run_vitality_bonus", {Stats.MAX_HEALTH: {"add": bonus_max_health}})
+			capture_player(p)
 	if reward_type == int(DoorRewardMarker.Reward.VITALITY) and "player" in stage and stage.get("player") is Player:
 		capture_player(stage.get("player"))
 	changed.emit()
@@ -1647,6 +1733,8 @@ func _stage_exit(stage: Node, chosen_door: Dictionary = {}) -> void:
 		return
 	capture_player(stage.player)
 	rerolls = int(stage.rerolls_remaining)
+	if "door_rerolls_remaining" in stage:
+		door_rerolls = clampi(int(stage.get("door_rerolls_remaining")), 0, 10)
 	if not advance_room(chosen_door):
 		if stage.has_method("cancel_exit_transition"):
 			stage.call("cancel_exit_transition")
@@ -1682,6 +1770,8 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 	var old_rift_advance := rift_advance_on_exit
 	var old_rift_claimed := rift_reward_claimed
 	var old_rift_reroll_count := rift_reroll_count
+	var old_door_reroll_count := room_door_reroll_count
+	var old_shop_reroll_count := shop_reroll_count
 	var old_doors := _copy_doors(pending_doors)
 	var old_doors_floor := _doors_bound_floor
 	var old_doors_room := _doors_bound_room
@@ -1749,6 +1839,8 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 	shop_purchased_slots.clear()
 	if not fragment_state.is_empty():
 		fragment_state["room_healed"] = 0.0
+	room_door_reroll_count = 0
+	shop_reroll_count = 0
 	_refresh_pending_doors()
 	if not _checkpoint_active_run():
 		floor_index = old_floor
@@ -1768,6 +1860,8 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		rift_advance_on_exit = old_rift_advance
 		rift_reward_claimed = old_rift_claimed
 		rift_reroll_count = old_rift_reroll_count
+		room_door_reroll_count = old_door_reroll_count
+		shop_reroll_count = old_shop_reroll_count
 		pending_doors = old_doors
 		_doors_bound_floor = old_doors_floor
 		_doors_bound_room = old_doors_room

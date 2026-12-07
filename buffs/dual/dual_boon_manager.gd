@@ -58,7 +58,7 @@ static func apply_privileged_status(event: StringName, context: Dictionary, owne
 		if effect != null and bool(effect.call(item[1], target)):
 			count += 1
 	if count >= 2:
-		context.damage *= 1.4
+		context.damage *= owner_manager.privileged_status_multiplier()
 		context.privileged_applied = true
 
 

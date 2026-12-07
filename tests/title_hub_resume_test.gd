@@ -146,11 +146,10 @@ func _run() -> void:
 
 	# ------------------------------------------------------------------ B
 	# Mid-run resume and all four anti-S/L invariants across a cold restart.
-	_check("budget unlocks keepsake slots and one defiance",
+	_check("budget unlocks one defiance",
 		MetaProgression.settle_run("e2e-budget", 600, 40)
-		and MetaProgression.purchase("keepsake_slots")
 		and MetaProgression.purchase("defiance")
-		and MetaProgression.level("defiance") == 1 and MetaProgression.slots_capacity() == 1)
+		and MetaProgression.level("defiance") == 1)
 	_check("a fresh campaign starts", RunDirector.begin_run(275))
 	RunDirector.install_stage(load(RunDirector.scene_path()) as PackedScene)
 	if not await _wait_until(func(): return RunDirector.current_stage is RealmStage, 900):
@@ -235,7 +234,7 @@ func _run() -> void:
 	await _frames(4)
 	_check("lethal damage consumes the single defiance revival",
 		MetaProgression.defiance_consumed and not stage.fallen
-		and is_equal_approx(stage.player.health.health, stage.player.health.max_health * 0.4))
+		and is_equal_approx(stage.player.health.health, stage.player.health.max_health * 0.5))
 	_check("the spent revival is latched into the checkpoint",
 		bool(MetaProgression.active_run.get("defiance_consumed", false)))
 	var safe_will := RunDirector.earned_will

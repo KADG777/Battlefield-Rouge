@@ -128,16 +128,35 @@ var _local_flawless_hp := 0.0
 var _rally_entries: Array[Dictionary] = []
 
 
-static func roll_rarity(rng: RandomNumberGenerator) -> int:
+static func roll_rarity(rng: RandomNumberGenerator, rare_epic_bonus: float = 0.0) -> int:
 	if rng == null:
 		return BoonData.Rarity.COMMON
-	var total := 0
-	for w in RARITY_WEIGHTS.values():
-		total += int(w)
-	var roll := rng.randi_range(1, total)
+	if rare_epic_bonus <= 0.0:
+		var total := 0
+		for w in RARITY_WEIGHTS.values():
+			total += int(w)
+		var roll := rng.randi_range(1, total)
+		for rarity_key in [BoonData.Rarity.COMMON, BoonData.Rarity.RARE, BoonData.Rarity.EPIC]:
+			roll -= int(RARITY_WEIGHTS[rarity_key])
+			if roll <= 0:
+				return int(rarity_key)
+		return BoonData.Rarity.COMMON
+	var base_re := float(int(RARITY_WEIGHTS[BoonData.Rarity.RARE]) + int(RARITY_WEIGHTS[BoonData.Rarity.EPIC]))
+	var base_total := float(int(RARITY_WEIGHTS[BoonData.Rarity.COMMON])) + base_re
+	var target_re := clampf(base_re / base_total + rare_epic_bonus, 0.0, 0.95)
+	var common_w := maxi(1, int(round((1.0 - target_re) * 1000.0)))
+	var rare_w := maxi(1, int(round(target_re * (float(int(RARITY_WEIGHTS[BoonData.Rarity.RARE])) / base_re) * 1000.0)))
+	var epic_w := maxi(1, int(round(target_re * (float(int(RARITY_WEIGHTS[BoonData.Rarity.EPIC])) / base_re) * 1000.0)))
+	var weighted := {
+		BoonData.Rarity.COMMON: common_w,
+		BoonData.Rarity.RARE: rare_w,
+		BoonData.Rarity.EPIC: epic_w,
+	}
+	var sum_w := common_w + rare_w + epic_w
+	var roll_w := rng.randi_range(1, sum_w)
 	for rarity_key in [BoonData.Rarity.COMMON, BoonData.Rarity.RARE, BoonData.Rarity.EPIC]:
-		roll -= int(RARITY_WEIGHTS[rarity_key])
-		if roll <= 0:
+		roll_w -= int(weighted[rarity_key])
+		if roll_w <= 0:
 			return int(rarity_key)
 	return BoonData.Rarity.COMMON
 

@@ -39,6 +39,10 @@ var invulnerable := false
 ## Dash immunity. Kept apart from `invulnerable` because PlayerShield rewrites
 ## that flag every frame and would otherwise erase a dash's protection.
 var dash_invulnerable := false
+## Post-revival invulnerability (e.g. R3-A Defiance 1.5s). Kept separate from
+## `invulnerable` and `dash_invulnerable` so shield/dash frames cannot clear it.
+var revival_invulnerable := false
+var _revival_invulnerable_left := 0.0
 var parrying := false
 ## Optional component hook: consumes already-scaled damage and returns the rest.
 ## Health retains team filtering, other immunities, hit points and death order.
@@ -82,7 +86,7 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 	if parrying and source != null:
 		parried.emit(amount, source)
 		return 0.0
-	if (invulnerable and not unbuffered) or (dash_invulnerable and not context.get("ignore_dash_immunity", false)):
+	if (invulnerable and not unbuffered) or (dash_invulnerable and not context.get("ignore_dash_immunity", false)) or revival_invulnerable:
 		blocked.emit(amount, source)
 		return 0.0
 
@@ -261,7 +265,25 @@ func regenerate_shield(amount: float) -> float:
 		return 0.0
 	return grant_shield(amount)
 
+func grant_revival_invulnerability(duration: float) -> void:
+	if duration <= 0.0:
+		return
+	_revival_invulnerable_left = maxf(_revival_invulnerable_left, duration)
+	revival_invulnerable = _revival_invulnerable_left > 0.0
+
+
+func revival_invulnerable_remaining() -> float:
+	return _revival_invulnerable_left
+
+
 func _physics_process(delta: float) -> void:
+	if _revival_invulnerable_left > 0.0:
+		if is_dead():
+			_revival_invulnerable_left = 0.0
+			revival_invulnerable = false
+		else:
+			_revival_invulnerable_left = maxf(0.0, _revival_invulnerable_left - delta)
+			revival_invulnerable = _revival_invulnerable_left > 0.0
 	if shield_regeneration_rate <= 0.0 or max_shield <= 0.0 or is_dead():
 		return
 	_shield_recovery_left = maxf(0.0, _shield_recovery_left - delta)

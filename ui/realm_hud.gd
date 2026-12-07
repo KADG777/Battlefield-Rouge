@@ -182,6 +182,12 @@ func _ready() -> void:
 		stage.shop_item_purchased.connect(_on_shop_item_purchased)
 	if stage.has_signal("shop_purchase_failed"):
 		stage.shop_purchase_failed.connect(_on_shop_purchase_failed)
+	if stage.has_signal("door_rerolled"):
+		stage.door_rerolled.connect(_on_door_rerolled)
+	if stage.has_signal("shop_rerolled"):
+		stage.shop_rerolled.connect(_on_shop_rerolled)
+	if stage.has_signal("boon_renounced"):
+		stage.boon_renounced.connect(_on_boon_renounced)
 	if stage.has_signal("rift_entry_rejected"):
 		stage.rift_entry_rejected.connect(_on_rift_entry_rejected)
 	if stage.has_signal("rift_picker_requested"):
@@ -673,9 +679,11 @@ func _update_exit_and_death_feedback() -> void:
 			_exit_hint.add_theme_font_size_override("font_size", 21)
 			_exit_hint.add_theme_color_override("font_color", EditorialStyle.INK if affordable else Color("fca5a5"))
 			if affordable:
-				_exit_hint.text = "[ %s ]  购买 · %s  (◆ %d 思绪尘)\n%s" % [KeyHint.of("interact"), pedestal.title, pedestal.price, pedestal.summary]
+				var reroll_suffix := "  ·  [ R ] 重抽货架(余%d)" % stage.rerolls_remaining if stage.can_reroll_shop() else ""
+				_exit_hint.text = "[ %s ]  购买 · %s  (◆ %d 思绪尘)%s\n%s" % [KeyHint.of("interact"), pedestal.title, pedestal.price, reroll_suffix, pedestal.summary]
 			else:
-				_exit_hint.text = "思绪尘不足  ·  %s  (需 %d / 当前 %d 尘)\n%s" % [pedestal.title, pedestal.price, dust, pedestal.summary]
+				var reroll_suffix := "  ·  [ R ] 重抽货架(余%d)" % stage.rerolls_remaining if stage.can_reroll_shop() else ""
+				_exit_hint.text = "思绪尘不足  ·  %s  (需 %d / 当前 %d 尘)%s\n%s" % [pedestal.title, pedestal.price, dust, reroll_suffix, pedestal.summary]
 			return
 		var shop_door: Dictionary = stage.nearest_exit_door_info() if stage.has_method("nearest_exit_door_info") else {}
 		var shop_door_pos: Vector3 = shop_door.get("position", stage.gate.global_position)
@@ -755,7 +763,22 @@ func _update_exit_and_death_feedback() -> void:
 	var gate_name := str(door_info.get("title", default_name))
 	if gate_name.is_empty():
 		gate_name = default_name
-	_exit_hint.text = "%s  ·  %.0f 米\n%s" % [gate_name, distance, "[ %s ] 进入" % KeyHint.of("interact") if distance <= 3.0 else "朝标记方向前进"]
+	var door_idx := int(door_info.get("index", -1))
+	var can_reroute: bool = door_idx >= 0 and stage.has_method("can_reroll_exit_door") and stage.can_reroll_exit_door(door_idx)
+	var action_line := ""
+	if distance <= RealmStage.EXIT_INTERACT_RANGE:
+		if can_reroute:
+			action_line = "[ %s ] 进入   ·   [ R ] 改道重掷 (余 %d 枚)" % [KeyHint.of("interact"), stage.door_rerolls_remaining]
+		else:
+			action_line = "[ %s ] 进入" % KeyHint.of("interact")
+	elif can_reroute:
+		action_line = "靠近按 %s 进入  ·  按 R 改道 (余 %d)" % [KeyHint.of("interact"), stage.door_rerolls_remaining]
+	else:
+		action_line = "朝标记方向前进"
+	var box_w := 430.0 if can_reroute else 340.0
+	_exit_hint.size = Vector2(box_w, 68)
+	_exit_hint.position = Vector2(clampf(location.x - box_w * 0.5, 24, viewport_size.x - box_w - 24), clampf(location.y - 72, 96, viewport_size.y - 180))
+	_exit_hint.text = "%s  ·  %.0f 米\n%s" % [gate_name, distance, action_line]
 
 
 func _label(text_value: String, font_size: int) -> Label:
@@ -864,7 +887,7 @@ func _on_resonance_requested(target_stage: RealmStage, offers: Array[BoonData], 
 	var picker := RESONANCE_PICKER.instantiate() as ResonancePicker
 	target_stage.add_child(picker)
 	var delta := int(target_stage.get("pending_resonance_delta")) if "pending_resonance_delta" in target_stage else 1
-	picker.setup(offers, target_stage.player.boons, title, maxi(delta, 1))
+	picker.setup(offers, target_stage.player.boons, title, maxi(delta, 1), target_stage.rerolls_remaining)
 	target_stage.attach_resonance_picker(picker)
 
 
@@ -928,6 +951,23 @@ func _on_shop_item_purchased(_stage: RealmStage, _slot_index: int, item_kind: in
 func _on_shop_purchase_failed(_stage: RealmStage, _slot_index: int, title: String, price: int, current_dust: int) -> void:
 	_wave_notice.text = "思绪尘不足 · %s 需要 %d 尘（当前 %d 尘）" % [title, price, current_dust]
 	_wave_notice_left = 2.6
+
+
+func _on_door_rerolled(_stage: RealmStage, _door_index: int, new_door: Dictionary) -> void:
+	var reward_val := int(new_door.get("reward_type", -1))
+	var reward_name := DoorRewardMarker.title_for(reward_val) if reward_val >= 0 else "下一关门扉"
+	_wave_notice.text = "改道权柄  ·  门扉重塑为「%s」（余 %d 枚）" % [reward_name, stage.door_rerolls_remaining]
+	_wave_notice_left = 3.0
+
+
+func _on_shop_rerolled(_stage: RealmStage, _count: int) -> void:
+	_wave_notice.text = "重构决意  ·  商店货架已重抽（余 %d 枚）" % stage.rerolls_remaining
+	_wave_notice_left = 2.6
+
+
+func _on_boon_renounced(_stage: RealmStage, reward: Dictionary) -> void:
+	_wave_notice.text = "断舍离  ·  永久 +%d 最大生命 / +%d 思绪尘" % [int(reward.get("max_health_add", 0)), int(reward.get("mind_dust", 0))]
+	_wave_notice_left = 3.2
 
 
 func _on_resonance_upgraded(_stage: RealmStage, card: BoonData, from_lv: int, to_lv: int) -> void:

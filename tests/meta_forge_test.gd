@@ -18,7 +18,7 @@ func _ready() -> void:
 	print("META WRITE STATUS: "+store.last_error)
 	check("same run cannot settle twice",not store.settle_run("run-1",1200,30) and store.will_shards==1200)
 	check("negative rewards cannot mutate the wallet",not store.settle_run("bad",-10,0) and store.will_shards==1200)
-	check("high talent cannot be bought without a visible slot",not store.purchase("defiance") and store.purchase_blocker("defiance")=="需要空闲高阶信物槽")
+	check("legacy keepsake_slots is no longer a purchasable node in v2",not store.purchase("keepsake_slots"))
 	var before := store.will_shards
 	check("successful purchase charges once and persists",store.purchase("resolve") and store.level("resolve")==1 and store.will_shards==before-20)
 	var reload := MetaProgressionStore.new()
@@ -29,29 +29,22 @@ func _ready() -> void:
 	for i in 4:
 		store.purchase("resolve")
 	check("Resolve caps at 150 base HP",store.maximum_health()==150 and not store.purchase("resolve"))
-	store.purchase("keepsake_slots")
-	store.purchase("defiance")
-	check("advanced talent consumes one unlocked slot",store.slots_used()==1 and store.slots_capacity()==1)
-	check("second advanced talent refuses full slots",not store.purchase("first_edge"))
-	store.purchase("keepsake_slots")
-	store.purchase("first_edge")
-	check("second slot unlocks the actual starter ability",store.slots_used()==2 and store.level("first_edge")==1)
+	check("Defiance and First Edge unlock directly without legacy keepsake slots",store.purchase("defiance") and store.level("defiance")==1 and store.purchase("first_edge") and store.level("first_edge")==1)
 	for i in 3:
 		store.purchase("reflex")
 		store.purchase("focus")
-	store.purchase("reroll")
-	store.purchase("reroll")
-	check("rerolls cap at three",store.starting_rerolls()==3)
+		store.purchase("reroll")
+	check("rerolls cap at three",store.starting_rerolls()==3 and not store.purchase("reroll"))
 	var player := preload("res://actors/player/player.tscn").instantiate() as Player
 	add_child(player)
 	player.set_physics_process(false)
 	store.begin_run("combat-1")
 	store.apply_to_player(player)
-	check("real Player Stats receive all numeric meta talents",player.health.max_health==150 and player.weapon.magazine_capacity()==9 and is_equal_approx(player.stats.get_value(Stats.RELOAD_SPEED),1.3) and is_equal_approx(player.stats.get_value(Stats.DASH_RECHARGE),1.25))
+	check("real Player Stats receive all numeric meta talents",player.health.max_health==150 and is_equal_approx(player.stats.get_value(Stats.CRIT_MULTIPLIER),2.0*1.36) and is_equal_approx(player.stats.get_value(Stats.DASH_RECHARGE),1.0/0.75))
 	check("dash capacity upgrade grants a real third charge",player.dash.max_charges==3 and player.dash.charges()==3)
 	player.health.health = 41
 	store.apply_to_player(player)
-	check("repeated room binding neither stacks stats nor heals",player.health.max_health==150 and player.health.health==41 and player.weapon.magazine_capacity()==9)
+	check("repeated room binding neither stacks stats nor heals",player.health.max_health==150 and player.health.health==41 and is_equal_approx(player.stats.get_value(Stats.CRIT_MULTIPLIER),2.0*1.36))
 	player.health.health = 100
 	player.health.grant_shield(200)
 	player.health.apply_damage(120,Hitbox.BodyPart.BODY,null)
@@ -60,8 +53,10 @@ func _ready() -> void:
 	var died := [0]
 	player.health.died.connect(func(_source):died[0]+=1)
 	player.health.apply_damage(999,Hitbox.BodyPart.BODY,null)
-	check("final lethal damage restores 40 percent without emitting death",store.defiance_consumed and player.health.health==60 and died[0]==0 and player.health.last_damage_context.get("death_prevented",false))
-	check("revival context reports actual life loss before restoration",player.health.last_damage_context.dealt==100 and player.health.last_damage_context.get("restored_health",0)==60)
+	check("final lethal damage restores 50 percent with 1.5s invulnerability without emitting death",store.defiance_consumed and is_equal_approx(player.health.health,75.0) and player.health.revival_invulnerable and is_equal_approx(player.health.revival_invulnerable_remaining(),1.5) and died[0]==0 and player.health.last_damage_context.get("death_prevented",false))
+	check("revival context reports actual life loss before restoration",player.health.last_damage_context.dealt==100 and is_equal_approx(player.health.last_damage_context.get("restored_health",0.0),75.0))
+	player.health._revival_invulnerable_left = 0.0
+	player.health.revival_invulnerable = false
 	store.apply_to_player(player)
 	player.health.apply_damage(999,Hitbox.BodyPart.BODY,null)
 	check("rebinding cannot replenish a spent once-per-run revival",player.health.is_dead() and died[0]==1)
@@ -76,16 +71,11 @@ func _ready() -> void:
 	next.health.apply_damage(1,Hitbox.BodyPart.BODY,null,{"environmental_fatal":true})
 	check("abyss boundary remains fatal without consuming unsafe revival",next.health.is_dead() and not store.defiance_consumed)
 	next.health.health = next.health.max_health
-	var rng_a := RandomNumberGenerator.new()
-	var rng_b := RandomNumberGenerator.new()
-	rng_a.seed=152
-	rng_b.seed=152
-	var boon := store.starting_boon(rng_a)
-	check("starter boon is seeded and actually equippable",boon!=null and boon==store.starting_boon(rng_b) and next.boons.can_equip(boon))
+	check("first_edge is now Flawless Edge damage bonus (starting_boon returns null)",store.starting_boon(RandomNumberGenerator.new())==null and is_equal_approx(store.first_edge_damage_bonus(),0.10))
 	var forge := preload("res://ui/meta_forge/crown_forge.tscn").instantiate() as CrownForge
 	add_child(forge)
 	forge.setup(store,next)
-	check("forge shows real wallet and occupied slots",forge._wallet.text.contains(str(store.will_shards)) and forge._slots.text.contains("2 / 2") and forge._cards.defiance.button.disabled)
+	check("forge shows real wallet and 8-row dual mirror cards",forge._wallet.text.contains(str(store.will_shards)) and forge._cards.size()==16 and forge._row_toggles.size()==8 and forge._cards.resolve.button.disabled)
 	var close_count := [0]
 	forge.closed.connect(func():close_count[0]+=1)
 	forge.close()

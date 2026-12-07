@@ -11,6 +11,15 @@ signal boon_upgraded(card: BoonData, from_level: int, to_level: int)
 signal pride_reward_granted(card_id: String, payload: Dictionary)
 signal rift_changed
 signal rift_transformed(entry: Dictionary)
+signal mirror_unbalanced_triggered(damage_bonus: float, slow_duration: float, buff_duration: float)
+
+const MIRROR_UNBALANCED_SLOW_DURATION := 0.8
+const MIRROR_UNBALANCED_BUFF_DURATION := 2.0
+const MIRROR_UNBALANCED_TIME_SCALE := 0.45
+const MIRROR_UNBALANCED_PROJ_SCALE := 0.35
+const MIRROR_UNBALANCED_GRAZE_RADIUS := 2.6
+const MIRROR_UNBALANCED_SOURCE := &"mirror_unbalanced_counter"
+const MIRROR_UNBALANCED_SLOW_SOURCE := &"mirror_unbalanced_slow"
 
 const BOSS_HARD_CC_WINDOW := 12.0
 const BOSS_HARD_CC_CAP := 2.0
@@ -211,6 +220,10 @@ var _shield_left := 0.0
 var _feedback: Array[Node3D] = []
 var _active := true
 var rift: RiftManager = RiftManager.new()
+var _mirror_bonuses: Dictionary = {}
+var _mirror_mended_rooms: Dictionary = {}
+var _unbalanced_slow_left := 0.0
+var _unbalanced_triggered_this_dash := false
 
 func _init() -> void:
 	for index in 5:
@@ -235,6 +248,7 @@ func bind(owner_player: CharacterBody3D, owner_stats: Stats, owner_health: Healt
 	dash.stats = stats
 	health.before_damage.connect(_before_damage)
 	health.after_damage.connect(_after_damage)
+	health.blocked.connect(_on_player_damage_blocked)
 	health.died.connect(_on_player_died)
 	health.boon_absorber = _absorb
 	if rift != null:
@@ -809,11 +823,146 @@ func _changed() -> void:
 	changed.emit()
 	loadout_changed.emit(all_equipped())
 
+func set_mirror_bonuses(bonuses: Dictionary) -> void:
+	_mirror_bonuses = bonuses.duplicate(true)
+	if float(_mirror_bonuses.get("unbalanced_counter_bonus", 0.0)) <= 0.0:
+		remove_modifier(MIRROR_UNBALANCED_SOURCE)
+		_unbalanced_slow_left = 0.0
+
+func mirror_bonuses() -> Dictionary:
+	return _mirror_bonuses.duplicate(true)
+
+func privileged_status_multiplier() -> float:
+	return 1.4 + maxf(0.0, float(_mirror_bonuses.get("privileged_status_add", 0.0)))
+
+func mirror_renunciation_reward() -> Dictionary:
+	var rank := int(_mirror_bonuses.get("renunciation_rank", 0))
+	if rank <= 0:
+		return {}
+	return {
+		"rank": rank,
+		"max_health_add": int(_mirror_bonuses.get("renunciation_hp", 0)),
+		"mind_dust": int(_mirror_bonuses.get("renunciation_dust", 0)),
+	}
+
+func mirror_rarity_bonuses() -> Dictionary:
+	return {
+		"rare_epic": maxf(0.0, float(_mirror_bonuses.get("rare_epic_rate_bonus", 0.0))),
+		"dual_legendary": maxf(0.0, float(_mirror_bonuses.get("dual_legendary_rate_bonus", 0.0))),
+	}
+
+func unbalanced_slow_remaining() -> float:
+	return _unbalanced_slow_left
+
+func unbalanced_damage_remaining() -> float:
+	return modifier_remaining(MIRROR_UNBALANCED_SOURCE)
+
+## R2-B Breathing Mend: heals a fraction of missing HP once per cleared combat room.
+func apply_mirror_room_clear_mend(room_key: String = "") -> float:
+	if not is_instance_valid(health) or health.is_dead():
+		return 0.0
+	var ratio := maxf(0.0, float(_mirror_bonuses.get("breathing_mend_ratio", 0.0)))
+	if ratio <= 0.0:
+		return 0.0
+	if not room_key.is_empty():
+		if _mirror_mended_rooms.has(room_key):
+			return 0.0
+		_mirror_mended_rooms[room_key] = true
+	var missing := maxf(0.0, health.max_health - health.health)
+	if missing <= 0.0:
+		return 0.0
+	var healed := health.heal(missing * ratio)
+	if healed > 0.0 and is_instance_valid(player):
+		feedback(player.global_position + Vector3.UP * 1.1, Color("b48cf2"), 0.85)
+	return healed
+
+func _player_has_active_shield() -> bool:
+	if is_instance_valid(health) and health.shield_points > 0.0:
+		return true
+	if shield_amount > 0.0:
+		return true
+	if is_instance_valid(player):
+		var shield_node: Variant = player.get("shield")
+		if shield_node != null and is_instance_valid(shield_node) and shield_node.has_method("is_active") and bool(shield_node.call("is_active")):
+			return true
+		var fragments_node: Variant = player.get("fragments")
+		if fragments_node != null and is_instance_valid(fragments_node) and float(fragments_node.get("barrier")) > 0.0:
+			return true
+	return false
+
+func _apply_mirror_outgoing_modifiers(context: Dictionary) -> void:
+	if context.get("source") != player or context.get("mirror_outgoing_applied", false):
+		return
+	context["mirror_outgoing_applied"] = true
+	if _mirror_bonuses.is_empty() or not is_instance_valid(health):
+		return
+	var first_edge := float(_mirror_bonuses.get("first_edge_bonus", 0.0))
+	if first_edge > 0.0:
+		var full_hp := health.health >= health.max_health - 0.01
+		if full_hp or _player_has_active_shield():
+			context.damage = float(context.get("damage", 0.0)) * (1.0 + first_edge)
+	var scar_per_10 := float(_mirror_bonuses.get("scar_resonance_per_10pct", 0.0))
+	if scar_per_10 > 0.0 and health.max_health > 0.0:
+		var missing_ratio := clampf(1.0 - health.health / health.max_health, 0.0, 1.0)
+		var stacks := int(floor(missing_ratio * 10.0 + 0.0001))
+		if stacks > 0:
+			var total_bonus := float(stacks) * scar_per_10
+			context.damage = float(context.get("damage", 0.0)) * (1.0 + total_bonus)
+			context["crit_chance_add"] = float(context.get("crit_chance_add", 0.0)) + total_bonus
+	var focus_weak := float(_mirror_bonuses.get("focus_weakpoint_bonus", 0.0))
+	if focus_weak > 0.0 and not bool(context.get("true_damage", false)):
+		if int(context.get("body_part", Hitbox.BodyPart.BODY)) == Hitbox.BodyPart.HEAD:
+			context.damage = float(context.get("damage", 0.0)) * (1.0 + focus_weak)
+
+## R4-B Unbalanced Counter: triggers 0.8s local enemy/projectile micro-slow
+## (respecting BOSS_MIN_TIME_SCALE and never mutating Engine.time_scale) and
+## +25%/+40%/+55% damage for 2.0s when grazing an enemy attack during a dash.
+func trigger_unbalanced_counter_graze() -> bool:
+	var dmg_bonus := float(_mirror_bonuses.get("unbalanced_counter_bonus", 0.0))
+	if dmg_bonus <= 0.0 or _unbalanced_triggered_this_dash:
+		return false
+	_unbalanced_triggered_this_dash = true
+	_unbalanced_slow_left = MIRROR_UNBALANCED_SLOW_DURATION
+	for enemy in enemies():
+		set_status(enemy, MIRROR_UNBALANCED_SLOW_SOURCE, MIRROR_UNBALANCED_SLOW_DURATION, 1.0, MIRROR_UNBALANCED_TIME_SCALE)
+	for proj in projectiles():
+		if proj.get("source") != player:
+			set_projectile_scale(proj, MIRROR_UNBALANCED_SLOW_SOURCE, MIRROR_UNBALANCED_PROJ_SCALE, MIRROR_UNBALANCED_SLOW_DURATION)
+	set_modifier(MIRROR_UNBALANCED_SOURCE, {Stats.DAMAGE: {"mul": 1.0 + dmg_bonus}}, MIRROR_UNBALANCED_BUFF_DURATION)
+	if is_instance_valid(player):
+		feedback(player.global_position + Vector3.UP * 1.0, Color("c49bff"), 1.05)
+	mirror_unbalanced_triggered.emit(dmg_bonus, MIRROR_UNBALANCED_SLOW_DURATION, MIRROR_UNBALANCED_BUFF_DURATION)
+	return true
+
+func _on_player_damage_blocked(_amount: float, source: Node) -> void:
+	if not _active or source == null or source == player:
+		return
+	if is_instance_valid(health) and health.dash_invulnerable:
+		trigger_unbalanced_counter_graze()
+
+func _check_unbalanced_dash_graze() -> void:
+	if _unbalanced_triggered_this_dash or float(_mirror_bonuses.get("unbalanced_counter_bonus", 0.0)) <= 0.0:
+		return
+	if not is_instance_valid(player) or not is_instance_valid(dash) or not dash.is_dashing():
+		return
+	var center := player.global_position + Vector3.UP * 1.0
+	var radius_sq := MIRROR_UNBALANCED_GRAZE_RADIUS * MIRROR_UNBALANCED_GRAZE_RADIUS
+	for proj in projectiles():
+		if proj.get("source") == player:
+			continue
+		if proj.global_position.distance_squared_to(center) <= radius_sq:
+			trigger_unbalanced_counter_graze()
+			return
+
 func dispatch(event: StringName, context: Dictionary) -> void:
 	if not _active:
 		return
+	if event == &"dash_started":
+		_unbalanced_triggered_this_dash = false
+		_check_unbalanced_dash_graze()
 	if event == &"hit_before":
 		_scale_outgoing_damage(context)
+		_apply_mirror_outgoing_modifiers(context)
 		if rift != null and context.get("source") == player and not context.get("rift_post_dash_applied", false):
 			var dash_mul := rift.post_dash_damage_multiplier()
 			if dash_mul > 1.0:
@@ -891,22 +1040,27 @@ func _enemy_before_damage(context: Dictionary) -> void:
 	# Direct Health callers (reload shockwaves, environmental abilities) still
 	# participate, while a context already passed through hit_before cannot double.
 	_scale_outgoing_damage(context)
-	if rift != null and context.get("source") == player:
-		if not context.get("rift_post_dash_applied", false):
+	_apply_mirror_outgoing_modifiers(context)
+	if context.get("source") == player:
+		if rift != null and not context.get("rift_post_dash_applied", false):
 			var dash_mul := rift.post_dash_damage_multiplier()
 			if dash_mul > 1.0:
 				context.damage = float(context.get("damage", 0.0)) * dash_mul
 				context["rift_post_dash_applied"] = true
 		if not context.get("critical", false) and not context.get("rift_crit_checked", false):
 			context["rift_crit_checked"] = true
-			var bonus := rift.aftershock_crit_bonus()
-			if bonus > 0.0:
-				var depth := int(context.get("proc_depth", 0))
-				var chance := (stats.get_value(Stats.CRIT_CHANCE) + float(context.get("crit_chance_add", 0.0))) if depth == 0 else bonus
-				if chance > 0.0 and rng.randf() < chance:
-					context.critical = true
-					context.critical_multiplier = stats.get_value(Stats.CRIT_MULTIPLIER)
-					context.damage *= context.critical_multiplier * float(context.get("critical_damage_scale", 1.0))
+			var depth := int(context.get("proc_depth", 0))
+			var aftershock_bonus := rift.aftershock_crit_bonus() if rift != null else 0.0
+			var mirror_crit_add := float(context.get("crit_chance_add", 0.0))
+			var chance := 0.0
+			if depth == 0 and (aftershock_bonus > 0.0 or mirror_crit_add > 0.0):
+				chance = stats.get_value(Stats.CRIT_CHANCE) + mirror_crit_add
+			elif depth > 0 and aftershock_bonus > 0.0:
+				chance = aftershock_bonus
+			if chance > 0.0 and rng.randf() < chance:
+				context.critical = true
+				context.critical_multiplier = stats.get_value(Stats.CRIT_MULTIPLIER)
+				context.damage *= context.critical_multiplier * float(context.get("critical_damage_scale", 1.0))
 	dispatch(&"enemy_damage_before", context)
 
 func _scale_outgoing_damage(context: Dictionary) -> void:
@@ -1185,6 +1339,9 @@ func _physics_process(delta: float) -> void:
 		return
 	if pulse_cooldown_remaining > 0.0:
 		pulse_cooldown_remaining = maxf(0.0, pulse_cooldown_remaining - delta)
+	if _unbalanced_slow_left > 0.0:
+		_unbalanced_slow_left = maxf(0.0, _unbalanced_slow_left - delta)
+	_check_unbalanced_dash_graze()
 	for source in _modifiers.keys():
 		if not _modifiers.has(source):
 			continue

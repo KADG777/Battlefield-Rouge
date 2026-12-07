@@ -344,7 +344,7 @@ func _test_legacy_v1_compat() -> void:
 	var legacy_path := base_profile + "_legacy_v1.json"
 	files.append(legacy_path)
 	var legacy_levels := {}
-	for id in MetaProgressionStore.IDS:
+	for id in MetaProgressionStore.LEGACY_IDS:
 		legacy_levels[id] = 2 if id == "resolve" else 0
 	var legacy_payload := {
 		"version": 1,
@@ -494,7 +494,7 @@ func _test_disk_failure_rollback() -> void:
 
 func _valid_weapon_payload() -> Dictionary:
 	var lvls := {}
-	for id in MetaProgressionStore.IDS:
+	for id in MetaProgressionStore.LEGACY_IDS:
 		lvls[id] = 0
 	return {
 		"version": 1,

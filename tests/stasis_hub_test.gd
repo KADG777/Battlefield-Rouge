@@ -28,7 +28,7 @@ func _run() -> void:
 	RunDirector.randomize_realm_order = false
 	_check("campaign uses an isolated profile", MetaProgression.isolated_profile)
 	# Fund two prior Reflex levels plus exactly the three purchases performed in the Hub.
-	MetaProgression.settle_run("hub-test-fund", 225, 0)
+	MetaProgression.settle_run("hub-test-fund", 260, 0)
 	MetaProgression.purchase("reflex")
 	MetaProgression.purchase("reflex")
 	RunDirector.begin_run(274)
@@ -59,7 +59,7 @@ func _run() -> void:
 	_check("Hub is idle with worn Crown and inherited progression",
 		not tree.paused and not RunDirector.active and RunDirector.current_stage == null
 		and hub.crown.model.worn and player.dash_max_charges() == 2
-		and is_equal_approx(player.stats.get_value(Stats.DASH_RECHARGE), 1.2)
+		and is_equal_approx(player.stats.get_value(Stats.DASH_RECHARGE), 1.0 / 0.82)
 		and hub.find_children("*", "RealmHUD", true, false).is_empty())
 	_check("Hub disables pistol, reload and blade with arms and body retained",
 		not player.weapon.visible and not player.melee.visible and not player.weapon.try_fire()
@@ -240,9 +240,9 @@ func _test_forge(hub: StasisHub) -> void:
 	(forge._cards["resolve"].button as Button).pressed.emit()
 	(forge._cards["reflex"].button as Button).pressed.emit()
 	(forge._cards["focus"].button as Button).pressed.emit()
-	_check("real purchases deduct the wallet and update health, dash and magazine while open",
+	_check("real purchases deduct the wallet and update health, dash and crit multiplier while open",
 		MetaProgression.will_shards == 0 and hub.player.health.max_health == 110.0
-		and hub.player.dash_max_charges() == 3 and hub.player.weapon.magazine_capacity() == 7)
+		and hub.player.dash_max_charges() == 3 and is_equal_approx(hub.player.stats.get_value(Stats.CRIT_MULTIPLIER), 2.0 * 1.12))
 	_check("last purchase immediately clears the gold pulse",
 		not hub.affordable_upgrade and is_equal_approx(light.light_energy, 0.18))
 	_send_key(KEY_ESCAPE)
