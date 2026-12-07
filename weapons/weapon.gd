@@ -81,6 +81,7 @@ var boon_hook: Callable
 ## Strategy hook signature: `(event: StringName, context: Dictionary) -> void`.
 var active_hammers: Array[String] = []
 var hammer_hook: Callable
+var ballistic_hammers: BallisticHammerBehaviors
 
 var _state: ActionState = ActionState.IDLE
 var _cooldown := 0.0
@@ -173,6 +174,7 @@ func _ready() -> void:
 	_view.position = _view_base
 	_muzzle = _view.get_node_or_null("Muzzle") as Node3D
 	_flash = _view.get_node_or_null("Muzzle/Flash") as Node3D
+	ensure_ballistic_hammers()
 	ammo_changed.emit(ammo, reserve)
 	if stats != null:
 		stats.changed.connect(func(): ammo_changed.emit(ammo, reserve))
@@ -196,6 +198,8 @@ func _exit_tree() -> void:
 
 
 func can_ads() -> bool:
+	if is_instance_valid(ballistic_hammers) and ballistic_hammers.blocks_ads():
+		return false
 	return data != null and data.secondary_mode == WeaponData.SecondaryMode.ADS
 
 
@@ -248,8 +252,18 @@ func set_active_hammers(ids: Array[String]) -> void:
 	if active_hammers == clean:
 		return
 	active_hammers.assign(clean)
+	ensure_ballistic_hammers().reset_state()
 	_ensure_energy_hammers().on_hammers_changed()
 	hammers_changed.emit(active_hammers.duplicate())
+
+
+func ensure_ballistic_hammers() -> BallisticHammerBehaviors:
+	if not is_instance_valid(ballistic_hammers):
+		ballistic_hammers = BallisticHammerBehaviors.new()
+		ballistic_hammers.name = "BallisticHammerBehaviors"
+		add_child(ballistic_hammers)
+		ballistic_hammers.bind(self)
+	return ballistic_hammers
 
 
 func get_active_hammers() -> Array[String]:
@@ -264,6 +278,8 @@ func clear_hammers() -> void:
 	if active_hammers.is_empty():
 		return
 	active_hammers.clear()
+	if is_instance_valid(ballistic_hammers):
+		ballistic_hammers.reset_state()
 	if _energy_hammers != null:
 		_energy_hammers.on_hammers_changed()
 	hammers_changed.emit(active_hammers.duplicate())
@@ -379,6 +395,10 @@ func spread_degrees() -> float:
 	var total := _base_spread_degrees()
 	if is_fan_hammering():
 		total += _fan_spread
+	if not active_hammers.is_empty():
+		var spread_ctx := {"weapon": self, "spread": total}
+		_hammer(&"query_spread", spread_ctx)
+		total = maxf(float(spread_ctx.get("spread", total)), 0.0)
 	if _energy_hammers != null:
 		total *= _energy_hammers.gatling_spread_multiplier()
 	return total
@@ -417,6 +437,9 @@ func _process(delta: float) -> void:
 	if _state == ActionState.OVERHEATED:
 		_step_overheat_lockout(delta)
 
+	if not active_hammers.is_empty():
+		_hammer(&"process", {"weapon": self, "delta": delta})
+
 	if is_reloading():
 		_step_spin_down(delta)
 		_cool_beam(delta)
@@ -446,8 +469,22 @@ func _process(delta: float) -> void:
 			_cool_beam(delta)
 			return
 
+	if _state == ActionState.IDLE and trigger_enabled and not active_hammers.is_empty():
+		var sec_ctx := {
+			"weapon": self,
+			"delta": delta,
+			"captured": captured,
+			"aim_pressed": captured and Input.is_action_pressed("aim"),
+			"aim_just_pressed": captured and Input.is_action_just_pressed("aim"),
+			"handled": false,
+		}
+		_hammer(&"secondary_input", sec_ctx)
+		if bool(sec_ctx.get("handled", false)) and (is_reloading() or is_fan_hammering() or _cooldown > COOLDOWN_EPSILON):
+			return
+
 	if _state == ActionState.IDLE and captured and trigger_enabled \
 			and data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER \
+			and not (is_instance_valid(ballistic_hammers) and ballistic_hammers.blocks_fan_hammer()) \
 			and Input.is_action_just_pressed("aim"):
 		if try_fan_hammer():
 			return
@@ -547,6 +584,8 @@ func deactivate() -> void:
 	_trigger_held_override = false
 	if is_fan_hammering():
 		_end_fan_hammer()
+	if not active_hammers.is_empty():
+		_hammer(&"deactivate", {"weapon": self})
 	_stop_beam()
 	if _energy_hammers != null:
 		_energy_hammers.deactivate()
@@ -582,7 +621,11 @@ func _boon(event: StringName, context: Dictionary) -> void:
 
 
 func _hammer(event: StringName, context: Dictionary) -> void:
-	if hammer_hook.is_valid() and not active_hammers.is_empty():
+	if active_hammers.is_empty():
+		return
+	if is_instance_valid(ballistic_hammers):
+		ballistic_hammers.on_event(event, context)
+	if hammer_hook.is_valid():
 		hammer_hook.call(event, context)
 
 
@@ -609,16 +652,26 @@ func try_fire() -> bool:
 	}
 	_boon(&"shoot_before", _shot_context)
 	_hammer(&"fire_before", _shot_context)
-	ammo -= 1
-	_cooldown = data.fire_interval / _effective_fire_rate()
-	var spread := spread_degrees()
+	var ammo_cost := maxi(int(_shot_context.get("ammo_cost", 1)), 0)
+	ammo = maxi(ammo - ammo_cost, 0)
+	var cd_override := float(_shot_context.get("cooldown_override", -1.0))
+	_cooldown = cd_override if cd_override >= 0.0 else data.fire_interval / _effective_fire_rate()
+	var spread := float(_shot_context.get("spread_override", spread_degrees()))
 	_detail_left = 3
-	_tracers_left = data.max_tracers
+	var tracers_override := int(_shot_context.get("tracers_override", -1))
+	_tracers_left = tracers_override if tracers_override >= 0 else data.max_tracers
 	if not _shot_context.get("cancel_primary", false):
 		if not (_energy_hammers != null and _energy_hammers.handle_gatling_primary_override(_shot_context, spread)):
-			for pellet in maxi(data.pellets, 1):
-				_shoot_ray(_shot_context.origin, _spread_direction(_shot_context.direction, spread))
-	_spread = minf(_spread + data.spread_per_shot, data.max_spread)
+			var explicit_dirs: Array = _shot_context.get("pellet_directions", [])
+			if not explicit_dirs.is_empty():
+				for dir in explicit_dirs:
+					_shoot_ray(_shot_context.origin, (dir as Vector3).normalized())
+			else:
+				var pellet_count := int(_shot_context.get("pellets_override", maxi(data.pellets, 1)))
+				for pellet in maxi(pellet_count, 1):
+					_shoot_ray(_shot_context.origin, _spread_direction(_shot_context.direction, spread))
+	var spread_add_scale := float(_shot_context.get("spread_add_scale", 1.0))
+	_spread = minf(_spread + data.spread_per_shot * spread_add_scale, data.max_spread)
 
 	_play_shot(_gunshot)
 	if ammo <= 2:
@@ -627,10 +680,15 @@ func try_fire() -> bool:
 		_flash.rotation.z = _feel_rng.randf() * TAU
 		_flash.visible = true
 		_flash_left = 0.04
-	_kick_view()
-	if is_instance_valid(_view) and _view.has_method("kick_fire"):
+	var recoil_scale := float(_shot_context.get("recoil_scale", 1.0))
+	if recoil_scale > 0.0:
+		_kick_view(recoil_scale)
+		if is_instance_valid(_view) and _view.has_method("kick_fire"):
+			_view.kick_fire()
+		recoil.emit(data.camera_kick * recoil_scale,
+			_feel_rng.randf_range(-data.camera_yaw, data.camera_yaw) * recoil_scale, data.recoil_manual)
+	elif is_instance_valid(_view) and _view.has_method("kick_fire"):
 		_view.kick_fire()
-	recoil.emit(data.camera_kick, _feel_rng.randf_range(-data.camera_yaw, data.camera_yaw), data.recoil_manual)
 	fired.emit()
 	_boon(&"shoot_fired", _shot_context)
 	_hammer(&"fire_after", _shot_context)
@@ -653,6 +711,7 @@ func try_fire() -> bool:
 func try_fan_hammer() -> bool:
 	if get_tree().paused or data == null or camera == null or not trigger_enabled \
 			or data.secondary_mode != WeaponData.SecondaryMode.FAN_HAMMER \
+			or (is_instance_valid(ballistic_hammers) and ballistic_hammers.blocks_fan_hammer()) \
 			or _state != ActionState.IDLE \
 			or _cooldown > COOLDOWN_EPSILON:
 		return false
@@ -689,7 +748,8 @@ func _fire_fan_shot() -> void:
 	_boon(&"shoot_before", _shot_context)
 	_hammer(&"fan_shot_before", _shot_context)
 	ammo -= 1
-	var interval := maxf(data.fan_fire_interval / _effective_fire_rate(), 0.01)
+	var cd_override := float(_shot_context.get("cooldown_override", -1.0))
+	var interval := cd_override if cd_override > 0.0 else maxf(data.fan_fire_interval / _effective_fire_rate(), 0.01)
 	_cooldown = (_cooldown + interval) if _fan_shots_fired > 0 else interval
 	var spread := spread_degrees()
 	_detail_left = 3
@@ -719,6 +779,7 @@ func _fire_fan_shot() -> void:
 	recoil.emit(pitch, yaw, data.recoil_manual)
 	fired.emit()
 	_boon(&"shoot_fired", _shot_context)
+	_hammer(&"fan_shot_after", _shot_context)
 	Events.gunshot.emit(global_position)
 	ammo_changed.emit(ammo, reserve)
 	_fan_shots_fired += 1
@@ -1077,56 +1138,96 @@ func _update_beam_visual() -> void:
 
 ## One hit ray, separate from the visual recoil camera.
 func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
-	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * data.max_range, SHOOT_MASK)
-	if shooter != null:
-		query.exclude = [shooter.get_rid()]
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var range_mul := maxf(float(_shot_context.get("range_multiplier", 1.0)), 0.1)
+	var max_dist := data.max_range * range_mul
+	var pierce_count := int(_shot_context.get("pierce_count", 0))
+	var max_hits := 24 if pierce_count < 0 else (1 + pierce_count)
 	var effects_parent := _effects_parent()
+	var space := get_world_3d().direct_space_state
+	var exclude: Array[RID] = []
+	if shooter != null:
+		exclude.append(shooter.get_rid())
+	var cur_origin := origin
+	var end_point := origin + direction * max_dist
+	var visual_end := end_point
+	var hits_landed := 0
+	var seen_healths: Dictionary = {}
+
+	while hits_landed < max_hits:
+		if cur_origin.distance_squared_to(end_point) < 0.0025:
+			break
+		var query := PhysicsRayQueryParameters3D.create(cur_origin, end_point, SHOOT_MASK, exclude)
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			break
+		visual_end = hit.position
+		var collider: Object = hit.collider
+		if collider is Hitbox:
+			var hitbox := collider as Hitbox
+			var hid := hitbox.health.get_instance_id() if hitbox.health != null else 0
+			exclude.append(hit.rid)
+			if hitbox.health != null:
+				var owner_node := hitbox.health.get_parent()
+				if is_instance_valid(owner_node):
+					for child in owner_node.find_children("*", "Hitbox", true, false):
+						exclude.append((child as Hitbox).get_rid())
+			if hid != 0 and seen_healths.has(hid):
+				cur_origin = hit.position + direction * 0.05
+				continue
+			if hid != 0:
+				seen_healths[hid] = true
+			hits_landed += 1
+			var distance := origin.distance_to(hit.position)
+			var damage := data.damage * _level_damage_mul() * _stat(Stats.DAMAGE) * _stat(Stats.PRIMARY_DAMAGE) \
+				* _falloff(distance / range_mul) * float(_shot_context.get("damage_multiplier", 1.0))
+			if can_ads() and aiming and hitbox.body_part == Hitbox.BodyPart.HEAD:
+				damage *= _level_special_mul("ads_crit_mul")
+			var ctx := {"kind": &"gun", "tag": &"gun", "proc_depth": 0, "source": shooter,
+				"target": hitbox.health.get_parent(), "health": hitbox.health, "hitbox": hitbox,
+				"position": hit.position, "direction": direction, "damage": damage, "base_damage": damage,
+				"body_part": hitbox.body_part, "critical": false, "critical_multiplier": 1.0, "cancelled": false,
+				"damage_scaled": true, "shot_flags": _shot_context}
+			_boon(&"hit_before", ctx)
+			_hammer(&"hit_before", ctx)
+			var hp_before := hitbox.health.health
+			var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), shooter, hit.position, direction, true, ctx)
+			ctx.dealt = minf(dealt, hp_before)
+			ctx.killed = hitbox.health.is_dead()
+			_boon(&"hit_after", ctx)
+			_hammer(&"hit_after", ctx)
+			if not ctx.cancelled:
+				if hitbox.surface_blocked:
+					CRYSTAL_IMPACT.spawn_deflect(effects_parent, hit.position, hit.normal)
+					hit_blocked.emit(hit.position, hit.normal)
+				elif hitbox.surface_evaded:
+					hit_evaded.emit(hit.position)
+				else:
+					CRYSTAL_IMPACT.spawn(effects_parent, hit.position, hit.normal,
+						hitbox.body_part == Hitbox.BodyPart.HEAD)
+			if dealt > 0.0:
+				hit_landed.emit(hitbox.body_part == Hitbox.BodyPart.HEAD, hitbox.health.is_dead())
+				if ctx.killed and _energy_hammers != null:
+					_energy_hammers.on_energy_kill()
+			if hits_landed >= max_hits:
+				break
+			cur_origin = hit.position + direction * 0.05
+			visual_end = end_point
+		else:
+			Impact.spawn(effects_parent, hit.position, hit.normal, false, _detail_left > 0)
+			if not active_hammers.is_empty():
+				_hammer(&"world_hit", {"weapon": self, "source": shooter, "position": hit.position, "normal": hit.normal, "direction": direction})
+			break
+
 	if _tracers_left > 0:
 		_tracers_left -= 1
-		Tracer.spawn(effects_parent, _muzzle_position(origin),
-			hit.position if not hit.is_empty() else origin + direction * data.max_range,
-			_realm_tracer_tint())
-	if hit.is_empty():
-		return
-	var collider: Object = hit.collider
-	if collider is Hitbox:
-		var hitbox := collider as Hitbox
-		var distance := origin.distance_to(hit.position)
-		var damage := data.damage * _level_damage_mul() * _stat(Stats.DAMAGE) * _stat(Stats.PRIMARY_DAMAGE) * _falloff(distance) \
-			* float(_shot_context.get("damage_multiplier", 1.0))
-		if can_ads() and aiming and hitbox.body_part == Hitbox.BodyPart.HEAD:
-			damage *= _level_special_mul("ads_crit_mul")
-		var ctx := {"kind": &"gun", "tag": &"gun", "proc_depth": 0, "source": shooter,
-			"target": hitbox.health.get_parent(), "health": hitbox.health, "hitbox": hitbox,
-			"position": hit.position, "direction": direction, "damage": damage, "base_damage": damage,
-			"body_part": hitbox.body_part, "critical": false, "critical_multiplier": 1.0, "cancelled": false,
-			"damage_scaled": true}
-		_boon(&"hit_before", ctx)
-		_hammer(&"hit_before", ctx)
-		var hp_before := hitbox.health.health
-		var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), shooter, hit.position, direction, true, ctx)
-		ctx.dealt = minf(dealt, hp_before)
-		ctx.killed = hitbox.health.is_dead()
-		_boon(&"hit_after", ctx)
-		_hammer(&"hit_after", ctx)
-		if not ctx.cancelled:
-			if hitbox.surface_blocked:
-				CRYSTAL_IMPACT.spawn_deflect(effects_parent, hit.position, hit.normal)
-				hit_blocked.emit(hit.position, hit.normal)
-			elif hitbox.surface_evaded:
-				hit_evaded.emit(hit.position)
-			else:
-				CRYSTAL_IMPACT.spawn(effects_parent, hit.position, hit.normal,
-					hitbox.body_part == Hitbox.BodyPart.HEAD)
-		if dealt > 0.0:
-			hit_landed.emit(hitbox.body_part == Hitbox.BodyPart.HEAD, hitbox.health.is_dead())
-			if ctx.killed and _energy_hammers != null:
-				_energy_hammers.on_energy_kill()
-	else:
-		Impact.spawn(effects_parent, hit.position, hit.normal, false, _detail_left > 0)
-		if hammer_hook.is_valid() and not active_hammers.is_empty():
-			_hammer(&"world_hit", {"weapon": self, "source": shooter, "position": hit.position, "normal": hit.normal, "direction": direction})
+		var tracer_handled := false
+		var style := StringName(_shot_context.get("tracer_style", &""))
+		if style != &"" and not active_hammers.is_empty():
+			var tctx := {"weapon": self, "style": style, "from": _muzzle_position(origin), "to": visual_end, "handled": false}
+			_hammer(&"spawn_tracer", tctx)
+			tracer_handled = bool(tctx.get("handled", false))
+		if not tracer_handled:
+			Tracer.spawn(effects_parent, _muzzle_position(origin), visual_end, _realm_tracer_tint())
 	_detail_left -= 1
 
 

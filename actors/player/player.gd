@@ -129,6 +129,8 @@ func _ready() -> void:
 	melee.lunge.connect(_on_melee_lunge)
 	melee.swing_started.connect(_on_melee_swing_started)
 	melee.swing_finished.connect(_on_melee_swing_finished)
+	melee.hit_landed.connect(_on_melee_hit_landed)
+	Events.blade_parried.connect(_on_blade_parried)
 	dash.dashing.connect(_on_dash)
 	health.died.connect(_on_died)
 	health.damaged.connect(_on_hurt)
@@ -647,6 +649,23 @@ func _on_melee_lunge(direction: Vector3, speed: float, duration: float) -> void:
 func _on_dash(direction: Vector3, speed: float, duration: float) -> void:
 	_dash_velocity = direction.normalized() * speed
 	_dash_left = duration
+	if is_instance_valid(weapon) and is_instance_valid(weapon.ballistic_hammers):
+		weapon.ballistic_hammers.on_dash_started()
+
+
+func _on_melee_hit_landed(_headshot: bool, _killed: bool) -> void:
+	if is_instance_valid(weapon) and is_instance_valid(weapon.ballistic_hammers):
+		weapon.ballistic_hammers.on_blade_hit()
+
+
+func _on_blade_parried(_point: Vector3) -> void:
+	if is_instance_valid(weapon) and is_instance_valid(weapon.ballistic_hammers):
+		weapon.ballistic_hammers.on_blade_parry()
+
+
+func _exit_tree() -> void:
+	if Events.blade_parried.is_connected(_on_blade_parried):
+		Events.blade_parried.disconnect(_on_blade_parried)
 
 
 ## The pistol yields space to the blade without leaving the hand.
