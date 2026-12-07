@@ -221,7 +221,7 @@ func _request_refresh() -> void:
 
 
 func snapshot() -> Dictionary:
-	var data := {"slots": [], "traits": [], "shards": player.fragments.shards.duplicate(), "stats": {}}
+	var data := {"slots": [], "traits": [], "levels": player.boons.export_levels(), "shards": player.fragments.shards.duplicate(), "stats": {}}
 	for slot_index in BoonData.CORE_SLOTS:
 		var slot: BoonSlot = player.boons.slots[slot_index] if slot_index < player.boons.slots.size() else null
 		data.slots.append(slot.data.id if slot != null and slot.data != null else "")
@@ -295,7 +295,7 @@ func refresh() -> void:
 		box.add_theme_constant_override("separation", 4)
 		inner.add_child(box)
 		box.add_child(EditorialStyle.make_label(BoonIdentity.SLOT_NAMES[slot_index], 14, EditorialStyle.SLATE, 700, true, 1))
-		add_card(box, card)
+		add_card(box, card, false, player.boons)
 
 	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
 	content.add_child(label("次级特质  ·  %d" % player.boons.traits.size(), 22, EditorialStyle.INK))
@@ -316,7 +316,7 @@ func refresh() -> void:
 			var t_box := VBoxContainer.new()
 			t_box.add_theme_constant_override("separation", 4)
 			t_panel.add_child(t_box)
-			add_card(t_box, card, true)
+			add_card(t_box, card, true, player.boons)
 
 	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
 	content.add_child(label("心魔碎片  //  FRAGMENTS", 22, EditorialStyle.INK))
@@ -366,24 +366,40 @@ static func label(value: String, font_size: int, color := EditorialStyle.INK) ->
 	return result
 
 
-static func add_card(parent: Control, card: BoonData, trait_card := false) -> void:
+static func add_card(parent: Control, card: BoonData, trait_card := false, manager: BoonManager = null) -> void:
 	if card == null:
 		parent.add_child(EditorialStyle.make_label("空槽 · 未赋能", 20, EditorialStyle.SLATE, 600))
 		return
 	var accent := BoonPresentation.paper_accent(card)
-	parent.add_child(EditorialStyle.make_label(card.name + (" ×1" if trait_card else ""), 22, accent, 800))
+	var lv := manager.get_boon_level(card.id) if manager != null else 1
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	parent.add_child(header)
+	var title_lbl := EditorialStyle.make_label(card.name + (" ×1" if trait_card else ""), 22, accent, 800)
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title_lbl)
+	if lv > 1:
+		var lv_badge := EditorialStyle.make_label("Lv.%d" % lv, 14, Color("15803d"), 800, true, 1)
+		lv_badge.add_theme_stylebox_override("normal",
+			EditorialStyle.plaque(Color("ecf8f0"), Color("15803d"), 1, Vector2.ZERO, Color.TRANSPARENT, 7, 2))
+		header.add_child(lv_badge)
 	var desc := EditorialStyle.make_label(card.description, 16, Color("2b2f38"), 500)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(desc)
-	if not card.stat_modifiers.is_empty():
+	var active_mods: Dictionary = manager.scaled_stat_modifiers(card, lv) if manager != null else card.stat_modifiers
+	if not active_mods.is_empty():
 		var parts: PackedStringArray = []
-		for key in card.stat_modifiers:
-			var modifier: Dictionary = card.stat_modifiers[key]
-			var names := {"max_health": "生命上限", "move_speed": "移速", "damage": "枪伤", "melee_damage": "刀伤", "fire_rate": "射速", "reload_speed": "重组速度", "crit_chance": "暴击率", "dash_recharge": "冲刺充能", "damage_taken": "受到伤害", "melee_speed": "挥刃速度", "melee_range": "刀击距离", "crit_multiplier": "暴击伤害", "magazine_size": "弹匣容量", "clock_progress": "敲钟进度", "clock_window": "完美窗口", "armor": "护甲"}
-			parts.append("%s  +%.2f / ×%.2f" % [names.get(key, "能力增幅"), modifier.get("add", 0), modifier.get("mul", 1)])
-		var mod_lbl := EditorialStyle.make_label(" · ".join(parts), 14, EditorialStyle.SLATE, 600, true)
-		mod_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		parent.add_child(mod_lbl)
+		for key in active_mods:
+			var key_str := String(key)
+			if key_str == String(Stats.CLOCK_THEME) or key_str == String(Stats.SKILL_UNLOCKED):
+				continue
+			var modifier: Dictionary = active_mods[key]
+			var names := {"max_health": "生命上限", "move_speed": "移速", "damage": "枪伤", "melee_damage": "刀伤", "fire_rate": "射速", "reload_speed": "重组速度", "crit_chance": "暴击率", "dash_recharge": "冲刺充能", "damage_taken": "受到伤害", "melee_speed": "挥刃速度", "melee_range": "刀击距离", "melee_arc": "横扫弧度", "crit_multiplier": "暴击伤害", "magazine_size": "弹匣容量", "clock_progress": "敲钟进度", "clock_window": "完美窗口", "projectile_speed": "弹道速度", "armor": "护甲"}
+			parts.append("%s  +%.2f / ×%.2f" % [names.get(key_str, "能力增幅"), modifier.get("add", 0), modifier.get("mul", 1)])
+		if not parts.is_empty():
+			var mod_lbl := EditorialStyle.make_label(" · ".join(parts), 14, Color("15803d") if lv > 1 else EditorialStyle.SLATE, 600, true)
+			mod_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			parent.add_child(mod_lbl)
 
 
 func show_page(index: int) -> void:

@@ -32,8 +32,7 @@ func setup(value: BoonManager) -> void:
 
 
 func parameter(id: String, key: String, fallback: float) -> float:
-	var data := manager.get_boon(id)
-	return float(data.parameters.get(key, fallback)) if data != null else fallback
+	return manager.scaled_parameter(id, key, fallback)
 
 
 func on_event(event: StringName, ctx: Dictionary) -> void:

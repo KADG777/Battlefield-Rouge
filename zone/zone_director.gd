@@ -26,7 +26,9 @@ signal enemies_changed(alive: int, total: int)
 signal reinforcement_spawned(position: Vector3)
 
 const BUFF_SELECT := preload("res://ui/boon_picker/boon_picker.tscn")
+const RESONANCE_SELECT := preload("res://ui/boon_picker/resonance_picker.tscn")
 const DOOR_MARKER := preload("res://zone/door/door_reward_marker.tscn")
+const RESONANCE_FALLBACK_DUST := 60
 const RUN_END := preload("res://ui/run_end.tscn")
 const ENEMY_SCENE := preload("res://actors/enemy/enemy.tscn")
 const BUFF_CHOICES := 3
@@ -96,6 +98,7 @@ var _wave_used_markers: Array[Node3D] = []
 var _spawn_clearance_shape: CapsuleShape3D
 var _offer_rng := RandomNumberGenerator.new()
 var reward_sin := 0
+var reward_type: int = -1
 var reward_marker: DoorRewardMarker
 var _reward_offer: Array[BoonData] = []
 
@@ -489,16 +492,20 @@ func _spawn_pedestal() -> void:
 	get_parent().add_child(buff_pedestal)
 	buff_pedestal.global_position = capture_point.global_position + PEDESTAL_OFFSET
 	reward_marker = DOOR_MARKER.instantiate() as DoorRewardMarker
-	reward_marker.reward = reward_sin
+	var is_resonance := reward_type == DoorRewardMarker.Reward.RESONANCE
+	reward_marker.reward = DoorRewardMarker.Reward.RESONANCE if is_resonance else reward_sin
 	reward_marker.show_frame = true
-	reward_marker.hint = "按 %s 领取门扉馈赠" % KeyHint.of("interact")
+	reward_marker.hint = "按 %s 开启心智共振" % KeyHint.of("interact") if is_resonance else "按 %s 领取门扉馈赠" % KeyHint.of("interact")
 	buff_pedestal.add_child(reward_marker)
 	reward_marker.position.y = 2.4
-	buff_pedestal.show_reward_theme(BoonIdentity.COLORS[reward_sin])
+	buff_pedestal.show_reward_theme(Color("eddfb7") if is_resonance else BoonIdentity.COLORS[reward_sin])
 
 
 func _offer_buff(context: String) -> void:
 	if _ended or _transitioning or not selection_context.is_empty():
+		return
+	if context == "clear" and reward_type == DoorRewardMarker.Reward.RESONANCE:
+		_offer_resonance(context)
 		return
 	selection_context = context
 	selection_count += 1
@@ -547,6 +554,35 @@ func _on_boon_skipped() -> void:
 	_finish_reward(context)
 
 
+func _offer_resonance(context: String) -> void:
+	selection_context = context
+	selection_count += 1
+	var offers := BoonOffers.pick_resonance(_player.boons, _offer_rng, BUFF_CHOICES)
+	if offers.is_empty():
+		RunState.add_mind_dust(RESONANCE_FALLBACK_DUST)
+		selection_context = ""
+		_finish_reward(context)
+		return
+	var stage_name := "Boss · 城市核心" if is_boss_zone else "小关 %d" % (zone_index + 1)
+	var title := "%s · 心智共振" % stage_name
+	_set_phase(Phase.BUFF_SELECT, title)
+	selection = RESONANCE_SELECT.instantiate() as ResonancePicker
+	add_child(selection)
+	(selection as ResonancePicker).setup(offers, _player.boons, title)
+	selection.connect("upgraded", _on_resonance_upgraded)
+	selection.connect("skipped", _on_boon_skipped)
+
+
+func _on_resonance_upgraded(_boon: BoonData, _from_lv: int, _to_lv: int) -> void:
+	if _ended or _transitioning or selection_context.is_empty():
+		return
+	var context := selection_context
+	selection_context = ""
+	selection = null
+	RunState.boon_levels = _player.boons.export_levels()
+	_finish_reward(context)
+
+
 func _finish_reward(context: String) -> void:
 	if context == "enter":
 		_start_combat()
@@ -566,8 +602,8 @@ func _show_end(title: String, subtitle: String) -> void:
 		return
 	_ended = true
 	selection_context = ""
-	if is_instance_valid(selection):
-		(selection as BoonPicker).dismiss_for_transition()
+	if is_instance_valid(selection) and selection.has_method("dismiss_for_transition"):
+		selection.call("dismiss_for_transition")
 	selection = null
 	var screen := RUN_END.instantiate()
 	add_child(screen)

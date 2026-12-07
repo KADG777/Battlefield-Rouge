@@ -60,6 +60,8 @@ func on_event(event: StringName, context: Dictionary) -> void:
 					_permanent[context.enemy.get_instance_id()] = weakref(status)
 		&"damage_after":
 			_update_desperate()
+		&"boon_upgraded":
+			_update_desperate(true)
 
 
 func tick(_delta: float) -> void:
@@ -204,9 +206,9 @@ func _incoming(context: Dictionary) -> void:
 	manager.feedback(manager.player.global_position + Vector3.UP, PanicFlawStatus.COLOR, 1.0)
 
 
-func _update_desperate() -> void:
+func _update_desperate(force := false) -> void:
 	var active := manager.has(DESPERATE) and manager.health.health / manager.health.max_health < parameter(DESPERATE, "health_threshold", 0.5)
-	if active == _desperate_active:
+	if active == _desperate_active and not force:
 		return
 	_desperate_active = active
 	if active:

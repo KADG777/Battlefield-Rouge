@@ -29,7 +29,7 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 	match event:
 		&"shoot_before":
 			if empowered_magazine and manager.has(RELOAD):
-				ctx.damage_multiplier *= 2.0
+				ctx.damage_multiplier *= host._parameter(RELOAD, "damage_multiplier", 2.0)
 		&"reload_started":
 			empowered_magazine = false
 		&"damage_after":
@@ -38,8 +38,8 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 			if manager.has(RELOAD) and manager.weapon.is_reloading() and manager.weapon._reload_empty:
 				empowered_magazine = manager.weapon.complete_reload()
 			if manager.has(RETALIATION) and manager.is_enemy(ctx.get("source")):
-				manager.set_modifier(&"wrath_retaliation", {Stats.DAMAGE: {"mul": 1.4}}, 3.0)
-				for enemy in manager.targets_in_radius(manager.player.global_position + Vector3.UP, 4.0):
+				manager.set_modifier(&"wrath_retaliation", {Stats.DAMAGE: {"mul": host._parameter(RETALIATION, "damage_multiplier", 1.4)}}, 3.0)
+				for enemy in manager.targets_in_radius(manager.player.global_position + Vector3.UP, host._parameter(RETALIATION, "radius", 4.0)):
 					host.knock(enemy, enemy.global_position - manager.player.global_position, 3.0,
 						{"kind": &"retaliation", "proc_depth": 0})
 				manager.feedback(manager.player.global_position + Vector3.UP, WrathBoons.COLOR, 1.1)
@@ -48,6 +48,13 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 				frenzy_stacks = mini(5, frenzy_stacks + 1)
 				frenzy_left = 4.0
 				_refresh_frenzy()
+		&"boon_upgraded":
+			if frenzy_stacks > 0 and manager.has(FRENZY):
+				_refresh_frenzy()
+			if manager.has(RETALIATION):
+				var ret_rem := manager.modifier_remaining(&"wrath_retaliation")
+				if ret_rem > 0.0:
+					manager.set_modifier(&"wrath_retaliation", {Stats.DAMAGE: {"mul": host._parameter(RETALIATION, "damage_multiplier", 1.4)}}, ret_rem)
 	_refresh_desperation()
 
 func tick(delta: float) -> void:
@@ -72,17 +79,17 @@ func _refresh_desperation() -> void:
 		_desperation_multiplier = -1.0
 		return
 	var ratio := manager.health.health / manager.health.max_health
-	var bonus := 0.6 * clampf((1.0 - ratio) / 0.7, 0.0, 1.0)
+	var bonus := host._parameter(DESPERATION, "max_bonus", 0.6) * clampf((1.0 - ratio) / 0.7, 0.0, 1.0)
 	if not is_equal_approx(_desperation_multiplier, 1.0 + bonus):
 		_desperation_multiplier = 1.0 + bonus
 		manager.set_modifier(&"wrath_desperation", {Stats.DAMAGE: {"mul": _desperation_multiplier}})
 
 func _refresh_frenzy() -> void:
-	var boost := 1.0 + frenzy_stacks * 0.1
+	var boost := 1.0 + frenzy_stacks * host._parameter(FRENZY, "stack_bonus", 0.1)
 	manager.set_modifier(&"wrath_frenzy", {Stats.MOVE_SPEED: {"mul": boost}, Stats.MELEE_SPEED: {"mul": boost}, Stats.ARMOR: {"add": 1.0}})
 
 func damage_multiplier() -> float:
-	return 1.8 if manager.has(CRUSHER) else 1.0
+	return host._parameter(CRUSHER, "slam_multiplier", 1.8) if manager.has(CRUSHER) else 1.0
 
 func elite_force_scale() -> float:
 	return 0.85 if manager.has(BREAKER) else 0.45
@@ -95,7 +102,7 @@ func before_slam(ctx: Dictionary) -> void:
 		return
 	var health := manager.health_of(ctx.target)
 	if health != null and health.break_shield() > 0.0:
-		manager.apply_damage(ctx.target, float(ctx.damage) * 2.5, {"tag": &"wrath_shield_break", "proc_depth": ctx.proc_depth,
+		manager.apply_damage(ctx.target, float(ctx.damage) * host._parameter(BREAKER, "shield_break_multiplier", 2.5), {"tag": &"wrath_shield_break", "proc_depth": ctx.proc_depth,
 			"true_damage": true})
 		ctx.shield_broken = true
 

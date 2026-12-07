@@ -16,3 +16,4 @@ prerequisite_any = Array[String](["wrath_gun_cannon", "wrath_blade_sweep"])
 required_trait_sin = 2
 required_trait_count = 0
 script_hook = ExtResource("2")
+parameters = {"shield_break_multiplier": 2.5}

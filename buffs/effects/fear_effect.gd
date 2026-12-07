@@ -293,8 +293,7 @@ func _is_backstab(target: Node3D, source: Node) -> bool:
 
 
 func _parameter(id: String, key: String, fallback: float) -> float:
-	var data := manager.get_boon(id)
-	return float(data.parameters.get(key, fallback)) if data != null else fallback
+	return manager.scaled_parameter(id, key, fallback)
 
 
 func cleanup() -> void:

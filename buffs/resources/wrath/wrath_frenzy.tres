@@ -16,3 +16,4 @@ prerequisite_any = Array[String](["wrath_dash_ram", "wrath_shrapnel", "wrath_ret
 required_trait_sin = 2
 required_trait_count = 0
 script_hook = ExtResource("2")
+parameters = {"stack_bonus": 0.1}

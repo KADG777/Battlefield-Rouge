@@ -23,3 +23,6 @@ enum Rarity { COMMON, RARE, EPIC, LEGENDARY, DUAL }
 @export var stat_modifiers: Dictionary = {}
 @export var script_hook: Script
 @export var parameters: Dictionary = {}
+## Optional explicit whitelist of parameter keys allowed to scale with Pom resonance.
+## Empty uses BoonManager's safe default scaling whitelist.
+@export var pom_keys: Array[String] = []

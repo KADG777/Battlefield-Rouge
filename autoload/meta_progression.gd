@@ -680,6 +680,15 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 		return false
 	if run.has("mind_dust") and not _valid_integer(run.get("mind_dust"),0,1000000000):
 		return false
+	if run.has("boon_levels"):
+		var raw_levels: Variant = run.get("boon_levels")
+		if not raw_levels is Dictionary or raw_levels.size() > 128:
+			return false
+		for key in raw_levels:
+			if not key is String or not known_boons.has(key):
+				return false
+			if not _valid_integer(raw_levels[key],1,99):
+				return false
 	if not run.get("entry_reward_claimed") is bool or not run.get("defiance_consumed") is bool:
 		return false
 	if run.has("fragment_state"):

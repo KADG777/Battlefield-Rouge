@@ -40,13 +40,13 @@ func setup(value: BoonManager) -> void:
 
 
 func parameter(id: String, key: String, fallback: float) -> float:
-	var data := manager.get_boon(id)
-	if data == null and id == GUN:
+	var resolved_id := id
+	if not manager.has(resolved_id) and id == GUN:
 		for core_id: String in [BLADE, DASH, PULSE]:
 			if manager.has(core_id):
-				data = manager.get_boon(core_id)
+				resolved_id = core_id
 				break
-	return float(data.parameters.get(key, fallback)) if data != null else fallback
+	return manager.scaled_parameter(resolved_id, key, fallback)
 
 
 func on_event(event: StringName, ctx: Dictionary) -> void:

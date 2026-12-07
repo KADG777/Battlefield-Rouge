@@ -26,6 +26,7 @@ var deprivations: Array[int] = []
 var shards: Array[int] = []
 var hp := -1.0
 var boons: Array = []
+var boon_levels: Dictionary = {}
 var fragment_state: Dictionary = {}
 var rerolls := 2
 var selections: Array[Dictionary] = []
@@ -123,6 +124,7 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	deprivations.clear()
 	shards.clear()
 	boons.clear()
+	boon_levels.clear()
 	fragment_state.clear()
 	selections.clear()
 	hp = MetaProgression.maximum_health()
@@ -158,6 +160,7 @@ func prepare_departure(completes_opening := false) -> void:
 	var starting := MetaProgression.starting_boon(rng)
 	if starting != null:
 		boons.append(starting)
+		boon_levels[starting.id] = 1
 	entry_reward_claimed = false
 	_checkpoint_active_run(completes_opening)
 
@@ -211,6 +214,9 @@ func _active_run_snapshot() -> Dictionary:
 	for card in boons:
 		if card is BoonData:
 			boon_ids.append(card.id)
+	var serialized_levels: Dictionary = {}
+	for bid in boon_ids:
+		serialized_levels[bid] = clampi(int(boon_levels.get(bid, 1)), 1, BoonManager.POM_MAX_LEVEL)
 	return {
 		"room_schema":MetaProgressionStore.ACTIVE_RUN_ROOM_SCHEMA,
 		"run_id":run_id,
@@ -223,6 +229,7 @@ func _active_run_snapshot() -> Dictionary:
 		"shards":shards.duplicate(),
 		"hp":float(hp if hp > 0.0 else MetaProgression.maximum_health()),
 		"boon_ids":boon_ids,
+		"boon_levels":serialized_levels,
 		"fragment_state":fragment_state.duplicate(true),
 		"rerolls":rerolls,
 		"selections":selections.duplicate(true),
@@ -299,11 +306,31 @@ func restore_snapshot(data: Dictionary) -> bool:
 	if not (raw_dust is int or (raw_dust is float and is_equal_approx(raw_dust, floorf(raw_dust)))) or int(raw_dust) < 0:
 		return false
 	var restored_boons: Array = []
+	var restored_boon_ids: Dictionary = {}
 	for boon_id in data.get("boon_ids",[]):
-		var card := _boon_by_id(str(boon_id))
+		var bid := str(boon_id)
+		var card := _boon_by_id(bid)
 		if card == null:
 			return false
 		restored_boons.append(card)
+		restored_boon_ids[bid] = true
+	var restored_levels: Dictionary = {}
+	for bid in restored_boon_ids:
+		restored_levels[bid] = 1
+	if data.has("boon_levels"):
+		var raw_levels: Variant = data.get("boon_levels")
+		if not raw_levels is Dictionary:
+			return false
+		for raw_key in raw_levels:
+			if not raw_key is String or not restored_boon_ids.has(raw_key):
+				return false
+			var raw_lv: Variant = raw_levels[raw_key]
+			if not (raw_lv is int or (raw_lv is float and is_equal_approx(raw_lv, floorf(raw_lv)))):
+				return false
+			var lv := int(raw_lv)
+			if lv < 1 or lv > BoonManager.POM_MAX_LEVEL:
+				return false
+			restored_levels[raw_key] = lv
 	active = true
 	completed = false
 	_dead = false
@@ -319,6 +346,7 @@ func restore_snapshot(data: Dictionary) -> bool:
 	shards.assign(data.get("shards",[]))
 	hp = float(data.get("hp",MetaProgression.maximum_health()))
 	boons = restored_boons
+	boon_levels = restored_levels
 	fragment_state = data.get("fragment_state",{}).duplicate(true)
 	rerolls = int(data.get("rerolls",0))
 	selections.clear()
@@ -382,6 +410,7 @@ func reset_run() -> void:
 	earned_anchors = 0
 	_clear_mind_dust()
 	boons.clear()
+	boon_levels.clear()
 	fragment_state.clear()
 	defeated.clear()
 	deprivations.clear()
@@ -583,6 +612,12 @@ func is_rest_room() -> bool:
 func is_boss_room() -> bool:
 	return floor_index < 4 and room_index == ROOM_BOSS
 
+func room_reward_for(_floor_idx: int = -1, room_idx: int = -1) -> int:
+	var target_room := room_index if room_idx < 0 else room_idx
+	if floor_index < 4 and target_room == ROOM_COMBAT_2:
+		return int(DoorRewardMarker.Reward.RESONANCE)
+	return -1
+
 func scene_path() -> String:
 	if floor_index >= 4:
 		return THRESHOLD
@@ -613,6 +648,7 @@ func defeat_realm(realm: int) -> bool:
 func capture_player(player: Player) -> void:
 	hp = player.health.health
 	boons = player.boons.all_equipped().duplicate()
+	boon_levels = player.boons.export_levels()
 	shards.assign(player.fragments.shards)
 	fragment_state = {
 		"barrier":player.fragments.barrier,"recovery":player.fragments._barrier_recovery,
@@ -624,8 +660,8 @@ func capture_player(player: Player) -> void:
 
 func restore_player(player: Player) -> void:
 	MetaProgression.apply_to_player(player)
-	if player.boons.all_equipped() != boons:
-		player.boons.restore(boons)
+	if player.boons.all_equipped() != boons or player.boons.export_levels() != boon_levels:
+		player.boons.restore(boons, boon_levels)
 	MetaProgression.record_discoveries(player.boons.all_equipped())
 	player.fragments.configure_deprivation(deprivations)
 	player.fragments.restore(shards)
@@ -673,7 +709,9 @@ func install_stage(packed: PackedScene) -> Error:
 		next.set("rerolls_remaining",rerolls)
 		if "skip_entry_reward" in next:
 			next.set("skip_entry_reward",floor_index == 0 and room_index == 0 and entry_reward_claimed)
-		next.configure_run(floor_index,deprivations,shards,hp,boons)
+		if "room_reward" in next:
+			next.set("room_reward",room_reward_for())
+		next.configure_run(floor_index,deprivations,shards,hp,boons,boon_levels)
 		next.realm_defeated.connect(_realm_defeated)
 		next.enemy_defeated.connect(_enemy_defeated)
 		next.stage_cleared.connect(_stage_cleared)
@@ -684,6 +722,10 @@ func install_stage(packed: PackedScene) -> Error:
 		next.title_requested.connect(_stage_title, CONNECT_DEFERRED)
 		next.reward_selected.connect(_reward_selected)
 		next.reroll_spent.connect(_reroll_spent)
+		if next.has_signal("resonance_upgraded"):
+			next.connect("resonance_upgraded", _resonance_upgraded)
+		if next.has_signal("resonance_fallback_granted"):
+			next.connect("resonance_fallback_granted", _resonance_fallback_granted)
 	elif next.has_signal("title_requested"):
 		next.connect("title_requested", _stage_title, CONNECT_DEFERRED)
 	var previous := get_tree().current_scene
@@ -730,6 +772,18 @@ func _reroll_spent(stage: Node) -> void:
 	if stage == current_stage:
 		rerolls = maxi(0,int(stage.rerolls_remaining))
 		changed.emit()
+
+func _resonance_upgraded(stage: Node, _card: BoonData, _from_lv: int, _to_lv: int) -> void:
+	if stage != current_stage or _dead:
+		return
+	capture_player(stage.player)
+	changed.emit()
+
+func _resonance_fallback_granted(stage: Node, reward_kind: StringName, amount: int, _message: String) -> void:
+	if stage != current_stage or not active or _dead:
+		return
+	if reward_kind == &"mind_dust" and amount > 0:
+		add_mind_dust(amount)
 
 func _stage_exit(stage: Node) -> void:
 	if stage != current_stage or _transitioning or _dead or not active:
@@ -900,6 +954,7 @@ func record_death(cause: StringName) -> void:
 		_pending_checkpoint.clear()
 		MetaProgression.clear_active_run()
 	_clear_mind_dust()
+	boon_levels.clear()
 	_rewarded_boss_dust.clear()
 	run_failed.emit(last_death_depth,cause)
 	changed.emit()
@@ -924,6 +979,7 @@ func finish_campaign() -> void:
 	if settle_rewards() and not run_id.is_empty():
 		MetaProgression.clear_active_run()
 	_clear_mind_dust()
+	boon_levels.clear()
 	_rewarded_boss_dust.clear()
 	completed = true
 	active = false

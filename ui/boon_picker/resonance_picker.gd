@@ -1,0 +1,430 @@
+class_name ResonancePicker
+extends RewardPicker
+## Paused 3-pick-1 Pom upgrade overlay (Scheme B: Architectural Editorial ivory cards).
+## Displays live Lv.N -> Lv.N+1 before/after diffs computed by BoonManager.preview_upgrade().
+
+signal upgraded(boon: BoonData, from_level: int, to_level: int)
+signal skipped
+
+class SelectionAudio extends AudioStreamPlayer:
+	func _exit_tree() -> void:
+		stop()
+		stream = null
+
+const TEXT := EditorialStyle.PAPER
+const MUTED := EditorialStyle.ASH
+const UPGRADE_GREEN := Color("15803d")
+const UPGRADE_GREEN_BRIGHT := Color("4ade80")
+const UPGRADE_GREEN_BG := Color("ecf8f0")
+const IDLE_HINT := "以心智共振推升已有赐福阶位   ·   按 1 / 2 / 3 选择强化"
+
+var manager: BoonManager
+var _previews: Dictionary = {}
+var _tweens: Array[Tween] = []
+var _selected := false
+var _completed := false
+var _built := false
+var _previous_pause := false
+var _previous_mouse := Input.MOUSE_MODE_VISIBLE
+
+var _title: Label
+var _subtitle: Label
+var _choices: HBoxContainer
+var _owned: Label
+var _notice: Label
+var _continue: Button
+var _audio: AudioStreamPlayer
+
+
+func prebuild_ui() -> void:
+	if _built:
+		return
+	_built = true
+	_build()
+
+
+func _ready() -> void:
+	layer = 25
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_previous_pause = get_tree().paused
+	_previous_mouse = Input.mouse_mode
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	prebuild_ui()
+
+
+func setup(boons: Array[BoonData], owner_manager: BoonManager, title: String = "选择心智共振") -> void:
+	prebuild_ui()
+	manager = owner_manager
+	_title.text = title
+	update_offer(boons)
+
+
+func update_offer(boons: Array[BoonData]) -> void:
+	if _selected:
+		return
+	_offered.assign(boons)
+	_previews.clear()
+	for tween in _tweens:
+		if tween.is_valid():
+			tween.kill()
+	_tweens.clear()
+	_buttons.clear()
+	for child in _choices.get_children():
+		_choices.remove_child(child)
+		child.queue_free()
+	for i in _offered.size():
+		var card := _offered[i]
+		var preview: Dictionary = manager.preview_upgrade(card.id) if manager != null else {}
+		_previews[card.id] = preview
+		var button := _make_card(card, preview, i)
+		_choices.add_child(button)
+		_buttons.append(button)
+	_continue.visible = _offered.is_empty()
+	if _offered.is_empty():
+		_notice.text = "当前无可强化的赐福"
+	elif _offered.size() == 1:
+		_notice.text = "按 1 或点击卡片完成强化"
+	else:
+		var keys: PackedStringArray = []
+		for i in _offered.size():
+			keys.append(str(i + 1))
+		_notice.text = "按 %s 选择强化" % " / ".join(keys)
+	_refresh_owned()
+	_animate_cards.call_deferred()
+
+
+func _build() -> void:
+	var dim := ColorRect.new()
+	dim.color = Color(0.055, 0.062, 0.082, 0.84)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+
+	var center := CenterContainer.new()
+	center.name = "Center"
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	EditorialStyle.apply_theme(center)
+	add_child(center)
+
+	var box := VBoxContainer.new()
+	box.name = "Box"
+	box.add_theme_constant_override("separation", 16)
+	center.add_child(box)
+
+	var eyebrow_wrap := CenterContainer.new()
+	eyebrow_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(eyebrow_wrap)
+	eyebrow_wrap.add_child(EditorialStyle.make_eyebrow("MIND FREAK   //   心智共振", 14))
+
+	_title = EditorialStyle.make_label("选择心智共振", 38, TEXT, 800, false, 3)
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_title)
+
+	_subtitle = EditorialStyle.make_label(IDLE_HINT, 16, MUTED, 500)
+	_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_subtitle)
+
+	_choices = HBoxContainer.new()
+	_choices.name = "Choices"
+	_choices.alignment = BoxContainer.ALIGNMENT_CENTER
+	_choices.add_theme_constant_override("separation", 24)
+	box.add_child(_choices)
+
+	_owned = EditorialStyle.make_label("", 16, EditorialStyle.ASH, 600, true, 1)
+	_owned.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_owned)
+
+	var footer := HBoxContainer.new()
+	footer.alignment = BoxContainer.ALIGNMENT_CENTER
+	footer.add_theme_constant_override("separation", 24)
+	box.add_child(footer)
+
+	_notice = EditorialStyle.make_label("", 16, MUTED, 600)
+	footer.add_child(_notice)
+
+	_continue = Button.new()
+	_continue.name = "Continue"
+	_continue.text = "继续前进"
+	_continue.custom_minimum_size = Vector2(196, 46)
+	EditorialStyle.style_button(_continue, false, false, 17)
+	_continue.pressed.connect(_skip_empty)
+	footer.add_child(_continue)
+	_continue.hide()
+
+	_audio = SelectionAudio.new()
+	_audio.stream = ProceduralAudio.generate("hit_tink")
+	_audio.volume_db = -13.0
+	add_child(_audio)
+
+
+func _card_style(bg: Color, border: Color, shadow_offset: Vector2) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(0)
+	style.shadow_color = Color(EditorialStyle.INK, 0.90)
+	style.shadow_size = 1
+	style.shadow_offset = shadow_offset
+	return style
+
+
+func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
+	var accent := BoonPresentation.paper_accent(data)
+	var from_lv := int(preview.get("from_lv", 1))
+	var to_lv := int(preview.get("to_lv", from_lv + 1))
+	var from_mul := float(preview.get("from_multiplier", 1.0))
+	var to_mul := float(preview.get("to_multiplier", 1.4))
+	var diffs: Array = preview.get("diffs", [])
+
+	var button := Button.new()
+	button.name = "Choice%d" % (index + 1)
+	var viewport := get_viewport().get_visible_rect().size if get_viewport() != null else Vector2(1280, 720)
+	var card_height := clampf(viewport.y - 360.0, 448.0, 560.0)
+	button.custom_minimum_size = Vector2(clampf((viewport.x - 160.0) / 3.0, 310.0, 404.0), card_height)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	button.add_theme_stylebox_override("normal",
+		_card_style(EditorialStyle.PAPER, EditorialStyle.INK, Vector2(6, 6)))
+	button.add_theme_stylebox_override("hover",
+		_card_style(Color("ffffff"), UPGRADE_GREEN, Vector2(8, 8)))
+	button.add_theme_stylebox_override("focus",
+		_card_style(Color("ffffff"), EditorialStyle.GOLD, Vector2(8, 8)))
+	button.add_theme_stylebox_override("pressed",
+		_card_style(EditorialStyle.PAPER_SOFT, EditorialStyle.INK, Vector2(2, 2)))
+
+	button.pressed.connect(_choose.bind(data))
+	button.button_down.connect(func(): button.scale = Vector2.ONE * 0.98)
+	button.button_up.connect(func(): button.scale = Vector2.ONE)
+
+	var content := VBoxContainer.new()
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_theme_constant_override("separation", 8)
+	button.add_child(content)
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	content.offset_left = 0
+	content.offset_right = 0
+	content.offset_top = 0
+	content.offset_bottom = 0
+
+	var top_bar := ColorRect.new()
+	top_bar.color = accent
+	top_bar.custom_minimum_size.y = 6
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(top_bar)
+
+	var body_margin := MarginContainer.new()
+	body_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_margin.add_theme_constant_override("margin_left", 22)
+	body_margin.add_theme_constant_override("margin_right", 22)
+	body_margin.add_theme_constant_override("margin_top", 10)
+	body_margin.add_theme_constant_override("margin_bottom", 6)
+	content.add_child(body_margin)
+
+	var body := VBoxContainer.new()
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_theme_constant_override("separation", 8)
+	body_margin.add_child(body)
+
+	var header_row := HBoxContainer.new()
+	header_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(header_row)
+	var identity := EditorialStyle.make_label(BoonPresentation.identity(data), 15, accent, 800, false, 1)
+	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_row.add_child(identity)
+
+	var level_badge := EditorialStyle.make_label("Lv.%d → Lv.%d" % [from_lv, to_lv], 15, UPGRADE_GREEN, 800, true, 1)
+	level_badge.name = "LevelBadge"
+	level_badge.add_theme_stylebox_override("normal",
+		EditorialStyle.plaque(UPGRADE_GREEN_BG, UPGRADE_GREEN, 1, Vector2.ZERO, Color.TRANSPARENT, 8, 3))
+	header_row.add_child(level_badge)
+
+	var title_row := HBoxContainer.new()
+	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_row.add_theme_constant_override("separation", 12)
+	body.add_child(title_row)
+
+	var icon_frame := PanelContainer.new()
+	icon_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_frame.add_theme_stylebox_override("panel",
+		EditorialStyle.plaque(EditorialStyle.INK, accent, 2, Vector2(2, 2), Color(EditorialStyle.INK, 0.25), 8, 8))
+	title_row.add_child(icon_frame)
+	var icon := TextureRect.new()
+	icon.texture = BoonPresentation.icon(data)
+	icon.custom_minimum_size = Vector2(44, 44)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_frame.add_child(icon)
+
+	var title_col := VBoxContainer.new()
+	title_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_col.add_theme_constant_override("separation", 2)
+	title_row.add_child(title_col)
+
+	var title := EditorialStyle.make_label(data.name, 23, EditorialStyle.INK, 800, false, 1)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title_col.add_child(title)
+
+	var slot_badge := EditorialStyle.make_label(("◆  " if data.core else "◇  ") + BoonPresentation.SLOT_NAMES[data.slot] + ("核心槽" if data.core else "特性"), 14, accent, 700)
+	title_col.add_child(slot_badge)
+
+	# Green before -> after numerical comparison plaque
+	var diff_panel := PanelContainer.new()
+	diff_panel.name = "DiffPanel"
+	diff_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var diff_style := EditorialStyle.plaque(UPGRADE_GREEN_BG, UPGRADE_GREEN, 1, Vector2.ZERO, Color.TRANSPARENT, 12, 10)
+	diff_style.border_width_left = 4
+	diff_panel.add_theme_stylebox_override("panel", diff_style)
+	body.add_child(diff_panel)
+
+	var diff_box := VBoxContainer.new()
+	diff_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	diff_box.add_theme_constant_override("separation", 6)
+	diff_panel.add_child(diff_box)
+
+	var mult_line := EditorialStyle.make_label(
+		"共振系数   ×%.2f  →  ×%.2f" % [from_mul, to_mul],
+		13, UPGRADE_GREEN, 800, true, 1
+	)
+	diff_box.add_child(mult_line)
+	diff_box.add_child(EditorialStyle.make_rule(Color(UPGRADE_GREEN, 0.25), 1))
+
+	var shown_count := mini(diffs.size(), 4)
+	for d_idx in shown_count:
+		var item: Dictionary = diffs[d_idx]
+		var diff_row := HBoxContainer.new()
+		diff_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		diff_row.add_theme_constant_override("separation", 6)
+		diff_box.add_child(diff_row)
+
+		var attr_label := EditorialStyle.make_label(String(item.get("label", item.get("key", ""))), 14, EditorialStyle.INK, 700)
+		attr_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		diff_row.add_child(attr_label)
+
+		var from_label := EditorialStyle.make_label(String(item.get("from_text", "")), 14, EditorialStyle.SLATE, 600, true)
+		diff_row.add_child(from_label)
+
+		var arrow := EditorialStyle.make_label("→", 14, UPGRADE_GREEN, 800, true)
+		diff_row.add_child(arrow)
+
+		var to_label := EditorialStyle.make_label(String(item.get("to_text", "")), 16, UPGRADE_GREEN, 800, true)
+		diff_row.add_child(to_label)
+
+	if diffs.size() > 4:
+		var more_label := EditorialStyle.make_label("+ 其余 %d 项数值同步提升" % (diffs.size() - 4), 13, UPGRADE_GREEN, 700)
+		diff_box.add_child(more_label)
+
+	var description := EditorialStyle.make_label(data.description, 14, Color("3c414d"), 500)
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.add_theme_constant_override("line_spacing", 3)
+	description.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(description)
+
+	var cta_text := "[ %d ]   共振强化  Lv.%d → Lv.%d  →" % [index + 1, from_lv, to_lv]
+	var cta := EditorialStyle.make_label(cta_text, 15, UPGRADE_GREEN_BRIGHT, 800, false, 1)
+	cta.name = "CTA"
+	cta.custom_minimum_size.y = 44
+	cta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cta.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cta.add_theme_stylebox_override("normal",
+		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.INK, 0, Vector2.ZERO, Color.TRANSPARENT, 14, 10))
+	content.add_child(cta)
+	return button
+
+
+func _animate_cards() -> void:
+	for i in _buttons.size():
+		var button := _buttons[i]
+		button.pivot_offset = button.size * 0.5
+		button.scale = Vector2(0.92, 0.92)
+		button.modulate.a = 0.0
+		var tween := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		_tweens.append(tween)
+		tween.tween_interval(i * 0.07)
+		tween.set_parallel(true)
+		tween.tween_property(button, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+		tween.tween_property(button, "modulate:a", 1.0, 0.18)
+	if not _buttons.is_empty():
+		_buttons[0].grab_focus()
+
+
+func _refresh_owned() -> void:
+	if manager == null:
+		_owned.text = ""
+		return
+	var parts: PackedStringArray = []
+	for slot_index in BoonData.CORE_SLOTS:
+		var slot: BoonSlot = manager.slots[slot_index] if slot_index < manager.slots.size() else null
+		if slot != null and slot.data != null:
+			var lv := manager.get_boon_level(slot.data.id)
+			parts.append("%s：%s Lv.%d" % [BoonPresentation.SLOT_NAMES[slot_index], slot.data.name, lv])
+		else:
+			parts.append("%s：空" % BoonPresentation.SLOT_NAMES[slot_index])
+	if not manager.traits.is_empty():
+		parts.append("特性 %d" % manager.traits.size())
+	_owned.text = "当前构筑  ·  " + "   |   ".join(parts)
+
+
+func _choose(data: BoonData) -> void:
+	if _selected or data == null:
+		return
+	_selected = true
+	if is_instance_valid(_audio):
+		_audio.play()
+	var from_lv := manager.get_boon_level(data.id) if manager != null else 1
+	var to_lv := manager.upgrade_boon(data.id, 1) if manager != null else from_lv + 1
+	_complete()
+	upgraded.emit(data, from_lv, to_lv)
+	queue_free()
+
+
+func _skip_empty() -> void:
+	if _selected:
+		return
+	_selected = true
+	_complete()
+	skipped.emit()
+	queue_free()
+
+
+func _complete() -> void:
+	if _completed:
+		return
+	_completed = true
+	for tween in _tweens:
+		if tween.is_valid():
+			tween.kill()
+	_tweens.clear()
+	get_tree().paused = _previous_pause
+	Input.mouse_mode = _previous_mouse
+
+
+func dismiss_for_transition() -> void:
+	_selected = true
+	_complete()
+	queue_free()
+
+
+func _exit_tree() -> void:
+	if not _completed and is_inside_tree():
+		_complete()
+
+
+func _input(event: InputEvent) -> void:
+	if _selected or not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var key := (event as InputEventKey).physical_keycode
+	var pick_idx := -1
+	if key == KEY_1 or key == KEY_KP_1:
+		pick_idx = 0
+	elif key == KEY_2 or key == KEY_KP_2:
+		pick_idx = 1
+	elif key == KEY_3 or key == KEY_KP_3:
+		pick_idx = 2
+	if pick_idx >= 0 and pick_idx < _offered.size():
+		get_viewport().set_input_as_handled()
+		_choose(_offered[pick_idx])

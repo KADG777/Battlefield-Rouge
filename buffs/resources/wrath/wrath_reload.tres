@@ -16,3 +16,4 @@ prerequisite_any = Array[String]([])
 required_trait_sin = 2
 required_trait_count = 0
 script_hook = ExtResource("2")
+parameters = {"damage_multiplier": 2.0}

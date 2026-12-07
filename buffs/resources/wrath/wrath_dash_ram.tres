@@ -14,3 +14,4 @@ description = "你冲刺撞到敌人时，把敌人直接砸进墙里，击退�
 冲刺期间你不会被打断"
 stat_modifiers = {}
 script_hook = ExtResource("2")
+parameters = {"slam_damage": 60.0, "knock_strength": 3.0}

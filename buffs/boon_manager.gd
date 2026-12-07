@@ -7,6 +7,7 @@ signal loadout_changed(cards: Array[BoonData])
 signal replacement_requested(previous: BoonData, replacement: BoonData)
 signal event_dispatched(event: StringName, context: Dictionary)
 signal pulse_casted(card: BoonData, context: Dictionary)
+signal boon_upgraded(card: BoonData, from_level: int, to_level: int)
 
 const BOSS_HARD_CC_WINDOW := 12.0
 const BOSS_HARD_CC_CAP := 2.0
@@ -14,6 +15,155 @@ const BOSS_HARD_CC_FACTORS: Array[float] = [1.0, 0.5, 0.25, 0.0]
 const BOSS_MIN_TIME_SCALE := 0.45
 const BOSS_MIN_ATTACK_SCALE := 0.50
 const BOSS_MAX_WINDUP_SCALE := 1.65
+
+## Diminishing Pom bonus increments per level step (Lv1=1.00 -> Lv2=1.40 -> Lv3=1.65 -> Lv4=1.80 -> Lv5=1.90 -> Lv6=1.98).
+const POM_STEP_BONUS: Array[float] = [0.40, 0.25, 0.15, 0.10, 0.08]
+const POM_MAX_LEVEL := 99
+
+## Positive-only Stats modifier whitelist eligible for Pom scaling.
+## Never includes cooldowns, damage_taken, invulnerability, or enum/flag stats (clock_theme, skill_unlocked).
+const SAFE_STAT_MODIFIER_KEYS := {
+	Stats.DAMAGE: {"label": "射击伤害", "unit": ""},
+	Stats.MELEE_DAMAGE: {"label": "近战伤害", "unit": ""},
+	Stats.FIRE_RATE: {"label": "射击速率", "unit": ""},
+	Stats.RELOAD_SPEED: {"label": "换弹速度", "unit": ""},
+	Stats.MAGAZINE_SIZE: {"label": "弹匣容量", "unit": ""},
+	Stats.MELEE_SPEED: {"label": "挥刃速度", "unit": ""},
+	Stats.MELEE_RANGE: {"label": "挥刃距离", "unit": ""},
+	Stats.MELEE_ARC: {"label": "横扫弧度", "unit": ""},
+	Stats.MAX_HEALTH: {"label": "最大生命", "unit": ""},
+	Stats.MOVE_SPEED: {"label": "移动速度", "unit": ""},
+	Stats.ARMOR: {"label": "护甲值", "unit": ""},
+	Stats.DASH_RECHARGE: {"label": "冲刺充能", "unit": ""},
+	Stats.CRIT_CHANCE: {"label": "暴击率", "unit": "%"},
+	Stats.CRIT_MULTIPLIER: {"label": "暴击倍率", "unit": ""},
+	Stats.PROJECTILE_SPEED: {"label": "弹道速度", "unit": ""},
+	Stats.CLOCK_PROGRESS: {"label": "敲钟进度", "unit": ""},
+	Stats.CLOCK_WINDOW: {"label": "完美窗口", "unit": ""},
+	Stats.SHIELD_DURATION: {"label": "护盾持续", "unit": "s"},
+	Stats.SHIELD_CAPACITY: {"label": "护盾容量", "unit": ""},
+	Stats.SHIELD_PULSE_DAMAGE: {"label": "护盾脉冲伤害", "unit": ""},
+	Stats.SHIELD_REFLECT_MULTIPLIER: {"label": "护盾反弹倍率", "unit": ""},
+	Stats.RELOAD_BLAST_DAMAGE: {"label": "换弹爆破伤害", "unit": ""},
+	Stats.PARRY_CAPACITY: {"label": "弹反容量", "unit": ""},
+}
+
+## Defense-in-depth blacklist: never scaled even if explicitly listed in pom_keys.
+const POM_FORBIDDEN_KEYS := {
+	"cooldown": true,
+	"shield_cooldown": true,
+	"kill_cooldown_refund": true,
+	"interval": true,
+	"stand_duration": true,
+	"settle_duration": true,
+	"latency_duration": true,
+	"kill_window": true,
+	"invuln_duration": true,
+	"invulnerable_duration": true,
+	"iframe_duration": true,
+	"damage_taken": true,
+	"health_threshold": true,
+	"minimum_targets": true,
+	"kill_count": true,
+	"freeze_duration": true,
+	"root_duration": true,
+	"sleep_duration": true,
+	"duration": true,
+	"time_scale": true,
+	"move_scale": true,
+	"attack_scale": true,
+	"attack_speed": true,
+	"world_scale": true,
+	"projectile_scale": true,
+	"wet_move_scale": true,
+	"boss_min_time_scale": true,
+	"boss_min_attack_scale": true,
+	"boss_max_windup_scale": true,
+	"clock_theme": true,
+	"skill_unlocked": true,
+	"pool_cap": true,
+	"splash_chain_depth": true,
+}
+
+## Safe BoonData.parameters scaling specs:
+## mode: "flat" (base * mult), "mul" (1 + (base - 1) * mult), "int_flat" (round(base * mult)).
+const SAFE_PARAM_SCALING := {
+	"damage": {"mode": &"flat", "label": "技能伤害", "format": &"num"},
+	"burst_damage": {"mode": &"flat", "label": "引爆伤害", "format": &"num"},
+	"detonation_damage": {"mode": &"flat", "label": "弱点引爆伤害", "format": &"num"},
+	"crystal_damage": {"mode": &"flat", "label": "晶刺伤害", "format": &"num"},
+	"lava_damage": {"mode": &"flat", "label": "熔岩伤害", "format": &"num"},
+	"tear_damage": {"mode": &"flat", "label": "泪晶爆裂伤害", "format": &"num"},
+	"splash_damage": {"mode": &"flat", "label": "溅射伤害", "format": &"num"},
+	"slam_damage": {"mode": &"flat", "label": "撞墙伤害", "format": &"num"},
+	"blast_damage": {"mode": &"flat", "label": "冲击爆破伤害", "format": &"num"},
+	"repeat_pressure": {"mode": &"flat", "label": "连击蓄压", "format": &"num"},
+	"shield": {"mode": &"flat", "label": "护盾值", "format": &"num"},
+	"shield_cap": {"mode": &"flat", "label": "护盾上限", "format": &"num"},
+	"shield_regen": {"mode": &"flat", "label": "护盾回复/秒", "format": &"num"},
+	"splash_heal": {"mode": &"flat", "label": "溅射治疗", "format": &"num"},
+	"splash_heal_extra": {"mode": &"flat", "label": "额外治疗", "format": &"num"},
+	"radius": {"mode": &"flat", "label": "影响范围", "format": &"meters"},
+	"burst_radius": {"mode": &"flat", "label": "引爆半径", "format": &"meters"},
+	"field_radius": {"mode": &"flat", "label": "领域半径", "format": &"meters"},
+	"aura_radius": {"mode": &"flat", "label": "光环半径", "format": &"meters"},
+	"blast_radius": {"mode": &"flat", "label": "爆炸半径", "format": &"meters"},
+	"splash_radius": {"mode": &"flat", "label": "溅射半径", "format": &"meters"},
+	"pool_radius": {"mode": &"flat", "label": "水洼半径", "format": &"meters"},
+	"panic_radius": {"mode": &"flat", "label": "惊恐扩散半径", "format": &"meters"},
+	"lava_radius": {"mode": &"flat", "label": "熔岩半径", "format": &"meters"},
+	"retaliation_radius": {"mode": &"flat", "label": "反击半径", "format": &"meters"},
+	"tear_radius": {"mode": &"flat", "label": "泪晶爆炸半径", "format": &"meters"},
+	"splash_chain_radius": {"mode": &"flat", "label": "连锁溅射半径", "format": &"meters"},
+	"range": {"mode": &"flat", "label": "作用距离", "format": &"meters"},
+	"aggro_radius": {"mode": &"flat", "label": "嘲讽范围", "format": &"meters"},
+	"graze_radius": {"mode": &"flat", "label": "擦边判定", "format": &"meters"},
+	"splash_ratio": {"mode": &"flat", "label": "溅射倍率", "format": &"pct"},
+	"splash_bonus": {"mode": &"flat", "label": "溅射增伤", "format": &"pct"},
+	"splash_bonus_per_tear": {"mode": &"flat", "label": "单泪晶增伤", "format": &"pct"},
+	"splash_bonus_cap": {"mode": &"flat", "label": "增伤层数上限", "format": &"num"},
+	"max_bonus": {"mode": &"flat", "label": "最大增伤", "format": &"pct"},
+	"stack_bonus": {"mode": &"flat", "label": "每层增益", "format": &"pct"},
+	"crit_chance": {"mode": &"flat", "label": "暴击率", "format": &"pct", "cap": 0.90},
+	"critical_add": {"mode": &"flat", "label": "额外暴击率", "format": &"pct", "cap": 0.85},
+	"weakpoint_crit_bonus": {"mode": &"flat", "label": "弱点暴击加成", "format": &"pct", "cap": 0.90},
+	"chance": {"mode": &"flat", "label": "触发概率", "format": &"pct", "cap": 0.85},
+	"evade_chance": {"mode": &"flat", "label": "闪避概率", "format": &"pct", "cap": 0.70},
+	"evade_distance": {"mode": &"flat", "label": "闪避位移", "format": &"meters"},
+	"splash_reduction": {"mode": &"flat", "label": "每层减伤", "format": &"pct", "cap": 0.12},
+	"splash_on_pickup": {"mode": &"int_flat", "label": "拾取充能层数", "format": &"int"},
+	"splash_layers": {"mode": &"int_flat", "label": "附加侵蚀层数", "format": &"int"},
+	"erosion_stacks": {"mode": &"int_flat", "label": "侵蚀层数", "format": &"int"},
+	"ember_count": {"mode": &"int_flat", "label": "余烬弹片数", "format": &"int"},
+	"field_duration": {"mode": &"flat", "label": "领域持续", "format": &"sec"},
+	"aura_duration": {"mode": &"flat", "label": "光环持续", "format": &"sec"},
+	"decoy_duration": {"mode": &"flat", "label": "诱饵持续", "format": &"sec"},
+	"pool_duration": {"mode": &"flat", "label": "水洼持续", "format": &"sec"},
+	"pool_seconds": {"mode": &"flat", "label": "泉池持续", "format": &"sec"},
+	"mark_duration": {"mode": &"flat", "label": "标记持续", "format": &"sec"},
+	"panic_duration": {"mode": &"flat", "label": "惊恐持续", "format": &"sec"},
+	"wet_duration": {"mode": &"flat", "label": "浸湿持续", "format": &"sec"},
+	"knock_strength": {"mode": &"flat", "label": "击退力度", "format": &"num"},
+	"launch_strength": {"mode": &"flat", "label": "冲击力度", "format": &"num"},
+	"pull_speed": {"mode": &"flat", "label": "牵引速度", "format": &"num"},
+	"detonation_multiplier": {"mode": &"mul", "label": "引爆倍率", "format": &"mul_x"},
+	"next_attack_multiplier": {"mode": &"mul", "label": "下次攻击倍率", "format": &"mul_x"},
+	"pressure_multiplier": {"mode": &"mul", "label": "蓄压倍率", "format": &"mul_x"},
+	"radius_multiplier": {"mode": &"mul", "label": "范围倍率", "format": &"mul_x"},
+	"shield_multiplier": {"mode": &"mul", "label": "破盾倍率", "format": &"mul_x"},
+	"move_multiplier": {"mode": &"mul", "label": "移速加成", "format": &"mul_pct"},
+	"recharge_multiplier": {"mode": &"mul", "label": "充能加成", "format": &"mul_pct"},
+	"reload_speed": {"mode": &"mul", "label": "换弹速度", "format": &"mul_pct"},
+	"dash_recharge": {"mode": &"mul", "label": "冲刺充能", "format": &"mul_pct"},
+	"critical_multiplier": {"mode": &"mul", "label": "暴击倍率", "format": &"mul_x"},
+	"area_multiplier": {"mode": &"mul", "label": "弱点面积", "format": &"mul_x"},
+	"retaliation_multiplier": {"mode": &"mul", "label": "反击倍率", "format": &"mul_x"},
+	"splash_radius_scale": {"mode": &"mul", "label": "溅射范围倍率", "format": &"mul_x"},
+	"flaw_area": {"mode": &"mul", "label": "弱点放大倍率", "format": &"mul_x"},
+	"slam_multiplier": {"mode": &"mul", "label": "撞墙倍率", "format": &"mul_x"},
+	"damage_multiplier": {"mode": &"mul", "label": "伤害倍率", "format": &"mul_x"},
+	"shield_break_multiplier": {"mode": &"mul", "label": "破盾真伤倍率", "format": &"mul_x"},
+}
 
 var player: CharacterBody3D
 var stats: Stats
@@ -24,6 +174,8 @@ var dash: PlayerDash
 var rng := RandomNumberGenerator.new()
 var slots: Array[BoonSlot] = []
 var traits: Array[BoonData] = []
+## Runtime Pom upgrade levels (boon_id -> int >= 1). BoonData Resources remain immutable.
+var boon_levels: Dictionary = {}
 var shield_amount := 0.0
 var pulse_cooldown_remaining := 0.0
 var pulse_cooldown_duration := 0.0
@@ -142,6 +294,7 @@ func equip(card: BoonData) -> bool:
 		if previous != null:
 			if card.slot == BoonData.Slot.PULSE:
 				_reset_pulse_state(previous)
+			boon_levels.erase(previous.id)
 			stats.remove_modifier(StringName("boon:" + previous.id))
 		slots[card.slot].data = card
 		if card.slot == BoonData.Slot.PULSE:
@@ -149,7 +302,8 @@ func equip(card: BoonData) -> bool:
 			pulse_cooldown_duration = 0.0
 	else:
 		traits.append(card)
-	stats.set_modifier(StringName("boon:" + card.id), card.stat_modifiers)
+	boon_levels[card.id] = 1
+	stats.set_modifier(StringName("boon:" + card.id), scaled_stat_modifiers(card, 1))
 	_sync_effects()
 	_changed()
 	return true
@@ -164,10 +318,275 @@ func remove(id: String) -> bool:
 		slots[card.slot].data = null
 	else:
 		traits.erase(card)
+	boon_levels.erase(card.id)
 	stats.remove_modifier(StringName("boon:" + card.id))
 	_sync_effects()
 	_changed()
 	return true
+
+
+func pom_multiplier(level: int) -> float:
+	if level <= 1:
+		return 1.0
+	var total := 1.0
+	var steps := level - 1
+	var last_idx := POM_STEP_BONUS.size() - 1
+	for step_idx in steps:
+		total += POM_STEP_BONUS[mini(step_idx, last_idx)]
+	return snappedf(total, 0.0001)
+
+
+func get_boon_level(boon_id: String) -> int:
+	if boon_id.is_empty() or not has(boon_id):
+		return 0
+	return clampi(int(boon_levels.get(boon_id, 1)), 1, POM_MAX_LEVEL)
+
+
+func is_boon_upgradeable(card: BoonData) -> bool:
+	if card == null or card.id.is_empty() or not has(card.id):
+		return false
+	if get_boon_level(card.id) >= POM_MAX_LEVEL:
+		return false
+	return not _scalable_diffs(card, 1, 2).is_empty()
+
+
+func upgradeable_boons() -> Array[BoonData]:
+	var result: Array[BoonData] = []
+	for card in all_equipped():
+		if is_boon_upgradeable(card):
+			result.append(card)
+	return result
+
+
+func upgrade_boon(boon_id: String, delta: int = 1) -> int:
+	var card := get_boon(boon_id)
+	if card == null:
+		return 0
+	var from_lv := get_boon_level(boon_id)
+	if delta <= 0 or not is_boon_upgradeable(card):
+		return from_lv
+	var to_lv := clampi(from_lv + delta, 1, POM_MAX_LEVEL)
+	if to_lv == from_lv:
+		return from_lv
+	boon_levels[boon_id] = to_lv
+	stats.set_modifier(StringName("boon:" + card.id), scaled_stat_modifiers(card, to_lv))
+	dispatch(&"boon_upgraded", {
+		"card": card,
+		"card_id": card.id,
+		"from_level": from_lv,
+		"to_level": to_lv,
+	})
+	boon_upgraded.emit(card, from_lv, to_lv)
+	_changed()
+	return to_lv
+
+
+func preview_upgrade(boon_id: String) -> Dictionary:
+	var card := get_boon(boon_id)
+	if card == null:
+		return {
+			"boon_id": boon_id,
+			"from_lv": 0,
+			"to_lv": 0,
+			"from_multiplier": 1.0,
+			"to_multiplier": 1.0,
+			"diffs": [],
+		}
+	var from_lv := get_boon_level(boon_id)
+	var to_lv := mini(from_lv + 1, POM_MAX_LEVEL)
+	return {
+		"boon_id": boon_id,
+		"from_lv": from_lv,
+		"to_lv": to_lv,
+		"from_multiplier": pom_multiplier(from_lv),
+		"to_multiplier": pom_multiplier(to_lv),
+		"diffs": _scalable_diffs(card, from_lv, to_lv),
+	}
+
+
+func export_levels() -> Dictionary:
+	var out: Dictionary = {}
+	for card in all_equipped():
+		out[card.id] = get_boon_level(card.id)
+	return out
+
+
+func scaled_parameter(boon_id: String, key: String, fallback: float) -> float:
+	var card := get_boon(boon_id)
+	if card == null:
+		return fallback
+	var base_val := float(card.parameters.get(key, fallback))
+	if not card.parameters.has(key):
+		return base_val
+	var level := get_boon_level(boon_id)
+	return _scale_param_value(card, key, base_val, level)
+
+
+func scaled_stat_modifiers(card: BoonData, level: int = -1) -> Dictionary:
+	if card == null or card.stat_modifiers.is_empty():
+		return {}
+	var lv := level if level >= 1 else maxi(1, get_boon_level(card.id))
+	var mult := pom_multiplier(lv)
+	var out: Dictionary = {}
+	for raw_key in card.stat_modifiers:
+		var stat_key := StringName(raw_key)
+		var entry: Variant = card.stat_modifiers[raw_key]
+		if not entry is Dictionary:
+			continue
+		var scaled_entry: Dictionary = (entry as Dictionary).duplicate(true)
+		if SAFE_STAT_MODIFIER_KEYS.has(stat_key) and not POM_FORBIDDEN_KEYS.has(String(stat_key)):
+			if scaled_entry.has("add"):
+				var base_add := float(scaled_entry["add"])
+				if base_add > 0.0:
+					scaled_entry["add"] = snappedf(base_add * mult, 0.0001)
+			if scaled_entry.has("mul"):
+				var base_mul := float(scaled_entry["mul"])
+				if base_mul > 1.0:
+					scaled_entry["mul"] = snappedf(1.0 + (base_mul - 1.0) * mult, 0.0001)
+		out[stat_key] = scaled_entry
+	return out
+
+
+func _param_scaling_spec(card: BoonData, key: String) -> Dictionary:
+	if POM_FORBIDDEN_KEYS.has(key) or not SAFE_PARAM_SCALING.has(key):
+		return {}
+	if not card.pom_keys.is_empty() and not card.pom_keys.has(key):
+		return {}
+	return SAFE_PARAM_SCALING[key]
+
+
+func _scale_param_value(card: BoonData, key: String, base_val: float, level: int) -> float:
+	if level <= 1:
+		return base_val
+	var spec := _param_scaling_spec(card, key)
+	if spec.is_empty():
+		return base_val
+	var mult := pom_multiplier(level)
+	var mode: StringName = spec.get("mode", &"flat")
+	var result := base_val
+	match mode:
+		&"flat":
+			if base_val <= 0.0:
+				return base_val
+			result = base_val * mult
+		&"int_flat":
+			if base_val <= 0.0:
+				return base_val
+			result = roundf(base_val * mult)
+		&"mul":
+			if base_val <= 1.0:
+				return base_val
+			result = 1.0 + (base_val - 1.0) * mult
+		_:
+			return base_val
+	if spec.has("cap"):
+		result = minf(result, float(spec["cap"]))
+	return snappedf(result, 0.0001)
+
+
+func _scalable_diffs(card: BoonData, from_lv: int, to_lv: int) -> Array[Dictionary]:
+	var diffs: Array[Dictionary] = []
+	if card == null or to_lv <= from_lv:
+		return diffs
+	var from_stats := scaled_stat_modifiers(card, from_lv)
+	var to_stats := scaled_stat_modifiers(card, to_lv)
+	for raw_key in card.stat_modifiers:
+		var stat_key := StringName(raw_key)
+		if not SAFE_STAT_MODIFIER_KEYS.has(stat_key) or POM_FORBIDDEN_KEYS.has(String(stat_key)):
+			continue
+		var from_entry: Dictionary = from_stats.get(stat_key, {})
+		var to_entry: Dictionary = to_stats.get(stat_key, {})
+		var meta: Dictionary = SAFE_STAT_MODIFIER_KEYS[stat_key]
+		var label_text: String = String(meta.get("label", String(stat_key)))
+		var unit: String = String(meta.get("unit", ""))
+		if from_entry.has("add") and to_entry.has("add"):
+			var f_val := float(from_entry["add"])
+			var t_val := float(to_entry["add"])
+			if not is_equal_approx(f_val, t_val):
+				var fmt := &"pct" if unit == "%" else (&"sec" if unit == "s" else &"num")
+				diffs.append({
+					"key": String(stat_key),
+					"source": "stat_add",
+					"label": label_text,
+					"from": f_val,
+					"to": t_val,
+					"from_text": "+" + _format_pom_value(f_val, fmt),
+					"to_text": "+" + _format_pom_value(t_val, fmt),
+					"unit": unit,
+				})
+		if from_entry.has("mul") and to_entry.has("mul"):
+			var f_mul := float(from_entry["mul"])
+			var t_mul := float(to_entry["mul"])
+			if not is_equal_approx(f_mul, t_mul):
+				diffs.append({
+					"key": String(stat_key),
+					"source": "stat_mul",
+					"label": label_text,
+					"from": f_mul,
+					"to": t_mul,
+					"from_text": _format_pom_value(f_mul, &"mul_pct"),
+					"to_text": _format_pom_value(t_mul, &"mul_pct"),
+					"unit": "%",
+				})
+	for raw_key in card.parameters:
+		var key := String(raw_key)
+		var spec := _param_scaling_spec(card, key)
+		if spec.is_empty():
+			continue
+		var raw_val: Variant = card.parameters[raw_key]
+		if not (raw_val is int or raw_val is float):
+			continue
+		var base_val := float(raw_val)
+		var f_val := _scale_param_value(card, key, base_val, from_lv)
+		var t_val := _scale_param_value(card, key, base_val, to_lv)
+		if is_equal_approx(f_val, t_val):
+			continue
+		var fmt: StringName = spec.get("format", &"num")
+		diffs.append({
+			"key": key,
+			"source": "param",
+			"label": String(spec.get("label", key)),
+			"from": f_val,
+			"to": t_val,
+			"from_text": _format_pom_value(f_val, fmt),
+			"to_text": _format_pom_value(t_val, fmt),
+			"unit": _unit_for_format(fmt),
+		})
+	return diffs
+
+
+static func _format_pom_value(val: float, fmt: StringName) -> String:
+	match fmt:
+		&"int":
+			return "%d" % roundi(val)
+		&"pct":
+			return "%d%%" % roundi(val * 100.0)
+		&"mul_pct":
+			return "+%d%%" % roundi((val - 1.0) * 100.0)
+		&"mul_x":
+			return "×%.2f" % val
+		&"meters":
+			return "%.1fm" % val
+		&"sec":
+			return "%.1fs" % val
+		_:
+			if is_equal_approx(val, roundf(val)):
+				return "%d" % roundi(val)
+			return "%.1f" % val
+
+
+static func _unit_for_format(fmt: StringName) -> String:
+	match fmt:
+		&"pct", &"mul_pct":
+			return "%"
+		&"meters":
+			return "m"
+		&"sec":
+			return "s"
+		&"mul_x":
+			return "×"
+		_:
+			return ""
 
 func pulse_card() -> BoonData:
 	if slots.size() <= BoonData.Slot.PULSE:
@@ -249,12 +668,26 @@ func _reset_pulse_state(previous: BoonData) -> void:
 		for effect: BoonEffect in _effects.values():
 			effect.on_event(&"pulse_unequipped", {"card": previous, "card_id": previous.id})
 
-func restore(cards: Array) -> void:
+func restore(cards: Array, levels: Dictionary = {}) -> void:
 	clear()
 	_active = true
 	for card in cards:
 		if card is BoonData:
 			equip(card)
+	var applied_level := false
+	for raw_id in levels:
+		var bid := String(raw_id)
+		var card := get_boon(bid)
+		if card == null:
+			continue
+		var lv := clampi(int(levels[raw_id]), 1, POM_MAX_LEVEL)
+		if lv != get_boon_level(bid):
+			boon_levels[bid] = lv
+			stats.set_modifier(StringName("boon:" + card.id), scaled_stat_modifiers(card, lv))
+			applied_level = true
+	if applied_level:
+		dispatch(&"boon_upgraded", {"restored": true})
+		_changed()
 
 func effect_for(script: Script) -> BoonEffect:
 	return _effects.get(script) as BoonEffect
@@ -475,6 +908,10 @@ func remove_modifier(source: StringName) -> void:
 	_modifiers.erase(source)
 	stats.remove_modifier(source)
 
+
+func modifier_remaining(source: StringName) -> float:
+	return maxf(0.0, float(_modifiers.get(source, 0.0))) if _modifiers.has(source) else 0.0
+
 func set_status(enemy: Node, source: StringName, duration: float, move_scale: float = 1.0,
 		time_scale: float = 1.0, stun: bool = false, windup_scale: float = 1.0, block_shield_regen: bool = false, attack_scale: float = 1.0) -> void:
 	if not is_instance_valid(enemy) or not "boon_time_scale" in enemy:
@@ -689,6 +1126,7 @@ func clear(notify: bool = true) -> void:
 	for slot in slots:
 		slot.data = null
 	traits.clear()
+	boon_levels.clear()
 	_pending = null
 	shield_amount = 0.0
 	pulse_cooldown_remaining = 0.0

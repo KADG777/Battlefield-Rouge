@@ -5,6 +5,8 @@ extends CanvasLayer
 const SLOT_SHORT: Array[String] = ["枪", "刃", "步", "脉"]
 const PANIC_BANNER_HALF_WIDTH := 178.0
 
+const RESONANCE_PICKER := preload("res://ui/boon_picker/resonance_picker.tscn")
+
 var stage: RealmStage
 var settings: GameSettings
 var vitals: Vitals
@@ -151,8 +153,13 @@ func _ready() -> void:
 	_refresh_boons()
 	_build_exit_and_death_feedback()
 	_build_panic_banner()
+	_root.move_child(inspector, _root.get_child_count() - 1)
+	_root.move_child(pause_menu, _root.get_child_count() - 1)
 	stage.wave_spawned.connect(_on_wave_spawned)
 	stage.rest_healed.connect(_on_rest_healed)
+	stage.resonance_requested.connect(_on_resonance_requested)
+	stage.resonance_upgraded.connect(_on_resonance_upgraded)
+	stage.resonance_fallback_granted.connect(_on_resonance_fallback)
 
 
 func _build_top_left_plaque() -> void:
@@ -598,7 +605,7 @@ func _update_exit_and_death_feedback() -> void:
 
 	var orb := stage.talent_orb
 	var orb_pending: bool = is_instance_valid(orb) and stage.orb_pending()
-	var selecting: bool = is_instance_valid(stage.selection)
+	var selecting: bool = is_instance_valid(stage.selection) or is_instance_valid(stage.resonance_selection) or (is_instance_valid(inspector) and inspector.opened)
 	var trapped: bool = stage.player.current_trapped
 	_exit_hint.visible = (orb_pending or stage.exit_ready or trapped) and not stage.fallen and not stage.transitioning and not selecting
 	if not _exit_hint.visible:
@@ -642,10 +649,11 @@ func _update_exit_and_death_feedback() -> void:
 		_exit_hint.add_theme_font_size_override("font_size", 24)
 		_exit_hint.add_theme_color_override("font_color", EditorialStyle.INK)
 		var orb_distance := stage.player.global_position.distance_to(orb.global_position)
+		var is_resonance := stage.room_reward == DoorRewardMarker.Reward.RESONANCE
 		if orb_distance <= TalentOrb.INTERACT_RANGE:
-			_exit_hint.text = "[ %s ]  取回心智天赋" % KeyHint.of("interact")
+			_exit_hint.text = "[ %s ]  开启心智共振" % KeyHint.of("interact") if is_resonance else "[ %s ]  取回心智天赋" % KeyHint.of("interact")
 		else:
-			_exit_hint.text = "天赋球  ·  前方 %.0f 米\n朝标记方向前进" % orb_distance
+			_exit_hint.text = ("心智共振  ·  前方 %.0f 米\n朝标记方向前进" if is_resonance else "天赋球  ·  前方 %.0f 米\n朝标记方向前进") % orb_distance
 		return
 
 	var location := camera.unproject_position(target)
@@ -751,6 +759,25 @@ func _on_rest_healed(_stage: RealmStage, amount: float) -> void:
 	_wave_notice_left = 2.6
 
 
+func _on_resonance_requested(target_stage: RealmStage, offers: Array[BoonData], title: String) -> void:
+	if target_stage != stage or offers.is_empty():
+		return
+	var picker := RESONANCE_PICKER.instantiate() as ResonancePicker
+	target_stage.add_child(picker)
+	picker.setup(offers, target_stage.player.boons, title)
+	target_stage.attach_resonance_picker(picker)
+
+
+func _on_resonance_upgraded(_stage: RealmStage, card: BoonData, from_lv: int, to_lv: int) -> void:
+	_wave_notice.text = "心智共振  ·  %s  Lv.%d → Lv.%d" % [card.name, from_lv, to_lv]
+	_wave_notice_left = 3.0
+
+
+func _on_resonance_fallback(_stage: RealmStage, _reward_kind: StringName, _amount: int, message: String) -> void:
+	_wave_notice.text = message
+	_wave_notice_left = 3.4
+
+
 func _apply_settings() -> void:
 	crosshair.style = settings.crosshair_style
 	crosshair.line_length = 5 * settings.crosshair_size
@@ -776,7 +803,8 @@ func _on_fragment_activated(realm: int) -> void:
 func _refresh_boons() -> void:
 	var names: PackedStringArray = []
 	for card in stage.player.boons.all_equipped():
-		names.append(card.name)
+		var lv := stage.player.boons.get_boon_level(card.id)
+		names.append("%s Lv.%d" % [card.name, lv] if lv > 1 else card.name)
 	_boons.text = "%s 心智矩阵\n%s" % [KeyHint.of("inspect_build"), "\n".join(names)]
 
 	for i in mini(_slot_badges.size(), BoonData.CORE_SLOTS.size()):
@@ -784,12 +812,17 @@ func _refresh_boons() -> void:
 		var slot_index := BoonData.CORE_SLOTS[i]
 		var card: BoonData = stage.player.boons.slots[slot_index].data if slot_index < stage.player.boons.slots.size() else null
 		if card != null:
+			var lv := stage.player.boons.get_boon_level(card.id)
+			badge.text = "%s%d" % [SLOT_SHORT[i], lv] if lv > 1 else SLOT_SHORT[i]
 			var accent := EditorialStyle.GOLD_BRIGHT if card.rarity == BoonData.Rarity.DUAL else EditorialStyle.realm_accent(card.sin)
 			var text_col := EditorialStyle.INK if card.sin == PsycheFragments.SLOTH or card.rarity == BoonData.Rarity.DUAL else EditorialStyle.PAPER
+			var border_col := Color("4ade80") if lv > 1 else accent
+			var border_w := 2 if lv > 1 else 0
 			badge.add_theme_color_override("font_color", text_col)
 			badge.add_theme_stylebox_override("normal",
-				EditorialStyle.plaque(accent, accent, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0))
+				EditorialStyle.plaque(accent, border_col, border_w, Vector2.ZERO, Color.TRANSPARENT, 2 if lv > 1 else 0, 0))
 		else:
+			badge.text = SLOT_SHORT[i]
 			badge.add_theme_color_override("font_color", EditorialStyle.SLATE)
 			badge.add_theme_stylebox_override("normal",
 				EditorialStyle.plaque(EditorialStyle.INK_TRACK, EditorialStyle.INK_TRACK, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0))

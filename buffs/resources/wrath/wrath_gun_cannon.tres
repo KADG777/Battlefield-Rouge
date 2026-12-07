@@ -13,3 +13,4 @@ description = "你的子弹命中敌人时，会把敌人打飞，击退力 ×2.
 子弹弹过一次墙之后，它的伤害 +60%"
 stat_modifiers = {}
 script_hook = ExtResource("2")
+parameters = {"slam_damage": 60.0, "knock_strength": 2.5}

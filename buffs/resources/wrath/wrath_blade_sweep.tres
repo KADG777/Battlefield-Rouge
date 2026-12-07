@@ -14,3 +14,4 @@ description = "你的挥刀范围 +50%
 敌人撞到墙上会再炸一次"
 stat_modifiers = {&"melee_arc": {"mul": 1.5}, &"clock_window": {"mul": 1.4}, &"clock_progress": {"mul": 1.25}, &"clock_theme": {"add": 3.0}}
 script_hook = ExtResource("2")
+parameters = {"slam_damage": 60.0, "knock_strength": 3.0, "blast_damage": 30.0}

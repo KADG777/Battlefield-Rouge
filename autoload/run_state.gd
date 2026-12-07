@@ -21,6 +21,7 @@ const ZONE_SCENES: Array[String] = [
 var zone_index := 0
 var buffs: Array[Resource] = []
 var boons: Array[Resource] = []
+var boon_levels: Dictionary = {}
 ## Local run allowance; metaprogression is outside Epic 2.
 const STARTING_REROLLS := 2
 var boon_rerolls := STARTING_REROLLS
@@ -53,6 +54,7 @@ func start_new_run() -> void:
 	zone_index = 0
 	buffs.clear()
 	boons.clear()
+	boon_levels.clear()
 	boon_rerolls = STARTING_REROLLS
 	reset_mind_dust()
 	selection_history.clear()

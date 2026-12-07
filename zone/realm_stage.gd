@@ -6,6 +6,9 @@ signal enemy_defeated(stage: RealmStage, actor: Enemy)
 signal realm_defeated(stage: RealmStage)
 signal exit_requested(stage: RealmStage)
 signal reward_selected(stage: RealmStage, card: BoonData)
+signal resonance_requested(stage: RealmStage, offers: Array[BoonData], title: String)
+signal resonance_upgraded(stage: RealmStage, card: BoonData, from_level: int, to_level: int)
+signal resonance_fallback_granted(stage: RealmStage, reward_kind: StringName, amount: int, message: String)
 signal reroll_spent(stage: RealmStage)
 signal player_fallen(stage: RealmStage, cause: StringName)
 signal retry_requested(stage: RealmStage)
@@ -41,6 +44,11 @@ const ESCORT_SCENES := [
 const SHARD := preload("res://zone/psyche_shard_pickup.tscn")
 const PLAYER := preload("res://actors/player/player.tscn")
 const PICKER := preload("res://ui/boon_picker/boon_picker.tscn")
+const DOOR_MARKER := preload("res://zone/door/door_reward_marker.tscn")
+const RESONANCE_FALLBACK_DUST := 60
+const RESONANCE_FALLBACK_HEALTH := 25.0
+## Optional room reward override (-1 = default realm boon offer; e.g. DoorRewardMarker.Reward.RESONANCE).
+@export var room_reward: int = -1
 var player: Player
 var geometry: Node3D
 var enemies: Array[Enemy] = []
@@ -50,7 +58,10 @@ var boss_drop_position := Vector3.ZERO
 var shard: PsycheShardPickup
 var boss_defeated := false
 var hud: RealmHUD
-var selection: BoonPicker
+var selection: RewardPicker
+var resonance_selection: RewardPicker
+var reward_marker: DoorRewardMarker
+var _fallback_vitality_bonus := 0.0
 var gate: Node3D
 var cleared := false
 var exit_ready := false
@@ -64,6 +75,7 @@ var deprivations: Array[int] = []
 var saved_shards: Array[int] = []
 var saved_hp := -1.0
 var saved_boons: Array = []
+var saved_boon_levels: Dictionary = {}
 var _offer_rng := RandomNumberGenerator.new()
 var _region: NavigationRegion3D
 var _gate_material: StandardMaterial3D
@@ -103,15 +115,26 @@ class RewardShaderWarmup extends Node3D:
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 
-func configure_run(value_depth: int, values: Array[int], shards: Array[int], hp: float, boons: Array) -> void:
+func configure_run(value_depth: int, values: Array[int], shards: Array[int], hp: float, boons: Array, levels: Dictionary = {}) -> void:
 	depth = maxi(0,value_depth)
 	deprivations.assign(values)
 	_floor_has_rest = rest_room or not deprivations.has(PsycheFragments.SLOTH)
 	saved_shards.assign(shards)
 	saved_hp = hp
 	saved_boons = boons.duplicate()
+	saved_boon_levels = levels.duplicate(true)
 	if is_node_ready():
 		_apply_run()
+
+
+func set_room_reward(reward: DoorRewardMarker.Reward) -> void:
+	room_reward = int(reward)
+	if is_instance_valid(reward_marker):
+		reward_marker.reward = reward
+		if reward == DoorRewardMarker.Reward.RESONANCE:
+			reward_marker.hint = "按 %s 开启心智共振" % KeyHint.of("interact")
+	if is_instance_valid(talent_orb):
+		talent_orb.set_accent(Color("eddfb7") if reward == DoorRewardMarker.Reward.RESONANCE else BoonIdentity.COLORS[realm])
 
 func _ready() -> void:
 	set_physics_process(false)
@@ -188,7 +211,7 @@ func _install_audio() -> void:
 	add_child(audio)
 
 func _apply_run() -> void:
-	player.boons.restore(saved_boons)
+	player.boons.restore(saved_boons, saved_boon_levels)
 	player.fragments.configure_deprivation(deprivations)
 	player.fragments.restore(saved_shards)
 	if saved_hp >= 0:
@@ -625,7 +648,14 @@ func _spawn_talent_orb() -> void:
 	# shatter the shell into its own armour pieces, then fly them back together
 	talent_orb.set_core_visible(false)
 	talent_orb.scatter(1.9)
-	talent_orb.set_accent(BoonIdentity.COLORS[realm])
+	var is_resonance := room_reward == DoorRewardMarker.Reward.RESONANCE
+	talent_orb.set_accent(Color("eddfb7") if is_resonance else BoonIdentity.COLORS[realm])
+	if is_resonance:
+		reward_marker = DOOR_MARKER.instantiate() as DoorRewardMarker
+		reward_marker.reward = DoorRewardMarker.Reward.RESONANCE
+		reward_marker.hint = "按 %s 开启心智共振" % KeyHint.of("interact")
+		talent_orb.add_child(reward_marker)
+		reward_marker.position = Vector3(0.0, 1.45, 0.0)
 	_play_orb_arrival()
 
 
@@ -786,6 +816,9 @@ func claim_talent() -> void:
 	_orb_ready = false
 	var orb := talent_orb
 	talent_orb = null
+	if is_instance_valid(reward_marker):
+		reward_marker.queue_free()
+	reward_marker = null
 	orb.set_collision_enabled(false)
 	orb.set_idle_enabled(false)
 	var tween := create_tween()
@@ -795,7 +828,49 @@ func claim_talent() -> void:
 	tween.tween_property(orb, "position", orb.position + Vector3.UP * 1.6, 0.3) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	tween.chain().tween_callback(orb.queue_free)
-	_offer_reward()
+	if room_reward == DoorRewardMarker.Reward.RESONANCE:
+		_offer_resonance_reward()
+	else:
+		_offer_reward()
+
+
+func trigger_resonance_reward() -> void:
+	if fallen or is_instance_valid(selection) or is_instance_valid(resonance_selection):
+		return
+	_offer_resonance_reward()
+
+
+func _offer_resonance_reward() -> void:
+	_reward_context = "resonance"
+	var offers := BoonOffers.pick_resonance(player.boons, _offer_rng, 3)
+	if offers.is_empty():
+		if campaign:
+			var dust_msg := "无可强化赐福 · 转为保底奖励 +%d 思绪尘" % RESONANCE_FALLBACK_DUST
+			resonance_fallback_granted.emit(self, &"mind_dust", RESONANCE_FALLBACK_DUST, dust_msg)
+		else:
+			_fallback_vitality_bonus += RESONANCE_FALLBACK_HEALTH
+			player.stats.set_modifier(&"resonance_fallback_vitality", {Stats.MAX_HEALTH: {"add": _fallback_vitality_bonus}})
+			var hp_msg := "无可强化赐福 · 转为保底奖励 +%d 最大生命" % int(RESONANCE_FALLBACK_HEALTH)
+			resonance_fallback_granted.emit(self, &"max_health", int(RESONANCE_FALLBACK_HEALTH), hp_msg)
+		_finish_reward()
+		return
+	resonance_requested.emit(self, offers, "%s · 心智共振" % TITLES[realm])
+
+
+func attach_resonance_picker(picker: RewardPicker) -> void:
+	if picker == null:
+		return
+	selection = picker
+	resonance_selection = picker
+	if picker.has_signal("upgraded"):
+		picker.connect("upgraded", _resonance_chosen)
+	if picker.has_signal("skipped"):
+		picker.connect("skipped", _reward_skipped)
+
+
+func _resonance_chosen(card: BoonData, from_lv: int, to_lv: int) -> void:
+	resonance_upgraded.emit(self, card, from_lv, to_lv)
+	_finish_reward()
 
 func _offer_reward(entry := false) -> void:
 	_reward_context = "enter" if entry else "clear"
@@ -934,6 +1009,7 @@ func _reward_skipped() -> void:
 
 func _finish_reward() -> void:
 	selection = null
+	resonance_selection = null
 	var completed := _reward_context
 	_reward_context = ""
 	if completed == "enter":
@@ -1017,7 +1093,7 @@ func _standalone_next() -> void:
 		transitioning = false
 		return
 	var next := (load(path) as PackedScene).instantiate() as RealmStage
-	next.configure_run(depth,deprivations,player.fragments.shards,player.health.health,player.boons.all_equipped())
+	next.configure_run(depth,deprivations,player.fragments.shards,player.health.health,player.boons.all_equipped(),player.boons.export_levels())
 	next.difficulty_multiplier = difficulty_multiplier
 	next.hp_multiplier = hp_multiplier
 	next.tempo_multiplier = tempo_multiplier
@@ -1035,6 +1111,8 @@ func _on_player_died(_source: Node) -> void:
 		geometry.call("stop_audio")
 	if is_instance_valid(selection):
 		selection.dismiss_for_transition()
+	if is_instance_valid(resonance_selection) and resonance_selection != selection:
+		resonance_selection.dismiss_for_transition()
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var cause: StringName = &"combat"
@@ -1056,7 +1134,7 @@ func objective_text() -> String:
 	if boss_defeated and not cleared:
 		return "拾取%s · 走近获得独立能力" % PsycheShardPickup.TITLES[realm]
 	if cleared:
-		return "接受心魔的馈赠"
+		return "触碰心智共振 · 强化已有赐福" if room_reward == DoorRewardMarker.Reward.RESONANCE else "接受心魔的馈赠"
 	if boss_room:
 		return "击败聚合体 · 留意招式间隙"
 	if awaiting_deep_kiln():

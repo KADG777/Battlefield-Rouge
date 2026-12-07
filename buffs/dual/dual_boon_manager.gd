@@ -73,8 +73,7 @@ func _active(id: String) -> bool:
 
 
 func _parameter(id: String, key: String, fallback: float) -> float:
-	var card := manager.get_boon(id)
-	return float(card.parameters.get(key, fallback)) if card != null else fallback
+	return manager.scaled_parameter(id, key, fallback)
 
 
 func _loadout_changed() -> void:

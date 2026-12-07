@@ -63,6 +63,11 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 		&"reload_started":
 			_reload_empty = bool(ctx.get("empty", false))
 			_reload_clean = _reload_empty
+		&"boon_upgraded":
+			if _rest_active and manager.has(STILLNESS):
+				manager.set_modifier(&"sloth_stillness", {Stats.DAMAGE_TAKEN: {"mul": value(STILLNESS, "damage_taken", 0.6)}, Stats.RELOAD_SPEED: {"mul": value(STILLNESS, "reload_speed", 2.0)}})
+			if _field_active and manager.has(FIELD):
+				manager.set_modifier(FIELD_SOURCE, {Stats.DASH_RECHARGE: {"mul": value(FIELD, "dash_recharge", 1.5)}})
 		&"damage_after":
 			if float(ctx.get("dealt", 0.0)) > 0.0:
 				_reload_clean = false

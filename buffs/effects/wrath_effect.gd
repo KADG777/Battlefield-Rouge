@@ -38,7 +38,11 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 			if (ctx.kind == &"gun" and manager.has(GUN)) or (ctx.kind == &"blade" and manager.has(BLADE)):
 				if ctx.kind == &"blade":
 					ctx.skip_impact = true
-				knock(ctx.target, ctx.direction, 2.5 if ctx.kind == &"gun" else 3.0, ctx)
+				var source_boon := GUN if ctx.kind == &"gun" else BLADE
+				var knock_ctx := ctx.duplicate()
+				knock_ctx["source_boon"] = source_boon
+				var strength := _parameter(GUN, "knock_strength", 2.5) if ctx.kind == &"gun" else _parameter(BLADE, "knock_strength", 3.0)
+				knock(ctx.target, ctx.direction, strength, knock_ctx)
 		&"blade_struck":
 			if manager.has(BLADE):
 				_sweep_feedback(ctx.position, ctx.direction)
@@ -131,7 +135,17 @@ func _wall_slam(ctx: Dictionary) -> void:
 	var enemy: Node3D = ctx.target
 	if not is_instance_valid(enemy):
 		return
-	var damage := SLAM_DAMAGE * traits.damage_multiplier()
+	var source_boon := String(ctx.get("source_boon", ""))
+	if source_boon.is_empty():
+		var kind_name := StringName(ctx.get("kind", &""))
+		if kind_name == &"gun":
+			source_boon = GUN
+		elif kind_name == &"blade":
+			source_boon = BLADE
+		elif kind_name == &"dash":
+			source_boon = DASH
+	var base_slam := _parameter(source_boon, "slam_damage", SLAM_DAMAGE) if not source_boon.is_empty() else SLAM_DAMAGE
+	var damage := base_slam * traits.damage_multiplier()
 	var depth := int(ctx.get("proc_depth", 1))
 	var point: Vector3 = ctx.position
 	var origin := enemy.global_position + Vector3.UP
@@ -151,7 +165,7 @@ func _wall_slam(ctx: Dictionary) -> void:
 		manager.set_status(enemy, &"wrath_slam", 0.8, 1.0, 1.0, true)
 	# A blade knock into a real wall produces its distinct second eruption.
 	if ctx.get("kind", &"") == &"blade" and not ctx.get("rupture", false):
-		manager.aoe(origin, 3.6, 30.0, {"tag": &"wrath_blade_blast", "proc_depth": depth + 1})
+		manager.aoe(origin, 3.6, _parameter(BLADE, "blast_damage", 30.0), {"tag": &"wrath_blade_blast", "proc_depth": depth + 1})
 	manager.feedback(origin, COLOR, 1.0)
 	for index in 3:
 		var offset := Vector3(cos(index * TAU / 3.0), 0.5, sin(index * TAU / 3.0))
@@ -176,7 +190,7 @@ func _dash_collision(position: Vector3) -> void:
 		var near := Geometry3D.get_closest_point_to_segment(point, from, to)
 		if point.distance_to(near) <= 1.3:
 			_dash_hits[id] = true
-			knock_toward_wall(enemy, 3.0, {"kind": &"dash", "proc_depth": 0, "direction": to - from})
+			knock_toward_wall(enemy, _parameter(DASH, "knock_strength", 3.0), {"kind": &"dash", "source_boon": DASH, "proc_depth": 0, "direction": to - from})
 	_dash_previous = position
 
 func _sweep_feedback(origin: Vector3, forward: Vector3) -> void:
@@ -221,8 +235,7 @@ func cleanup() -> void:
 
 
 func _parameter(id: String, key: String, fallback: float) -> float:
-	var data := manager.get_boon(id)
-	return float(data.parameters.get(key, fallback)) if data != null else fallback
+	return manager.scaled_parameter(id, key, fallback)
 
 
 func _launch_pulse_bomb(origin: Vector3, direction: Vector3) -> Node3D:

@@ -1,5 +1,5 @@
 class_name BoonPicker
-extends CanvasLayer
+extends RewardPicker
 ## Paused reward presentation (Scheme B: Architectural Editorial ivory cards).
 ## The zone owns offer RNG and reroll currency.
 
@@ -16,11 +16,9 @@ const TEXT := EditorialStyle.PAPER
 const MUTED := EditorialStyle.ASH
 const IDLE_HINT := "以心魔的力量改变你的枪、刃与步伐   ·   悬停卡片查看该领域机制"
 var manager: BoonManager
-var _offered: Array[BoonData] = []
 var _selected := false
 var _pending: BoonData
 var _charges := 0
-var _buttons: Array[Button] = []
 var _tweens: Array[Tween] = []
 var _confirmation: PanelContainer
 var _confirm_text: Label

@@ -129,3 +129,26 @@ static func _weight(card: BoonData, manager: BoonManager = null) -> int:
 	if manager.slots[card.slot].data != null:
 		return base * 2 if not manager.has_sin_core(card.sin) else base
 	return base
+
+
+## Picks up to `count` distinct upgradeable boons from the player's current loadout.
+## Uses the caller's deterministic RNG; returns [] when 0 boons are upgradeable.
+static func pick_resonance(manager: BoonManager, rng: RandomNumberGenerator, count: int = 3) -> Array[BoonData]:
+	var result: Array[BoonData] = []
+	if manager == null or count <= 0:
+		return result
+	var pool := manager.upgradeable_boons()
+	if pool.is_empty():
+		return result
+	if pool.size() <= count:
+		return pool
+	var remaining: Array[BoonData] = []
+	remaining.assign(pool)
+	var target := mini(count, remaining.size())
+	for i in target:
+		var pick_idx := rng.randi_range(i, remaining.size() - 1) if rng != null else i
+		var tmp: BoonData = remaining[i]
+		remaining[i] = remaining[pick_idx]
+		remaining[pick_idx] = tmp
+		result.append(remaining[i])
+	return result
