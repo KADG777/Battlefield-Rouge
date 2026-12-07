@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="BoonData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_data.gd" id="1"]
+[ext_resource type="Script" path="res://buffs/effects/pride_effect.gd" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "pride_flawless_bounty"
+name = "无瑕奖赏"
+sin = 4
+slot = 3
+rarity = 0
+core = false
+description = "单房无伤清场时，额外获得 +45 思绪尘与 +10 生命上限。"
+stat_modifiers = {}
+script_hook = ExtResource("2")
+parameters = {"flawless_dust": 45.0, "flawless_max_health": 10.0}
+pom_keys = Array[String](["flawless_dust", "flawless_max_health"])

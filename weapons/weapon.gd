@@ -664,6 +664,29 @@ func _finish_reload() -> void:
 	ammo_changed.emit(ammo, reserve)
 
 
+## Refills a fraction of magazine capacity without waiting for reload animation.
+func refill_magazine_fraction(fraction: float) -> int:
+	if data == null or fraction <= 0.0:
+		return 0
+	var cap := magazine_capacity()
+	if cap <= 0 or ammo >= cap:
+		return 0
+	var want := maxi(1, ceili(float(cap) * fraction))
+	var add := mini(want, cap - ammo)
+	if reserve >= 0:
+		add = mini(add, reserve)
+		reserve -= add
+	if add <= 0:
+		return 0
+	ammo += add
+	if _state == ActionState.RELOADING and ammo >= cap:
+		_reload_left = 0.0
+		_state = ActionState.IDLE
+		_update_reassembly(1.0)
+	ammo_changed.emit(ammo, reserve)
+	return add
+
+
 func _reload_duration(empty: bool) -> float:
 	var base_time := data.reload_time_empty if empty else data.reload_time_tactical
 	return base_time / _stat(Stats.RELOAD_SPEED)
@@ -1019,7 +1042,7 @@ func _level_special_mul(key: String) -> float:
 
 
 func _effective_fire_rate() -> float:
-	return maxf(_stat(Stats.FIRE_RATE) * _level_fire_rate_mul(), 0.001)
+	return maxf(_stat(Stats.FIRE_RATE) * _stat(Stats.PRIMARY_FIRE_RATE) * _level_fire_rate_mul(), 0.001)
 
 
 ## Where a tracer or beam starts: the model's muzzle, or the eye when the model has none.

@@ -430,7 +430,8 @@ func apply_to_player(player: Player) -> void:
 	# Changing MAX_HEALTH normally heals by the delta; room rebinding must not heal.
 	player.health.health = minf(hp,player.health.max_health)
 	if not player.dash.has_meta("meta_base_capacity"):
-		player.dash.set_meta("meta_base_capacity",player.dash.max_charges)
+		var base_cap := int(player.dash.base_max_charges()) if player.dash.has_method("base_max_charges") else player.dash.max_charges
+		player.dash.set_meta("meta_base_capacity", base_cap)
 	player.dash.set_max_charges(int(player.dash.get_meta("meta_base_capacity"))+(1 if reflex>=3 else 0))
 	player.health.lethal_guard = _prevent_death.bind(player)
 	player.equip_weapon(equipped_weapon, get_weapon_level(equipped_weapon))
@@ -711,6 +712,15 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 			if not key is String or not known_boons.has(key):
 				return false
 			if not _valid_integer(raw_levels[key],1,99):
+				return false
+	if run.has("boon_rarities"):
+		var raw_rarities: Variant = run.get("boon_rarities")
+		if not raw_rarities is Dictionary or raw_rarities.size() > 128:
+			return false
+		for key in raw_rarities:
+			if not key is String or not known_boons.has(key):
+				return false
+			if not _valid_integer(raw_rarities[key],0,4):
 				return false
 	if not run.get("entry_reward_claimed") is bool or not run.get("defiance_consumed") is bool:
 		return false

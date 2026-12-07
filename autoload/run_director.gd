@@ -28,6 +28,7 @@ var shards: Array[int] = []
 var hp := -1.0
 var boons: Array = []
 var boon_levels: Dictionary = {}
+var boon_rarities: Dictionary = {}
 var fragment_state: Dictionary = {}
 var rerolls := 2
 var selections: Array[Dictionary] = []
@@ -114,6 +115,7 @@ var _pending_checkpoint: Dictionary = {}
 var _rewarded_kills := {}
 var _rewarded_rooms := {}
 var _rewarded_boss_dust := {}
+var _pride_ledger_rooms := {}
 var settlement_error := ""
 var _save_notice: CanvasLayer
 var _save_retry: Button
@@ -146,6 +148,7 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	_rewarded_kills.clear()
 	_rewarded_rooms.clear()
 	_rewarded_boss_dust.clear()
+	_pride_ledger_rooms.clear()
 	_settled = false
 	_departure_prepared = false
 	MetaProgression.begin_run(run_id)
@@ -183,6 +186,7 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	shards.clear()
 	boons.clear()
 	boon_levels.clear()
+	boon_rarities.clear()
 	fragment_state.clear()
 	selections.clear()
 	hp = MetaProgression.maximum_health()
@@ -274,8 +278,13 @@ func _active_run_snapshot() -> Dictionary:
 		if card is BoonData:
 			boon_ids.append(card.id)
 	var serialized_levels: Dictionary = {}
-	for bid in boon_ids:
-		serialized_levels[bid] = clampi(int(boon_levels.get(bid, 1)), 1, BoonManager.POM_MAX_LEVEL)
+	var serialized_rarities: Dictionary = {}
+	for card in boons:
+		if card is BoonData:
+			var bid := (card as BoonData).id
+			serialized_levels[bid] = clampi(int(boon_levels.get(bid, 1)), 1, BoonManager.POM_MAX_LEVEL)
+			if (card as BoonData).sin == BoonData.Sin.PRIDE:
+				serialized_rarities[bid] = int(boon_rarities.get(bid, int((card as BoonData).rarity)))
 	return {
 		"room_schema":MetaProgressionStore.ACTIVE_RUN_ROOM_SCHEMA,
 		"run_id":run_id,
@@ -298,6 +307,7 @@ func _active_run_snapshot() -> Dictionary:
 		"hp":float(hp if hp > 0.0 else MetaProgression.maximum_health()),
 		"boon_ids":boon_ids,
 		"boon_levels":serialized_levels,
+		"boon_rarities":serialized_rarities,
 		"fragment_state":fragment_state.duplicate(true),
 		"rerolls":rerolls,
 		"selections":selections.duplicate(true),
@@ -407,6 +417,25 @@ func restore_snapshot(data: Dictionary) -> bool:
 			if lv < 1 or lv > BoonManager.POM_MAX_LEVEL:
 				return false
 			restored_levels[raw_key] = lv
+	var restored_rarities: Dictionary = {}
+	if data.has("boon_rarities"):
+		var raw_rarities: Variant = data.get("boon_rarities")
+		if not raw_rarities is Dictionary:
+			return false
+		for raw_key in raw_rarities:
+			if not raw_key is String or not restored_boon_ids.has(raw_key):
+				return false
+			var raw_r: Variant = raw_rarities[raw_key]
+			if not (raw_r is int or (raw_r is float and is_equal_approx(raw_r, floorf(raw_r)))):
+				return false
+			var r_val := int(raw_r)
+			if r_val < 0 or r_val > 4:
+				return false
+			restored_rarities[raw_key] = r_val
+	for i in restored_boons.size():
+		var card := restored_boons[i] as BoonData
+		if card != null and card.sin == BoonData.Sin.PRIDE and restored_rarities.has(card.id):
+			restored_boons[i] = PrideEffect.with_rarity(card, int(restored_rarities[card.id]))
 	active = true
 	completed = false
 	_dead = false
@@ -467,6 +496,7 @@ func restore_snapshot(data: Dictionary) -> bool:
 	hp = float(data.get("hp",MetaProgression.maximum_health()))
 	boons = restored_boons
 	boon_levels = restored_levels
+	boon_rarities = restored_rarities
 	fragment_state = data.get("fragment_state",{}).duplicate(true)
 	rerolls = int(data.get("rerolls",0))
 	selections.clear()
@@ -484,6 +514,7 @@ func restore_snapshot(data: Dictionary) -> bool:
 	_rewarded_kills.clear()
 	_rewarded_rooms.clear()
 	_rewarded_boss_dust.clear()
+	_pride_ledger_rooms.clear()
 	_starter_given = false
 	_departure_prepared = true
 	_pending_checkpoint.clear()
@@ -531,6 +562,7 @@ func reset_run() -> void:
 	_clear_mind_dust()
 	boons.clear()
 	boon_levels.clear()
+	boon_rarities.clear()
 	fragment_state.clear()
 	defeated.clear()
 	deprivations.clear()
@@ -561,6 +593,7 @@ func reset_run() -> void:
 	_rewarded_kills.clear()
 	_rewarded_rooms.clear()
 	_rewarded_boss_dust.clear()
+	_pride_ledger_rooms.clear()
 	entry_reward_claimed = false
 	suppress_entry_history_voice = false
 	_departure_prepared = false
@@ -687,6 +720,8 @@ func _stage_cleared(stage: Node) -> void:
 	earned_will += ROOM_WILL
 	if not bool(stage.get("boss_room")):
 		add_mind_dust(DUST_ROOM_CLEAR)
+	if "player" in stage and stage.get("player") is Player:
+		(stage.get("player") as Player).boons.notify_room_cleared(key)
 	changed.emit()
 
 func _depth_index(depth: int) -> int:
@@ -963,6 +998,7 @@ func capture_player(player: Player) -> void:
 	hp = player.health.health
 	boons = player.boons.all_equipped().duplicate()
 	boon_levels = player.boons.export_levels()
+	boon_rarities = player.boons.export_rarities()
 	shards.assign(player.fragments.shards)
 	fragment_state = {
 		"barrier":player.fragments.barrier,"recovery":player.fragments._barrier_recovery,
@@ -978,8 +1014,10 @@ func restore_player(player: Player) -> void:
 		player.stats.set_modifier(&"run_vitality_bonus", {Stats.MAX_HEALTH: {"add": bonus_max_health}})
 	else:
 		player.stats.remove_modifier(&"run_vitality_bonus")
-	if player.boons.all_equipped() != boons or player.boons.export_levels() != boon_levels:
-		player.boons.restore(boons, boon_levels)
+	if player.boons.all_equipped() != boons or player.boons.export_levels() != boon_levels or player.boons.export_rarities() != boon_rarities:
+		player.boons.restore(boons, boon_levels, boon_rarities)
+	if not player.boons.pride_reward_granted.is_connected(_on_pride_reward_granted):
+		player.boons.pride_reward_granted.connect(_on_pride_reward_granted)
 	MetaProgression.record_discoveries(player.boons.all_equipped())
 	player.fragments.configure_deprivation(deprivations)
 	player.fragments.restore(shards)
@@ -1040,7 +1078,10 @@ func install_stage(packed: PackedScene) -> Error:
 		if "skip_entry_reward" in next:
 			next.set("skip_entry_reward",floor_index == 0 and room_index == 0 and entry_reward_claimed)
 		if "room_reward" in next:
-			next.set("room_reward",room_reward_for())
+			var resolved_reward := room_reward_for()
+			next.set("room_reward", resolved_reward)
+			if resolved_reward == int(DoorRewardMarker.Reward.PRIDE) and current_room_type != ROOM_TYPE_SHOP and room_index != ROOM_REST and room_index != ROOM_BOSS and "special_reward_handler" in next:
+				next.set("special_reward_handler", Callable(self, "_handle_pride_reward"))
 		if next.has_method("configure_exit_doors"):
 			next.call("configure_exit_doors",exit_doors_for_current_room())
 		next.configure_run(floor_index,deprivations,shards,hp,boons,boon_levels)
@@ -1074,7 +1115,13 @@ func install_stage(packed: PackedScene) -> Error:
 	if is_instance_valid(previous):
 		previous.queue_free()
 	if "player" in next and next.get("player") is Player:
-		restore_player(next.get("player"))
+		var stage_player := next.get("player") as Player
+		restore_player(stage_player)
+		if active and next is RealmStage:
+			var enter_key := "%d:%d" % [floor_index, room_index]
+			if not _pride_ledger_rooms.has(enter_key):
+				_pride_ledger_rooms[enter_key] = true
+				stage_player.boons.notify_room_entered(enter_key)
 	suppress_entry_history_voice = false
 	if active and next is RealmStage and current_realm() >= 0:
 		MetaProgression.record_archive(current_realm())
@@ -1162,6 +1209,33 @@ func _room_reward_granted(stage: Node, reward_type: int, payload: Dictionary) ->
 		bonus_max_health += hp_add
 	if reward_type == int(DoorRewardMarker.Reward.VITALITY) and "player" in stage and stage.get("player") is Player:
 		capture_player(stage.get("player"))
+	changed.emit()
+
+
+func _handle_pride_reward(stage: Node, reward_type: int) -> void:
+	if stage != current_stage or reward_type != int(DoorRewardMarker.Reward.PRIDE) or _dead:
+		return
+	var stage_player := stage.get("player") as Player if "player" in stage else null
+	if stage_player != null and BoonOffers.has_unowned_pride(stage_player.boons.all_equipped()):
+		var realm_idx := clampi(int(stage.get("realm")), 0, RealmStage.TITLES.size() - 1)
+		stage.call("_offer_reward", false, BoonData.Sin.PRIDE, "%s · 皇冠律令" % RealmStage.TITLES[realm_idx])
+	else:
+		stage.room_reward_granted.emit(stage, int(DoorRewardMarker.Reward.PRIDE), {
+			"mind_dust": RealmStage.DUST_DOOR_REWARD,
+			"fallback": "all_pride_owned",
+		})
+		stage.call("_finish_reward")
+
+
+func _on_pride_reward_granted(_card_id: String, payload: Dictionary) -> void:
+	if not active or _dead:
+		return
+	var dust_amount := int(payload.get("mind_dust", 0))
+	if dust_amount > 0:
+		add_mind_dust(dust_amount)
+	var hp_add := float(payload.get("max_health_add", 0.0))
+	if hp_add > 0.0:
+		bonus_max_health += hp_add
 	changed.emit()
 
 func _stage_exit(stage: Node, chosen_door: Dictionary = {}) -> void:

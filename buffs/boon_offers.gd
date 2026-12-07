@@ -4,7 +4,20 @@ extends RefCounted
 
 
 static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 3, sin_filter: int = -1, previous: Array[BoonData] = [], starter: bool = false, min_rarity: int = BoonData.Rarity.COMMON, epic_weight_multiplier: int = 1) -> Array[BoonData]:
-	var all_eligible := BoonCatalog.eligible(manager)
+	if sin_filter == BoonData.Sin.PRIDE:
+		var owned_ids: Array[String] = []
+		if manager != null:
+			for held in manager.all_equipped():
+				owned_ids.append(held.id)
+		var previous_ids: Array[String] = []
+		for prev in previous:
+			if prev != null:
+				previous_ids.append(prev.id)
+		return pick_pride(rng, owned_ids, count, previous_ids)
+	var all_eligible: Array[BoonData] = []
+	for card in BoonCatalog.eligible(manager):
+		if not BoonData.is_neutral_sin(card.sin):
+			all_eligible.append(card)
 	var candidates: Array[BoonData] = []
 	for card in all_eligible:
 		if sin_filter < 0 or card.sin == sin_filter or (card.rarity == BoonData.Rarity.DUAL and card.required_sins.has(sin_filter)):
@@ -168,3 +181,66 @@ static func pick_resonance(manager: BoonManager, rng: RandomNumberGenerator, cou
 		remaining[pick_idx] = tmp
 		result.append(remaining[i])
 	return result
+
+
+static func _id_set(items: Array) -> Dictionary:
+	var out: Dictionary = {}
+	for item in items:
+		if item is BoonData:
+			var bid := (item as BoonData).id
+			if not bid.is_empty():
+				out[bid] = true
+		elif item != null:
+			var text := String(item)
+			if not text.is_empty():
+				out[text] = true
+	return out
+
+
+## Non-RNG availability check for Pride door fallback logic.
+static func has_unowned_pride(owned_ids: Array = []) -> bool:
+	var owned := _id_set(owned_ids)
+	for card in BoonCatalog.pride_all():
+		if not owned.has(card.id):
+			return true
+	return false
+
+
+## Exclusive neutral Pride edict pool (Hermes-equivalent) for PRIDE doors and Shop slot 1.
+## Never mixes with the four core sins; rolls Common / Rare / Epic deterministically via rng.
+static func pick_pride(rng: RandomNumberGenerator, owned_ids: Array = [], count: int = 3, previous_ids: Array = []) -> Array[BoonData]:
+	var result: Array[BoonData] = []
+	if count <= 0:
+		return result
+	var owned := _id_set(owned_ids)
+	var prev := _id_set(previous_ids)
+	var fresh: Array[BoonData] = []
+	var repeats: Array[BoonData] = []
+	for card in BoonCatalog.pride_all():
+		if owned.has(card.id):
+			continue
+		if prev.has(card.id):
+			repeats.append(card)
+		else:
+			fresh.append(card)
+	var selected_base: Array[BoonData] = []
+	selected_base.append_array(_draw_uniform(fresh, rng, count))
+	if selected_base.size() < count and not repeats.is_empty():
+		selected_base.append_array(_draw_uniform(repeats, rng, count - selected_base.size()))
+	for base_card in selected_base:
+		var rolled_rarity := PrideEffect.roll_rarity(rng)
+		result.append(PrideEffect.with_rarity(base_card, rolled_rarity))
+	return result
+
+
+static func _draw_uniform(pool: Array[BoonData], rng: RandomNumberGenerator, count: int) -> Array[BoonData]:
+	var picked: Array[BoonData] = []
+	if count <= 0 or pool.is_empty():
+		return picked
+	var remaining := pool.duplicate()
+	var target := mini(count, remaining.size())
+	for i in target:
+		var idx := rng.randi_range(0, remaining.size() - 1) if rng != null else 0
+		picked.append(remaining[idx])
+		remaining.remove_at(idx)
+	return picked

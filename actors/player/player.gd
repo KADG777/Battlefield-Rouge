@@ -524,9 +524,12 @@ func _process(delta: float) -> void:
 ## The manual share goes straight into the aim, so the player has to pull the
 ## mouse down to fight the climb; the rest is a kick that settles by itself.
 func _on_weapon_recoil(pitch: float, yaw: float, manual: float) -> void:
-	_pitch = clampf(_pitch + deg_to_rad(pitch * manual), deg_to_rad(-89.0), deg_to_rad(89.0))
-	rotate_y(deg_to_rad(-yaw * manual))
-	_visual_kick += Vector2(pitch, -yaw) * (1.0 - manual)
+	var scale := clampf(stats.get_value(Stats.RECOIL_SCALE), 0.1, 2.0) if stats != null else 1.0
+	var scaled_pitch := pitch * scale
+	var scaled_yaw := yaw * scale
+	_pitch = clampf(_pitch + deg_to_rad(scaled_pitch * manual), deg_to_rad(-89.0), deg_to_rad(89.0))
+	rotate_y(deg_to_rad(-scaled_yaw * manual))
+	_visual_kick += Vector2(scaled_pitch, -scaled_yaw) * (1.0 - manual)
 	_kick_origin = _visual_kick
 	_kick_left = weapon.data.camera_return_time
 

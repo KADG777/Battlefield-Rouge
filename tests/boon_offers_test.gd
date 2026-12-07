@@ -16,18 +16,21 @@ func _ready() -> void:
 	player.set_physics_process(false)
 	var manager := player.boons
 	var cards := BoonCatalog.all()
-	_check("catalog has 52 family cards and 6 duals", cards.size() == 58)
+	_check("catalog has 52 family cards, 6 duals and 12 pride edicts", cards.size() == 70)
 	var ids: Dictionary = {}
 	var family_counts := [0, 0, 0, 0]
 	var duals := 0
+	var pride_count := 0
 	for card in cards:
 		_check("unique authored card " + card.id, not ids.has(card.id) and not card.name.is_empty() and not card.description.is_empty())
 		ids[card.id] = true
 		if card.rarity == BoonData.Rarity.DUAL:
 			duals += 1
+		elif card.sin == BoonData.Sin.PRIDE:
+			pride_count += 1
 		else:
 			family_counts[card.sin] += 1
-	_check("each family has thirteen cards", family_counts == [13, 13, 13, 13] and duals == 6)
+	_check("each family has thirteen cards plus 6 duals and 12 pride", family_counts == [13, 13, 13, 13] and duals == 6 and pride_count == 12)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 124
 	var opening := BoonOffers.pick(manager, rng, 3, -1, [], true)

@@ -33,11 +33,11 @@ func _ready() -> void:
 
 func _run() -> void:
 	var catalog := BoonCatalog.all()
-	_check("complete catalog contains 52 family cards and six dual cards", catalog.size() == 58)
+	_check("complete catalog contains 52 family cards, six dual cards, and twelve pride edicts", catalog.size() == 70)
 	for card in catalog:
 		_check("stable card ID is unique: " + card.id, not _cards.has(card.id))
 		_cards[card.id] = card
-	if catalog.size() != 58:
+	if catalog.size() != 70:
 		return
 	_floor()
 	_player = PLAYER_SCENE.instantiate() as Player

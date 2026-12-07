@@ -1,6 +1,6 @@
 class_name BoonCatalog
 extends RefCounted
-const FAMILIES := ["sloth", "fear", "wrath", "sorrow", "dual"]
+const FAMILIES := ["sloth", "fear", "wrath", "sorrow", "dual", "pride"]
 static var _cards: Array[BoonData] = []
 
 static func all() -> Array[BoonData]:
@@ -13,6 +13,13 @@ static func all() -> Array[BoonData]:
 			if pool != null:
 				result.append_array(pool.cards)
 	_cards.assign(result)
+	return result
+
+static func pride_all() -> Array[BoonData]:
+	var result: Array[BoonData] = []
+	for card in all():
+		if card.sin == BoonData.Sin.PRIDE:
+			result.append(card)
 	return result
 
 static func eligible(manager: BoonManager, sin: int = -1) -> Array[BoonData]:

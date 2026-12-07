@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="BoonData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_data.gd" id="1"]
+[ext_resource type="Script" path="res://buffs/effects/pride_effect.gd" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "pride_flow_cadence"
+name = "连贯节奏"
+sin = 4
+slot = 3
+rarity = 0
+core = false
+description = "击杀后 3.5 秒内移速 +20%、后坐力 -40%（再次击杀刷新计时）。"
+stat_modifiers = {}
+script_hook = ExtResource("2")
+parameters = {"kill_speed_bonus": 0.2, "recoil_reduction": 0.4, "flow_duration": 3.5}
+pom_keys = Array[String](["kill_speed_bonus"])

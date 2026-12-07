@@ -51,7 +51,7 @@ var _proximity := 0.0
 
 static func _build_realm_profiles() -> Array[Dictionary]:
 	var profiles: Array[Dictionary] = []
-	for index in BoonIdentity.COLORS.size():
+	for index in mini(4, BoonIdentity.COLORS.size()):
 		var tint: Color = BoonIdentity.COLORS[index]
 		var hue := tint.h
 		var rich_sat := clampf(maxf(tint.s * 1.38, 0.78), 0.0, 1.0)

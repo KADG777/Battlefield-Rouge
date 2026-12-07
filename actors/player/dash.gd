@@ -31,7 +31,18 @@ signal charge_changed(charges: int)
 @export var fov_kick := 6.0
 
 var boon_hook: Callable
-var stats: Stats
+var stats: Stats:
+	set(value):
+		if stats == value:
+			return
+		if is_instance_valid(stats) and stats.changed.is_connected(_sync_max_charges):
+			stats.changed.disconnect(_sync_max_charges)
+		stats = value
+		if is_instance_valid(stats) and not stats.changed.is_connected(_sync_max_charges):
+			stats.changed.connect(_sync_max_charges)
+		if is_node_ready():
+			_sync_max_charges()
+var _base_max_charges := 2
 var _dash_context: Dictionary = {}
 var _charges := 0
 var _recharge_left := 0.0
@@ -53,7 +64,9 @@ func _ready() -> void:
 	_player = get_parent() as CharacterBody3D
 	_camera = _player.get_node("Head/Camera3D") as Camera3D
 	_health = _player.get_node("Health") as Health
+	_base_max_charges = maxi(1, max_charges)
 	_charges = max_charges
+	_sync_max_charges()
 	_audio = AudioStreamPlayer.new()
 	_audio.stream = ProceduralAudio.generate("dash")
 	_audio.volume_db = -3.0
@@ -120,9 +133,24 @@ func charges() -> int:
 
 ## A permanent capacity upgrade preserves the running recharge timer.
 func set_max_charges(value: int) -> void:
+	_base_max_charges = maxi(1, value)
+	_sync_max_charges()
+
+
+func base_max_charges() -> int:
+	return _base_max_charges
+
+
+func _sync_max_charges() -> void:
+	var bonus := int(roundf(stats.get_value(Stats.DASH_CHARGES))) if is_instance_valid(stats) else 0
+	var target := maxi(1, _base_max_charges + bonus)
+	if target == max_charges:
+		return
 	var previous := max_charges
-	max_charges = maxi(1,value)
-	_charges = clampi(_charges+maxi(0,max_charges-previous),0,max_charges)
+	max_charges = target
+	_charges = clampi(_charges + maxi(0, max_charges - previous), 0, max_charges)
+	if _charges >= max_charges:
+		_recharge_left = 0.0
 	charge_changed.emit(_charges)
 
 

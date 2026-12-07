@@ -37,7 +37,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	for card in BoonCatalog.all():
 		_cards[card.id] = card
-	_check("real catalog contains 58 unique cards", _cards.size() == 58)
+	_check("real catalog contains 70 unique cards", _cards.size() == 70)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	_codex = CODEX.instantiate() as DualBoonCodex

@@ -76,13 +76,16 @@ func _ready() -> void:
 		and int(BoonData.Slot.DASH) == 2 and int(BoonData.Slot.OTHER) == 3
 		and int(BoonData.Slot.PULSE) == 4)
 	var all_cards := BoonCatalog.all()
-	_check("Catalog has 54 legacy + 4 pulse = 58 cards", all_cards.size() == 58, "got=%d" % all_cards.size())
+	_check("Catalog has 58 legacy+pulse + 12 pride = 70 cards", all_cards.size() == 70, "got=%d" % all_cards.size())
 	var legacy_cores := 0
 	var legacy_non_cores := 0
 	var pulse_cores := 0
+	var pride_cards := 0
 	var pulse_ids := ["sloth_pulse_amber", "fear_pulse_shuttle", "wrath_pulse_shrapnel", "sorrow_pulse_surge"]
 	for card in all_cards:
-		if pulse_ids.has(card.id):
+		if card.sin == BoonData.Sin.PRIDE:
+			pride_cards += 1
+		elif pulse_ids.has(card.id):
 			if card.core and card.slot == BoonData.Slot.PULSE:
 				pulse_cores += 1
 		elif card.core:
@@ -92,8 +95,8 @@ func _ready() -> void:
 			if card.slot == BoonData.Slot.OTHER:
 				legacy_non_cores += 1
 	_check("All 54 legacy .tres keep exact pre-M1 slot enums (12 cores in 0..2, 42 non-cores in OTHER=3)",
-		legacy_cores == 12 and legacy_non_cores == 42,
-		"cores=%d non_cores=%d" % [legacy_cores, legacy_non_cores])
+		legacy_cores == 12 and legacy_non_cores == 42 and pride_cards == 12,
+		"cores=%d non_cores=%d pride=%d" % [legacy_cores, legacy_non_cores, pride_cards])
 	_check("All 4 new pulse cards are core in Slot.PULSE=4", pulse_cores == 4, "pulse=%d" % pulse_cores)
 
 	# Spawn player + C-key AbilitySlot.

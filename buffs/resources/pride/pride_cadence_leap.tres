@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="BoonData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_data.gd" id="1"]
+[ext_resource type="Script" path="res://buffs/effects/pride_effect.gd" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "pride_cadence_leap"
+name = "连跃节拍"
+sin = 4
+slot = 3
+rarity = 0
+core = false
+description = "冲刺最大充能 +1。
+多留一拍位移余量。"
+stat_modifiers = {"dash_charges": {"add": 1.0}}
+script_hook = ExtResource("2")
+parameters = {"extra_dash_charges": 1}
+pom_keys = Array[String]([])

@@ -15,6 +15,13 @@ class SelectionAudio extends AudioStreamPlayer:
 const TEXT := EditorialStyle.PAPER
 const MUTED := EditorialStyle.ASH
 const IDLE_HINT := "以心魔的力量改变你的枪、刃与步伐   ·   悬停卡片查看该领域机制"
+const PRIDE_IDLE_HINT := "皇冠中立律令不占用四心魔核心主动槽   ·   悬停卡片查看说明"
+const PRIDE_QUOTES: Array[String] = [
+	"「节奏本身就是力量。选一条能让你走得更稳、更快的律令吧。」",
+	"「你的直觉已经很敏锐了——把多余的滞涩省下来，会更从容。」",
+	"「不必硬扛每一次消耗，精准的步调总能带你走得更远。」",
+	"「每一次收束动作，都是为了把精力留给真正重要的瞬间。」",
+]
 var manager: BoonManager
 var _selected := false
 var _pending: BoonData
@@ -25,7 +32,9 @@ var _confirm_text: Label
 var _reroll: Button
 var _continue: Button
 var _notice: Label
+var _eyebrow: Label
 var _title: Label
+var _pride_quote: Label
 var _mechanic: Label
 var _owned: Label
 var _choices: HBoxContainer
@@ -88,8 +97,31 @@ func update_offer(boons: Array[BoonData], charges: int) -> void:
 	else:
 		_notice.text = "按 1 / 2 / 3 选择   ·   R 重抽"
 	_refresh_owned()
+	_refresh_pride_header()
 	_reset_help()
 	_animate_cards.call_deferred()
+
+
+func _is_pride_offer() -> bool:
+	if _offered.is_empty():
+		return false
+	for card in _offered:
+		if card == null or card.sin != BoonData.Sin.PRIDE:
+			return false
+	return true
+
+
+func _refresh_pride_header() -> void:
+	var is_pride := _is_pride_offer()
+	if is_instance_valid(_eyebrow):
+		_eyebrow.text = "CROWN EDICT   //   皇冠中立律令" if is_pride else "MIND FREAK   //   心魔馈赠"
+		_eyebrow.add_theme_color_override("font_color",
+			EditorialStyle.PRIDE_PLATINUM if is_pride else EditorialStyle.GOLD)
+	if is_instance_valid(_pride_quote):
+		_pride_quote.visible = is_pride
+		if is_pride:
+			var seed_idx := absi(_offered[0].id.hash()) % PRIDE_QUOTES.size()
+			_pride_quote.text = PRIDE_QUOTES[seed_idx]
 
 
 func _build() -> void:
@@ -112,11 +144,21 @@ func _build() -> void:
 	var eyebrow_wrap := CenterContainer.new()
 	eyebrow_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(eyebrow_wrap)
-	eyebrow_wrap.add_child(EditorialStyle.make_eyebrow("MIND FREAK   //   心魔馈赠", 14))
+	_eyebrow = EditorialStyle.make_eyebrow("MIND FREAK   //   心魔馈赠", 14)
+	eyebrow_wrap.add_child(_eyebrow)
 
 	_title = EditorialStyle.make_label("选择心魔的馈赠", 38, TEXT, 800, false, 3)
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_title)
+
+	_pride_quote = EditorialStyle.make_label("", 18, EditorialStyle.PRIDE_PLATINUM, 600, false, 1)
+	_pride_quote.name = "PrideQuote"
+	_pride_quote.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pride_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_pride_quote.add_theme_stylebox_override("normal",
+		EditorialStyle.plaque(Color(0.11, 0.12, 0.15, 0.86), EditorialStyle.PRIDE_GOLD_TINT, 1, Vector2.ZERO, Color.TRANSPARENT, 20, 8))
+	_pride_quote.hide()
+	box.add_child(_pride_quote)
 
 	# 机制说明栏：悬停哪张卡就显示哪个领域的机制，放在标题与卡片之间且参与布局。
 	_mechanic = EditorialStyle.make_label(IDLE_HINT, 16, MUTED, 500)
@@ -167,26 +209,22 @@ func _build() -> void:
 	add_child(_audio)
 
 
-func _card_style(bg: Color, border: Color, top_color: Color, shadow_offset: Vector2) -> StyleBoxFlat:
+func _card_style(bg: Color, border: Color, top_color: Color, shadow_offset: Vector2,
+		border_width: int = 2, shadow_tint: Color = Color(EditorialStyle.INK, 0.90)) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = bg
 	style.border_color = border
-	style.set_border_width_all(2)
-	style.border_width_top = 6
-	if border == EditorialStyle.INK:
-		style.border_color = border
+	style.set_border_width_all(border_width)
 	style.set_corner_radius_all(0)
-	style.shadow_color = Color(EditorialStyle.INK, 0.90)
+	style.shadow_color = shadow_tint
 	style.shadow_size = 1
 	style.shadow_offset = shadow_offset
-	# Keep border_color crisp ink; the top accent strip is drawn as a dedicated ColorRect
-	# so top bar uses realm color while the outer 2px frame stays sharp carbon ink.
-	style.border_width_top = 2
 	style.border_color = border if top_color == Color.TRANSPARENT else border
 	return style
 
 
 func _make_card(data: BoonData, index: int) -> Button:
+	var is_pride := data.sin == BoonData.Sin.PRIDE
 	var accent := BoonPresentation.paper_accent(data)
 	var button := Button.new()
 	button.name = "Choice%d" % (index + 1)
@@ -195,14 +233,26 @@ func _make_card(data: BoonData, index: int) -> Button:
 	button.custom_minimum_size = Vector2(clampf((viewport.x - 160.0) / 3.0, 290.0, 396.0), card_height)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
-	button.add_theme_stylebox_override("normal",
-		_card_style(EditorialStyle.PAPER, EditorialStyle.INK, accent, Vector2(6, 6)))
-	button.add_theme_stylebox_override("hover",
-		_card_style(Color("ffffff"), accent, accent, Vector2(8, 8)))
-	button.add_theme_stylebox_override("focus",
-		_card_style(Color("ffffff"), EditorialStyle.GOLD, accent, Vector2(8, 8)))
-	button.add_theme_stylebox_override("pressed",
-		_card_style(EditorialStyle.PAPER_SOFT, EditorialStyle.INK, accent, Vector2(2, 2)))
+	if is_pride:
+		var pride_bg := Color("f8f7f3")
+		var pride_shadow := Color(EditorialStyle.PRIDE_GOLD_TINT, 0.55)
+		button.add_theme_stylebox_override("normal",
+			_card_style(pride_bg, EditorialStyle.PRIDE_PLATINUM, EditorialStyle.PRIDE_PLATINUM, Vector2(6, 6), 3, pride_shadow))
+		button.add_theme_stylebox_override("hover",
+			_card_style(Color("ffffff"), Color("f5ebd1"), EditorialStyle.PRIDE_PLATINUM, Vector2(8, 8), 3, Color(EditorialStyle.PRIDE_PLATINUM, 0.75)))
+		button.add_theme_stylebox_override("focus",
+			_card_style(Color("ffffff"), EditorialStyle.PRIDE_GOLD_TINT, EditorialStyle.PRIDE_PLATINUM, Vector2(8, 8), 3, Color(EditorialStyle.PRIDE_PLATINUM, 0.75)))
+		button.add_theme_stylebox_override("pressed",
+			_card_style(EditorialStyle.PAPER_SOFT, EditorialStyle.PRIDE_PLATINUM, EditorialStyle.PRIDE_PLATINUM, Vector2(2, 2), 3, pride_shadow))
+	else:
+		button.add_theme_stylebox_override("normal",
+			_card_style(EditorialStyle.PAPER, EditorialStyle.INK, accent, Vector2(6, 6)))
+		button.add_theme_stylebox_override("hover",
+			_card_style(Color("ffffff"), accent, accent, Vector2(8, 8)))
+		button.add_theme_stylebox_override("focus",
+			_card_style(Color("ffffff"), EditorialStyle.GOLD, accent, Vector2(8, 8)))
+		button.add_theme_stylebox_override("pressed",
+			_card_style(EditorialStyle.PAPER_SOFT, EditorialStyle.INK, accent, Vector2(2, 2)))
 
 	button.pressed.connect(_choose.bind(data))
 	button.mouse_entered.connect(_hover_help.bind(data))
@@ -222,12 +272,28 @@ func _make_card(data: BoonData, index: int) -> Button:
 	content.offset_top = 0
 	content.offset_bottom = 0
 
-	# Top realm color architectural band
-	var top_bar := ColorRect.new()
-	top_bar.color = accent
-	top_bar.custom_minimum_size.y = 6
-	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_child(top_bar)
+	# Top realm color architectural band (platinum + flush pale-gold inlay for Pride edicts)
+	if is_pride:
+		var band := VBoxContainer.new()
+		band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		band.add_theme_constant_override("separation", 0)
+		var top_bar := ColorRect.new()
+		top_bar.color = EditorialStyle.PRIDE_PLATINUM
+		top_bar.custom_minimum_size.y = 7
+		top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		band.add_child(top_bar)
+		var gold_inlay := ColorRect.new()
+		gold_inlay.color = EditorialStyle.PRIDE_GOLD_TINT
+		gold_inlay.custom_minimum_size.y = 2
+		gold_inlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		band.add_child(gold_inlay)
+		content.add_child(band)
+	else:
+		var top_bar := ColorRect.new()
+		top_bar.color = accent
+		top_bar.custom_minimum_size.y = 6
+		top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		content.add_child(top_bar)
 
 	# Inner padded editorial body
 	var body_margin := MarginContainer.new()
@@ -250,7 +316,12 @@ func _make_card(data: BoonData, index: int) -> Button:
 	var identity := EditorialStyle.make_label(BoonPresentation.identity(data), 16, accent, 800, false, 1)
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(identity)
-	var rarity_label := EditorialStyle.make_label(BoonPresentation.RARITIES[data.rarity], 13, EditorialStyle.SLATE, 700, true, 1)
+	var rarity_color := EditorialStyle.SLATE
+	if data.rarity == BoonData.Rarity.RARE:
+		rarity_color = Color("2264a8")
+	elif data.rarity == BoonData.Rarity.EPIC:
+		rarity_color = Color("9a6b16")
+	var rarity_label := EditorialStyle.make_label(BoonPresentation.RARITIES[data.rarity], 13, rarity_color, 700, true, 1)
 	row.add_child(rarity_label)
 
 	# Architectural dark emblem tile so bright/pale SVG icons read crisply on ivory paper
@@ -259,8 +330,9 @@ func _make_card(data: BoonData, index: int) -> Button:
 	body.add_child(icon_center)
 	var icon_frame := PanelContainer.new()
 	icon_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var icon_border := EditorialStyle.PRIDE_PLATINUM if is_pride else accent
 	icon_frame.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.INK, accent, 2, Vector2(3, 3), Color(EditorialStyle.INK, 0.25), 10, 10))
+		EditorialStyle.plaque(EditorialStyle.INK, icon_border, 2, Vector2(3, 3), Color(EditorialStyle.INK, 0.25), 10, 10))
 	icon_center.add_child(icon_frame)
 	var icon := TextureRect.new()
 	icon.texture = BoonPresentation.icon(data)
@@ -274,10 +346,11 @@ func _make_card(data: BoonData, index: int) -> Button:
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(title)
 
-	var slot_badge := EditorialStyle.make_label(("◆  " if data.core else "◇  ") + BoonPresentation.SLOT_NAMES[data.slot] + ("核心槽" if data.core else "特性"), 15, accent, 700)
+	var slot_text := "◈  中立律令 · 不占核心槽" if is_pride else (("◆  " if data.core else "◇  ") + BoonPresentation.SLOT_NAMES[data.slot] + ("核心槽" if data.core else "特性"))
+	var slot_badge := EditorialStyle.make_label(slot_text, 15, accent, 700)
 	body.add_child(slot_badge)
 
-	body.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
+	body.add_child(EditorialStyle.make_rule(EditorialStyle.PRIDE_GOLD_TINT if is_pride else EditorialStyle.PAPER_DIM, 1))
 
 	var description := EditorialStyle.make_label(data.description, 17, Color("2a2e36"), 500)
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -288,15 +361,16 @@ func _make_card(data: BoonData, index: int) -> Button:
 	# Bottom inverted full-bleed carbon-ink CTA strip (last child of `content` for test contract)
 	var old := _replaced(data)
 	var is_replace := old != null
-	var cta_text := "替换「%s」" % old.name if is_replace else "[ %d ]   接受馈赠  →" % (index + 1)
-	var warning := EditorialStyle.make_label(cta_text, 16, EditorialStyle.PAPER, 700, false, 1)
+	var cta_text := "替换「%s」" % old.name if is_replace else ("[ %d ]   采纳律令  →" % (index + 1) if is_pride else "[ %d ]   接受馈赠  →" % (index + 1))
+	var cta_fg := EditorialStyle.PRIDE_PLATINUM if (is_pride and not is_replace) else EditorialStyle.PAPER
+	var warning := EditorialStyle.make_label(cta_text, 16, cta_fg, 700, false, 1)
 	warning.custom_minimum_size.y = 44
 	warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	warning.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var cta_bg := EditorialStyle.WARNING if is_replace else EditorialStyle.INK
+	var cta_bg := EditorialStyle.WARNING if is_replace else (Color("1b1d23") if is_pride else EditorialStyle.INK)
 	warning.add_theme_stylebox_override("normal",
-		EditorialStyle.plaque(cta_bg, cta_bg, 0, Vector2.ZERO, Color.TRANSPARENT, 16, 10))
+		EditorialStyle.plaque(cta_bg, EditorialStyle.PRIDE_GOLD_TINT if is_pride else cta_bg, 1 if is_pride else 0, Vector2.ZERO, Color.TRANSPARENT, 16, 10))
 	content.add_child(warning)
 	return button
 
@@ -377,7 +451,7 @@ func _hover_help(data: BoonData) -> void:
 func _reset_help() -> void:
 	if not is_instance_valid(_mechanic):
 		return
-	_mechanic.text = IDLE_HINT
+	_mechanic.text = PRIDE_IDLE_HINT if _is_pride_offer() else IDLE_HINT
 	_mechanic.add_theme_color_override("font_color", MUTED)
 
 

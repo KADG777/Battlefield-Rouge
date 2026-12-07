@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="BoonPool" load_steps=14 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_pool.gd" id="1"]
+[ext_resource type="Resource" path="res://buffs/resources/pride/pride_swift_stride.tres" id="2"]
+[ext_resource type="Resource" path="res://buffs/resources/pride/pride_cadence_leap.tres" id="3"]
+[ext_resource type="Resource" path="res://buffs/resources/pride/pride_instant_mag.tres" id="4"]
+[ext_resource type="Resource" path="res://buffs/resources/pride/pride_overclock_trigger.tres" id="5"]
+[ext_resource type="Resource" path="res://buffs/resources/pride/pride_blade_cyclone.tres" id="6"]
+[ext_resource type="Resource" path="res://buffs/resources/pride/pride_hyper_conduit.tres" id="7"]
+[ext_resource type="Resource" path="res://buffs/resources/pride/pride_momentum_verdict.tres" id="8"]
+[ext_resource type="Resource" path="res://buffs/resources/pride/pride_flow_cadence.tres" id="9"]
+[ext_resource type="Resource" path="res://buffs/resources/pride/pride_precision_salvage.tres" id="10"]
+[ext_resource type="Resource" path="res://buffs/resources/pride/pride_flawless_bounty.tres" id="11"]
+[ext_resource type="Resource" path="res://buffs/resources/pride/pride_frugal_ledger.tres" id="12"]
+[ext_resource type="Resource" path="res://buffs/resources/pride/pride_efficient_recovery.tres" id="13"]
+
+[resource]
+script = ExtResource("1")
+cards = Array[BoonData]([ExtResource("2"), ExtResource("3"), ExtResource("4"), ExtResource("5"), ExtResource("6"), ExtResource("7"), ExtResource("8"), ExtResource("9"), ExtResource("10"), ExtResource("11"), ExtResource("12"), ExtResource("13")])

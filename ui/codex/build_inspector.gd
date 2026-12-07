@@ -297,9 +297,53 @@ func refresh() -> void:
 		box.add_child(EditorialStyle.make_label(BoonIdentity.SLOT_NAMES[slot_index], 14, EditorialStyle.SLATE, 700, true, 1))
 		add_card(box, card, false, player.boons)
 
+	var pride_edicts: Array[BoonData] = []
+	var sin_traits: Array[BoonData] = []
+	for card in player.boons.traits:
+		if card.sin == BoonData.Sin.PRIDE:
+			pride_edicts.append(card)
+		else:
+			sin_traits.append(card)
+
 	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
-	content.add_child(label("次级特质  ·  %d" % player.boons.traits.size(), 22, EditorialStyle.INK))
-	if player.boons.traits.is_empty():
+	content.add_child(label("皇冠律令  //  PRIDE EDICTS  ·  %d  （中立 · 不占核心槽）" % pride_edicts.size(), 22, EditorialStyle.PRIDE_INK_ACCENT))
+	if pride_edicts.is_empty():
+		content.add_child(label("尚未获得皇冠中立律令", 17, EditorialStyle.SLATE))
+	else:
+		var pride_grid := GridContainer.new()
+		pride_grid.columns = 2
+		pride_grid.add_theme_constant_override("h_separation", 16)
+		pride_grid.add_theme_constant_override("v_separation", 10)
+		content.add_child(pride_grid)
+		for card in pride_edicts:
+			var p_panel := PanelContainer.new()
+			p_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			p_panel.add_theme_stylebox_override("panel",
+				EditorialStyle.plaque(Color("f8f7f3"), EditorialStyle.PRIDE_GOLD_TINT, 2, Vector2(3, 3), Color(EditorialStyle.PRIDE_PLATINUM, 0.75), 0, 0))
+			pride_grid.add_child(p_panel)
+			var p_hbox := HBoxContainer.new()
+			p_hbox.add_theme_constant_override("separation", 0)
+			p_panel.add_child(p_hbox)
+			var p_stripe := ColorRect.new()
+			p_stripe.color = EditorialStyle.PRIDE_PLATINUM
+			p_stripe.custom_minimum_size.x = 6
+			p_hbox.add_child(p_stripe)
+			var p_margin := MarginContainer.new()
+			p_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			p_margin.add_theme_constant_override("margin_left", 14)
+			p_margin.add_theme_constant_override("margin_right", 14)
+			p_margin.add_theme_constant_override("margin_top", 10)
+			p_margin.add_theme_constant_override("margin_bottom", 10)
+			p_hbox.add_child(p_margin)
+			var p_box := VBoxContainer.new()
+			p_box.add_theme_constant_override("separation", 4)
+			p_margin.add_child(p_box)
+			p_box.add_child(EditorialStyle.make_label("皇冠律令  ·  %s" % BoonIdentity.RARITIES[card.rarity], 13, EditorialStyle.PRIDE_INK_ACCENT, 700, true, 1))
+			add_card(p_box, card, true, player.boons)
+
+	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
+	content.add_child(label("次级特质  ·  %d" % sin_traits.size(), 22, EditorialStyle.INK))
+	if sin_traits.is_empty():
 		content.add_child(label("尚未获得次级特质", 17, EditorialStyle.SLATE))
 	else:
 		var trait_grid := GridContainer.new()
@@ -307,7 +351,7 @@ func refresh() -> void:
 		trait_grid.add_theme_constant_override("h_separation", 16)
 		trait_grid.add_theme_constant_override("v_separation", 10)
 		content.add_child(trait_grid)
-		for card in player.boons.traits:
+		for card in sin_traits:
 			var t_panel := PanelContainer.new()
 			t_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			t_panel.add_theme_stylebox_override("panel",
@@ -394,7 +438,7 @@ static func add_card(parent: Control, card: BoonData, trait_card := false, manag
 			if key_str == String(Stats.CLOCK_THEME) or key_str == String(Stats.SKILL_UNLOCKED):
 				continue
 			var modifier: Dictionary = active_mods[key]
-			var names := {"max_health": "生命上限", "move_speed": "移速", "damage": "枪伤", "melee_damage": "刀伤", "fire_rate": "射速", "reload_speed": "重组速度", "crit_chance": "暴击率", "dash_recharge": "冲刺充能", "damage_taken": "受到伤害", "melee_speed": "挥刃速度", "melee_range": "刀击距离", "melee_arc": "横扫弧度", "crit_multiplier": "暴击伤害", "magazine_size": "弹匣容量", "clock_progress": "敲钟进度", "clock_window": "完美窗口", "projectile_speed": "弹道速度", "armor": "护甲"}
+			var names := {"max_health": "生命上限", "move_speed": "移速", "damage": "枪伤", "melee_damage": "刀伤", "fire_rate": "射速", "primary_fire_rate": "主武器射速", "reload_speed": "重组速度", "crit_chance": "暴击率", "dash_recharge": "冲刺充能", "dash_charges": "冲刺上限", "pulse_cooldown_scale": "脉冲冷却", "recoil_scale": "后坐力", "damage_taken": "受到伤害", "melee_speed": "挥刃速度", "melee_range": "刀击距离", "melee_arc": "横扫弧度", "crit_multiplier": "暴击伤害", "magazine_size": "弹匣容量", "clock_progress": "敲钟进度", "clock_window": "完美窗口", "projectile_speed": "弹道速度", "armor": "护甲"}
 			parts.append("%s  +%.2f / ×%.2f" % [names.get(key_str, "能力增幅"), modifier.get("add", 0), modifier.get("mul", 1)])
 		if not parts.is_empty():
 			var mod_lbl := EditorialStyle.make_label(" · ".join(parts), 14, Color("15803d") if lv > 1 else EditorialStyle.SLATE, 600, true)

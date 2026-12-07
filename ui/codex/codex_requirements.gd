@@ -32,7 +32,7 @@ static func describe(card: BoonData, manager: BoonManager, catalog: Array[BoonDa
 		var count := 0
 		if is_instance_valid(manager):
 			for trait_card in manager.traits:
-				if trait_card.rarity != BoonData.Rarity.DUAL and (card.required_trait_sin < 0 or trait_card.sin == card.required_trait_sin):
+				if trait_card.rarity != BoonData.Rarity.DUAL and BoonData.is_core_sin(trait_card.sin) and (card.required_trait_sin < 0 or trait_card.sin == card.required_trait_sin):
 					count += 1
 		var family := "任意心魔" if card.required_trait_sin < 0 else BoonIdentity.SIN_NAMES[card.required_trait_sin]
 		lines.append("%s%s特质 %d / %d%s" % ["✓ " if count >= card.required_trait_count else "还缺少：", family, count, card.required_trait_count, "（还需 %d 张）" % (card.required_trait_count - count) if count < card.required_trait_count else ""])

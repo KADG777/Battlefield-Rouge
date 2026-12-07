@@ -1,10 +1,16 @@
 class_name BoonData
 extends Resource
 ## Immutable authored card. Runtime state belongs to its BoonEffect.
-enum Sin { SLOTH, FEAR, WRATH, SORROW }
+enum Sin { SLOTH = 0, FEAR = 1, WRATH = 2, SORROW = 3, PRIDE = 4, RIFT = 5 }
 enum Slot { GUN = 0, BLADE = 1, DASH = 2, OTHER = 3, PULSE = 4 }
 const CORE_SLOTS: Array[int] = [Slot.GUN, Slot.BLADE, Slot.DASH, Slot.PULSE]
 enum Rarity { COMMON, RARE, EPIC, LEGENDARY, DUAL }
+
+static func is_core_sin(value: int) -> bool:
+	return value >= Sin.SLOTH and value <= Sin.SORROW
+
+static func is_neutral_sin(value: int) -> bool:
+	return value == Sin.PRIDE or value == Sin.RIFT
 
 @export var id: String = ""
 @export var name: String = ""

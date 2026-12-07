@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="BoonData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_data.gd" id="1"]
+[ext_resource type="Script" path="res://buffs/effects/pride_effect.gd" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "pride_momentum_verdict"
+name = "动量裁决"
+sin = 4
+slot = 3
+rarity = 0
+core = false
+description = "额外移动速度的 80% 转化为全伤害加成。
+速度越快，裁决越重。"
+stat_modifiers = {}
+script_hook = ExtResource("2")
+parameters = {"speed_to_damage_ratio": 0.8}
+pom_keys = Array[String](["speed_to_damage_ratio"])

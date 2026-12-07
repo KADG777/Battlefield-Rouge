@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="BoonData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_data.gd" id="1"]
+[ext_resource type="Script" path="res://buffs/effects/pride_effect.gd" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "pride_hyper_conduit"
+name = "极速传导"
+sin = 4
+slot = 3
+rarity = 0
+core = false
+description = "PULSE（C 键）冷却时间 -22%。
+让核心脉冲更频繁地衔接战局。"
+stat_modifiers = {"pulse_cooldown_scale": {"mul": 0.78}}
+script_hook = ExtResource("2")
+parameters = {"pulse_cooldown_reduction": 0.22}
+pom_keys = Array[String]([])

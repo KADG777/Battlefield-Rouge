@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="BoonData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_data.gd" id="1"]
+[ext_resource type="Script" path="res://buffs/effects/pride_effect.gd" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "pride_frugal_ledger"
+name = "节流核算"
+sin = 4
+slot = 3
+rarity = 0
+core = false
+description = "每进入一个新房间时，自动获得 +25 思绪尘。"
+stat_modifiers = {}
+script_hook = ExtResource("2")
+parameters = {"room_enter_dust": 25.0}
+pom_keys = Array[String](["room_enter_dust"])

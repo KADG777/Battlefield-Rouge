@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="BoonData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_data.gd" id="1"]
+[ext_resource type="Script" path="res://buffs/effects/pride_effect.gd" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "pride_overclock_trigger"
+name = "超频扳机"
+sin = 4
+slot = 3
+rarity = 0
+core = false
+description = "主武器射速 +15%。
+更快收束每一次火力输出。"
+stat_modifiers = {"primary_fire_rate": {"mul": 1.15}}
+script_hook = ExtResource("2")
+parameters = {}
+pom_keys = Array[String]([])

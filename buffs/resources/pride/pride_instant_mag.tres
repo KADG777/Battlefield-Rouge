@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="BoonData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://buffs/boon_data.gd" id="1"]
+[ext_resource type="Script" path="res://buffs/effects/pride_effect.gd" id="2"]
+
+[resource]
+script = ExtResource("1")
+id = "pride_instant_mag"
+name = "瞬换弹匣"
+sin = 4
+slot = 3
+rarity = 0
+core = false
+description = "换弹速度 +35%。
+把换弹停顿压缩到最短。"
+stat_modifiers = {"reload_speed": {"mul": 1.35}}
+script_hook = ExtResource("2")
+parameters = {}
+pom_keys = Array[String]([])

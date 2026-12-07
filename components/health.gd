@@ -162,6 +162,14 @@ func _on_stats_changed() -> void:
 	max_health = new_max
 
 
+func heal(amount: float) -> float:
+	if is_dead() or amount <= 0.0:
+		return 0.0
+	var before := health
+	health = minf(max_health, health + amount)
+	return health - before
+
+
 ## Falling beyond an authored abyss is a lethal boundary, not an absorbable hit.
 ## It still supplies the same actual-HP/death events, once, for run settlement.
 func _environmental_fatal(source: Node, context: Dictionary) -> float:
