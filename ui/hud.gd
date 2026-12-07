@@ -166,6 +166,10 @@ func _ready() -> void:
 	_refresh_buffs()
 	_place_buffs()
 	_refresh_combat_feedback()
+	_build_rift_strip()
+	if _player.boons != null and _player.boons.has_signal("rift_changed"):
+		_player.boons.rift_changed.connect(_refresh_rift_strip)
+	_refresh_rift_strip()
 
 
 func _process(delta: float) -> void:
@@ -355,3 +359,42 @@ func _refresh_combat_feedback() -> void:
 	_combat_feedback.add_theme_color_override("font_color",
 		PlayerShield.ACCENT if traits.feedback.contains("护盾") else Color("73f1ff"))
 	_combat_feedback.modulate.a = clampf(traits.feedback_remaining / 0.25, 0.0, 1.0)
+
+
+var _rift_strip: VBoxContainer
+
+
+func _build_rift_strip() -> void:
+	_rift_strip = VBoxContainer.new()
+	_rift_strip.name = "RiftCurseStrip"
+	_rift_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rift_strip.add_theme_constant_override("separation", 4)
+	_rift_strip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_rift_strip.offset_left = -240
+	_rift_strip.offset_right = 240
+	_rift_strip.offset_top = 18
+	_rift_strip.offset_bottom = 110
+	add_child(_rift_strip)
+	_rift_strip.hide()
+
+
+func _refresh_rift_strip() -> void:
+	if not is_instance_valid(_rift_strip) or not is_instance_valid(_player) or _player.boons == null or _player.boons.rift == null:
+		return
+	for child in _rift_strip.get_children():
+		_rift_strip.remove_child(child)
+		child.queue_free()
+	var curses := _player.boons.rift.active_rift_curses
+	if curses.is_empty():
+		_rift_strip.hide()
+		return
+	for entry in curses:
+		var pill := PanelContainer.new()
+		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		pill.add_theme_stylebox_override("panel",
+			EditorialStyle.plaque(Color("1c0f2e"), Color("b07af5"), 2, Vector2(2, 2), Color(0.03, 0.01, 0.06, 0.8), 12, 4))
+		var lbl := EditorialStyle.make_label(RiftManager.format_curse_hud_line(entry), 13, Color("f0e2ff"), 700)
+		pill.add_child(lbl)
+		_rift_strip.add_child(pill)
+	_rift_strip.show()

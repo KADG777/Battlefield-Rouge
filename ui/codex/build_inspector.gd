@@ -221,7 +221,25 @@ func _request_refresh() -> void:
 
 
 func snapshot() -> Dictionary:
-	var data := {"slots": [], "traits": [], "levels": player.boons.export_levels(), "shards": player.fragments.shards.duplicate(), "stats": {}}
+	var rift_curses: Array[Dictionary] = []
+	var rift_blessings: Array[Dictionary] = []
+	var rift_defiance := 0
+	if player.boons != null and player.boons.rift != null:
+		for c in player.boons.rift.active_rift_curses:
+			rift_curses.append(c.duplicate(true))
+		for b in player.boons.rift.completed_rift_blessings:
+			rift_blessings.append(b.duplicate(true))
+		rift_defiance = player.boons.rift.extra_defiance_charges
+	var data := {
+		"slots": [],
+		"traits": [],
+		"levels": player.boons.export_levels(),
+		"shards": player.fragments.shards.duplicate(),
+		"rift_curses": rift_curses,
+		"rift_blessings": rift_blessings,
+		"rift_extra_defiance": rift_defiance,
+		"stats": {},
+	}
 	for slot_index in BoonData.CORE_SLOTS:
 		var slot: BoonSlot = player.boons.slots[slot_index] if slot_index < player.boons.slots.size() else null
 		data.slots.append(slot.data.id if slot != null and slot.data != null else "")
@@ -340,6 +358,55 @@ func refresh() -> void:
 			p_margin.add_child(p_box)
 			p_box.add_child(EditorialStyle.make_label("皇冠律令  ·  %s" % BoonIdentity.RARITIES[card.rarity], 13, EditorialStyle.PRIDE_INK_ACCENT, 700, true, 1))
 			add_card(p_box, card, true, player.boons)
+
+	var rift_mgr: RiftManager = player.boons.rift if player.boons != null else null
+	var active_curses: Array[Dictionary] = rift_mgr.active_rift_curses if rift_mgr != null else []
+	var done_blessings: Array[Dictionary] = rift_mgr.completed_rift_blessings if rift_mgr != null else []
+	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
+	content.add_child(label("潜意识裂隙  //  SUBCONSCIOUS RIFT  ·  在途 %d / 已蜕变 %d" % [active_curses.size(), done_blessings.size()], 22, Color("6c35b8")))
+	if active_curses.is_empty() and done_blessings.is_empty():
+		content.add_child(label("尚未签订潜意识裂隙契约", 17, EditorialStyle.SLATE))
+	else:
+		var rift_grid := GridContainer.new()
+		rift_grid.columns = 2
+		rift_grid.add_theme_constant_override("h_separation", 16)
+		rift_grid.add_theme_constant_override("v_separation", 10)
+		content.add_child(rift_grid)
+		for entry in active_curses:
+			var c_id := String(entry.get("curse_id", ""))
+			var b_id := String(entry.get("blessing_id", ""))
+			var tier := int(entry.get("tier", RiftManager.TIER_COMMON))
+			var rooms := int(entry.get("rooms_left", 0))
+			var c_spec := RiftManager.curse_spec(c_id)
+			var panel := PanelContainer.new()
+			panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			panel.add_theme_stylebox_override("panel",
+				EditorialStyle.plaque(Color("f7eff3"), Color("c73a58"), 2, Vector2(3, 3), Color(Color("c73a58"), 0.25), 14, 10))
+			rift_grid.add_child(panel)
+			var box := VBoxContainer.new()
+			box.add_theme_constant_override("separation", 4)
+			panel.add_child(box)
+			box.add_child(EditorialStyle.make_label("在途诅咒  ·  剩余 %d 场战斗" % rooms, 12, Color("b32645"), 800, true, 1))
+			box.add_child(EditorialStyle.make_label("%s %s（%s）" % [String(c_spec.get("icon", "⚡")), String(c_spec.get("name", c_id)), String(c_spec.get("short", ""))], 16, EditorialStyle.INK, 800))
+			box.add_child(EditorialStyle.make_label("归零蜕变 → %s（%s）" % [RiftManager.format_blessing_short(b_id, tier), RiftManager.tier_name(tier)], 13, Color("6c35b8"), 700))
+		for entry in done_blessings:
+			var b_id := String(entry.get("blessing_id", ""))
+			var tier := int(entry.get("tier", RiftManager.TIER_COMMON))
+			var b_spec := RiftManager.blessing_spec(b_id)
+			var panel := PanelContainer.new()
+			panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			panel.add_theme_stylebox_override("panel",
+				EditorialStyle.plaque(Color("f3effa"), Color("7a42cc"), 2, Vector2(3, 3), Color(Color("7a42cc"), 0.25), 14, 10))
+			rift_grid.add_child(panel)
+			var box := VBoxContainer.new()
+			box.add_theme_constant_override("separation", 4)
+			panel.add_child(box)
+			var header_txt := "永久裂隙赐福  ·  %s" % RiftManager.tier_name(tier)
+			if b_id == "immortal_echo" and rift_mgr != null:
+				header_txt += "  ·  剩余免死 %d 次" % rift_mgr.extra_defiance_charges
+			box.add_child(EditorialStyle.make_label(header_txt, 12, Color("6c35b8"), 800, true, 1))
+			box.add_child(EditorialStyle.make_label("%s %s" % [String(b_spec.get("icon", "✦")), String(b_spec.get("name", b_id))], 16, EditorialStyle.INK, 800))
+			box.add_child(EditorialStyle.make_label(RiftManager.format_blessing_description(b_id, tier), 13, EditorialStyle.SLATE, 600))
 
 	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
 	content.add_child(label("次级特质  ·  %d" % sin_traits.size(), 22, EditorialStyle.INK))

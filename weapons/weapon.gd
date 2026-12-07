@@ -952,7 +952,7 @@ func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 	if collider is Hitbox:
 		var hitbox := collider as Hitbox
 		var distance := origin.distance_to(hit.position)
-		var damage := data.damage * _level_damage_mul() * _stat(Stats.DAMAGE) * _falloff(distance) \
+		var damage := data.damage * _level_damage_mul() * _stat(Stats.DAMAGE) * _stat(Stats.PRIMARY_DAMAGE) * _falloff(distance) \
 			* float(_shot_context.get("damage_multiplier", 1.0))
 		if can_ads() and aiming and hitbox.body_part == Hitbox.BodyPart.HEAD:
 			damage *= _level_special_mul("ads_crit_mul")

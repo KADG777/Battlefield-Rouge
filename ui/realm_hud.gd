@@ -6,6 +6,7 @@ const SLOT_SHORT: Array[String] = ["枪", "刃", "步", "脉"]
 const PANIC_BANNER_HALF_WIDTH := 178.0
 
 const RESONANCE_PICKER := preload("res://ui/boon_picker/resonance_picker.tscn")
+const RIFT_PICKER := preload("res://ui/boon_picker/rift_picker.tscn")
 
 var stage: RealmStage
 var settings: GameSettings
@@ -56,6 +57,16 @@ var _fall_notice: Label
 var _fall_notice_left := 0.0
 var _wave_notice: Label
 var _wave_notice_left := 0.0
+var _rift_curse_bar: VBoxContainer
+var _rift_curse_labels: Array[Label] = []
+var _rift_transform_banner: PanelContainer
+var _rift_transform_label: Label
+var _rift_transform_left := 0.0
+var _rift_reject_banner: PanelContainer
+var _rift_reject_label: Label
+var _rift_reject_left := 0.0
+var _exit_hint_style_rift: StyleBoxFlat
+var _exit_hint_style_rift_reject: StyleBoxFlat
 var hurt_feedback: RealmHurtFeedback
 var combat_feedback: CombatFeedbackLayer
 
@@ -147,10 +158,16 @@ func _ready() -> void:
 	_root.add_child(inspector)
 
 	stage.player.boons.changed.connect(_refresh_boons)
+	if stage.player.boons.has_signal("rift_changed"):
+		stage.player.boons.rift_changed.connect(_refresh_rift_curses)
+	if stage.player.boons.has_signal("rift_transformed"):
+		stage.player.boons.rift_transformed.connect(_on_rift_transformed)
 	# 沉睡共鸣的全屏观感由 UI 层负责：components 只发 activated 信号，
 	# 不反向依赖 ui/（ARCHITECTURE.md 的 ui → zone → actors → components）。
 	stage.player.fragments.activated.connect(_on_fragment_activated)
 	_refresh_boons()
+	_build_rift_hud()
+	_refresh_rift_curses()
 	_build_exit_and_death_feedback()
 	_build_panic_banner()
 	_root.move_child(inspector, _root.get_child_count() - 1)
@@ -164,6 +181,10 @@ func _ready() -> void:
 		stage.shop_item_purchased.connect(_on_shop_item_purchased)
 	if stage.has_signal("shop_purchase_failed"):
 		stage.shop_purchase_failed.connect(_on_shop_purchase_failed)
+	if stage.has_signal("rift_entry_rejected"):
+		stage.rift_entry_rejected.connect(_on_rift_entry_rejected)
+	if stage.has_signal("rift_picker_requested"):
+		stage.rift_picker_requested.connect(_on_rift_picker_requested)
 
 
 func _build_top_left_plaque() -> void:
@@ -609,9 +630,10 @@ func _update_exit_and_death_feedback() -> void:
 
 	var orb := stage.talent_orb
 	var orb_pending: bool = is_instance_valid(orb) and stage.orb_pending()
-	var selecting: bool = is_instance_valid(stage.selection) or is_instance_valid(stage.resonance_selection) or (is_instance_valid(inspector) and inspector.opened)
+	var rift_near: bool = stage.has_method("can_interact_rift_portal") and bool(stage.call("can_interact_rift_portal"))
+	var selecting: bool = is_instance_valid(stage.selection) or is_instance_valid(stage.resonance_selection) or is_instance_valid(stage.rift_selection) or (is_instance_valid(inspector) and inspector.opened)
 	var trapped: bool = stage.player.current_trapped
-	_exit_hint.visible = (orb_pending or stage.exit_ready or trapped) and not stage.fallen and not stage.transitioning and not selecting
+	_exit_hint.visible = (orb_pending or rift_near or stage.exit_ready or trapped) and not stage.fallen and not stage.transitioning and not selecting
 	if not _exit_hint.visible:
 		return
 	var viewport_size := get_viewport().get_visible_rect().size
@@ -622,6 +644,16 @@ func _update_exit_and_death_feedback() -> void:
 		_exit_hint.add_theme_font_size_override("font_size", 20)
 		_exit_hint.add_theme_color_override("font_color", EditorialStyle.PAPER)
 		_exit_hint.text = "[ %s ]  冲刺脱离漩涡" % KeyHint.of("dash")
+		return
+	if rift_near and is_instance_valid(stage.rift_portal):
+		var portal: RiftPortal = stage.rift_portal
+		var can_enter := portal.can_enter(stage.player)
+		_exit_hint.size = Vector2(540, 84)
+		_exit_hint.position = Vector2(viewport_size.x * 0.5 - 270.0, viewport_size.y * 0.72)
+		_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_rift if can_enter else _exit_hint_style_rift_reject)
+		_exit_hint.add_theme_font_size_override("font_size", 20)
+		_exit_hint.add_theme_color_override("font_color", Color("f2e6ff") if can_enter else Color("ffd6de"))
+		_exit_hint.text = portal.prompt_text_for(stage.player)
 		return
 	if stage.shop_room:
 		var pedestal: ShopPedestal = stage.nearest_shop_pedestal() if stage.has_method("nearest_shop_pedestal") else null
@@ -736,17 +768,28 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(stage) or not is_instance_valid(stage.player):
 		return
 	var player := stage.player
-	var selecting := is_instance_valid(stage.selection)
+	var selecting := is_instance_valid(stage.selection) or is_instance_valid(stage.resonance_selection) or is_instance_valid(stage.rift_selection)
 	var show_chrome := not selecting and not stage.fallen
 	_realm_plaque.visible = show_chrome
 	_boon_strip.visible = show_chrome
 	mind_dust_badge.visible = show_chrome
 	vitals.visible = show_chrome
 	weapon_panel.visible = show_chrome
+	if is_instance_valid(_rift_curse_bar):
+		_rift_curse_bar.visible = show_chrome and not _rift_curse_labels.is_empty()
+		var top_y := 86.0 if is_instance_valid(_boss_bar) and _boss_bar.visible else 24.0
+		_rift_curse_bar.offset_top = top_y
+		_rift_curse_bar.offset_bottom = top_y + 120.0
 
 	_fall_notice_left = maxf(0.0, _fall_notice_left - delta)
 	_fall_notice.visible = _fall_notice_left > 0 and not stage.fallen and not selecting
 	_wave_notice.visible = _wave_notice_left > 0 and not stage.fallen and not selecting
+	_rift_transform_left = maxf(0.0, _rift_transform_left - delta)
+	if is_instance_valid(_rift_transform_banner):
+		_rift_transform_banner.visible = _rift_transform_left > 0.0 and not stage.fallen and not selecting
+	_rift_reject_left = maxf(0.0, _rift_reject_left - delta)
+	if is_instance_valid(_rift_reject_banner):
+		_rift_reject_banner.visible = _rift_reject_left > 0.0 and not stage.fallen and not selecting
 	_update_exit_and_death_feedback()
 
 	_resonance.visible = show_chrome and player.fragments.has_shard(PsycheFragments.SLOTH)
@@ -816,6 +859,16 @@ func _on_resonance_requested(target_stage: RealmStage, offers: Array[BoonData], 
 	var delta := int(target_stage.get("pending_resonance_delta")) if "pending_resonance_delta" in target_stage else 1
 	picker.setup(offers, target_stage.player.boons, title, maxi(delta, 1))
 	target_stage.attach_resonance_picker(picker)
+
+
+func _on_rift_picker_requested(target_stage: RealmStage, offers: Array[Dictionary], rerolls: int, title: String) -> void:
+	if target_stage != stage or offers.is_empty():
+		return
+	var picker := RIFT_PICKER.instantiate() as RiftPicker
+	picker.name = "RiftPicker"
+	target_stage.add_child(picker)
+	picker.setup(offers, rerolls, title)
+	target_stage.attach_rift_picker(picker)
 
 
 func _on_shop_item_purchased(_stage: RealmStage, _slot_index: int, item_kind: int, price: int, payload: Dictionary) -> void:
@@ -903,3 +956,125 @@ func _refresh_boons() -> void:
 	_trait_count_badge.visible = trait_count > 0
 	if trait_count > 0:
 		_trait_count_badge.text = "+%d" % trait_count
+
+
+func _build_rift_hud() -> void:
+	_exit_hint_style_rift = EditorialStyle.plaque(Color("141318"), Color("a584db"), 1, Vector2(4, 4), Color(0.02, 0.02, 0.03, 0.85), 18, 10)
+	_exit_hint_style_rift.border_width_left = 4
+	_exit_hint_style_rift_reject = EditorialStyle.plaque(Color("1c1215"), Color("c84b61"), 1, Vector2(4, 4), Color(0.02, 0.01, 0.01, 0.85), 18, 10)
+	_exit_hint_style_rift_reject.border_width_left = 4
+
+	_rift_curse_bar = VBoxContainer.new()
+	_rift_curse_bar.name = "RiftCurseStatusBar"
+	_rift_curse_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rift_curse_bar.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_rift_curse_bar.add_theme_constant_override("separation", 6)
+	_rift_curse_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_rift_curse_bar.offset_left = -250
+	_rift_curse_bar.offset_right = 250
+	_rift_curse_bar.offset_top = 24
+	_rift_curse_bar.offset_bottom = 144
+	_root.add_child(_rift_curse_bar)
+	_rift_curse_bar.hide()
+
+	_rift_transform_banner = PanelContainer.new()
+	_rift_transform_banner.name = "RiftTransformBanner"
+	_rift_transform_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rift_transform_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_rift_transform_banner.offset_left = -310
+	_rift_transform_banner.offset_right = 310
+	_rift_transform_banner.offset_top = 116
+	_rift_transform_banner.offset_bottom = 172
+	var trans_style := EditorialStyle.plaque(Color("141318"), Color("d6b874"), 1, Vector2(4, 4), Color(0.02, 0.02, 0.03, 0.88), 18, 10)
+	trans_style.border_width_left = 4
+	trans_style.border_width_right = 4
+	_rift_transform_banner.add_theme_stylebox_override("panel", trans_style)
+	_rift_transform_label = EditorialStyle.make_label("", 16, Color("ecd79e"), 800, false, 1)
+	_rift_transform_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rift_transform_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_rift_transform_banner.add_child(_rift_transform_label)
+	_root.add_child(_rift_transform_banner)
+	_rift_transform_banner.hide()
+
+	_rift_reject_banner = PanelContainer.new()
+	_rift_reject_banner.name = "RiftRejectBanner"
+	_rift_reject_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rift_reject_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_rift_reject_banner.offset_left = -260
+	_rift_reject_banner.offset_right = 260
+	_rift_reject_banner.offset_top = 84
+	_rift_reject_banner.offset_bottom = 136
+	var reject_style := EditorialStyle.plaque(Color("1c1215"), Color("c84b61"), 1, Vector2(4, 4), Color(0.02, 0.01, 0.01, 0.88), 16, 10)
+	reject_style.border_width_left = 4
+	reject_style.border_width_right = 4
+	_rift_reject_banner.add_theme_stylebox_override("panel", reject_style)
+	_rift_reject_label = EditorialStyle.make_label("", 16, Color("f2c4ce"), 800, false, 1)
+	_rift_reject_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rift_reject_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_rift_reject_banner.add_child(_rift_reject_label)
+	_root.add_child(_rift_reject_banner)
+	_rift_reject_banner.hide()
+
+
+func _refresh_rift_curses() -> void:
+	if not is_instance_valid(_rift_curse_bar) or not is_instance_valid(stage) or not is_instance_valid(stage.player):
+		return
+	for child in _rift_curse_bar.get_children():
+		_rift_curse_bar.remove_child(child)
+		child.queue_free()
+	_rift_curse_labels.clear()
+	var rm: RiftManager = stage.player.boons.rift if stage.player.boons != null else null
+	if rm == null or rm.active_rift_curses.is_empty():
+		_rift_curse_bar.hide()
+		return
+	for entry in rm.active_rift_curses:
+		var pill := PanelContainer.new()
+		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var pill_style := EditorialStyle.plaque(Color("141318"), Color("a584db"), 1, Vector2(3, 3), Color(0.02, 0.02, 0.03, 0.85), 14, 5)
+		pill_style.border_width_left = 4
+		pill.add_theme_stylebox_override("panel", pill_style)
+		var lbl := EditorialStyle.make_label(RiftManager.format_curse_hud_line(entry), 14, Color("ebe6f5"), 800, false, 1)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pill.add_child(lbl)
+		_rift_curse_bar.add_child(pill)
+		_rift_curse_labels.append(lbl)
+	_rift_curse_bar.visible = not stage.fallen and not is_instance_valid(stage.rift_selection)
+
+
+func _on_rift_transformed(entry: Dictionary) -> void:
+	_refresh_rift_curses()
+	if not is_instance_valid(_rift_transform_banner) or not is_instance_valid(_rift_transform_label):
+		return
+	var c_id := String(entry.get("curse_id", ""))
+	var b_id := String(entry.get("blessing_id", ""))
+	var tier := int(entry.get("tier", RiftManager.TIER_COMMON))
+	var c_name := String(RiftManager.curse_spec(c_id).get("name", c_id))
+	var b_short := RiftManager.format_blessing_short(b_id, tier)
+	_rift_transform_label.text = "✦ 裂隙蜕变完成 · 「%s」消散 → 永久激活「%s」" % [c_name, b_short]
+	_rift_transform_left = 4.2
+	_rift_transform_banner.visible = true
+
+
+func _on_rift_entry_rejected(_stage: RealmStage, message: String) -> void:
+	if not is_instance_valid(_rift_reject_banner) or not is_instance_valid(_rift_reject_label):
+		return
+	_rift_reject_label.text = "⚠  %s" % message
+	_rift_reject_left = 3.2
+	_rift_reject_banner.visible = true
+
+
+func rift_curse_texts() -> Array[String]:
+	var out: Array[String] = []
+	for lbl in _rift_curse_labels:
+		if is_instance_valid(lbl):
+			out.append(lbl.text)
+	return out
+
+
+func rift_transform_text() -> String:
+	return _rift_transform_label.text if is_instance_valid(_rift_transform_label) else ""
+
+
+func rift_reject_text() -> String:
+	return _rift_reject_label.text if is_instance_valid(_rift_reject_label) else ""

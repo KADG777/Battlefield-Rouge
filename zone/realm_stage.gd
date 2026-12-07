@@ -22,6 +22,10 @@ signal rest_healed(stage: RealmStage, amount: float)
 signal shop_item_purchased(stage: RealmStage, slot_index: int, item_kind: int, price: int, payload: Dictionary)
 signal shop_purchase_failed(stage: RealmStage, slot_index: int, title: String, price: int, current_dust: int)
 signal shop_transaction_settled(stage: RealmStage)
+signal rift_portal_entered(stage: RealmStage)
+signal rift_entry_rejected(stage: RealmStage, message: String)
+signal rift_picker_requested(stage: RealmStage, offers: Array[Dictionary], rerolls: int, title: String)
+signal rift_offer_accepted(stage: RealmStage, entry: Dictionary)
 @export_range(0,3) var realm: int = 0
 @export var room_index: int = 0
 @export var boss_room := false
@@ -29,6 +33,10 @@ signal shop_transaction_settled(stage: RealmStage)
 @export var rest_room := false
 ## Crown Supply Shop room: quiet sanctuary with 3 interactive supply pedestals and open exits.
 @export var shop_room := false
+## Subconscious Rift transition room: quiet shattered-mirror chamber with 3-pick-1 Rift contract.
+@export var rift_room := false
+## When true on a combat room, tears open a ground Subconscious Rift portal.
+@export var rift_portal_enabled := false
 @export var room_type: String = "combat"
 @export var is_miniboss := false
 @export var campaign := false
@@ -80,6 +88,11 @@ var boss_defeated := false
 var hud: RealmHUD
 var selection: RewardPicker
 var resonance_selection: RewardPicker
+var rift_selection: Node
+var rift_portal: RiftPortal
+var rift_reward_claimed := false
+var rift_reroll_count := 0
+var _rift_entry_rollback_hp := -1.0
 var reward_marker: DoorRewardMarker
 var _fallback_vitality_bonus := 0.0
 var _vitality_bonus := 0.0
@@ -261,7 +274,9 @@ func _ready() -> void:
 		(geometry as SorrowRealm).start_whirlpools(run_seed, room_index)
 	_apply_run()
 	player.health.died.connect(_on_player_died)
-	if not rest_room and not shop_room:
+	if not player.boons.rift_changed.is_connected(_sync_warnings):
+		player.boons.rift_changed.connect(_sync_warnings)
+	if not rest_room and not shop_room and not rift_room:
 		_spawn_encounter()
 	_build_gate()
 	if rest_room:
@@ -286,18 +301,31 @@ func _ready() -> void:
 		if special_reward_handler.is_valid():
 			special_reward_handler.call(self, int(DoorRewardMarker.Reward.SHOP))
 		_unlock_gate()
+	elif rift_room:
+		# Quiet shattered-mirror Rift transition room: zero enemies, never ticks curses,
+		# unlocks single return exit door once the 3-pick-1 Rift contract is selected.
+		cleared = true
+		if geometry != null and geometry.has_method("set_rift_mode"):
+			geometry.call("set_rift_mode", true)
+		_build_rift_altar()
+		set_physics_process(true)
+		if rift_reward_claimed:
+			_unlock_gate("归返主线门扉\n靠近后按 %s 返回" % KeyHint.of("interact"))
+	elif rift_portal_enabled and not boss_room:
+		_build_floor_rift_portal()
+		set_physics_process(true)
 	hud = RealmHUD.new()
 	hud.name = "RealmHUD"
 	hud.stage = self
 	add_child(hud)
 	get_tree().paused = false
 	_install_audio()
-	if not boss_room and not rest_room and not shop_room:
+	if not boss_room and not rest_room and not shop_room and not rift_room:
 		_prepare_room_rewards()
 	# Opening three-card choice. Deferred on purpose: the run controller restores
 	# the saved loadout right after add_child, and that restore replaces the whole
 	# card set. Choosing here would be erased by it.
-	if campaign and depth == 0 and room_index == 0 and not skip_entry_reward:
+	if campaign and depth == 0 and room_index == 0 and not skip_entry_reward and not rift_room:
 		offer_entry_reward.call_deferred()
 
 func _install_audio() -> void:
@@ -315,7 +343,7 @@ func _apply_run() -> void:
 		player.health.health = clampf(saved_hp,1.0,player.health.max_health)
 	if geometry.has_method("set_deprivation"):
 		geometry.call("set_deprivation",deprivations.has(realm))
-	player.realm_effects.warnings_enabled = not deprivations.has(1)
+	_sync_warnings()
 	# 恐惧关开局给三秒喘息：凝视者的锁定线还没扫到你，不能一进房间就被翻方向。
 	if REALMS[realm] == "fear":
 		player.realm_effects.panic_immunity = maxf(player.realm_effects.panic_immunity, 3.0)
@@ -351,9 +379,26 @@ func _fold_sloth_haste() -> void:
 		tempo_multiplier = maxf(0.25,tempo_multiplier - SLOTH_HASTE)
 		tempo_includes_sloth_haste = false
 
+func _effective_warnings_enabled() -> bool:
+	if deprivations.has(1):
+		return false
+	if is_instance_valid(player) and player.boons != null and player.boons.hides_enemy_warnings():
+		return false
+	return true
+
+
+func _sync_warnings() -> void:
+	var allowed := _effective_warnings_enabled()
+	if is_instance_valid(player) and player.realm_effects != null:
+		player.realm_effects.warnings_enabled = allowed
+	for actor in enemies:
+		if is_instance_valid(actor) and "warnings_enabled" in actor:
+			actor.set("warnings_enabled", allowed)
+
+
 func _apply_actor_deprivation(actor: Enemy) -> void:
 	if "warnings_enabled" in actor:
-		actor.set("warnings_enabled",not deprivations.has(1))
+		actor.set("warnings_enabled", _effective_warnings_enabled())
 	if actor.has_method("set_ordinary_impacts_enabled"):
 		actor.call("set_ordinary_impacts_enabled",not deprivations.has(2))
 	elif "ordinary_impacts_enabled" in actor:
@@ -648,8 +693,10 @@ func _physics_process(_delta: float) -> void:
 		return
 	if shop_room:
 		_update_shop_pedestals()
+	if is_instance_valid(rift_portal) and is_instance_valid(player):
+		rift_portal.refresh_for_player(player)
 	if awaiting_deep_kiln() and _divided_kiln.is_inside_deep_kiln(player.global_position):
-		if not shop_room:
+		if not shop_room and not is_instance_valid(rift_portal):
 			set_physics_process(false)
 		_spawn_wave(1)
 
@@ -679,7 +726,7 @@ func _finish_boss_defeat() -> void:
 	if not deprivations.has(realm):
 		deprivations.append(realm)
 	player.fragments.configure_deprivation(deprivations)
-	player.realm_effects.warnings_enabled = not deprivations.has(1)
+	_sync_warnings()
 	geometry.call("set_deprivation",true)
 	for actor in enemies:
 		_apply_actor_deprivation(actor)
@@ -1079,6 +1126,8 @@ func display_room_number() -> int:
 	return clampi(room_index + 1, 1, total_floor_rooms())
 
 func room_badge_text() -> String:
+	if rift_room:
+		return "潜意识裂隙 · 过渡室"
 	if rest_room:
 		return "休息室 5/6"
 	if boss_room:
@@ -1792,6 +1841,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if request_rest():
 			get_viewport().set_input_as_handled()
 			return
+		if request_rift_interact():
+			get_viewport().set_input_as_handled()
+			return
 		if request_exit():
 			get_viewport().set_input_as_handled()
 	elif fallen and event is InputEventKey and event.pressed and event.physical_keycode == KEY_R and not campaign:
@@ -1880,6 +1932,10 @@ func objective_text() -> String:
 		return "心智破碎 · 按 R 重新挑战"
 	if transitioning:
 		return "穿越门扉…"
+	if rift_room:
+		if rift_reward_claimed:
+			return "潜意识裂隙 · 契约已立 · 穿过归返单门按 %s" % KeyHint.of("interact")
+		return "潜意识裂隙 · 靠近碎镜按 %s 开启 3 选 1 混沌契约" % KeyHint.of("interact")
 	if rest_room:
 		if rest_used:
 			return "心绪已平复 · 前往首领门扉按 %s" % KeyHint.of("interact")
@@ -2014,3 +2070,157 @@ func _build_gate() -> void:
 	_gate_label.outline_size = 8
 	_gate_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	gate.add_child(_gate_label)
+
+
+func _probe_walkable_floor(candidates: Array[Vector3], fallback: Vector3) -> Vector3:
+	if not is_inside_tree() or get_world_3d() == null:
+		return fallback
+	var space := get_world_3d().direct_space_state
+	for cand in candidates:
+		var from := to_global(Vector3(cand.x, cand.y + 4.0, cand.z))
+		var to := to_global(Vector3(cand.x, cand.y - 6.0, cand.z))
+		var ray := PhysicsRayQueryParameters3D.create(from, to, CollisionLayers.WORLD)
+		var hit := space.intersect_ray(ray)
+		if hit.is_empty():
+			continue
+		if (hit["normal"] as Vector3).y < 0.7:
+			continue
+		var local_hit := to_local(hit["position"] as Vector3)
+		return Vector3(cand.x, local_hit.y, cand.z)
+	return fallback
+
+
+func _build_floor_rift_portal() -> void:
+	if is_instance_valid(rift_portal):
+		return
+	var spawn := player.position if is_instance_valid(player) else Vector3(0.0, 0.0, 12.0)
+	var candidates: Array[Vector3] = [
+		Vector3(spawn.x + 3.2, spawn.y, spawn.z - 5.2),
+		Vector3(spawn.x - 3.2, spawn.y, spawn.z - 5.2),
+		Vector3(0.0, spawn.y, 4.0),
+		Vector3(spawn.x, spawn.y, spawn.z - 4.5),
+	]
+	var pos := _probe_walkable_floor(candidates, Vector3(spawn.x + 3.0, spawn.y, spawn.z - 4.8))
+	rift_portal = RiftPortal.new()
+	rift_portal.name = "SubconsciousRiftPortal"
+	rift_portal.altar_mode = false
+	rift_portal.position = pos
+	add_child(rift_portal)
+	if is_instance_valid(player):
+		rift_portal.refresh_for_player(player)
+
+
+func _build_rift_altar() -> void:
+	if is_instance_valid(rift_portal):
+		return
+	var altar_pos := Vector3(0.0, 0.0, -2.0)
+	if geometry != null and geometry.has_method("rest_position"):
+		altar_pos = geometry.call("rest_position")
+	rift_portal = RiftPortal.new()
+	rift_portal.name = "SubconsciousRiftAltar"
+	rift_portal.altar_mode = true
+	rift_portal.consumed = rift_reward_claimed
+	rift_portal.position = altar_pos
+	add_child(rift_portal)
+
+
+func can_interact_rift_portal() -> bool:
+	if not is_instance_valid(rift_portal) or rift_portal.consumed:
+		return false
+	if fallen or transitioning or get_tree().paused:
+		return false
+	if is_instance_valid(selection) or is_instance_valid(resonance_selection) or is_instance_valid(rift_selection):
+		return false
+	return rift_portal.is_in_range(player)
+
+
+func request_rift_interact() -> bool:
+	if not can_interact_rift_portal():
+		return false
+	if rift_room:
+		open_rift_picker()
+		return true
+	var pre_hp := player.health.health if is_instance_valid(player) and player.health != null else -1.0
+	var res := rift_portal.try_enter(player)
+	if not bool(res.get("ok", false)):
+		notify_rift_rejected(String(res.get("message", RiftPortal.REJECT_MESSAGE)))
+		return true
+	_rift_entry_rollback_hp = pre_hp
+	if campaign:
+		transitioning = true
+		rift_portal_entered.emit(self)
+	else:
+		rift_portal_entered.emit(self)
+		open_rift_picker()
+	return true
+
+
+func rollback_rift_portal_entry() -> void:
+	transitioning = false
+	if _rift_entry_rollback_hp > 0.0 and is_instance_valid(player) and player.health != null:
+		player.health.health = clampf(_rift_entry_rollback_hp, 1.0, player.health.max_health)
+	_rift_entry_rollback_hp = -1.0
+	if is_instance_valid(rift_portal):
+		rift_portal.mark_consumed(false)
+		if is_instance_valid(player):
+			rift_portal.refresh_for_player(player)
+
+
+func _roll_deterministic_rift_offers() -> Array[Dictionary]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(abs(run_seed * 131 + (depth + 1) * 7919 + (room_index + 1) * 104729 + rift_reroll_count * 65537 + 0x51F7))
+	return player.boons.rift.roll_offers(rng, 3)
+
+
+func open_rift_picker(custom_offers: Array[Dictionary] = []) -> Node:
+	if fallen or not is_instance_valid(player) or is_instance_valid(rift_selection):
+		return rift_selection
+	var offers: Array[Dictionary] = []
+	if not custom_offers.is_empty():
+		for entry in custom_offers:
+			offers.append(entry.duplicate(true))
+	else:
+		offers = _roll_deterministic_rift_offers()
+	rift_picker_requested.emit(self, offers, rerolls_remaining, "潜意识裂隙  //  混沌契约")
+	return rift_selection
+
+
+func attach_rift_picker(picker: Node) -> void:
+	if not is_instance_valid(picker):
+		return
+	rift_selection = picker
+	if picker.has_signal("chosen") and not picker.is_connected("chosen", _on_rift_offer_chosen):
+		picker.connect("chosen", _on_rift_offer_chosen)
+	if picker.has_signal("reroll_requested") and not picker.is_connected("reroll_requested", _reroll_rift_offers):
+		picker.connect("reroll_requested", _reroll_rift_offers)
+
+
+func _on_rift_offer_chosen(offer: Dictionary) -> void:
+	rift_selection = null
+	if fallen or not is_instance_valid(player):
+		return
+	var entry := player.boons.rift.accept_offer(offer)
+	if entry.is_empty():
+		return
+	rift_reward_claimed = true
+	if is_instance_valid(rift_portal):
+		rift_portal.mark_consumed(true)
+	_sync_warnings()
+	rift_offer_accepted.emit(self, entry)
+	if rift_room:
+		_unlock_gate("归返主线门扉\n靠近后按 %s 返回" % KeyHint.of("interact"))
+
+
+func _reroll_rift_offers() -> void:
+	if rerolls_remaining <= 0 or not is_instance_valid(rift_selection) or not is_instance_valid(player):
+		return
+	rerolls_remaining -= 1
+	rift_reroll_count += 1
+	reroll_spent.emit(self)
+	var fresh := _roll_deterministic_rift_offers()
+	if rift_selection.has_method("update_offers"):
+		rift_selection.call("update_offers", fresh, rerolls_remaining)
+
+
+func notify_rift_rejected(message: String) -> void:
+	rift_entry_rejected.emit(self, message)

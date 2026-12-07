@@ -170,6 +170,44 @@ func heal(amount: float) -> float:
 	return health - before
 
 
+## Deducts a fixed true-HP entry cost (e.g. Subconscious Rift), bypassing shields,
+## absorbers, invulnerability, and damage-taken multipliers, while leaving at least
+## `min_remaining` HP so entry can never kill the player.
+func apply_rift_cost(amount: float, min_remaining: float = 1.0) -> float:
+	if is_dead() or amount <= 0.0:
+		return 0.0
+	var floor_hp := clampf(min_remaining, 0.0, max_health)
+	var target_hp := maxf(floor_hp, health - amount)
+	var dealt := maxf(0.0, health - target_hp)
+	if dealt <= 0.0:
+		return 0.0
+	var ctx := {
+		"source": null,
+		"target": get_parent(),
+		"health": self,
+		"damage": dealt,
+		"dealt": dealt,
+		"absorbed": 0.0,
+		"resolved_damage": dealt,
+		"body_part": Hitbox.BodyPart.BODY,
+		"cancelled": false,
+		"killed": false,
+		"true_damage": true,
+		"skip_damage_multiplier": true,
+		"tag": &"rift_cost",
+		"proc_depth": 0,
+	}
+	_damage_resolution_depth += 1
+	health = target_hp
+	last_damage_context = ctx
+	damaged.emit(dealt, Hitbox.BodyPart.BODY, null)
+	after_damage.emit(ctx)
+	_damage_resolution_depth -= 1
+	if _damage_resolution_depth == 0:
+		damage_resolved.emit()
+	return dealt
+
+
 ## Falling beyond an authored abyss is a lethal boundary, not an absorbable hit.
 ## It still supplies the same actual-HP/death events, once, for run settlement.
 func _environmental_fatal(source: Node, context: Dictionary) -> float:

@@ -118,6 +118,8 @@ func has_reload_charge() -> bool:
 ## Shared C-key dispatcher: casts the equipped PULSE core boon when present,
 ## otherwise falls back to the legacy dangerous magazine throw.
 func try_activate_c_slot() -> bool:
+	if boons != null and boons.is_pulse_locked():
+		return false
 	if boons != null and boons.has_pulse_boon():
 		return boons.try_cast_pulse()
 	return try_throw_reload_charge()

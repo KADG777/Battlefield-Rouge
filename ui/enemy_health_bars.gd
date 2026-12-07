@@ -162,6 +162,8 @@ func _notification(what: int) -> void:
 
 
 func _can_show() -> bool:
+	if is_instance_valid(_player) and _player.boons != null and _player.boons.hides_enemy_warnings():
+		return false
 	return is_inside_tree() and not get_tree().paused and is_visible_in_tree() \
 		and is_instance_valid(_player) and not _player.health.is_dead()
 

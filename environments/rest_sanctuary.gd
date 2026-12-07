@@ -39,6 +39,7 @@ var altar_ring_material: StandardMaterial3D
 var altar_label: Label3D
 var _altar_node: Node3D
 var _shop_gallery: Node3D
+var _rift_sanctuary: Node3D
 var _stone: Material
 var _floor_stone: Material
 var _accent_material: StandardMaterial3D
@@ -99,6 +100,132 @@ func set_shop_mode(enabled: bool) -> void:
 		_ensure_shop_gallery()
 	elif is_instance_valid(_shop_gallery):
 		_shop_gallery.visible = false
+
+
+func set_rift_mode(enabled: bool) -> void:
+	if is_instance_valid(_altar_node):
+		_altar_node.visible = not enabled
+	if is_instance_valid(altar_light):
+		altar_light.visible = not enabled
+	if is_instance_valid(altar_label):
+		altar_label.visible = not enabled
+	if is_instance_valid(_shop_gallery):
+		_shop_gallery.visible = false
+	if enabled:
+		_ensure_rift_sanctuary()
+	elif is_instance_valid(_rift_sanctuary):
+		_rift_sanctuary.visible = false
+
+
+func _ensure_rift_sanctuary() -> void:
+	if is_instance_valid(_rift_sanctuary):
+		_rift_sanctuary.visible = true
+		return
+	var node := Node3D.new()
+	node.name = "RiftMirrorSanctuary"
+	var lift := DAIS_HEIGHT if realm == 3 else 0.0
+	node.position = ALTAR_POINT + Vector3.UP * lift
+	add_child(node)
+	_rift_sanctuary = node
+
+	var basalt_mat := StandardMaterial3D.new()
+	basalt_mat.albedo_color = Color("2a282e")
+	basalt_mat.roughness = 0.90
+	basalt_mat.metallic = 0.05
+
+	var metal_mat := StandardMaterial3D.new()
+	metal_mat.albedo_color = Color("bba478")
+	metal_mat.metallic = 0.88
+	metal_mat.roughness = 0.28
+
+	var obsidian_shader: Shader = preload("res://assets/materials/obsidian_crystal.gdshader")
+	var crystal_mat := ShaderMaterial.new()
+	crystal_mat.shader = obsidian_shader
+	crystal_mat.set_shader_parameter("obsidian_tint", Color(0.014, 0.010, 0.026, 1.0))
+	crystal_mat.set_shader_parameter("glint_color", Color(0.82, 0.72, 1.0, 1.0))
+	crystal_mat.set_shader_parameter("ember_tint", Color(0.70, 0.45, 0.94, 1.0))
+
+	# Matte chiseled basalt octagonal dais with recessed obsidian mirror inlay.
+	var floor_slab := MeshInstance3D.new()
+	floor_slab.name = "RiftBasaltDais"
+	var disc := CylinderMesh.new()
+	disc.top_radius = 4.6
+	disc.bottom_radius = 4.95
+	disc.height = 0.10
+	disc.radial_segments = 8
+	floor_slab.mesh = disc
+	floor_slab.position = Vector3(0.0, 0.05, 0.0)
+	floor_slab.material_override = basalt_mat
+	node.add_child(floor_slab)
+
+	var inlay_disc := MeshInstance3D.new()
+	inlay_disc.name = "RiftObsidianInlay"
+	var inlay := CylinderMesh.new()
+	inlay.top_radius = 3.55
+	inlay.bottom_radius = 3.62
+	inlay.height = 0.115
+	inlay.radial_segments = 8
+	inlay_disc.mesh = inlay
+	inlay_disc.position = Vector3(0.0, 0.058, 0.0)
+	inlay_disc.material_override = crystal_mat
+	node.add_child(inlay_disc)
+
+	# 8 crisp brushed-metal octagonal edge hairlines.
+	for i in 8:
+		var ang := float(i) * (TAU / 8.0)
+		var bar := MeshInstance3D.new()
+		var bar_mesh := BoxMesh.new()
+		bar_mesh.size = Vector3(0.05, 0.03, 2.95)
+		bar.mesh = bar_mesh
+		bar.position = Vector3(cos(ang) * 3.58, 0.125, sin(ang) * 3.58)
+		bar.rotation.y = -ang
+		bar.material_override = metal_mat
+		node.add_child(bar)
+
+	# Faceted obsidian crystal monolith clusters framing the quiet transition chamber.
+	var spire_tall := RiftPortal.build_crystal_spire_mesh(0.46, 3.4, 6, 0.32)
+	var spire_side := RiftPortal.build_crystal_spire_mesh(0.28, 2.1, 5, 0.36)
+	for i in 8:
+		var angle := float(i) * (TAU / 8.0) + 0.28
+		var cluster := Node3D.new()
+		cluster.name = "SanctuaryCrystalCluster_%d" % i
+		cluster.position = Vector3(cos(angle) * 6.0, 0.0, sin(angle) * 5.2)
+		cluster.rotation.y = -angle + PI * 0.5
+		node.add_child(cluster)
+
+		var main_spire := MeshInstance3D.new()
+		main_spire.mesh = spire_tall
+		main_spire.material_override = crystal_mat
+		main_spire.rotation = Vector3(deg_to_rad(10.0 if i % 2 == 0 else -8.0), 0.25 * float(i), deg_to_rad(-7.0 if i % 2 == 0 else 9.0))
+		cluster.add_child(main_spire)
+
+		var flank := MeshInstance3D.new()
+		flank.mesh = spire_side
+		flank.material_override = crystal_mat
+		flank.position = Vector3(0.55 if i % 2 == 0 else -0.55, 0.0, 0.22)
+		flank.rotation = Vector3(deg_to_rad(20.0), 0.7, deg_to_rad(-18.0 if i % 2 == 0 else 18.0))
+		cluster.add_child(flank)
+
+	var env := get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if env != null and env.environment != null:
+		env.environment.background_color = Color("1b1824")
+		env.environment.ambient_light_color = Color("8c82a3")
+		env.environment.ambient_light_energy = 0.65
+		env.environment.fog_enabled = true
+		env.environment.fog_light_color = Color("241f33")
+		env.environment.fog_density = 0.008
+
+	var title := Label3D.new()
+	title.name = "RiftSanctuaryTitle"
+	title.text = "潜意识裂隙 · 碎镜静室"
+	title.position = Vector3(0.0, 4.45, -1.0)
+	title.font_size = 50
+	title.pixel_size = 0.0042
+	title.modulate = Color("ded4ee")
+	title.outline_size = 12
+	title.outline_modulate = Color("0c0b10")
+	title.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	node.add_child(title)
 
 
 func _ensure_shop_gallery() -> void:

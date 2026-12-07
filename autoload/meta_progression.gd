@@ -6,8 +6,8 @@ signal revived(player: Player)
 const SAVE_PATH := "user://meta_progression.json"
 const VERSION := 1
 const ACTIVE_RUN_ROOM_SCHEMA := 3
-const VALID_ROOM_TYPES := ["combat","shop","miniboss","rest","boss"]
-const VALID_DOOR_ROOM_TYPES := ["combat","shop","miniboss","rest","boss","next_floor","threshold"]
+const VALID_ROOM_TYPES := ["combat","shop","miniboss","rest","boss","rift"]
+const VALID_DOOR_ROOM_TYPES := ["combat","shop","miniboss","rest","boss","rift","next_floor","threshold"]
 const IDS := ["resolve","reflex","defiance","focus","reroll","first_edge","keepsake_slots"]
 const NAMES := {"resolve":"坚韧心智","reflex":"突触反射","defiance":"不屈意志","focus":"专注容量","reroll":"重构决意","first_edge":"初见锋芒","keepsake_slots":"高阶信物槽"}
 const MAX_LEVEL := {"resolve":5,"reflex":3,"defiance":1,"focus":3,"reroll":2,"first_edge":1,"keepsake_slots":2}
@@ -437,12 +437,16 @@ func apply_to_player(player: Player) -> void:
 	player.equip_weapon(equipped_weapon, get_weapon_level(equipped_weapon))
 
 func _prevent_death(_context: Dictionary,player: Player) -> float:
-	if level("defiance")<=0 or defiance_consumed or active_run_id.is_empty():
-		return 0.0
-	defiance_consumed = true
-	# Defer feedback until Health has restored HP and emitted accurate damage context.
-	revived.emit.call_deferred(player)
-	return player.health.max_health*0.4
+	if level("defiance") > 0 and not defiance_consumed and not active_run_id.is_empty():
+		defiance_consumed = true
+		# Defer feedback until Health has restored HP and emitted accurate damage context.
+		revived.emit.call_deferred(player)
+		return player.health.max_health * 0.4
+	if player != null and player.boons != null and player.boons.rift != null and player.boons.rift.consume_extra_defiance():
+		player.boons.rift.defiance_triggered.emit.call_deferred(player)
+		revived.emit.call_deferred(player)
+		return player.health.max_health * 0.4
+	return 0.0
 
 func describe(id: String) -> String:
 	match id:
@@ -759,7 +763,7 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 				return false
 			if room_value != boss_slot and rt == "boss":
 				return false
-			if room_value <= 1 and rt != "combat":
+			if room_value <= 1 and rt != "combat" and rt != "rift":
 				return false
 	if run.has("room_reward") and not _valid_integer(run.get("room_reward"),-1,10):
 		return false
@@ -769,7 +773,8 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 		if bool(run.get("is_miniboss")):
 			if floor_value == 4 or room_value <= 1 or room_value == rest_slot or room_value == boss_slot:
 				return false
-			if str(run.get("room_type","combat")) == "shop":
+			var current_rt := str(run.get("room_type","combat"))
+			if current_rt == "shop" or current_rt == "rift":
 				return false
 	if run.has("bonus_max_health"):
 		var bmh: Variant = run.get("bonus_max_health")
@@ -792,6 +797,16 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 	if run.has("floor_pride_offered") and not run.get("floor_pride_offered") is bool:
 		return false
 	if run.has("floors_since_pride_offer") and not _valid_integer(run.get("floors_since_pride_offer"),0,16):
+		return false
+	if run.has("floor_rift_spawned") and not run.get("floor_rift_spawned") is bool:
+		return false
+	if run.has("rift_advance_on_exit") and not run.get("rift_advance_on_exit") is bool:
+		return false
+	if run.has("rift_reward_claimed") and not run.get("rift_reward_claimed") is bool:
+		return false
+	if run.has("rift_reroll_count") and not _valid_integer(run.get("rift_reroll_count"),0,32):
+		return false
+	if run.has("rift_state") and not RiftManager.is_valid_state(run.get("rift_state")):
 		return false
 	if run.has("pending_doors"):
 		var raw_doors: Variant = run.get("pending_doors")

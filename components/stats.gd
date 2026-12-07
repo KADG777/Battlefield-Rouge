@@ -40,6 +40,7 @@ const DASH_CHARGES := &"dash_charges"
 const PULSE_COOLDOWN_SCALE := &"pulse_cooldown_scale"
 const RECOIL_SCALE := &"recoil_scale"
 const PRIMARY_FIRE_RATE := &"primary_fire_rate"
+const PRIMARY_DAMAGE := &"primary_damage"
 
 @export var base := {
 	DASH_RECHARGE: 1.0, DAMAGE_TAKEN: 1.0, CRIT_CHANCE: 0.0,
@@ -66,6 +67,7 @@ const PRIMARY_FIRE_RATE := &"primary_fire_rate"
 	PULSE_COOLDOWN_SCALE: 1.0,
 	RECOIL_SCALE: 1.0,
 	PRIMARY_FIRE_RATE: 1.0,
+	PRIMARY_DAMAGE: 1.0,
 }
 
 var _adds := {}

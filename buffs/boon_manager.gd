@@ -9,6 +9,8 @@ signal event_dispatched(event: StringName, context: Dictionary)
 signal pulse_casted(card: BoonData, context: Dictionary)
 signal boon_upgraded(card: BoonData, from_level: int, to_level: int)
 signal pride_reward_granted(card_id: String, payload: Dictionary)
+signal rift_changed
+signal rift_transformed(entry: Dictionary)
 
 const BOSS_HARD_CC_WINDOW := 12.0
 const BOSS_HARD_CC_CAP := 2.0
@@ -208,11 +210,14 @@ var _boss_cc: Dictionary = {}
 var _shield_left := 0.0
 var _feedback: Array[Node3D] = []
 var _active := true
+var rift: RiftManager = RiftManager.new()
 
 func _init() -> void:
 	for index in 5:
 		slots.append(BoonSlot.new(index))
 	rng.seed = 0xB001
+	rift.changed.connect(_on_rift_changed)
+	rift.rift_transformed.connect(_on_rift_transformed)
 
 func bind(owner_player: CharacterBody3D, owner_stats: Stats, owner_health: Health,
 		owner_weapon: Weapon, owner_blade: MeleeWeapon, owner_dash: PlayerDash) -> void:
@@ -232,6 +237,8 @@ func bind(owner_player: CharacterBody3D, owner_stats: Stats, owner_health: Healt
 	health.after_damage.connect(_after_damage)
 	health.died.connect(_on_player_died)
 	health.boon_absorber = _absorb
+	if rift != null:
+		rift.bind(owner_player, owner_stats, owner_health)
 	Events.enemy_registered.connect(register_enemy)
 	Events.projectile_registered.connect(register_projectile)
 	Events.enemy_killed.connect(_enemy_killed)
@@ -446,10 +453,16 @@ func scaled_parameter(boon_id: String, key: String, fallback: float) -> float:
 	if card == null:
 		return fallback
 	var base_val := float(card.parameters.get(key, fallback))
-	if not card.parameters.has(key):
-		return base_val
-	var level := get_boon_level(boon_id)
-	return _scale_param_value(card, key, base_val, level)
+	var val := base_val
+	if card.parameters.has(key):
+		var level := get_boon_level(boon_id)
+		val = _scale_param_value(card, key, base_val, level)
+	if card.slot == BoonData.Slot.PULSE and rift != null:
+		if key == "damage" or key == "burst_damage":
+			val *= rift.pulse_damage_multiplier()
+		elif key == "blast_radius" or key == "field_radius" or key == "burst_radius" or key == "range" or key == "homing_range":
+			val *= rift.pulse_radius_multiplier()
+	return val
 
 
 func scaled_stat_modifiers(card: BoonData, level: int = -1) -> Dictionary:
@@ -634,8 +647,44 @@ func pulse_cooldown_max() -> float:
 	var scale := clampf(stats.get_value(Stats.PULSE_COOLDOWN_SCALE), 0.25, 2.0) if stats != null else 1.0
 	return maxf(0.1, base_cd * scale)
 
+func is_pulse_locked() -> bool:
+	return rift != null and rift.is_pulse_locked()
+
+
+func hides_enemy_warnings() -> bool:
+	return rift != null and rift.hides_enemy_warnings()
+
+
+func suppresses_mind_dust() -> bool:
+	return rift != null and rift.suppresses_mind_dust()
+
+
+func export_rift_state() -> Dictionary:
+	return rift.export_state() if rift != null else {}
+
+
+func import_rift_state(state: Dictionary, heal_max_hp_delta := false) -> void:
+	if rift != null:
+		rift.import_state(state, heal_max_hp_delta)
+
+
+func notify_combat_room_cleared(room_key: String, room_type: String) -> Array[Dictionary]:
+	if rift == null:
+		return []
+	return rift.on_combat_room_cleared(room_key, room_type)
+
+
+func _on_rift_changed() -> void:
+	rift_changed.emit()
+	_changed()
+
+
+func _on_rift_transformed(entry: Dictionary) -> void:
+	rift_transformed.emit(entry)
+
+
 func can_cast_pulse() -> bool:
-	if not _active or not has_pulse_boon() or pulse_cooldown_remaining > 0.0:
+	if not _active or not has_pulse_boon() or pulse_cooldown_remaining > 0.0 or is_pulse_locked():
 		return false
 	if health != null and health.is_dead():
 		return false
@@ -765,12 +814,25 @@ func dispatch(event: StringName, context: Dictionary) -> void:
 		return
 	if event == &"hit_before":
 		_scale_outgoing_damage(context)
+		if rift != null and context.get("source") == player and not context.get("rift_post_dash_applied", false):
+			var dash_mul := rift.post_dash_damage_multiplier()
+			if dash_mul > 1.0:
+				context.damage = float(context.get("damage", 0.0)) * dash_mul
+				context["rift_post_dash_applied"] = true
 	if event == &"parry":
 		_scale_player_projectile(context.get("projectile"))
 	for effect: BoonEffect in _effects.values():
 		effect.on_event(event, context)
-	if event == &"hit_before" and int(context.get("proc_depth", 0)) == 0 and not context.get("critical", false):
-		var chance := stats.get_value(Stats.CRIT_CHANCE) + float(context.get("crit_chance_add", 0.0))
+	if rift != null:
+		rift.on_event(event, context)
+	if event == &"hit_before" and not context.get("critical", false) and not context.get("rift_crit_checked", false):
+		context["rift_crit_checked"] = true
+		var depth := int(context.get("proc_depth", 0))
+		var chance := 0.0
+		if depth == 0:
+			chance = stats.get_value(Stats.CRIT_CHANCE) + float(context.get("crit_chance_add", 0.0))
+		elif context.get("source") == player and rift != null:
+			chance = rift.aftershock_crit_bonus()
 		if chance > 0.0 and rng.randf() < chance:
 			context.critical = true
 			context.critical_multiplier = stats.get_value(Stats.CRIT_MULTIPLIER)
@@ -829,6 +891,22 @@ func _enemy_before_damage(context: Dictionary) -> void:
 	# Direct Health callers (reload shockwaves, environmental abilities) still
 	# participate, while a context already passed through hit_before cannot double.
 	_scale_outgoing_damage(context)
+	if rift != null and context.get("source") == player:
+		if not context.get("rift_post_dash_applied", false):
+			var dash_mul := rift.post_dash_damage_multiplier()
+			if dash_mul > 1.0:
+				context.damage = float(context.get("damage", 0.0)) * dash_mul
+				context["rift_post_dash_applied"] = true
+		if not context.get("critical", false) and not context.get("rift_crit_checked", false):
+			context["rift_crit_checked"] = true
+			var bonus := rift.aftershock_crit_bonus()
+			if bonus > 0.0:
+				var depth := int(context.get("proc_depth", 0))
+				var chance := (stats.get_value(Stats.CRIT_CHANCE) + float(context.get("crit_chance_add", 0.0))) if depth == 0 else bonus
+				if chance > 0.0 and rng.randf() < chance:
+					context.critical = true
+					context.critical_multiplier = stats.get_value(Stats.CRIT_MULTIPLIER)
+					context.damage *= context.critical_multiplier * float(context.get("critical_damage_scale", 1.0))
 	dispatch(&"enemy_damage_before", context)
 
 func _scale_outgoing_damage(context: Dictionary) -> void:
@@ -1129,6 +1207,8 @@ func _physics_process(delta: float) -> void:
 			shield_amount = 0.0
 	for effect: BoonEffect in _effects.values():
 		effect.tick(delta)
+	if rift != null:
+		rift.tick(delta)
 	_feedback = _feedback.filter(func(node): return is_instance_valid(node))
 
 func _tick_statuses(registry: Dictionary, delta: float, projectile: bool) -> void:
@@ -1192,6 +1272,8 @@ func clear(notify: bool = true) -> void:
 		if is_instance_valid(node):
 			node.queue_free()
 	_feedback.clear()
+	if rift != null:
+		rift.clear(false)
 	if notify:
 		_changed()
 
