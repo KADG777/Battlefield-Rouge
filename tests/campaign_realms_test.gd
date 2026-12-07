@@ -135,7 +135,6 @@ func _ready()->void:
 					DoorRewardMarker.Reward.VITALITY,
 					DoorRewardMarker.Reward.MIND_DUST,
 					DoorRewardMarker.Reward.RIFT,
-					DoorRewardMarker.Reward.HAMMER,
 					DoorRewardMarker.Reward.SHOP,
 				]
 				if stage.room_reward == DoorRewardMarker.Reward.RESONANCE:
@@ -145,6 +144,11 @@ func _ready()->void:
 							rpicker._choose(rpicker._offered[0])
 						else:
 							rpicker._skip_empty()
+				elif stage.room_reward == DoorRewardMarker.Reward.HAMMER:
+					if is_instance_valid(stage.hammer_selection):
+						var hpicker := stage.hammer_selection
+						if hpicker.has_method("choose_index") and not hpicker.call("choose_index", 0):
+							hpicker._skip_empty()
 				elif not instant_reward:
 					check("normal room clear opens actual reward choice",is_instance_valid(stage.selection) and get_tree().paused)
 					if is_instance_valid(stage.selection):

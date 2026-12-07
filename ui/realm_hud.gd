@@ -7,6 +7,7 @@ const PANIC_BANNER_HALF_WIDTH := 178.0
 
 const RESONANCE_PICKER := preload("res://ui/boon_picker/resonance_picker.tscn")
 const RIFT_PICKER := preload("res://ui/boon_picker/rift_picker.tscn")
+const HAMMER_PICKER := preload("res://ui/boon_picker/hammer_picker.tscn")
 
 var stage: RealmStage
 var settings: GameSettings
@@ -185,6 +186,12 @@ func _ready() -> void:
 		stage.rift_entry_rejected.connect(_on_rift_entry_rejected)
 	if stage.has_signal("rift_picker_requested"):
 		stage.rift_picker_requested.connect(_on_rift_picker_requested)
+	if stage.has_signal("hammer_requested"):
+		stage.hammer_requested.connect(_on_hammer_requested)
+	if stage.has_signal("hammer_selected"):
+		stage.hammer_selected.connect(_on_hammer_selected)
+	if stage.has_signal("hammer_fallback_granted"):
+		stage.hammer_fallback_granted.connect(_on_hammer_fallback)
 
 
 func _build_top_left_plaque() -> void:
@@ -631,7 +638,7 @@ func _update_exit_and_death_feedback() -> void:
 	var orb := stage.talent_orb
 	var orb_pending: bool = is_instance_valid(orb) and stage.orb_pending()
 	var rift_near: bool = stage.has_method("can_interact_rift_portal") and bool(stage.call("can_interact_rift_portal"))
-	var selecting: bool = is_instance_valid(stage.selection) or is_instance_valid(stage.resonance_selection) or is_instance_valid(stage.rift_selection) or (is_instance_valid(inspector) and inspector.opened)
+	var selecting: bool = is_instance_valid(stage.selection) or is_instance_valid(stage.resonance_selection) or is_instance_valid(stage.hammer_selection) or is_instance_valid(stage.rift_selection) or (is_instance_valid(inspector) and inspector.opened)
 	var trapped: bool = stage.player.current_trapped
 	_exit_hint.visible = (orb_pending or rift_near or stage.exit_ready or trapped) and not stage.fallen and not stage.transitioning and not selecting
 	if not _exit_hint.visible:
@@ -768,7 +775,7 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(stage) or not is_instance_valid(stage.player):
 		return
 	var player := stage.player
-	var selecting := is_instance_valid(stage.selection) or is_instance_valid(stage.resonance_selection) or is_instance_valid(stage.rift_selection)
+	var selecting := is_instance_valid(stage.selection) or is_instance_valid(stage.resonance_selection) or is_instance_valid(stage.hammer_selection) or is_instance_valid(stage.rift_selection)
 	var show_chrome := not selecting and not stage.fallen
 	_realm_plaque.visible = show_chrome
 	_boon_strip.visible = show_chrome
@@ -869,6 +876,36 @@ func _on_rift_picker_requested(target_stage: RealmStage, offers: Array[Dictionar
 	target_stage.add_child(picker)
 	picker.setup(offers, rerolls, title)
 	target_stage.attach_rift_picker(picker)
+
+
+func _on_hammer_requested(
+	target_stage: RealmStage,
+	offers: Array[WeaponHammerCatalog.HammerSpec],
+	weapon_id: String,
+	equipped_hammers: Array[String],
+	title: String
+) -> void:
+	if target_stage != stage or offers.is_empty():
+		return
+	var picker := HAMMER_PICKER.instantiate() as HammerPicker
+	picker.name = "HammerPicker"
+	target_stage.add_child(picker)
+	picker.setup(offers, weapon_id, equipped_hammers, title)
+	target_stage.attach_hammer_picker(picker)
+
+
+func _on_hammer_selected(_stage: RealmStage, hammer_id: String) -> void:
+	var spec := WeaponHammerCatalog.get_spec(hammer_id)
+	if spec != null:
+		_wave_notice.text = "认知重铸完成  ·  %s %s（%s）" % [spec.slot_code, spec.display_name, spec.badge]
+	else:
+		_wave_notice.text = "认知重铸完成"
+	_wave_notice_left = 3.2
+
+
+func _on_hammer_fallback(_stage: RealmStage, _amount: int, message: String) -> void:
+	_wave_notice.text = message
+	_wave_notice_left = 3.4
 
 
 func _on_shop_item_purchased(_stage: RealmStage, _slot_index: int, item_kind: int, price: int, payload: Dictionary) -> void:

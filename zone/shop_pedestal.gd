@@ -462,6 +462,104 @@ func _build_relic_mesh(parent: Node3D) -> void:
 			frame.material_override = _gold_material
 			frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			parent.add_child(frame)
+		ItemKind.HAMMER:
+			# Ultra-1 Crystal Forge Hammer + floating amber anvil prisms + geometric gold ring.
+			var obsidian_head_mat := StandardMaterial3D.new()
+			obsidian_head_mat.albedo_color = Color("161a23")
+			obsidian_head_mat.roughness = 0.22
+			obsidian_head_mat.metallic = 0.55
+			var forge_tilt := Node3D.new()
+			forge_tilt.name = "HammerForgeSculpt"
+			forge_tilt.rotation_degrees = Vector3(12.0, 0.0, -24.0)
+			parent.add_child(forge_tilt)
+
+			var core_head := MeshInstance3D.new()
+			var core_box := BoxMesh.new()
+			core_box.size = Vector3(0.46, 0.22, 0.22)
+			core_head.mesh = core_box
+			core_head.position.y = 0.16
+			core_head.material_override = obsidian_head_mat
+			core_head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			forge_tilt.add_child(core_head)
+
+			# Dual amber-crystal strike wedges flanking the obsidian head.
+			for side in [-1.0, 1.0]:
+				var wedge := MeshInstance3D.new()
+				var wedge_prism := CylinderMesh.new()
+				wedge_prism.top_radius = 0.04
+				wedge_prism.bottom_radius = 0.145
+				wedge_prism.height = 0.12
+				wedge_prism.radial_segments = 4
+				wedge.mesh = wedge_prism
+				wedge.position = Vector3(side * 0.28, 0.16, 0.0)
+				wedge.rotation_degrees = Vector3(0.0, 45.0, -side * 90.0)
+				wedge.material_override = _relic_material
+				wedge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				forge_tilt.add_child(wedge)
+
+			# Amber crystal inlay stripe running across the obsidian head.
+			var inlay := MeshInstance3D.new()
+			var inlay_box := BoxMesh.new()
+			inlay_box.size = Vector3(0.48, 0.055, 0.245)
+			inlay.mesh = inlay_box
+			inlay.position.y = 0.16
+			inlay.material_override = _relic_material
+			inlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			forge_tilt.add_child(inlay)
+
+			# Faceted hexagonal brushed-gold forge shaft + pommel crystal.
+			var handle := MeshInstance3D.new()
+			var shaft := CylinderMesh.new()
+			shaft.top_radius = 0.038
+			shaft.bottom_radius = 0.046
+			shaft.height = 0.52
+			shaft.radial_segments = 6
+			handle.mesh = shaft
+			handle.position.y = -0.14
+			handle.material_override = _gold_material
+			handle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			forge_tilt.add_child(handle)
+
+			var pommel := MeshInstance3D.new()
+			var pommel_prism := CylinderMesh.new()
+			pommel_prism.top_radius = 0.072
+			pommel_prism.bottom_radius = 0.015
+			pommel_prism.height = 0.12
+			pommel_prism.radial_segments = 4
+			pommel.mesh = pommel_prism
+			pommel.position.y = -0.44
+			pommel.rotation_degrees = Vector3(0.0, 45.0, 0.0)
+			pommel.material_override = _relic_material
+			pommel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			forge_tilt.add_child(pommel)
+
+			# Orbiting faceted crystal forge frame (octagonal flat bevel ring + twin shards).
+			var forge_ring := MeshInstance3D.new()
+			var ring_torus := TorusMesh.new()
+			ring_torus.inner_radius = 0.34
+			ring_torus.outer_radius = 0.372
+			ring_torus.rings = 8
+			ring_torus.ring_segments = 4
+			forge_ring.mesh = ring_torus
+			forge_ring.rotation_degrees = Vector3(68.0, 22.0, -14.0)
+			forge_ring.material_override = _gold_material
+			forge_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(forge_ring)
+
+			for shard_idx in 2:
+				var shard := MeshInstance3D.new()
+				var shard_mesh := CylinderMesh.new()
+				shard_mesh.top_radius = 0.01
+				shard_mesh.bottom_radius = 0.055
+				shard_mesh.height = 0.18
+				shard_mesh.radial_segments = 4
+				shard.mesh = shard_mesh
+				var s_sign := -1.0 if shard_idx == 0 else 1.0
+				shard.position = Vector3(s_sign * 0.34, -0.04 + float(shard_idx) * 0.14, s_sign * 0.12)
+				shard.rotation_degrees = Vector3(18.0 * s_sign, 45.0, -20.0 * s_sign)
+				shard.material_override = _relic_material
+				shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				parent.add_child(shard)
 		_:
 			var head := MeshInstance3D.new()
 			var head_box := BoxMesh.new()

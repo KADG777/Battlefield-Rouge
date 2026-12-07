@@ -49,6 +49,7 @@ var _current_sink := 0.0
 var _was_panicked := false
 var equipped_weapon_id: String = WeaponCatalog.DEFAULT_WEAPON_ID
 var equipped_weapon_level: int = WeaponCatalog.MIN_LEVEL
+var active_hammers: Array[String] = []
 var equipped_weapon_multipliers: Dictionary = {}
 var _base_weapon_data: WeaponData
 var _weapon_initialized := false
@@ -250,8 +251,34 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1) -> bool:
 		weapon.ammo = weapon.magazine_capacity()
 		weapon.reserve = weapon.data.reserve_ammo
 		weapon.ammo_changed.emit(weapon.ammo, weapon.reserve)
+	_sync_weapon_hammers()
 	_sync_weapon_boon_accent()
 	return true
+
+
+func set_active_hammers(ids: Array[String]) -> void:
+	var clean := WeaponHammerCatalog.sanitize_for_weapon(equipped_weapon_id, ids)
+	active_hammers.assign(clean)
+	_sync_weapon_hammers()
+
+
+func get_active_hammers() -> Array[String]:
+	if is_instance_valid(weapon):
+		return weapon.get_active_hammers()
+	return active_hammers.duplicate()
+
+
+func has_hammer(id: String) -> bool:
+	if is_instance_valid(weapon):
+		return weapon.has_hammer(id)
+	return active_hammers.has(id)
+
+
+func _sync_weapon_hammers() -> void:
+	var clean := WeaponHammerCatalog.sanitize_for_weapon(equipped_weapon_id, active_hammers)
+	active_hammers.assign(clean)
+	if is_instance_valid(weapon):
+		weapon.set_active_hammers(clean)
 
 
 func _apply_weapon_level_to_data(base_data: WeaponData, mults: Dictionary) -> WeaponData:

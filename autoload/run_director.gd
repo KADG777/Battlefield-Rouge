@@ -29,6 +29,10 @@ var hp := -1.0
 var boons: Array = []
 var boon_levels: Dictionary = {}
 var boon_rarities: Dictionary = {}
+const MAX_HAMMERS_PER_RUN := WeaponHammerCatalog.MAX_HAMMERS_PER_RUN
+var active_hammers: Array[String] = []
+var floor_hammer_offered := false
+var hammers_offered_floor_band: Dictionary = {"band_1_2": false, "band_3_4": false}
 var fragment_state: Dictionary = {}
 var rerolls := 2
 var selections: Array[Dictionary] = []
@@ -182,6 +186,9 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	shop_purchased_slots.clear()
 	floor_pride_offered = false
 	floors_since_pride_offer = 0
+	active_hammers.clear()
+	floor_hammer_offered = false
+	hammers_offered_floor_band = {"band_1_2": false, "band_3_4": false}
 	floor_rift_spawned = false
 	rift_advance_on_exit = true
 	rift_reward_claimed = false
@@ -355,6 +362,9 @@ func _active_run_snapshot() -> Dictionary:
 		"shop_purchased_slots":shop_purchased_slots.duplicate(),
 		"floor_pride_offered":floor_pride_offered,
 		"floors_since_pride_offer":floors_since_pride_offer,
+		"active_hammers":active_hammers.duplicate(),
+		"floor_hammer_offered":floor_hammer_offered,
+		"hammers_offered_floor_band":hammers_offered_floor_band.duplicate(true),
 		"floor_rift_spawned":floor_rift_spawned,
 		"rift_advance_on_exit":rift_advance_on_exit,
 		"rift_reward_claimed":rift_reward_claimed,
@@ -497,6 +507,10 @@ func restore_snapshot(data: Dictionary) -> bool:
 		var card := restored_boons[i] as BoonData
 		if card != null and card.sin == BoonData.Sin.PRIDE and restored_rarities.has(card.id):
 			restored_boons[i] = PrideEffect.with_rarity(card, int(restored_rarities[card.id]))
+	if data.has("active_hammers") and not WeaponHammerCatalog.is_valid_active_hammers(data.get("active_hammers")):
+		return false
+	if data.has("hammers_offered_floor_band") and not data.get("hammers_offered_floor_band") is Dictionary:
+		return false
 	active = true
 	completed = false
 	_dead = false
@@ -530,6 +544,17 @@ func restore_snapshot(data: Dictionary) -> bool:
 				shop_purchased_slots.append(slot_i)
 	floor_pride_offered = bool(data.get("floor_pride_offered", false))
 	floors_since_pride_offer = maxi(0, int(data.get("floors_since_pride_offer", 0)))
+	active_hammers.clear()
+	if data.has("active_hammers") and data.get("active_hammers") is Array:
+		for raw_hid in data.get("active_hammers"):
+			if raw_hid is String and WeaponHammerCatalog.is_valid(str(raw_hid)):
+				active_hammers.append(str(raw_hid))
+	floor_hammer_offered = bool(data.get("floor_hammer_offered", false))
+	hammers_offered_floor_band = {"band_1_2": false, "band_3_4": false}
+	if data.has("hammers_offered_floor_band") and data.get("hammers_offered_floor_band") is Dictionary:
+		var raw_bands: Dictionary = data.get("hammers_offered_floor_band")
+		hammers_offered_floor_band["band_1_2"] = bool(raw_bands.get("band_1_2", false))
+		hammers_offered_floor_band["band_3_4"] = bool(raw_bands.get("band_3_4", false))
 	floor_rift_spawned = bool(data.get("floor_rift_spawned", false))
 	rift_advance_on_exit = bool(data.get("rift_advance_on_exit", true))
 	rift_reward_claimed = bool(data.get("rift_reward_claimed", false))
@@ -646,6 +671,9 @@ func reset_run() -> void:
 	shop_purchased_slots.clear()
 	floor_pride_offered = false
 	floors_since_pride_offer = 0
+	active_hammers.clear()
+	floor_hammer_offered = false
+	hammers_offered_floor_band = {"band_1_2": false, "band_3_4": false}
 	floor_rift_spawned = false
 	rift_advance_on_exit = true
 	rift_reward_claimed = false
@@ -945,10 +973,41 @@ func _shuffle_doors(rng: RandomNumberGenerator, doors: Array[Dictionary]) -> voi
 ## room progression graph. Guarantees strict reward deduplication per exit,
 ## Room-4 shop guarantee when Room 3 was not a shop, and Pride anti-drought
 ## (at least once every 2 floors).
+func hammer_band_key(target_floor: int = -1) -> String:
+	var f := floor_index if target_floor < 0 else target_floor
+	return "band_1_2" if f <= 1 else "band_3_4"
+
+
+func hammer_band_target(target_floor: int = -1) -> int:
+	var f := floor_index if target_floor < 0 else target_floor
+	return 1 if f <= 1 else MAX_HAMMERS_PER_RUN
+
+
+func can_offer_hammer_in_shop() -> bool:
+	return active_hammers.size() < MAX_HAMMERS_PER_RUN
+
+
+func has_hammer(hammer_id: String) -> bool:
+	return active_hammers.has(hammer_id)
+
+
+func add_active_hammer(hammer_id: String, weapon_id: String = "") -> bool:
+	if active_hammers.size() >= MAX_HAMMERS_PER_RUN:
+		return false
+	var target_weapon := weapon_id
+	if target_weapon.is_empty():
+		target_weapon = WeaponHammerCatalog.weapon_of(hammer_id)
+	if not WeaponHammerCatalog.can_equip(target_weapon, active_hammers, hammer_id):
+		return false
+	active_hammers.append(hammer_id)
+	return true
+
+
 func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 		shop_visited_override = null, pride_offered_override = null,
 		since_pride_override = null, active_deprivations = null,
-		room_type_override = null) -> Array[Dictionary]:
+		room_type_override = null, hammer_count_override = null,
+		hammer_offered_override = null) -> Array[Dictionary]:
 	var f := floor_index if target_floor < 0 else target_floor
 	var r := room_index if target_room < 0 else target_room
 	if f >= 4 or order.size() != 4:
@@ -957,6 +1016,11 @@ func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 	var shop_visited := floor_shop_visited if shop_visited_override == null else bool(shop_visited_override)
 	var pride_offered := floor_pride_offered if pride_offered_override == null else bool(pride_offered_override)
 	var since_pride := floors_since_pride_offer if since_pride_override == null else int(since_pride_override)
+	var hammer_count := active_hammers.size() if hammer_count_override == null else maxi(0, int(hammer_count_override))
+	var hammer_offered := floor_hammer_offered if hammer_offered_override == null else bool(hammer_offered_override)
+	var hammer_needed_in_band := hammer_count < MAX_HAMMERS_PER_RUN and hammer_count < hammer_band_target(f)
+	var can_offer_hammer := hammer_needed_in_band and not hammer_offered
+	var force_hammer_guarantee := can_offer_hammer and (f == 1 or f == 3)
 	var eff_room_type := current_room_type if room_type_override == null else str(room_type_override)
 	var in_shop := (target_room < 0 or r == room_index) and eff_room_type == ROOM_TYPE_SHOP
 	if eff_room_type == ROOM_TYPE_RIFT:
@@ -974,6 +1038,9 @@ func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 	if pride_offered:
 		seed_mix += 8191
 	seed_mix += since_pride * 521
+	seed_mix += hammer_count * 12289
+	if hammer_offered:
+		seed_mix += 16381
 	rng.seed = seed_mix
 	var doors: Array[Dictionary] = []
 	var used: Dictionary = {}
@@ -996,9 +1063,15 @@ func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 			var mb_reward := _pick_unique_reward(rng, miniboss_pool, used)
 			doors.append(_door_entry(doors.size(), ROOM_BRANCH, ROOM_TYPE_MINIBOSS, mb_reward, true))
 			while doors.size() < door_count:
-				var want_pride := not pride_offered and not used.has(int(DoorRewardMarker.Reward.PRIDE)) and rng.randf() < 0.35
+				var want_hammer := can_offer_hammer and not used.has(int(DoorRewardMarker.Reward.HAMMER)) \
+					and rng.randf() < (0.50 if (f == 1 or f == 3) else 0.45)
+				var want_pride := not want_hammer and not pride_offered \
+					and not used.has(int(DoorRewardMarker.Reward.PRIDE)) and rng.randf() < 0.35
 				var reward: int
-				if want_pride:
+				if want_hammer:
+					reward = int(DoorRewardMarker.Reward.HAMMER)
+					used[reward] = true
+				elif want_pride:
 					reward = int(DoorRewardMarker.Reward.PRIDE)
 					used[reward] = true
 				else:
@@ -1006,7 +1079,8 @@ func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 				doors.append(_door_entry(doors.size(), ROOM_BRANCH, ROOM_TYPE_COMBAT, reward, false))
 			_shuffle_doors(rng, doors)
 		ROOM_BRANCH:
-			# Room 3 clear -> 2-3 doors into Room 4 with Shop guarantee & Pride anti-drought.
+			# Room 3 clear -> 2-3 doors into Room 4 with Shop guarantee, Pride anti-drought,
+			# and 2-floor band Daedalus Hammer guarantee (Band 1: floors 0-1, Band 2: floors 2-3).
 			# A Room 3 Crown Supply Shop always opens exactly 2 exit doors.
 			var need_shop := not shop_visited and not in_shop
 			var need_pride := since_pride >= 1 and not pride_offered
@@ -1016,6 +1090,11 @@ func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 			if need_pride or (not pride_offered and rng.randf() < 0.35):
 				used[int(DoorRewardMarker.Reward.PRIDE)] = true
 				doors.append(_door_entry(doors.size(), ROOM_COMBAT_4, ROOM_TYPE_COMBAT, int(DoorRewardMarker.Reward.PRIDE), false))
+			var max_branch_doors := 2 if in_shop else 3
+			if doors.size() < max_branch_doors and can_offer_hammer and not used.has(int(DoorRewardMarker.Reward.HAMMER)):
+				if force_hammer_guarantee or rng.randf() < 0.50:
+					used[int(DoorRewardMarker.Reward.HAMMER)] = true
+					doors.append(_door_entry(doors.size(), ROOM_COMBAT_4, ROOM_TYPE_COMBAT, int(DoorRewardMarker.Reward.HAMMER), false))
 			var target_count := 2 if in_shop else clampi(maxi(doors.size(), 3 if rng.randf() < 0.65 else 2), 2, 3)
 			while doors.size() < target_count:
 				var reward := _pick_unique_reward(rng, CORE_GROWTH_REWARDS, used)
@@ -1058,10 +1137,13 @@ func _refresh_pending_doors() -> void:
 	_doors_bound_has_rest = has_rest_room()
 	_doors_bound_room_type = current_room_type
 	for door in pending_doors:
-		if int(door.get("reward_type", -1)) == int(DoorRewardMarker.Reward.PRIDE):
+		var door_reward := int(door.get("reward_type", -1))
+		if door_reward == int(DoorRewardMarker.Reward.PRIDE):
 			floor_pride_offered = true
 			floors_since_pride_offer = 0
-			break
+		elif door_reward == int(DoorRewardMarker.Reward.HAMMER):
+			floor_hammer_offered = true
+			hammers_offered_floor_band[hammer_band_key(floor_index)] = true
 
 func exit_doors_for_current_room() -> Array[Dictionary]:
 	if floor_index >= 4:
@@ -1104,6 +1186,7 @@ func capture_player(player: Player) -> void:
 	boon_levels = player.boons.export_levels()
 	boon_rarities = player.boons.export_rarities()
 	rift_state = player.boons.export_rift_state()
+	active_hammers.assign(player.get_active_hammers())
 	shards.assign(player.fragments.shards)
 	fragment_state = {
 		"barrier":player.fragments.barrier,"recovery":player.fragments._barrier_recovery,
@@ -1115,6 +1198,8 @@ func capture_player(player: Player) -> void:
 
 func restore_player(player: Player) -> void:
 	MetaProgression.apply_to_player(player)
+	player.set_active_hammers(active_hammers)
+	active_hammers.assign(player.get_active_hammers())
 	if bonus_max_health > 0.0:
 		player.stats.set_modifier(&"run_vitality_bonus", {Stats.MAX_HEALTH: {"add": bonus_max_health}})
 	else:
@@ -1171,6 +1256,12 @@ func install_stage(packed: PackedScene) -> Error:
 				next.set("rest_room",false)
 				if "shop_purchased_slots" in next:
 					next.set("shop_purchased_slots", shop_purchased_slots.duplicate())
+				if "shop_offer_options" in next:
+					var opts: Dictionary = (next.get("shop_offer_options") as Dictionary).duplicate(true) if next.get("shop_offer_options") is Dictionary else {}
+					opts["allow_hammer"] = can_offer_hammer_in_shop()
+					next.set("shop_offer_options", opts)
+				if "special_reward_handler" in next:
+					next.set("special_reward_handler", Callable(self, "_handle_special_reward"))
 		if "rift_room" in next:
 			var is_rift := current_room_type == ROOM_TYPE_RIFT
 			next.set("rift_room", is_rift)
@@ -1198,8 +1289,10 @@ func install_stage(packed: PackedScene) -> Error:
 		if "room_reward" in next:
 			var resolved_reward := room_reward_for()
 			next.set("room_reward", resolved_reward)
-			if resolved_reward == int(DoorRewardMarker.Reward.PRIDE) and current_room_type != ROOM_TYPE_SHOP and room_index != ROOM_REST and room_index != ROOM_BOSS and "special_reward_handler" in next:
-				next.set("special_reward_handler", Callable(self, "_handle_pride_reward"))
+			if (resolved_reward == int(DoorRewardMarker.Reward.PRIDE) or resolved_reward == int(DoorRewardMarker.Reward.HAMMER)) \
+					and current_room_type != ROOM_TYPE_SHOP and room_index != ROOM_REST and room_index != ROOM_BOSS \
+					and "special_reward_handler" in next:
+				next.set("special_reward_handler", Callable(self, "_handle_special_reward"))
 		if next.has_method("configure_exit_doors"):
 			next.call("configure_exit_doors",exit_doors_for_current_room())
 		next.configure_run(floor_index,deprivations,shards,hp,boons,boon_levels)
@@ -1227,6 +1320,8 @@ func install_stage(packed: PackedScene) -> Error:
 			next.connect("rift_portal_entered", _stage_rift_entered)
 		if next.has_signal("rift_offer_accepted"):
 			next.connect("rift_offer_accepted", _stage_rift_accepted)
+		if next.has_signal("hammer_selected"):
+			next.connect("hammer_selected", _hammer_selected)
 	elif next.has_signal("title_requested"):
 		next.connect("title_requested", _stage_title, CONNECT_DEFERRED)
 	var previous := get_tree().current_scene
@@ -1334,6 +1429,48 @@ func _room_reward_granted(stage: Node, reward_type: int, payload: Dictionary) ->
 		bonus_max_health += hp_add
 	if reward_type == int(DoorRewardMarker.Reward.VITALITY) and "player" in stage and stage.get("player") is Player:
 		capture_player(stage.get("player"))
+	changed.emit()
+
+
+func _handle_special_reward(stage: Node, reward_type: int) -> void:
+	if reward_type == int(DoorRewardMarker.Reward.PRIDE):
+		_handle_pride_reward(stage, reward_type)
+	elif reward_type == int(DoorRewardMarker.Reward.HAMMER):
+		_handle_hammer_reward(stage, reward_type)
+
+
+func _handle_hammer_reward(stage: Node, reward_type: int) -> void:
+	if stage != current_stage or reward_type != int(DoorRewardMarker.Reward.HAMMER) or _dead:
+		return
+	var is_shop_ctx := current_room_type == ROOM_TYPE_SHOP
+	var ctx_name := "shop_hammer" if is_shop_ctx else "hammer"
+	var realm_idx := clampi(int(stage.get("realm")), 0, RealmStage.TITLES.size() - 1)
+	var picker_title := "皇冠补给站 · 认知重铸锤" if is_shop_ctx else ("%s · 认知重铸锤" % RealmStage.TITLES[realm_idx])
+	if active_hammers.size() >= MAX_HAMMERS_PER_RUN:
+		stage.call("_grant_hammer_fallback", ctx_name, "认知重铸锤已满（2/2） · 保底发放 +%d 思绪尘" % WeaponHammerCatalog.FALLBACK_DUST_AMOUNT)
+		return
+	stage.call("_offer_hammer_reward", picker_title, ctx_name)
+
+
+func _hammer_selected(stage: Node, hammer_id: String) -> void:
+	if stage != current_stage or _dead:
+		return
+	var stage_player := stage.get("player") as Player if "player" in stage else null
+	if stage_player != null:
+		active_hammers.assign(stage_player.get_active_hammers())
+	else:
+		add_active_hammer(hammer_id)
+	if active_hammers.size() >= MAX_HAMMERS_PER_RUN:
+		var had_hammer_door := pending_doors.any(func(d: Dictionary) -> bool:
+			return int(d.get("reward_type", -1)) == int(DoorRewardMarker.Reward.HAMMER))
+		if had_hammer_door:
+			_refresh_pending_doors()
+			if stage.has_method("configure_exit_doors"):
+				stage.call("configure_exit_doors", exit_doors_for_current_room())
+				if stage is RealmStage and (stage as RealmStage).exit_ready and not (stage as RealmStage)._door_selected:
+					(stage as RealmStage)._unlock_gate()
+	if stage_player != null:
+		capture_player(stage_player)
 	changed.emit()
 
 
@@ -1539,6 +1676,8 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 	var old_shop_purchased := shop_purchased_slots.duplicate()
 	var old_pride_offered := floor_pride_offered
 	var old_since_pride := floors_since_pride_offer
+	var old_hammer_offered := floor_hammer_offered
+	var old_hammer_bands := hammers_offered_floor_band.duplicate(true)
 	var old_floor_rift := floor_rift_spawned
 	var old_rift_advance := rift_advance_on_exit
 	var old_rift_claimed := rift_reward_claimed
@@ -1558,6 +1697,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		floors_since_pride_offer = 0 if floor_pride_offered else (floors_since_pride_offer + 1)
 		floor_shop_visited = false
 		floor_pride_offered = false
+		floor_hammer_offered = false
 		floor_rift_spawned = false
 		rift_advance_on_exit = true
 		rift_reward_claimed = false
@@ -1622,6 +1762,8 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		shop_purchased_slots = old_shop_purchased
 		floor_pride_offered = old_pride_offered
 		floors_since_pride_offer = old_since_pride
+		floor_hammer_offered = old_hammer_offered
+		hammers_offered_floor_band = old_hammer_bands
 		floor_rift_spawned = old_floor_rift
 		rift_advance_on_exit = old_rift_advance
 		rift_reward_claimed = old_rift_claimed

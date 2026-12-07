@@ -25,6 +25,7 @@ signal recoil(pitch: float, yaw: float, manual: float)
 ## FOV punch as a fraction of the current FOV, and its length in seconds. Pure
 ## presentation; the owner applies it to the view, never to where bullets go.
 signal shake(degrees: float, fov_punch: float, duration: float)
+signal hammers_changed(hammer_ids: Array[String])
 
 const CRYSTAL_IMPACT := preload("res://weapons/effects/crystal_impact.gd")
 const SNAP_FLASH_TIME := 0.06
@@ -76,6 +77,10 @@ var spin_progress := 0.0
 var overheat_heat := 0.0
 var beam_heat := 0.0
 var boon_hook: Callable
+## Runtime Cognitive Reforge Hammer state (orthogonal to WeaponCatalog Lv1-5).
+## Strategy hook signature: `(event: StringName, context: Dictionary) -> void`.
+var active_hammers: Array[String] = []
+var hammer_hook: Callable
 
 var _state: ActionState = ActionState.IDLE
 var _cooldown := 0.0
@@ -218,6 +223,44 @@ func set_runtime_special_multipliers(overrides: Dictionary) -> void:
 	_runtime_special_muls.clear()
 	for key in overrides:
 		_runtime_special_muls[str(key)] = float(overrides[key])
+
+
+## Installs active Cognitive Reforge Hammers for this weapon, filtering out
+## invalid, duplicate, mutually exclusive, or cross-weapon IDs.
+func set_active_hammers(ids: Array[String]) -> void:
+	var weapon_id := data.weapon_id if data != null else ""
+	var clean: Array[String] = []
+	if not weapon_id.is_empty():
+		clean = WeaponHammerCatalog.sanitize_for_weapon(weapon_id, ids)
+	else:
+		for hid in ids:
+			if WeaponHammerCatalog.is_valid(hid) and not clean.has(hid) and clean.size() < WeaponHammerCatalog.MAX_HAMMERS_PER_RUN:
+				var conflict := false
+				for prev in clean:
+					if WeaponHammerCatalog.are_mutually_exclusive(prev, hid):
+						conflict = true
+						break
+				if not conflict:
+					clean.append(hid)
+	if active_hammers == clean:
+		return
+	active_hammers.assign(clean)
+	hammers_changed.emit(active_hammers.duplicate())
+
+
+func get_active_hammers() -> Array[String]:
+	return active_hammers.duplicate()
+
+
+func has_hammer(id: String) -> bool:
+	return active_hammers.has(id)
+
+
+func clear_hammers() -> void:
+	if active_hammers.is_empty():
+		return
+	active_hammers.clear()
+	hammers_changed.emit(active_hammers.duplicate())
 
 
 func get_level_multipliers() -> Dictionary:
@@ -487,6 +530,11 @@ func _boon(event: StringName, context: Dictionary) -> void:
 		boon_hook.call(event, context)
 
 
+func _hammer(event: StringName, context: Dictionary) -> void:
+	if hammer_hook.is_valid() and not active_hammers.is_empty():
+		hammer_hook.call(event, context)
+
+
 func try_fire() -> bool:
 	if get_tree().paused or data == null or camera == null or not trigger_enabled \
 			or _cooldown > COOLDOWN_EPSILON or is_reloading() or is_fan_hammering() \
@@ -509,6 +557,7 @@ func try_fire() -> bool:
 		"tag": &"gun",
 	}
 	_boon(&"shoot_before", _shot_context)
+	_hammer(&"fire_before", _shot_context)
 	ammo -= 1
 	_cooldown = data.fire_interval / _effective_fire_rate()
 	var spread := spread_degrees()
@@ -532,10 +581,13 @@ func try_fire() -> bool:
 	recoil.emit(data.camera_kick, _feel_rng.randf_range(-data.camera_yaw, data.camera_yaw), data.recoil_manual)
 	fired.emit()
 	_boon(&"shoot_fired", _shot_context)
+	_hammer(&"fire_after", _shot_context)
 	Events.gunshot.emit(global_position)
 	ammo_changed.emit(ammo, reserve)
 	if data.overheat_per_shot > 0.0:
 		overheat_heat = minf(overheat_heat + data.overheat_per_shot, 1.0)
+		if hammer_hook.is_valid() and not active_hammers.is_empty():
+			_hammer(&"overheat_changed", {"weapon": self, "heat": overheat_heat, "overheated": overheat_heat >= 1.0 - 0.0001})
 		if overheat_heat >= 1.0 - 0.0001:
 			_state = ActionState.OVERHEATED
 			_overheat_left = data.overheat_cooldown_time
@@ -559,6 +611,8 @@ func try_fan_hammer() -> bool:
 	_state = ActionState.FAN_HAMMER
 	_fan_shots_fired = 0
 	_fan_spread = 0.0
+	if hammer_hook.is_valid() and not active_hammers.is_empty():
+		_hammer(&"fan_hammer_started", {"weapon": self, "source": shooter})
 	fan_hammer_started.emit()
 	_fire_fan_shot()
 	return true
@@ -579,6 +633,7 @@ func _fire_fan_shot() -> void:
 		"fan_hammer": true,
 	}
 	_boon(&"shoot_before", _shot_context)
+	_hammer(&"fan_shot_before", _shot_context)
 	ammo -= 1
 	var interval := maxf(data.fan_fire_interval / _effective_fire_rate(), 0.01)
 	_cooldown = (_cooldown + interval) if _fan_shots_fired > 0 else interval
@@ -642,7 +697,9 @@ func try_reload(keep_muzzle_light := false) -> void:
 	if is_instance_valid(_view) and _view.has_method("reset_fire_feedback"):
 		_view.reset_fire_feedback(keep_muzzle_light)
 	reload_started.emit(_reload_left)
-	_boon(&"reload_started", {"source": shooter, "weapon": self, "empty": _reload_empty, "ammo": ammo})
+	var reload_ctx := {"source": shooter, "weapon": self, "empty": _reload_empty, "ammo": ammo}
+	_boon(&"reload_started", reload_ctx)
+	_hammer(&"reload_started", reload_ctx)
 
 
 func _finish_reload() -> void:
@@ -660,7 +717,9 @@ func _finish_reload() -> void:
 		_flash_left = SNAP_FLASH_TIME
 	ammo_refilled.emit()
 	reload_finished.emit()
-	_boon(&"reload_finished", {"source": shooter, "weapon": self, "empty": _reload_empty, "ammo": ammo})
+	var reload_done_ctx := {"source": shooter, "weapon": self, "empty": _reload_empty, "ammo": ammo}
+	_boon(&"reload_finished", reload_done_ctx)
+	_hammer(&"reload_finished", reload_done_ctx)
 	ammo_changed.emit(ammo, reserve)
 
 
@@ -802,6 +861,19 @@ func _step_beam(delta: float) -> void:
 			Impact.spawn(effects_parent, hit.position, hit.normal, false, false)
 
 	_update_beam_visual()
+	if hammer_hook.is_valid() and not active_hammers.is_empty():
+		_hammer(&"beam_tick", {
+			"weapon": self,
+			"source": shooter,
+			"delta": delta,
+			"origin": _beam_origin,
+			"end": _beam_end,
+			"direction": dir,
+			"hitting": _beam_hitting,
+			"collider": _beam_hit_collider,
+			"heat": beam_heat,
+			"ramp_scale": ramp_scale,
+		})
 
 	if data.magazine_size > 0:
 		_beam_ammo_accum += delta / tick_interval * _level_special_mul("beam_heat_mul")
@@ -833,6 +905,8 @@ func _cool_beam(delta: float) -> void:
 		else (data.beam_heat_rate if data.beam_heat_rate > 0.0 else 0.5)
 	var heat_mul := maxf(_level_special_mul("beam_heat_mul"), 0.1)
 	beam_heat = maxf(beam_heat - (cool_rate / heat_mul) * delta, 0.0)
+	if hammer_hook.is_valid() and not active_hammers.is_empty():
+		_hammer(&"beam_cool", {"weapon": self, "delta": delta, "heat": beam_heat})
 
 
 func _ensure_beam_visual() -> void:
@@ -962,11 +1036,13 @@ func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 			"body_part": hitbox.body_part, "critical": false, "critical_multiplier": 1.0, "cancelled": false,
 			"damage_scaled": true}
 		_boon(&"hit_before", ctx)
+		_hammer(&"hit_before", ctx)
 		var hp_before := hitbox.health.health
 		var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), shooter, hit.position, direction, true, ctx)
 		ctx.dealt = minf(dealt, hp_before)
 		ctx.killed = hitbox.health.is_dead()
 		_boon(&"hit_after", ctx)
+		_hammer(&"hit_after", ctx)
 		if not ctx.cancelled:
 			if hitbox.surface_blocked:
 				CRYSTAL_IMPACT.spawn_deflect(effects_parent, hit.position, hit.normal)
@@ -980,6 +1056,8 @@ func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 			hit_landed.emit(hitbox.body_part == Hitbox.BodyPart.HEAD, hitbox.health.is_dead())
 	else:
 		Impact.spawn(effects_parent, hit.position, hit.normal, false, _detail_left > 0)
+		if hammer_hook.is_valid() and not active_hammers.is_empty():
+			_hammer(&"world_hit", {"weapon": self, "source": shooter, "position": hit.position, "normal": hit.normal, "direction": direction})
 	_detail_left -= 1
 
 

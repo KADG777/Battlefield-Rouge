@@ -129,6 +129,8 @@ func _ready() -> void:
 		player.stats.changed.connect(_request_refresh)
 		player.fragments.changed.connect(_request_refresh)
 		player.health.died.connect(_on_death)
+		if is_instance_valid(player.weapon) and player.weapon.has_signal("hammers_changed"):
+			player.weapon.hammers_changed.connect(_on_hammers_changed)
 	MetaProgression.changed.connect(_request_refresh)
 	_page_buttons[0].button_pressed = true
 
@@ -220,6 +222,10 @@ func _request_refresh() -> void:
 		refresh.call_deferred()
 
 
+func _on_hammers_changed(_hammer_ids: Array[String]) -> void:
+	_request_refresh()
+
+
 func snapshot() -> Dictionary:
 	var rift_curses: Array[Dictionary] = []
 	var rift_blessings: Array[Dictionary] = []
@@ -230,9 +236,13 @@ func snapshot() -> Dictionary:
 		for b in player.boons.rift.completed_rift_blessings:
 			rift_blessings.append(b.duplicate(true))
 		rift_defiance = player.boons.rift.extra_defiance_charges
+	var active_hammers: Array[String] = player.get_active_hammers() if is_instance_valid(player) else []
+	var weapon_id: String = player.equipped_weapon_id if is_instance_valid(player) else WeaponCatalog.DEFAULT_WEAPON_ID
 	var data := {
 		"slots": [],
 		"traits": [],
+		"weapon_id": weapon_id,
+		"active_hammers": active_hammers,
 		"levels": player.boons.export_levels(),
 		"shards": player.fragments.shards.duplicate(),
 		"rift_curses": rift_curses,
@@ -276,6 +286,9 @@ func refresh() -> void:
 	for child in content.get_children():
 		content.remove_child(child)
 		child.queue_free()
+
+	_build_hammer_section()
+	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
 
 	content.add_child(label("核心动作槽位  //  CORE SLOTS", 15, EditorialStyle.SLATE))
 	var grid := GridContainer.new()
@@ -511,6 +524,111 @@ static func add_card(parent: Control, card: BoonData, trait_card := false, manag
 			var mod_lbl := EditorialStyle.make_label(" · ".join(parts), 14, Color("15803d") if lv > 1 else EditorialStyle.SLATE, 600, true)
 			mod_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			parent.add_child(mod_lbl)
+
+
+func _build_hammer_section() -> void:
+	var weapon_id := player.equipped_weapon_id if is_instance_valid(player) else WeaponCatalog.DEFAULT_WEAPON_ID
+	var w_spec := WeaponCatalog.get_spec(weapon_id)
+	var w_name := w_spec.display_name if w_spec != null else weapon_id
+	var equipped_hammers: Array[String] = player.get_active_hammers() if is_instance_valid(player) else []
+
+	var section_title := label(
+		"认知重铸锤  //  COGNITIVE HAMMERS  ·  %d / %d  （当前武器：%s）" % [
+			equipped_hammers.size(),
+			WeaponHammerCatalog.MAX_HAMMERS_PER_RUN,
+			w_name,
+		],
+		20,
+		Color("8f5416")
+	)
+	content.add_child(section_title)
+
+	var hammer_grid := GridContainer.new()
+	hammer_grid.name = "CognitiveHammerGrid"
+	hammer_grid.columns = 2
+	hammer_grid.add_theme_constant_override("h_separation", 18)
+	hammer_grid.add_theme_constant_override("v_separation", 12)
+	content.add_child(hammer_grid)
+
+	var hammer_icon: Texture2D = preload("res://assets/ui/boons/hammer.svg")
+	for slot_idx in WeaponHammerCatalog.MAX_HAMMERS_PER_RUN:
+		var has_mod := slot_idx < equipped_hammers.size()
+		var h_spec := WeaponHammerCatalog.get_spec(equipped_hammers[slot_idx]) if has_mod else null
+		var frame := PanelContainer.new()
+		frame.name = "HammerSlot_%d" % slot_idx
+		frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var bg := Color("141821") if h_spec != null else EditorialStyle.PAPER_SOFT
+		var border := Color("c98936") if h_spec != null else EditorialStyle.PAPER_DIM
+		var frame_style := EditorialStyle.plaque(bg, border, 2, Vector2(4, 4), Color(EditorialStyle.INK, 0.24), 0, 0)
+		frame.add_theme_stylebox_override("panel", frame_style)
+		hammer_grid.add_child(frame)
+
+		var hbox := HBoxContainer.new()
+		hbox.add_theme_constant_override("separation", 0)
+		frame.add_child(hbox)
+
+		var rail := ColorRect.new()
+		rail.color = Color("e89b4c") if h_spec != null else EditorialStyle.PAPER_DIM
+		rail.custom_minimum_size.x = 6
+		hbox.add_child(rail)
+
+		var inner := MarginContainer.new()
+		inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		inner.add_theme_constant_override("margin_left", 14)
+		inner.add_theme_constant_override("margin_right", 14)
+		inner.add_theme_constant_override("margin_top", 10)
+		inner.add_theme_constant_override("margin_bottom", 10)
+		hbox.add_child(inner)
+
+		var vbox := VBoxContainer.new()
+		vbox.add_theme_constant_override("separation", 5)
+		inner.add_child(vbox)
+
+		if h_spec != null:
+			var top := HBoxContainer.new()
+			top.add_theme_constant_override("separation", 8)
+			vbox.add_child(top)
+
+			var icon := TextureRect.new()
+			icon.texture = hammer_icon
+			icon.custom_minimum_size = Vector2(26, 26)
+			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			top.add_child(icon)
+
+			top.add_child(EditorialStyle.make_label(
+				"%s  %s" % [h_spec.slot_code, h_spec.display_name],
+				17,
+				EditorialStyle.PAPER,
+				800
+			))
+
+			var spacer := Control.new()
+			spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			top.add_child(spacer)
+
+			var badge := PanelContainer.new()
+			badge.add_theme_stylebox_override("panel",
+				EditorialStyle.plaque(Color("241b11"), Color("e89b4c"), 1, Vector2.ZERO, Color.TRANSPARENT, 8, 2))
+			badge.add_child(EditorialStyle.make_label(h_spec.badge, 12, Color("f6ce8e"), 700))
+			top.add_child(badge)
+
+			var desc := EditorialStyle.make_label(h_spec.description, 13, Color("d5d9e2"), 500)
+			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			vbox.add_child(desc)
+
+			if not h_spec.exclusive_with.is_empty():
+				var partner := WeaponHammerCatalog.get_spec(h_spec.exclusive_with)
+				var partner_txt := ("%s %s" % [partner.slot_code, partner.display_name]) if partner != null else h_spec.exclusive_with
+				vbox.add_child(EditorialStyle.make_label(
+					"互斥锁死 · 已屏蔽「%s」" % partner_txt,
+					12,
+					Color("f0b4a2"),
+					700
+				))
+		else:
+			vbox.add_child(EditorialStyle.make_label("重铸槽 %d  //  EMPTY FORGE SOCKET" % (slot_idx + 1), 13, EditorialStyle.SLATE, 700, true, 1))
+			vbox.add_child(EditorialStyle.make_label("未装配认知重铸锤 · 通过重铸锤门扉或商店（220 尘）获取", 14, EditorialStyle.SLATE, 500))
 
 
 func show_page(index: int) -> void:

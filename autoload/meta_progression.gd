@@ -808,6 +808,19 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 		return false
 	if run.has("rift_state") and not RiftManager.is_valid_state(run.get("rift_state")):
 		return false
+	if run.has("active_hammers") and not WeaponHammerCatalog.is_valid_active_hammers(run.get("active_hammers")):
+		return false
+	if run.has("floor_hammer_offered") and not run.get("floor_hammer_offered") is bool:
+		return false
+	if run.has("hammers_offered_floor_band"):
+		var raw_bands: Variant = run.get("hammers_offered_floor_band")
+		if not raw_bands is Dictionary or (raw_bands as Dictionary).size() > 2:
+			return false
+		for band_k in (raw_bands as Dictionary):
+			if not band_k is String or (str(band_k) != "band_1_2" and str(band_k) != "band_3_4"):
+				return false
+			if not (raw_bands as Dictionary)[band_k] is bool:
+				return false
 	if run.has("pending_doors"):
 		var raw_doors: Variant = run.get("pending_doors")
 		if not raw_doors is Array or raw_doors.size() > 4:

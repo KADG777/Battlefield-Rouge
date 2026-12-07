@@ -26,6 +26,9 @@ signal rift_portal_entered(stage: RealmStage)
 signal rift_entry_rejected(stage: RealmStage, message: String)
 signal rift_picker_requested(stage: RealmStage, offers: Array[Dictionary], rerolls: int, title: String)
 signal rift_offer_accepted(stage: RealmStage, entry: Dictionary)
+signal hammer_requested(stage: RealmStage, offers: Array[WeaponHammerCatalog.HammerSpec], weapon_id: String, equipped_hammers: Array[String], title: String)
+signal hammer_selected(stage: RealmStage, hammer_id: String)
+signal hammer_fallback_granted(stage: RealmStage, amount: int, message: String)
 @export_range(0,3) var realm: int = 0
 @export var room_index: int = 0
 @export var boss_room := false
@@ -88,6 +91,7 @@ var boss_defeated := false
 var hud: RealmHUD
 var selection: RewardPicker
 var resonance_selection: RewardPicker
+var hammer_selection: RewardPicker
 var rift_selection: Node
 var rift_portal: RiftPortal
 var rift_reward_claimed := false
@@ -1012,7 +1016,7 @@ func nearest_shop_pedestal(include_sold_out := false) -> ShopPedestal:
 func can_interact_shop() -> bool:
 	if not shop_room or fallen or transitioning or get_tree().paused:
 		return false
-	if is_instance_valid(selection) or is_instance_valid(resonance_selection):
+	if is_instance_valid(selection) or is_instance_valid(resonance_selection) or is_instance_valid(hammer_selection):
 		return false
 	return nearest_shop_pedestal() != null
 
@@ -1029,7 +1033,7 @@ func request_shop_purchase() -> bool:
 func purchase_shop_pedestal(slot_index: int) -> bool:
 	if not shop_room or fallen or transitioning or get_tree().paused:
 		return false
-	if is_instance_valid(selection) or is_instance_valid(resonance_selection):
+	if is_instance_valid(selection) or is_instance_valid(resonance_selection) or is_instance_valid(hammer_selection):
 		return false
 	if slot_index < 0 or slot_index >= shop_pedestals.size():
 		return false
@@ -1072,6 +1076,7 @@ func _fulfill_shop_item(pedestal: ShopPedestal) -> void:
 			else:
 				_offer_reward(false, -1, "皇冠补给站 · 随机心魔祝福", "shop_boon")
 		ShopPedestal.ItemKind.HAMMER:
+			payload["deferred_picker"] = true
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
 			special_reward_requested.emit(self, int(DoorRewardMarker.Reward.HAMMER), {
 				"realm": realm,
@@ -1082,6 +1087,8 @@ func _fulfill_shop_item(pedestal: ShopPedestal) -> void:
 			})
 			if special_reward_handler.is_valid():
 				special_reward_handler.call(self, int(DoorRewardMarker.Reward.HAMMER))
+			else:
+				_offer_hammer_reward("皇冠补给站 · 认知重铸锤", "shop_hammer")
 		ShopPedestal.ItemKind.RESONANCE:
 			payload["deferred_picker"] = true
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
@@ -1275,6 +1282,64 @@ func _resonance_chosen(card: BoonData, from_lv: int, to_lv: int) -> void:
 	resonance_upgraded.emit(self, card, from_lv, to_lv)
 	_finish_reward()
 
+
+func trigger_hammer_reward(custom_title := "", context := "hammer") -> void:
+	if fallen or is_instance_valid(selection) or is_instance_valid(resonance_selection) or is_instance_valid(hammer_selection):
+		return
+	_offer_hammer_reward(custom_title, context)
+
+
+func _offer_hammer_reward(custom_title := "", context := "hammer") -> void:
+	_reward_context = context
+	if not is_instance_valid(player):
+		_grant_hammer_fallback(context, "无可重铸武器 · 保底发放 +%d 思绪尘" % WeaponHammerCatalog.FALLBACK_DUST_AMOUNT)
+		return
+	var weapon_id := player.equipped_weapon_id
+	var equipped := player.get_active_hammers()
+	var offers := WeaponHammerCatalog.pick_offers(_offer_rng, weapon_id, equipped, 3)
+	if offers.is_empty():
+		var msg := "认知重铸锤已满（%d/%d） · 保底发放 +%d 思绪尘" % [
+			equipped.size(),
+			WeaponHammerCatalog.MAX_HAMMERS_PER_RUN,
+			WeaponHammerCatalog.FALLBACK_DUST_AMOUNT,
+		]
+		_grant_hammer_fallback(context, msg)
+		return
+	var picker_title := custom_title if not custom_title.is_empty() else ("%s · 认知重铸锤" % TITLES[realm])
+	hammer_requested.emit(self, offers, weapon_id, equipped, picker_title)
+
+
+func _grant_hammer_fallback(context: String, message: String) -> void:
+	_reward_context = context
+	var amount := WeaponHammerCatalog.FALLBACK_DUST_AMOUNT
+	hammer_fallback_granted.emit(self, amount, message)
+	room_reward_granted.emit(self, int(DoorRewardMarker.Reward.HAMMER), {
+		"fallback": "hammer_exhausted",
+		"mind_dust": amount,
+	})
+	_finish_reward()
+
+
+func attach_hammer_picker(picker: RewardPicker) -> void:
+	if picker == null:
+		return
+	selection = picker
+	hammer_selection = picker
+	if picker.has_signal("hammer_chosen"):
+		picker.connect("hammer_chosen", _hammer_chosen)
+	if picker.has_signal("skipped"):
+		picker.connect("skipped", _reward_skipped)
+
+
+func _hammer_chosen(spec: WeaponHammerCatalog.HammerSpec) -> void:
+	if spec != null and is_instance_valid(player):
+		var next_ids := player.get_active_hammers()
+		if WeaponHammerCatalog.can_equip(player.equipped_weapon_id, next_ids, spec.id):
+			next_ids.append(spec.id)
+			player.set_active_hammers(next_ids)
+		hammer_selected.emit(self, spec.id)
+	_finish_reward()
+
 func _offer_reward(entry := false, sin_filter: int = -1, custom_title := "", context := "", min_rarity: int = BoonData.Rarity.COMMON, epic_weight_mult: int = 1) -> void:
 	_reward_context = context if not context.is_empty() else ("enter" if entry else "clear")
 	_reward_sin_filter = -1 if entry else sin_filter
@@ -1437,6 +1502,7 @@ func _reward_skipped() -> void:
 func _finish_reward() -> void:
 	selection = null
 	resonance_selection = null
+	hammer_selection = null
 	pending_resonance_delta = 1
 	var completed := _reward_context
 	_reward_context = ""
@@ -1920,6 +1986,8 @@ func _on_player_died(_source: Node) -> void:
 		selection.dismiss_for_transition()
 	if is_instance_valid(resonance_selection) and resonance_selection != selection:
 		resonance_selection.dismiss_for_transition()
+	if is_instance_valid(hammer_selection) and hammer_selection != selection:
+		hammer_selection.dismiss_for_transition()
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var cause: StringName = &"combat"
@@ -2129,7 +2197,7 @@ func can_interact_rift_portal() -> bool:
 		return false
 	if fallen or transitioning or get_tree().paused:
 		return false
-	if is_instance_valid(selection) or is_instance_valid(resonance_selection) or is_instance_valid(rift_selection):
+	if is_instance_valid(selection) or is_instance_valid(resonance_selection) or is_instance_valid(hammer_selection) or is_instance_valid(rift_selection):
 		return false
 	return rift_portal.is_in_range(player)
 
