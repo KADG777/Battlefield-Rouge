@@ -26,6 +26,11 @@ signal after_damage(context: Dictionary)
 @export var max_shield := 0.0
 @export var shield_regeneration_rate := 0.0
 @export var shield_regeneration_delay := 3.0
+## Uniform healing multiplier applied to all in-run healing (Slumber shard,
+## shop heal pedestal, sanctuary rest altar, boon heals). Does not affect
+## death-defiance / keepsake revive HP resets, which assign `health` directly.
+@export var healing_multiplier := 1.0
+
 var shield_points := 0.0
 var _shield_recovery_left := 0.0
 var _shield_regen_blockers: Dictionary = {}
@@ -169,9 +174,49 @@ func _on_stats_changed() -> void:
 func heal(amount: float) -> float:
 	if is_dead() or amount <= 0.0:
 		return 0.0
+	var effective := amount * clampf(healing_multiplier, 0.0, 10.0)
+	if effective <= 0.0:
+		return 0.0
 	var before := health
-	health = minf(max_health, health + amount)
+	health = minf(max_health, health + effective)
 	return health - before
+
+
+## Deals fixed true damage that bypasses shields, absorbers, invulnerability,
+## and damage multipliers, and can kill the target (e.g. Edict h3 overtime).
+func apply_true_damage(amount: float, source: Node = null, tag: StringName = &"true_damage") -> float:
+	if is_dead() or amount <= 0.0:
+		return 0.0
+	var dealt := minf(health, maxf(amount, 0.0))
+	if dealt <= 0.0:
+		return 0.0
+	var ctx := {
+		"source": source,
+		"target": get_parent(),
+		"health": self,
+		"damage": dealt,
+		"dealt": dealt,
+		"absorbed": 0.0,
+		"resolved_damage": dealt,
+		"body_part": Hitbox.BodyPart.BODY,
+		"cancelled": false,
+		"killed": dealt >= health,
+		"true_damage": true,
+		"skip_damage_multiplier": true,
+		"tag": tag,
+		"proc_depth": 0,
+	}
+	_damage_resolution_depth += 1
+	health = maxf(health - dealt, 0.0)
+	last_damage_context = ctx
+	damaged.emit(dealt, Hitbox.BodyPart.BODY, source)
+	if is_dead():
+		died.emit(source)
+	after_damage.emit(ctx)
+	_damage_resolution_depth -= 1
+	if _damage_resolution_depth == 0:
+		damage_resolved.emit()
+	return dealt
 
 
 ## Deducts a fixed true-HP entry cost (e.g. Subconscious Rift), bypassing shields,

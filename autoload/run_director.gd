@@ -3,6 +3,7 @@ extends Node
 signal changed
 signal mind_dust_changed(amount: int, delta: int)
 signal realm_completed(realm: int, count: int)
+signal heat_bounty_claimed(claim: Dictionary)
 signal run_failed(depth: int, cause: StringName)
 signal threshold_reached
 signal inter_floor_transition(completed_floor: int, next_floor: int)
@@ -111,6 +112,15 @@ var pride_emblem_first_door_used := false
 var flawless_pebble_stacks := 0
 var boss_keepsake_swapped_floors: Array[int] = []
 var _counted_encounter_floors := {}
+## Active run M5-1 Edicts of Perfection snapshot & bounty tracking.
+var run_edict_ranks: Dictionary = {}
+var run_total_heat: int = 0
+var run_extreme_measures_rank: int = 0
+var run_weapon_id: String = WeaponCatalog.DEFAULT_WEAPON_ID
+var run_bounty_tier: int = 0
+var run_floor_timer_remaining: float = -1.0
+var run_bounties_claimed_this_run: Array[Dictionary] = []
+var pending_bounty_claims: Array[Dictionary] = []
 ## Optional inter-floor transition hook reserved for M4 keepsake swapping.
 var inter_floor_hook: Callable = Callable()
 ## Depth scaling is a three-axis vector and never depends on realm identity:
@@ -218,6 +228,25 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	_doors_bound_room_type = ""
 	defeated.clear()
 	deprivations.clear()
+	run_weapon_id = MetaProgression.equipped_weapon
+	var edict_snap := MetaProgression.active_edict_snapshot()
+	run_edict_ranks = (edict_snap.get("ranks", EdictCatalog.default_ranks()) as Dictionary).duplicate()
+	run_total_heat = int(edict_snap.get("total_heat", 0))
+	run_extreme_measures_rank = int(edict_snap.get("extreme_measures_rank", 0))
+	var start_deps: Array = edict_snap.get("starting_deprivations", [])
+	for dep_realm in start_deps:
+		var dep_int := int(dep_realm)
+		if not deprivations.has(dep_int):
+			deprivations.append(dep_int)
+	var limit_sec := float(edict_snap.get("floor_time_limit_sec", 0.0))
+	run_floor_timer_remaining = limit_sec if limit_sec > 0.0 else -1.0
+	run_bounties_claimed_this_run.clear()
+	pending_bounty_claims.clear()
+	run_bounty_tier = 0
+	if MetaProgression.is_edicts_unlocked():
+		var next_tier := MetaProgression.active_bounty_tier(run_weapon_id)
+		if next_tier > 0 and run_total_heat >= next_tier:
+			run_bounty_tier = next_tier
 	shards.clear()
 	boons.clear()
 	boon_levels.clear()
@@ -280,6 +309,7 @@ func prepare_departure(completes_opening := false) -> void:
 func _checkpoint_active_run(completes_opening := false) -> bool:
 	if not active or completed or _dead or run_id.is_empty():
 		return false
+	flush_pending_bounties()
 	var snapshot := _active_run_snapshot()
 	var ok := MetaProgression.mark_opening_completed(snapshot, _history()) if completes_opening else MetaProgression.save_active_run(snapshot)
 	if ok:
@@ -428,6 +458,13 @@ func _active_run_snapshot() -> Dictionary:
 		"flawless_pebble_stacks":flawless_pebble_stacks,
 		"boss_keepsake_swapped_floors":boss_keepsake_swapped_floors.duplicate(),
 		"anchor_watch_used":MetaProgression.anchor_watch_used,
+		"run_edict_ranks":EdictCatalog.sanitize_ranks(run_edict_ranks),
+		"run_total_heat":run_total_heat,
+		"run_extreme_measures_rank":run_extreme_measures_rank,
+		"run_weapon_id":run_weapon_id,
+		"run_bounty_tier":run_bounty_tier,
+		"run_floor_timer_remaining":run_floor_timer_remaining,
+		"pending_bounty_claims":pending_bounty_claims.duplicate(true),
 	}
 
 func _revived_for_checkpoint(player: Player) -> void:
@@ -688,6 +725,21 @@ func restore_snapshot(data: Dictionary) -> bool:
 	var max_def := MetaProgression.defiance_charges_max()
 	MetaProgression.defiance_consumed = (MetaProgression.defiance_used_count >= max_def) if max_def > 0 else bool(data.get("defiance_consumed", false))
 	MetaProgression.anchor_watch_used = bool(data.get("anchor_watch_used", false))
+	run_edict_ranks = EdictCatalog.sanitize_ranks(data.get("run_edict_ranks", {}))
+	run_total_heat = clampi(int(data.get("run_total_heat", EdictCatalog.total_heat(run_edict_ranks))), 0, EdictCatalog.max_possible_heat())
+	run_extreme_measures_rank = clampi(int(data.get("run_extreme_measures_rank", EdictCatalog.rank_of(run_edict_ranks, "h7"))), 0, EdictCatalog.max_rank("h7"))
+	var raw_rwid := str(data.get("run_weapon_id", MetaProgression.equipped_weapon))
+	run_weapon_id = raw_rwid if WeaponCatalog.is_valid(raw_rwid) else MetaProgression.equipped_weapon
+	run_bounty_tier = clampi(int(data.get("run_bounty_tier", 0)), 0, EdictCatalog.MAX_BOUNTY_TIER)
+	run_floor_timer_remaining = float(data.get("run_floor_timer_remaining", -1.0))
+	run_bounties_claimed_this_run.clear()
+	pending_bounty_claims.clear()
+	var raw_pending: Variant = data.get("pending_bounty_claims", [])
+	if raw_pending is Array:
+		for item in raw_pending:
+			if item is Dictionary:
+				pending_bounty_claims.append((item as Dictionary).duplicate(true))
+	flush_pending_bounties()
 	_epoch += 1
 	changed.emit()
 	return true
@@ -708,6 +760,19 @@ func abandon_active_run() -> bool:
 	var snapshot: Dictionary = MetaProgression.active_run.duplicate(true)
 	if snapshot.is_empty():
 		return false
+	var raw_pbc: Variant = snapshot.get("pending_bounty_claims", [])
+	if raw_pbc is Array:
+		for item in raw_pbc:
+			if item is Dictionary:
+				var d := item as Dictionary
+				MetaProgression.claim_heat_bounty(
+					str(d.get("weapon_id", "")),
+					int(d.get("run_total_heat", 0)),
+					str(d.get("boss_slot", "")),
+					int(d.get("tier", 0)),
+					true
+				)
+	flush_pending_bounties()
 	var id := str(snapshot.get("run_id",""))
 	if not id.is_empty() and not MetaProgression.settled_runs.has(id):
 		if not MetaProgression.settle_run(id,int(snapshot.get("earned_will",0)),int(snapshot.get("earned_anchors",0))):
@@ -733,6 +798,25 @@ func reset_run() -> void:
 	fragment_state.clear()
 	defeated.clear()
 	deprivations.clear()
+	run_weapon_id = MetaProgression.equipped_weapon
+	var edict_snap := MetaProgression.active_edict_snapshot()
+	run_edict_ranks = (edict_snap.get("ranks", EdictCatalog.default_ranks()) as Dictionary).duplicate()
+	run_total_heat = int(edict_snap.get("total_heat", 0))
+	run_extreme_measures_rank = int(edict_snap.get("extreme_measures_rank", 0))
+	var start_deps: Array = edict_snap.get("starting_deprivations", [])
+	for dep_realm in start_deps:
+		var dep_int := int(dep_realm)
+		if not deprivations.has(dep_int):
+			deprivations.append(dep_int)
+	var limit_sec := float(edict_snap.get("floor_time_limit_sec", 0.0))
+	run_floor_timer_remaining = limit_sec if limit_sec > 0.0 else -1.0
+	run_bounties_claimed_this_run.clear()
+	pending_bounty_claims.clear()
+	run_bounty_tier = 0
+	if MetaProgression.is_edicts_unlocked():
+		var next_tier := MetaProgression.active_bounty_tier(run_weapon_id)
+		if next_tier > 0 and run_total_heat >= next_tier:
+			run_bounty_tier = next_tier
 	shards.clear()
 	selections.clear()
 	floor_index = 0
@@ -766,6 +850,14 @@ func reset_run() -> void:
 	flawless_pebble_stacks = 0
 	boss_keepsake_swapped_floors.clear()
 	_counted_encounter_floors.clear()
+	run_edict_ranks = EdictCatalog.default_ranks()
+	run_total_heat = 0
+	run_extreme_measures_rank = 0
+	run_weapon_id = MetaProgression.equipped_weapon
+	run_bounty_tier = 0
+	run_floor_timer_remaining = -1.0
+	run_bounties_claimed_this_run.clear()
+	pending_bounty_claims.clear()
 	hp = -1.0
 	run_seed = 0
 	order.clear()
@@ -818,6 +910,7 @@ func settle_rewards() -> bool:
 	# Standalone cinematic fixtures do not own a campaign economy.
 	if run_id.is_empty():
 		return true
+	flush_pending_bounties()
 	if _settled or MetaProgression.settled_runs.has(run_id):
 		_settled = true
 	else:
@@ -875,6 +968,7 @@ func final_duel_defeated(stage: Node, actor: Enemy) -> void:
 		_rewarded_rooms[room_key] = true
 		add_earned_will(ROOM_WILL)
 	_grant_boss_kill_dust(room_key)
+	_try_claim_heat_bounty("pride")
 	changed.emit()
 
 func _enemy_defeated(stage: Node, actor: Enemy) -> void:
@@ -1077,11 +1171,85 @@ func _sync_stage_keepsake_props(stage: Node) -> void:
 func _depth_index(depth: int) -> int:
 	return clampi(floor_index if depth < 0 else depth,0,3)
 
+func current_edict_snapshot() -> Dictionary:
+	var unlocked := run_total_heat > 0 or EdictCatalog.total_heat(run_edict_ranks) > 0 or MetaProgression.is_edicts_unlocked()
+	return EdictCatalog.active_snapshot(run_edict_ranks, unlocked)
+
+
+func edict_damage_multiplier() -> float:
+	if run_total_heat <= 0 and EdictCatalog.total_heat(run_edict_ranks) <= 0:
+		return 1.0
+	return float(current_edict_snapshot().get("enemy_damage_mult", 1.0))
+
+
+func edict_tempo_multiplier() -> float:
+	if run_total_heat <= 0 and EdictCatalog.total_heat(run_edict_ranks) <= 0:
+		return 1.0
+	return float(current_edict_snapshot().get("enemy_tempo_mult", 1.0))
+
+
+func extreme_measures_rank() -> int:
+	return clampi(run_extreme_measures_rank, 0, EdictCatalog.max_rank("h7"))
+
+
+func _try_claim_heat_bounty(boss_slot: String) -> Dictionary:
+	if not active or run_bounty_tier <= 0 or run_total_heat < run_bounty_tier:
+		return {"claimed": false, "reason": "inactive"}
+	if not EdictCatalog.is_valid_boss_slot(boss_slot):
+		return {"claimed": false, "reason": "invalid_slot"}
+	var result := MetaProgression.claim_heat_bounty(run_weapon_id, run_total_heat, boss_slot, run_bounty_tier, true)
+	if bool(result.get("claimed", false)):
+		run_bounties_claimed_this_run.append(result)
+		heat_bounty_claimed.emit(result)
+		if is_instance_valid(current_stage) and current_stage.has_method("notify_bounty_claimed"):
+			current_stage.call("notify_bounty_claimed", result)
+	elif str(result.get("reason", "")) == "save_failed":
+		_queue_pending_bounty(run_weapon_id, run_total_heat, boss_slot, run_bounty_tier)
+	return result
+
+
+func _queue_pending_bounty(weapon_id: String, total_heat: int, boss_slot: String, tier: int) -> void:
+	for entry in pending_bounty_claims:
+		if str(entry.get("weapon_id", "")) == weapon_id \
+				and int(entry.get("tier", 0)) == tier \
+				and str(entry.get("boss_slot", "")) == boss_slot:
+			return
+	pending_bounty_claims.append({
+		"weapon_id": weapon_id,
+		"run_total_heat": total_heat,
+		"boss_slot": boss_slot,
+		"tier": tier,
+	})
+
+
+## Retries any first-clear bounty claims that previously hit a transient disk write failure.
+## Idempotent: once claimed or already present in the ledger, the queued entry is cleared.
+func flush_pending_bounties() -> bool:
+	if pending_bounty_claims.is_empty():
+		return true
+	var remaining: Array[Dictionary] = []
+	for entry in pending_bounty_claims:
+		var wid := str(entry.get("weapon_id", ""))
+		var total_h := int(entry.get("run_total_heat", 0))
+		var slot := str(entry.get("boss_slot", ""))
+		var tier := int(entry.get("tier", 0))
+		var res := MetaProgression.claim_heat_bounty(wid, total_h, slot, tier, true)
+		if bool(res.get("claimed", false)):
+			run_bounties_claimed_this_run.append(res)
+			heat_bounty_claimed.emit(res)
+			if is_instance_valid(current_stage) and current_stage.has_method("notify_bounty_claimed"):
+				current_stage.call("notify_bounty_claimed", res)
+		elif str(res.get("reason", "")) == "save_failed":
+			remaining.append(entry)
+	pending_bounty_claims = remaining
+	return pending_bounty_claims.is_empty()
+
+
 func hp_scale(depth: int = -1) -> float:
 	return float(HP_SCALES[_depth_index(depth)])
 
 func damage_scale(depth: int = -1) -> float:
-	return float(DAMAGE_SCALES[_depth_index(depth)])
+	return float(DAMAGE_SCALES[_depth_index(depth)]) * edict_damage_multiplier()
 
 func tempo_scale(depth: int = -1, active_deprivations = null) -> float:
 	var values: Array = deprivations if active_deprivations == null else active_deprivations
@@ -1089,6 +1257,10 @@ func tempo_scale(depth: int = -1, active_deprivations = null) -> float:
 	if values.has(0):
 		value += SLOTH_HASTE
 	return value
+
+
+func combined_tempo_scale(depth: int = -1, active_deprivations = null) -> float:
+	return tempo_scale(depth, active_deprivations) * edict_tempo_multiplier()
 
 func difficulty_profile(depth: int = -1) -> Dictionary:
 	return {
@@ -1421,8 +1593,10 @@ func defeat_realm(realm: int) -> bool:
 		return false
 	defeated.append(realm)
 	MetaProgression.record_archive(realm,true)
-	deprivations.append(realm)
+	if not deprivations.has(realm):
+		deprivations.append(realm)
 	crown_strength = 0.5 * pow(2.4,defeated.size())
+	_try_claim_heat_bounty(EdictCatalog.boss_slot_for_realm(realm))
 	Events.sin_defeated.emit(defeated.size())
 	realm_completed.emit(realm,defeated.size())
 	changed.emit()
@@ -1568,6 +1742,12 @@ func install_stage(packed: PackedScene) -> Error:
 		next.set("hp_multiplier",hp_scale())
 		next.set("difficulty_multiplier",damage_scale())
 		next.set("tempo_multiplier",tempo_scale())
+		if "edict_snapshot" in next:
+			next.set("edict_snapshot", current_edict_snapshot())
+		if "extreme_measures_rank" in next:
+			next.set("extreme_measures_rank", extreme_measures_rank())
+		if "floor_timer_remaining" in next:
+			next.set("floor_timer_remaining", run_floor_timer_remaining)
 		# The room must not add the Sloth haste a second time when the run
 		# director already folded it into tempo_multiplier.
 		next.set("tempo_includes_sloth_haste",deprivations.has(0))
@@ -1628,6 +1808,12 @@ func install_stage(packed: PackedScene) -> Error:
 			next.connect("keepsake_box_open_requested", _on_stage_keepsake_box_open)
 	elif next.has_signal("title_requested"):
 		next.connect("title_requested", _stage_title, CONNECT_DEFERRED)
+		if "edict_snapshot" in next:
+			next.set("edict_snapshot", current_edict_snapshot())
+		if "extreme_measures_rank" in next:
+			next.set("extreme_measures_rank", extreme_measures_rank())
+		if "floor_timer_remaining" in next:
+			next.set("floor_timer_remaining", run_floor_timer_remaining)
 	var previous := get_tree().current_scene
 	get_tree().paused = false
 	get_tree().root.add_child(next)
@@ -1879,6 +2065,8 @@ func _stage_rift_entered(stage: Node) -> void:
 		return
 	var prev_hp := hp
 	capture_player(stage.player)
+	if stage.has_method("get_floor_timer_remaining"):
+		run_floor_timer_remaining = float(stage.call("get_floor_timer_remaining"))
 	rerolls = int(stage.rerolls_remaining)
 	if not enter_rift_transition(true):
 		if stage.has_method("rollback_rift_portal_entry"):
@@ -2023,6 +2211,8 @@ func _stage_exit(stage: Node, chosen_door: Dictionary = {}) -> void:
 		_load_current.call_deferred(_epoch)
 		return
 	capture_player(stage.player)
+	if stage.has_method("get_floor_timer_remaining"):
+		run_floor_timer_remaining = float(stage.call("get_floor_timer_remaining"))
 	rerolls = int(stage.rerolls_remaining)
 	if "door_rerolls_remaining" in stage:
 		door_rerolls = clampi(int(stage.get("door_rerolls_remaining")), 0, 10)
@@ -2071,11 +2261,14 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 	var old_fragment_state := fragment_state.duplicate(true)
 	var old_pending := _pending_checkpoint.duplicate(true)
 	var old_used_guarantees := used_keepsake_guarantees.duplicate()
+	var old_floor_timer := run_floor_timer_remaining
 	var crossed_floor := false
 	if room_index == ROOM_BOSS:
 		if not defeated.has(current_realm()) or not shards.has(current_realm()):
 			return false
 		crossed_floor = true
+		var next_limit := float(current_edict_snapshot().get("floor_time_limit_sec", 0.0))
+		run_floor_timer_remaining = next_limit if next_limit > 0.0 else -1.0
 		floors_since_pride_offer = 0 if floor_pride_offered else (floors_since_pride_offer + 1)
 		floor_shop_visited = false
 		floor_pride_offered = false
@@ -2166,6 +2359,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		fragment_state = old_fragment_state
 		_pending_checkpoint = old_pending
 		used_keepsake_guarantees = old_used_guarantees
+		run_floor_timer_remaining = old_floor_timer
 		settlement_error = MetaProgression.last_error if not MetaProgression.last_error.is_empty() else "无法保存当前进度"
 		_show_checkpoint_save_failure()
 		return false
@@ -2266,10 +2460,13 @@ func _depart_from_hub(hub: StasisHub) -> void:
 	_load_current(_epoch, true)
 
 func return_to_title() -> void:
+	flush_pending_bounties()
 	if (_dead or completed) and not settle_rewards():
 		return
 	if active and not _dead and not completed and not _flush_pending_checkpoint():
 		return
+	if not pending_bounty_claims.is_empty() and active and not _dead and not completed:
+		_checkpoint_active_run()
 	var title := (load(TITLE_ENTRY) as PackedScene).instantiate()
 	title.set("allow_cli_bypass", false)
 	_install_noncombat_scene(title)
@@ -2324,6 +2521,7 @@ func restart() -> void:
 
 func finish_campaign() -> void:
 	if active and not run_id.is_empty():
+		_try_claim_heat_bounty("pride")
 		MetaProgression.record_archive(-1,false,true)
 	if settle_rewards() and not run_id.is_empty():
 		MetaProgression.clear_active_run()

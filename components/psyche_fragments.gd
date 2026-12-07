@@ -203,8 +203,6 @@ func _physics_process(delta: float) -> void:
 	var budget := maxf(0.0, SLUMBER_ROOM_HEAL_CAP - room_healed)
 	if budget <= 0.0:
 		return
-	var before := player.health.health
-	player.health.health = minf(player.health.max_health, player.health.health + minf(2.0 * delta, budget))
-	var healed := player.health.health - before
+	var healed := player.health.heal(minf(2.0 * delta, budget))
 	room_healed += healed
 	healing_total += healed

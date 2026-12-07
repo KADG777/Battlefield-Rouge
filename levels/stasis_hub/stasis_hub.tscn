@@ -20,6 +20,9 @@ position = Vector3(4.2, 0, -1.5)
 [node name="KeepsakeCabinet" type="Node3D" parent="."]
 transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 5.1, 0, -6.5)
 
+[node name="EdictAltar" type="Node3D" parent="."]
+transform = Transform3D(-0.469472, 0, -0.882948, 0, 1, 0, 0.882948, 0, -0.469472, 4.2, 0, 3.2)
+
 [node name="DepartureGate" type="Node3D" parent="."]
 position = Vector3(0, 0, -10.5)
 

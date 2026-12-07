@@ -8,6 +8,7 @@ const DEFAULT_ENV := preload("res://environments/default_env.tres")
 const FORGE := preload("res://ui/meta_forge/crown_forge.tscn")
 const ARMORY := preload("res://ui/weapon_armory/weapon_armory.tscn")
 const KEEPSAKE_CABINET_UI := preload("res://ui/keepsakes/keepsake_cabinet_ui.tscn")
+const EDICTS_HEAT_UI := preload("res://ui/edicts/edicts_heat_ui.tscn")
 const INTERACT_RANGE := 3.0
 const GATE_HALF_WIDTH := 2.8
 const WHITE := Color("f4f4f3")
@@ -30,6 +31,8 @@ var _armory_weapon_id := ""
 var _armory_light: OmniLight3D
 var _cabinet_parts: Dictionary = {}
 var _cabinet_state_sig := ""
+var _edict_altar_parts: Dictionary = {}
+var _edict_lock_notice_left := 0.0
 var _pillar_bodies: Array[MeshInstance3D] = []
 var _pillar_caps: Array[MeshInstance3D] = []
 var _pillar_inlays: Array[Node3D] = []
@@ -49,6 +52,7 @@ var _archive: StasisArchiveModal
 @onready var _armory: Node3D = $ArmoryAltar
 @onready var _stele: Node3D = $ArchiveStele
 @onready var _cabinet: Node3D = $KeepsakeCabinet
+@onready var _edict_altar: Node3D = $EdictAltar
 @onready var _gate: Node3D = $DepartureGate
 
 
@@ -58,6 +62,7 @@ func _ready() -> void:
 	_build_armory()
 	_build_archive()
 	_build_keepsake_cabinet()
+	_build_edict_altar()
 	_build_gate()
 	_build_interface()
 
@@ -250,6 +255,7 @@ func _refresh_progression() -> void:
 	_armory_light.light_color = GOLD if affordable_weapon_action else WHITE
 	_refresh_armory_display()
 	_refresh_keepsake_cabinet()
+	_refresh_edict_altar_visual()
 	_update_forge_visual()
 	_update_armory_visual()
 	_update_cabinet_visual()
@@ -298,6 +304,12 @@ func _build_keepsake_cabinet() -> void:
 		return
 	_cabinet_parts = KeepsakeVisuals.build_stasis_cabinet(_cabinet, _white, _stone)
 	_collider(_cabinet, Vector3(0.0, 1.55, -0.10), Vector3(2.86, 3.10, 1.15))
+
+
+func _build_edict_altar() -> void:
+	if not is_instance_valid(_edict_altar):
+		return
+	_edict_altar_parts = EdictAltarVisuals.build_altar(_edict_altar, _white)
 
 
 func _refresh_keepsake_cabinet() -> void:
@@ -384,6 +396,9 @@ func _physics_process(delta: float) -> void:
 	_update_forge_visual()
 	_update_armory_visual()
 	_update_cabinet_visual()
+	EdictAltarVisuals.update_motion(_edict_altar_parts, _elapsed)
+	if _edict_lock_notice_left > 0.0:
+		_edict_lock_notice_left = maxf(0.0, _edict_lock_notice_left - delta)
 
 	var point := player.position
 	if point.z < _gate.position.z - 0.7 and absf(point.x) < GATE_HALF_WIDTH:
@@ -405,16 +420,36 @@ func _physics_process(delta: float) -> void:
 			KeepsakeCatalog.display_name(eq_id),
 			KeepsakeCatalog.stars_text(MetaProgression.keepsake_rank(eq_id)),
 		]
+	elif target == _edict_altar:
+		if MetaProgression.is_edicts_unlocked():
+			var h := MetaProgression.selected_total_heat()
+			var next_t := MetaProgression.active_bounty_tier()
+			var tier_text := "16 档全清" if next_t <= 0 else ("下档赏金 Heat %d" % next_t)
+			_prompt_label.text = "[ %s ] 完美主义戒律祭坛（当前 Heat %d · %s）" % [KeyHint.of("interact"), h, tier_text]
+		else:
+			_prompt_label.text = "[ 锁定 ] 完美主义戒律祭坛 · 首次与傲慢和解通关后解锁"
 	elif target == _gate:
 		_prompt_label.text = "[ %s ] 穿过心智之门 · 开启挑战" % KeyHint.of("interact")
 
 
+func _refresh_edict_altar_visual() -> void:
+	if _edict_altar_parts.is_empty():
+		return
+	var unlocked := MetaProgression.is_edicts_unlocked()
+	var total_h := MetaProgression.selected_total_heat()
+	var active_count := 0
+	for eid in EdictCatalog.ORDER:
+		if MetaProgression.edict_rank(eid) > 0:
+			active_count += 1
+	EdictAltarVisuals.apply_state(_edict_altar_parts, unlocked, total_h, active_count, MetaProgression.active_bounty_tier())
+
+
 func _interaction_target() -> Node3D:
-	for target: Node3D in [_altar, _armory, _stele, _cabinet, _gate]:
+	for target: Node3D in [_altar, _armory, _stele, _cabinet, _edict_altar, _gate]:
 		if not is_instance_valid(target):
 			continue
 		var offset := target.global_position - player.global_position
-		var range_limit := INTERACT_RANGE + (0.6 if target == _cabinet else 0.0)
+		var range_limit := INTERACT_RANGE + (0.6 if (target == _cabinet or target == _edict_altar) else 0.0)
 		if offset.length_squared() > range_limit * range_limit:
 			continue
 		if target == _gate:
@@ -452,8 +487,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		_archive.try_open()
 	elif target == _cabinet:
 		open_keepsake_cabinet()
+	elif target == _edict_altar:
+		if MetaProgression.is_edicts_unlocked():
+			open_edicts_panel()
+		else:
+			_edict_lock_notice_left = 2.0
+			_prompt.visible = true
+			_prompt_label.text = "[ 锁定 ] 首次与傲慢和解通关后解锁完美主义戒律"
 	else:
 		_request_departure()
+
+
+func open_edicts_panel() -> EdictsHeatUI:
+	if not MetaProgression.is_edicts_unlocked():
+		return null
+	if is_instance_valid(_prompt):
+		_prompt.hide()
+	var ui := EDICTS_HEAT_UI.instantiate() as EdictsHeatUI
+	ui.name = "EdictsHeatUI"
+	add_child(ui)
+	ui.setup(MetaProgression, player)
+	ui.closed.connect(_refresh_progression, CONNECT_ONE_SHOT)
+	return ui
 
 
 func open_keepsake_cabinet() -> KeepsakeCabinetUI:

@@ -165,9 +165,38 @@ var _base_max_health := -1.0
 
 ## Additive tempo layers beside the boon status and realm depth axes. Boon
 ## refreshes and set_realm_tempo() never write them.
+class EliteAffixDriver extends Node:
+	var host: Enemy
+
+	func _enter_tree() -> void:
+		if not Events.projectile_registered.is_connected(_on_projectile_registered):
+			Events.projectile_registered.connect(_on_projectile_registered)
+
+	func _exit_tree() -> void:
+		if Events.projectile_registered.is_connected(_on_projectile_registered):
+			Events.projectile_registered.disconnect(_on_projectile_registered)
+
+	func _physics_process(delta: float) -> void:
+		if not is_instance_valid(host):
+			return
+		if host.elite_affix == &"blink" and host.state != Enemy.State.IDLE \
+				and host.state != Enemy.State.DEAD and host.state != Enemy.State.FLEE \
+				and not host.boon_stunned and host.boon_time_scale > 0.0:
+			host._tick_elite_blink(delta * host.boon_time_scale)
+
+	func _on_projectile_registered(projectile: Node) -> void:
+		if not is_instance_valid(host) or not is_instance_valid(projectile):
+			return
+		if not ("source" in projectile) or projectile.get("source") != host:
+			return
+		host._handle_registered_projectile(projectile)
+
+
 var is_elite := false
 var is_miniboss_elite := false
 var miniboss_title := ""
+var elite_affix: StringName = &""
+var edict_haste_scale := 1.0
 var elite_tempo_scale := 1.0
 var boss_phase_tempo_scale := 1.0
 var _elite_shield_ratio := 0.65
@@ -177,9 +206,17 @@ var _elite_model_scale := ELITE_MODEL_SCALE
 var _elite_pending := false
 var _elite_visual_scaled := false
 var _elite_halo: MeshInstance3D
+var _affix_driver: EliteAffixDriver
+var _blink_cooldown := 0.0
 
 const ELITE_SHIELD_REGEN_DELAY := 5.5
 const ELITE_SHIELD_REGEN_FRACTION := 0.10
+const ELITE_REGEN_AFFIX_DELAY := 2.5
+const ELITE_REGEN_AFFIX_FRACTION := 0.20
+const ELITE_BLINK_INTERVAL := 5.0
+const ELITE_BLINK_DISTANCE := 3.2
+const ELITE_SPLIT_ANGLE_DEG := 14.0
+const ELITE_SPLIT_DAMAGE_MULT := 0.65
 const ELITE_HALO_SPIN := 1.6
 const ELITE_MODEL_SCALE := 1.12
 const MINIBOSS_ELITE_MULTIPLIER := 1.6
@@ -191,6 +228,8 @@ func _notification(what: int) -> void:
 		ensure_hit_reaction()
 		if not is_equal_approx(realm_tempo_scale, 1.0):
 			set_realm_tempo(realm_tempo_scale)
+		if not is_equal_approx(edict_haste_scale, 1.0):
+			apply_edict_haste(edict_haste_scale)
 		if _elite_pending:
 			_elite_pending = false
 			_finalize_elite()
@@ -693,16 +732,125 @@ func set_boon_animation_scale(value: float) -> void:
 	if is_instance_valid(_anim):
 		_anim.speed_scale = value
 
-## Combined attack cadence: boon status, realm depth tempo and the additive
-## elite/boss-phase layers multiply, so a slow card stays effective under any
-## haste and no refresh path can wipe the bonus layers.
+## Combined attack cadence: boon status, realm depth tempo, additive
+## elite/boss-phase layers, and M5-1 Edict h4 haste multiply orthogonally.
 func effective_attack_scale() -> float:
-	return boon_attack_scale * realm_tempo_scale * elite_tempo_scale * boss_phase_tempo_scale
+	return boon_attack_scale * realm_tempo_scale * elite_tempo_scale * boss_phase_tempo_scale * edict_haste_scale
 
 ## Combined windup: boon extends it, every tempo layer shortens it. One
 ## division, so a hastened room never compresses a windup twice.
 func effective_windup_scale() -> float:
-	return boon_windup_scale / (realm_tempo_scale * elite_tempo_scale * boss_phase_tempo_scale)
+	return boon_windup_scale / (realm_tempo_scale * elite_tempo_scale * boss_phase_tempo_scale * edict_haste_scale)
+
+
+## Multiplier consumed by Projectile.spawn for Edict h4 projectile speed boost.
+func effective_projectile_speed_scale() -> float:
+	return edict_haste_scale
+
+
+## Idempotent Edict h4 haste hook (+15% / +30% move speed, cadence, and projectile speed).
+func apply_edict_haste(scale: float) -> void:
+	edict_haste_scale = clampf(scale, 0.25, 3.0)
+	if is_node_ready():
+		_refresh_tempo_speed()
+		_ensure_affix_driver()
+
+
+func _ensure_affix_driver() -> void:
+	var needed := elite_affix == &"blink" or elite_affix == &"split_shot" or not is_equal_approx(edict_haste_scale, 1.0)
+	if not needed or is_instance_valid(_affix_driver):
+		return
+	var driver := EliteAffixDriver.new()
+	driver.name = "EliteAffixDriver"
+	driver.host = self
+	add_child(driver)
+	_affix_driver = driver
+
+
+## Unified handler for every projectile emitted by this enemy or any realm subclass
+## (Projectile, SorrowGlob, SlothRealmProjectile, WrathRicochet, FlawlessBullet, etc.).
+func _handle_registered_projectile(projectile: Node) -> void:
+	if not is_instance_valid(projectile):
+		return
+	if not bool(projectile.get_meta("edict_speed_scaled", false)) and not is_equal_approx(edict_haste_scale, 1.0):
+		var scaled_any := false
+		if "speed" in projectile:
+			projectile.set("speed", float(projectile.get("speed")) * edict_haste_scale)
+			scaled_any = true
+		if "flight_time" in projectile and float(projectile.get("flight_time")) > 0.0:
+			projectile.set("flight_time", maxf(0.05, float(projectile.get("flight_time")) / edict_haste_scale))
+			scaled_any = true
+		if scaled_any:
+			projectile.set_meta("edict_speed_scaled", true)
+	if elite_affix != &"split_shot" or state == State.DEAD or not is_inside_tree():
+		return
+	if bool(projectile.get_meta("elite_split_child", false)):
+		return
+	if not (projectile is Node3D) or not ("speed" in projectile) or not ("damage" in projectile):
+		return
+	var parent_node := projectile.get_parent() if projectile.get_parent() != null else get_parent()
+	if parent_node == null:
+		return
+	var p3d := projectile as Node3D
+	var from := p3d.global_position
+	var direction := (-p3d.global_transform.basis.z).normalized()
+	if direction.length_squared() < 0.0001:
+		return
+	var split_dmg := float(projectile.get("damage")) * ELITE_SPLIT_DAMAGE_MULT
+	var split_speed := float(projectile.get("speed"))
+	var split_exclude: Array[RID] = _hitbox_rids.duplicate()
+	if "exclude" in projectile and projectile.get("exclude") is Array:
+		split_exclude = (projectile.get("exclude") as Array[RID]).duplicate()
+	var split_tint: Color = projectile.get("tint") if "tint" in projectile else Color(1.0, 0.55, 0.2)
+	var split_max_dist: float = float(projectile.get("max_distance")) if "max_distance" in projectile else sight_range
+	var split_ctx := {"elite_split_child": true, "skip_edict_speed_scale": true}
+	for sign_dir in [-1.0, 1.0]:
+		var rotated := direction.rotated(Vector3.UP, deg_to_rad(ELITE_SPLIT_ANGLE_DEG * sign_dir)).normalized()
+		var child_proj := Projectile.spawn(parent_node, from, rotated, self, split_dmg, split_speed, split_exclude, split_tint, split_ctx)
+		child_proj.max_distance = split_max_dist
+
+
+func _tick_elite_blink(delta: float) -> void:
+	_blink_cooldown -= delta
+	if _blink_cooldown > 0.0 or target == null or not is_inside_tree():
+		return
+	_blink_cooldown = ELITE_BLINK_INTERVAL
+	try_elite_blink()
+
+
+## Deterministic short lateral blink for Edict h6 rank-2 elites (`&"blink"`).
+## Checks world collision along the blink ray and floor support so the enemy never clips walls or voids.
+func try_elite_blink() -> bool:
+	if elite_affix != &"blink" or state == State.DEAD or target == null or not is_inside_tree():
+		return false
+	var to_target := target.global_position - global_position
+	to_target.y = 0.0
+	if to_target.length_squared() < 0.04:
+		return false
+	var side := Vector3(-to_target.z, 0.0, to_target.x).normalized()
+	if randf() < 0.5:
+		side = -side
+	var space := get_world_3d().direct_space_state
+	for dir_try: Vector3 in [side, -side]:
+		var dest: Vector3 = global_position + dir_try * ELITE_BLINK_DISTANCE
+		var wall_q := PhysicsRayQueryParameters3D.create(
+			global_position + Vector3.UP * 1.0,
+			dest + Vector3.UP * 1.0,
+			CollisionLayers.WORLD | CollisionLayers.BOUNDARY
+		)
+		if not space.intersect_ray(wall_q).is_empty():
+			continue
+		var floor_q := PhysicsRayQueryParameters3D.create(
+			dest + Vector3.UP * 1.4,
+			dest + Vector3.DOWN * 2.0,
+			CollisionLayers.WORLD
+		)
+		var floor_hit := space.intersect_ray(floor_q)
+		if floor_hit.is_empty():
+			continue
+		global_position = Vector3(dest.x, floor_hit.position.y + 0.05, dest.z)
+		return true
+	return false
 
 ## Idempotent. Only regular patrol/chase speed follows tempo at half strength;
 ## a standing actor stays at 0.0 and lunge/knockback impulses are untouched.
@@ -748,10 +896,17 @@ func apply_miniboss_elite(title: String = "", multiplier := MINIBOSS_ELITE_MULTI
 ## calling this before or after apply_realm_scaling() lands on the same
 ## max_health == _base_max_health * realm_hp_scale, and the crystal shield
 ## always tracks that scaled maximum.
-func apply_elite(shield_ratio := 0.65, hp_bonus := 1.25, tempo_bonus := 1.10) -> void:
+func apply_elite(shield_ratio := 0.65, hp_bonus := 1.25, tempo_bonus := 1.10, affix: StringName = &"") -> void:
+	if affix != &"" and EdictCatalog.ELITE_AFFIXES.has(affix):
+		elite_affix = affix
+		if elite_affix == &"blink" and _blink_cooldown <= 0.0:
+			_blink_cooldown = ELITE_BLINK_INTERVAL * 0.6
 	if is_elite:
 		if is_node_ready() and not _elite_pending:
+			if health != null:
+				_sync_elite_shield(health, health.shield_points / maxf(health.max_shield, 0.001))
 			_ensure_elite_halo()
+			_ensure_affix_driver()
 		return
 	_elite_shield_ratio = clampf(shield_ratio,0.0,1.0)
 	_elite_hp_bonus = maxf(hp_bonus,1.0)
@@ -776,6 +931,7 @@ func _finalize_elite() -> void:
 	_sync_elite_shield(hp, 1.0)
 	_refresh_tempo_speed()
 	_ensure_elite_halo()
+	_ensure_affix_driver()
 	var model := get_node_or_null("Model") as Node3D
 	if model != null and not _elite_visual_scaled:
 		_elite_visual_scaled = true
@@ -784,18 +940,19 @@ func _finalize_elite() -> void:
 func _sync_elite_shield(hp: Health, fill_fraction: float) -> void:
 	hp.max_shield = roundf(hp.max_health * _elite_shield_ratio)
 	hp.shield_points = hp.max_shield * clampf(fill_fraction,0.0,1.0)
-	hp.shield_regeneration_delay = ELITE_SHIELD_REGEN_DELAY
-	hp.shield_regeneration_rate = hp.max_shield * ELITE_SHIELD_REGEN_FRACTION
+	var is_regen := elite_affix == &"regen_shield"
+	hp.shield_regeneration_delay = ELITE_REGEN_AFFIX_DELAY if is_regen else ELITE_SHIELD_REGEN_DELAY
+	hp.shield_regeneration_rate = hp.max_shield * (ELITE_REGEN_AFFIX_FRACTION if is_regen else ELITE_SHIELD_REGEN_FRACTION)
 
-## Patrol speed follows realm and elite tempo at half strength; the boss phase
-## clock never touches it.
+## Patrol speed follows realm and elite tempo at half strength, multiplied by
+## M5-1 Edict h4 haste; the boss phase clock never touches it.
 func _refresh_tempo_speed() -> void:
 	_snapshot_run_speed()
 	if is_zero_approx(_base_run_speed):
 		run_speed = 0.0
 	else:
 		var tempo := realm_tempo_scale * elite_tempo_scale
-		run_speed = _base_run_speed * (1.0 + (tempo - 1.0) * 0.5)
+		run_speed = _base_run_speed * (1.0 + (tempo - 1.0) * 0.5) * edict_haste_scale
 
 func _ensure_elite_halo() -> void:
 	if is_instance_valid(_elite_halo):
@@ -846,6 +1003,27 @@ func _ensure_elite_halo() -> void:
 		aura.light_energy = 1.6
 		aura.omni_range = 6.5
 		halo.add_child(aura)
+	if elite_affix != &"":
+		var affix_ring := MeshInstance3D.new()
+		affix_ring.name = "EliteAffixRing"
+		var amesh := TorusMesh.new()
+		amesh.inner_radius = 0.44
+		amesh.outer_radius = 0.50
+		amesh.rings = 6
+		amesh.ring_segments = 16
+		affix_ring.mesh = amesh
+		var amat := StandardMaterial3D.new()
+		amat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		amat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var acol := Color("8b6ce0") if elite_affix == &"blink" else (Color("c94848") if elite_affix == &"split_shot" else Color("4bc2d4"))
+		amat.albedo_color = Color(acol.r, acol.g, acol.b, 0.88)
+		amat.emission_enabled = true
+		amat.emission = acol
+		amat.emission_energy_multiplier = 1.8
+		affix_ring.material_override = amat
+		affix_ring.rotation_degrees = Vector3(18.0, 0.0, -22.0)
+		affix_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		halo.add_child(affix_ring)
 	add_child(halo)
 	_elite_halo = halo
 

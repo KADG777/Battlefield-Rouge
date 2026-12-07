@@ -38,6 +38,7 @@ const GUN_TINT := Color(0.9,0.97,1.0)
 const CRESCENT_TINT := Color(0.85,0.96,1.0)
 const PLATINUM := Color(0.93,0.97,1.0)
 var visual: FlawlessVisual
+var realm_damage_scale := 1.0
 var combat_active := false
 var phase := Phase.WAIT
 var move_kind := Move.GUN
@@ -292,8 +293,9 @@ func _has_live_target() -> bool:
 func _spawn_round(direction: Vector3,damage: float,speed: float,range_limit: float,tint: Color,crescent := false) -> FlawlessBullet:
 	var bullet := FlawlessBullet.new()
 	bullet.source = self
-	bullet.damage = damage
-	bullet.speed = speed
+	bullet.damage = damage * maxf(0.1, realm_damage_scale)
+	bullet.speed = speed * effective_projectile_speed_scale()
+	bullet.set_meta("edict_speed_scaled", true)
 	bullet.max_distance = range_limit
 	bullet.tint = tint
 	bullet.crescent = crescent
@@ -314,7 +316,7 @@ func _slash() -> void:
 	var toward := ((locked_point-global_position)*Vector3(1,0,1)).normalized()
 	if flat.length() < 3.0 and flat.normalized().dot(toward) > 0.35 and _line_clear(target.global_position+Vector3.UP):
 		var hp := target.get_node("Health") as Health
-		var dealt := hp.apply_damage(SLASH_DAMAGE,Hitbox.BodyPart.BODY,self,{"tag":&"aurora_slash"})
+		var dealt := hp.apply_damage(SLASH_DAMAGE * maxf(0.1, realm_damage_scale),Hitbox.BodyPart.BODY,self,{"tag":&"aurora_slash"})
 		if dealt > 0 and target.has_method("apply_external_impulse"):
 			target.call("apply_external_impulse",flat.normalized(),8.0,0.18)
 	var direction := Vector3(locked_direction.x,0,locked_direction.z)

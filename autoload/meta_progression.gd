@@ -192,6 +192,8 @@ var equipped_keepsake: String = KeepsakeCatalog.DEFAULT_KEEPSAKE_ID
 var keepsake_clears: Dictionary = {}
 var keepsake_stats: Dictionary = {}
 var anchor_watch_used := false
+var selected_heat_ranks: Dictionary = {}
+var heat_bounties: Dictionary = {}
 var settled_runs: Array[String] = []
 var load_status := "new"
 var last_error := ""
@@ -224,6 +226,7 @@ func _init() -> void:
 	_reset_mirror_defaults()
 	_reset_weapon_defaults()
 	_reset_keepsake_defaults()
+	_reset_edict_defaults()
 
 func _reset_mirror_defaults() -> void:
 	mirror_sides = {}
@@ -254,6 +257,10 @@ func _reset_keepsake_defaults() -> void:
 		keepsake_clears[id] = 0
 	keepsake_stats = _default_keepsake_stats()
 	anchor_watch_used = false
+
+func _reset_edict_defaults() -> void:
+	selected_heat_ranks = EdictCatalog.default_ranks()
+	heat_bounties = {}
 
 func _default_keepsake_stats() -> Dictionary:
 	return {
@@ -612,6 +619,8 @@ func has_profile() -> bool:
 	for id in weapon_levels:
 		if int(weapon_levels[id]) > WeaponCatalog.MIN_LEVEL:
 			return true
+	if EdictCatalog.total_heat(selected_heat_ranks) > 0 or not heat_bounties.is_empty():
+		return true
 	return false
 
 func has_active_run() -> bool:
@@ -715,6 +724,7 @@ func reset_profile() -> bool:
 	_reset_mirror_defaults()
 	_reset_weapon_defaults()
 	_reset_keepsake_defaults()
+	_reset_edict_defaults()
 	settled_runs.clear()
 	history = {"run_count":0,"last_depth":0,"death_cause":""}
 	discovered_boons.clear()
@@ -763,6 +773,145 @@ func settle_run(run_id: String,will: int,anchors: int,run_history: Dictionary = 
 		return false
 	changed.emit()
 	return true
+
+func is_edicts_unlocked() -> bool:
+	return reconciled
+
+
+func edict_rank(edict_id: String) -> int:
+	return EdictCatalog.rank_of(selected_heat_ranks, edict_id)
+
+
+func selected_total_heat() -> int:
+	if not reconciled:
+		return 0
+	return EdictCatalog.total_heat(selected_heat_ranks)
+
+
+func active_edict_snapshot() -> Dictionary:
+	return EdictCatalog.active_snapshot(selected_heat_ranks, reconciled)
+
+
+func set_edict_rank(edict_id: String, rank: int, persist := true) -> bool:
+	if _read_only or not reconciled or not EdictCatalog.is_valid_edict(edict_id):
+		return false
+	var clamped := clampi(rank, 0, EdictCatalog.max_rank(edict_id))
+	if edict_rank(edict_id) == clamped:
+		return true
+	var old := _payload()
+	selected_heat_ranks = EdictCatalog.sanitize_ranks(selected_heat_ranks)
+	selected_heat_ranks[edict_id] = clamped
+	if persist and not save():
+		_restore(old)
+		return false
+	changed.emit()
+	return true
+
+
+func adjust_edict_rank(edict_id: String, delta: int, persist := true) -> bool:
+	if not EdictCatalog.is_valid_edict(edict_id) or delta == 0:
+		return false
+	return set_edict_rank(edict_id, edict_rank(edict_id) + delta, persist)
+
+
+func reset_edicts(persist := true) -> bool:
+	if _read_only or not reconciled:
+		return false
+	if EdictCatalog.total_heat(selected_heat_ranks) == 0:
+		return true
+	var old := _payload()
+	selected_heat_ranks = EdictCatalog.default_ranks()
+	if persist and not save():
+		_restore(old)
+		return false
+	changed.emit()
+	return true
+
+
+func active_bounty_tier(weapon_id: String = "") -> int:
+	var wid := equipped_weapon if weapon_id.is_empty() else weapon_id
+	return EdictCatalog.active_bounty_tier(heat_bounties, wid)
+
+
+func bounty_slot_claimed(weapon_id: String, tier: int, boss_slot: String) -> bool:
+	var wid := equipped_weapon if weapon_id.is_empty() else weapon_id
+	return EdictCatalog.is_bounty_claimed(heat_bounties, wid, tier, boss_slot)
+
+
+func bounty_tier_status(weapon_id: String = "", tier: int = -1, heat_override: int = -1) -> Dictionary:
+	var wid := equipped_weapon if weapon_id.is_empty() else weapon_id
+	var active_tier := active_bounty_tier(wid)
+	var all_cleared := active_tier == 0
+	var display_tier := EdictCatalog.MAX_BOUNTY_TIER if all_cleared else (active_tier if tier <= 0 else clampi(tier, 1, EdictCatalog.MAX_BOUNTY_TIER))
+	var claimed_map: Dictionary = {}
+	var claimed_count := 0
+	for slot in EdictCatalog.BOSS_SLOTS:
+		var done := true if all_cleared and tier <= 0 else bounty_slot_claimed(wid, display_tier, slot)
+		claimed_map[slot] = done
+		if done:
+			claimed_count += 1
+	var current_heat := selected_total_heat() if heat_override < 0 else maxi(0, heat_override)
+	return {
+		"weapon_id": wid,
+		"tier": display_tier,
+		"active_tier": active_tier,
+		"all_cleared": all_cleared,
+		"claimed_slots": claimed_map,
+		"claimed_count": claimed_count,
+		"total_slots": EdictCatalog.BOSS_SLOTS.size(),
+		"current_heat": current_heat,
+		"eligible": reconciled and not all_cleared and current_heat >= active_tier,
+	}
+
+
+## Immediately grants Realization Anchors and marks the first-clear bounty checkbox
+## for (weapon_id, target_tier, boss_slot). Idempotent across save/reload so
+## quitting and re-entering can never farm the same bounty twice.
+func claim_heat_bounty(weapon_id: String, run_total_heat: int, boss_slot: String, locked_tier: int = -1, persist := true) -> Dictionary:
+	var wid := equipped_weapon if weapon_id.is_empty() else weapon_id
+	if _read_only:
+		return {"claimed": false, "reason": "read_only"}
+	if not reconciled:
+		return {"claimed": false, "reason": "locked"}
+	if not WeaponCatalog.is_valid(wid) or not EdictCatalog.is_valid_boss_slot(boss_slot):
+		return {"claimed": false, "reason": "invalid_args"}
+	var target_tier := locked_tier if locked_tier > 0 else active_bounty_tier(wid)
+	if target_tier < 1 or target_tier > EdictCatalog.MAX_BOUNTY_TIER:
+		return {"claimed": false, "reason": "all_cleared"}
+	if run_total_heat < target_tier:
+		return {"claimed": false, "reason": "insufficient_heat", "required_heat": target_tier}
+	if bounty_slot_claimed(wid, target_tier, boss_slot):
+		return {"claimed": false, "reason": "already_claimed", "tier": target_tier}
+	var reward := EdictCatalog.BOUNTY_ANCHOR_REWARD
+	if reality_anchors + reward > 1000000000:
+		return {"claimed": false, "reason": "cap_reached"}
+	var old := _payload()
+	if not heat_bounties.has(wid) or not (heat_bounties[wid] is Dictionary):
+		heat_bounties[wid] = {}
+	var tier_key := str(target_tier)
+	var slots: Array[String] = []
+	var existing: Variant = (heat_bounties[wid] as Dictionary).get(tier_key, [])
+	if existing is Array:
+		for s in existing:
+			var ss := str(s)
+			if EdictCatalog.is_valid_boss_slot(ss) and not slots.has(ss):
+				slots.append(ss)
+	slots.append(boss_slot)
+	(heat_bounties[wid] as Dictionary)[tier_key] = slots
+	reality_anchors += reward
+	if persist and not save():
+		_restore(old)
+		return {"claimed": false, "reason": "save_failed"}
+	changed.emit()
+	return {
+		"claimed": true,
+		"weapon_id": wid,
+		"tier": target_tier,
+		"boss_slot": boss_slot,
+		"anchors_granted": reward,
+		"next_active_tier": active_bounty_tier(wid),
+	}
+
 
 func maximum_health() -> float:
 	return 100.0 + 10.0 * mirror_rank("resolve")
@@ -1231,6 +1380,8 @@ func _payload() -> Dictionary:
 		"equipped_keepsake": equipped_keepsake,
 		"keepsake_clears": keepsake_clears.duplicate(),
 		"keepsake_stats": keepsake_stats.duplicate(true),
+		"selected_heat_ranks": EdictCatalog.sanitize_ranks(selected_heat_ranks),
+		"heat_bounties": EdictCatalog.sanitize_bounties(heat_bounties),
 		"settled_runs": settled_runs.duplicate(),
 		"history": history.duplicate(),
 		"discovered_boons": discovered_boons.duplicate(),
@@ -1320,6 +1471,8 @@ func _restore(payload: Dictionary) -> void:
 				if fi >= 0 and fi <= 3 and not restored_floors.has(fi):
 					restored_floors.append(fi)
 		keepsake_stats["dedup_encounter_floors"] = restored_floors
+	selected_heat_ranks = EdictCatalog.sanitize_ranks(payload.get("selected_heat_ranks", {}))
+	heat_bounties = EdictCatalog.sanitize_bounties(payload.get("heat_bounties", {}))
 	settled_runs.assign(payload.settled_runs)
 	history = payload.get("history",{"run_count":0,"last_depth":0,"death_cause":""}).duplicate()
 	discovered_boons.assign(payload.get("discovered_boons",[]))
@@ -1571,6 +1724,39 @@ func _read_payload(path: String) -> Dictionary:
 			for fl in dfloors:
 				if not _valid_integer(fl, 0, 3):
 					return {}
+	if data.has("selected_heat_ranks"):
+		var raw_hr: Variant = data.get("selected_heat_ranks")
+		if not raw_hr is Dictionary or (raw_hr as Dictionary).size() > EdictCatalog.ORDER.size():
+			return {}
+		for eid in raw_hr:
+			if not eid is String or not EdictCatalog.is_valid_edict(eid):
+				return {}
+			if not _valid_integer((raw_hr as Dictionary)[eid], 0, EdictCatalog.max_rank(eid)):
+				return {}
+	if data.has("heat_bounties"):
+		var raw_hb: Variant = data.get("heat_bounties")
+		if not raw_hb is Dictionary or (raw_hb as Dictionary).size() > WeaponCatalog.IDS.size():
+			return {}
+		for wid in raw_hb:
+			if not wid is String or not WeaponCatalog.is_valid(wid):
+				return {}
+			var wt: Variant = (raw_hb as Dictionary)[wid]
+			if not wt is Dictionary or (wt as Dictionary).size() > EdictCatalog.MAX_BOUNTY_TIER:
+				return {}
+			for tk in wt:
+				if not tk is String or not str(tk).is_valid_int():
+					return {}
+				var t_val := int(str(tk))
+				if t_val < 1 or t_val > EdictCatalog.MAX_BOUNTY_TIER or str(t_val) != str(tk):
+					return {}
+				var slots_v: Variant = (wt as Dictionary)[tk]
+				if not slots_v is Array or (slots_v as Array).size() > EdictCatalog.BOSS_SLOTS.size():
+					return {}
+				var seen_slots := {}
+				for sl in slots_v:
+					if not sl is String or not EdictCatalog.is_valid_boss_slot(sl) or seen_slots.has(sl):
+						return {}
+					seen_slots[sl] = true
 	if save_version == LEGACY_VERSION:
 		return _migrate_v1_payload(data)
 	return data
@@ -1869,6 +2055,47 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 			seen_sf[int(fl)] = true
 	if run.has("anchor_watch_used") and not run.get("anchor_watch_used") is bool:
 		return false
+	if run.has("run_edict_ranks"):
+		var raw_rer: Variant = run.get("run_edict_ranks")
+		if not raw_rer is Dictionary or (raw_rer as Dictionary).size() > EdictCatalog.ORDER.size():
+			return false
+		for eid in raw_rer:
+			if not eid is String or not EdictCatalog.is_valid_edict(eid):
+				return false
+			if not _valid_integer((raw_rer as Dictionary)[eid], 0, EdictCatalog.max_rank(eid)):
+				return false
+	if run.has("run_total_heat") and not _valid_integer(run.get("run_total_heat"), 0, EdictCatalog.max_possible_heat()):
+		return false
+	if run.has("run_extreme_measures_rank") and not _valid_integer(run.get("run_extreme_measures_rank"), 0, EdictCatalog.max_rank("h7")):
+		return false
+	if run.has("run_weapon_id"):
+		var rwid: Variant = run.get("run_weapon_id")
+		if not rwid is String or not WeaponCatalog.is_valid(rwid):
+			return false
+	if run.has("run_bounty_tier") and not _valid_integer(run.get("run_bounty_tier"), 0, EdictCatalog.MAX_BOUNTY_TIER):
+		return false
+	if run.has("run_floor_timer_remaining"):
+		var rft: Variant = run.get("run_floor_timer_remaining")
+		if not (rft is int or rft is float) or not is_finite(float(rft)) or float(rft) < -1.0 or float(rft) > 3600.0:
+			return false
+	if run.has("pending_bounty_claims"):
+		var raw_pbc: Variant = run.get("pending_bounty_claims")
+		if not raw_pbc is Array or (raw_pbc as Array).size() > 8:
+			return false
+		for item in raw_pbc:
+			if not item is Dictionary:
+				return false
+			var d := item as Dictionary
+			var wid: Variant = d.get("weapon_id")
+			var slot: Variant = d.get("boss_slot")
+			if not wid is String or not WeaponCatalog.is_valid(wid):
+				return false
+			if not slot is String or not EdictCatalog.is_valid_boss_slot(slot):
+				return false
+			if not _valid_integer(d.get("tier"), 1, EdictCatalog.MAX_BOUNTY_TIER):
+				return false
+			if not _valid_integer(d.get("run_total_heat"), 1, EdictCatalog.max_possible_heat()):
+				return false
 	return true
 
 func _boon_by_id(id: String) -> BoonData:

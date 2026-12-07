@@ -119,8 +119,9 @@ var _focused := false
 var _last_affordable := true
 
 
-static func price_for(kind: int) -> int:
-	return int(PRICE_TABLE.get(kind, 150))
+static func price_for(kind: int, price_multiplier: float = 1.0) -> int:
+	var base := float(PRICE_TABLE.get(kind, 150))
+	return maxi(1, int(round(base * maxf(0.1, price_multiplier))))
 
 
 static func pride_sin_value() -> int:
@@ -151,13 +152,13 @@ static func has_pride_pool(_manager: BoonManager = null) -> bool:
 	return false
 
 
-static func make_offer(index: int, kind: int) -> Dictionary:
+static func make_offer(index: int, kind: int, price_multiplier: float = 1.0) -> Dictionary:
 	var meta: Dictionary = ITEM_META.get(kind, ITEM_META[ItemKind.BOON])
 	return {
 		"slot_index": index,
 		"category": int(meta.get("category", SlotCategory.POWER)),
 		"item_kind": kind,
-		"price": price_for(kind),
+		"price": price_for(kind, price_multiplier),
 		"title": str(meta.get("title", "随机心魔祝福")),
 		"summary": str(meta.get("summary", "")),
 		"accent": meta.get("accent", GOLD_COLOR),
@@ -168,16 +169,17 @@ static func make_offer(index: int, kind: int) -> Dictionary:
 ## and save-reloading the same shop room always yields identical merchandise.
 static func build_shop_offers(run_seed: int, depth: int, realm: int, room_index: int,
 		manager: BoonManager = null, options: Dictionary = {}) -> Array[Dictionary]:
+	var price_mult := maxf(0.1, float(options.get("price_multiplier", 1.0)))
 	if options.has("override_offers") and options["override_offers"] is Array:
 		var custom: Array[Dictionary] = []
 		var raw: Array = options["override_offers"]
 		for i in mini(3, raw.size()):
 			var entry: Variant = raw[i]
 			if entry is int:
-				custom.append(make_offer(i, int(entry)))
+				custom.append(make_offer(i, int(entry), price_mult))
 			elif entry is Dictionary:
 				var kind := int(entry.get("item_kind", ItemKind.BOON))
-				var built := make_offer(i, kind)
+				var built := make_offer(i, kind, price_mult)
 				for key in entry:
 					built[key] = entry[key]
 				built["slot_index"] = i
@@ -209,9 +211,9 @@ static func build_shop_offers(run_seed: int, depth: int, realm: int, room_index:
 		slot3_kind = _pick_slot_kind(rng, slot3_pool, slot3_kind)
 
 	return [
-		make_offer(0, slot1_kind),
-		make_offer(1, slot2_kind),
-		make_offer(2, slot3_kind),
+		make_offer(0, slot1_kind, price_mult),
+		make_offer(1, slot2_kind, price_mult),
+		make_offer(2, slot3_kind, price_mult),
 	]
 
 

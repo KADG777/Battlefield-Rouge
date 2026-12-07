@@ -10,8 +10,26 @@ var _settings: GameSettings
 var reconstituted := false
 var duel_started := false
 var encounter: Node3D
+class CorridorTimerDriver extends Node:
+	var host: Node
+
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+
+	func _physics_process(_delta: float) -> void:
+		if is_instance_valid(host):
+			host.call("_step_edict_floor_timer")
+
+
 var ending_sequence: Node3D
 var _end_wall: StaticBody3D
+## M5-1 Edicts of Perfection runtime contract (incl. h7 extreme_measures_rank for M5-3 Pride P3).
+var edict_snapshot: Dictionary = {}
+var extreme_measures_rank: int = 0
+var floor_timer_remaining: float = -1.0
+var floor_timer: EdictFloorTimer
+var edict_overlay: EdictRunOverlay
+var _edict_timer_driver: CorridorTimerDriver
 func _ready()->void:
 	CrystalBurst.prepare(self)
 	var world:=WorldEnvironment.new()
@@ -57,6 +75,7 @@ func _ready()->void:
 	text.modulate=Color("756a55")
 	add_child(text)
 	_setup_pause_menu()
+	_setup_edict_runtime()
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 
 func _setup_pause_menu()->void:
@@ -92,9 +111,81 @@ func _start_duel()->void:
 	encounter=duel
 	duel.position=Vector3(0,0,-50)
 	duel.setup(player)
+	if "extreme_measures_rank" in duel:
+		duel.set("extreme_measures_rank", get_extreme_measures_rank())
 	duel.defeated.connect(_duel_defeated)
 	add_child(duel)
+	if "boss" in duel and is_instance_valid(duel.get("boss")):
+		var boss_actor: Node = duel.get("boss")
+		if "extreme_measures_rank" in boss_actor:
+			boss_actor.set("extreme_measures_rank", get_extreme_measures_rank())
+		var dmg_mult := float(edict_snapshot.get("enemy_damage_mult", 1.0))
+		if not is_equal_approx(dmg_mult, 1.0) and "realm_damage_scale" in boss_actor:
+			boss_actor.set("realm_damage_scale", float(boss_actor.get("realm_damage_scale")) * dmg_mult)
+		var haste_mult := float(edict_snapshot.get("enemy_tempo_mult", 1.0))
+		if not is_equal_approx(haste_mult, 1.0) and boss_actor.has_method("apply_edict_haste"):
+			boss_actor.call("apply_edict_haste", haste_mult)
 	duel_requested.emit(player)
+
+
+func get_extreme_measures_rank() -> int:
+	if extreme_measures_rank > 0:
+		return clampi(extreme_measures_rank, 0, EdictCatalog.max_rank("h7"))
+	return clampi(int(edict_snapshot.get("extreme_measures_rank", 0)), 0, EdictCatalog.max_rank("h7"))
+
+
+func _setup_edict_runtime() -> void:
+	if edict_snapshot.is_empty():
+		return
+	SimClock.restart()
+	extreme_measures_rank = maxi(extreme_measures_rank, int(edict_snapshot.get("extreme_measures_rank", 0)))
+	if is_instance_valid(player) and player.health != null:
+		player.health.healing_multiplier = clampf(float(edict_snapshot.get("healing_multiplier", 1.0)), 0.0, 10.0)
+	var limit_sec := float(edict_snapshot.get("floor_time_limit_sec", 0.0))
+	var dps := float(edict_snapshot.get("overtime_dps", EdictCatalog.OVERTIME_DPS))
+	floor_timer = EdictFloorTimer.new()
+	floor_timer.configure(limit_sec, floor_timer_remaining, dps)
+	floor_timer.set_paused(true, SimClock.now())
+	var total_h := int(edict_snapshot.get("total_heat", 0))
+	if total_h > 0 or floor_timer.enabled:
+		edict_overlay = EdictRunOverlay.new()
+		edict_overlay.name = "EdictRunOverlay"
+		add_child(edict_overlay)
+		edict_overlay.update_state(total_h, floor_timer, get_extreme_measures_rank())
+	if floor_timer.enabled and not is_instance_valid(_edict_timer_driver):
+		_edict_timer_driver = CorridorTimerDriver.new()
+		_edict_timer_driver.name = "CorridorTimerDriver"
+		_edict_timer_driver.host = self
+		add_child(_edict_timer_driver)
+
+
+func _step_edict_floor_timer() -> void:
+	if floor_timer == null or not floor_timer.enabled:
+		return
+	var now_sec := SimClock.now()
+	var active_combat := is_instance_valid(player) and not player.health.is_dead() \
+		and duel_started and ending_sequence == null and not get_tree().paused
+	if not active_combat:
+		floor_timer.set_paused(true, now_sec)
+	else:
+		if floor_timer.paused:
+			floor_timer.set_paused(false, now_sec)
+		var dmg := floor_timer.step_sim_clock(now_sec)
+		if dmg > 0.0 and is_instance_valid(player) and player.health != null and not player.health.is_dead():
+			player.health.apply_true_damage(dmg, null, &"edict_overtime")
+	if is_instance_valid(edict_overlay):
+		edict_overlay.update_state(int(edict_snapshot.get("total_heat", 0)), floor_timer, get_extreme_measures_rank())
+
+
+func notify_bounty_claimed(claim: Dictionary) -> void:
+	if not bool(claim.get("claimed", false)):
+		return
+	if not is_instance_valid(edict_overlay):
+		edict_overlay = EdictRunOverlay.new()
+		edict_overlay.name = "EdictRunOverlay"
+		add_child(edict_overlay)
+		edict_overlay.update_state(int(edict_snapshot.get("total_heat", 0)), floor_timer, get_extreme_measures_rank())
+	edict_overlay.show_bounty_claimed(claim)
 
 func _duel_defeated(crown:Node3D)->void:
 	RunDirector.final_duel_defeated(self,encounter.boss)

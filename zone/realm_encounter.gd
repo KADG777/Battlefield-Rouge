@@ -58,12 +58,14 @@ var depth := 0
 var room_index := 0
 var realm := &""
 var is_miniboss := false
+var elite_quota_multiplier := 1
 
-func _init(stage_depth: int, room: int, realm_name: StringName, miniboss: bool = false) -> void:
+func _init(stage_depth: int, room: int, realm_name: StringName, miniboss: bool = false, elite_mult: int = 1) -> void:
 	depth = clampi(stage_depth,0,3)
 	room_index = clampi(room,0,1)
 	realm = realm_name
 	is_miniboss = miniboss
+	elite_quota_multiplier = maxi(1, elite_mult)
 
 func miniboss_title() -> String:
 	var cfg: Dictionary = MINIBOSS_CONFIGS.get(realm, MINIBOSS_CONFIGS[&"sloth"])
@@ -76,12 +78,18 @@ func wave_size(wave_index: int) -> int:
 	return _counts()[wave_index]
 
 func elite_count(wave_index: int) -> int:
+	var mult := maxi(1, elite_quota_multiplier)
 	if is_miniboss:
-		return 1 if wave_index == 0 else 0
+		if wave_index == 0:
+			return 1
+		return 1 if (wave_index == 1 and mult > 1) else 0
+	var base := 0
 	if realm == &"sloth" and depth == 3 and room_index == 1 and wave_index == 1:
-		return 2
-	var quotas: Array = ELITES[depth][room_index]
-	return quotas[wave_index] if wave_index < quotas.size() else 0
+		base = 2
+	else:
+		var quotas: Array = ELITES[depth][room_index]
+		base = quotas[wave_index] if wave_index < quotas.size() else 0
+	return base * mult
 
 func total_enemies() -> int:
 	var total := 0
@@ -159,7 +167,7 @@ func _miniboss_wave_slots(wave_index: int) -> Array[Dictionary]:
 		var flankers: Array = cfg.get("wave1_escorts", [0, 2])
 		var take := mini(flankers.size(), 2 if depth < 2 else 3)
 		for i in take:
-			slots.append({"type": &"regular", "variant": int(flankers[i]), "elite": false, "miniboss": false})
+			slots.append({"type": &"regular", "variant": int(flankers[i]), "elite": (elite_quota_multiplier > 1 and i == 0), "miniboss": false})
 		var sig: StringName = cfg.get("wave1_signature", &"")
 		if sig != &"":
 			slots.append({"type": sig, "variant": 0, "elite": false, "miniboss": false})

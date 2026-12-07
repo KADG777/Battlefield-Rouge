@@ -103,8 +103,26 @@ var rift_reward_claimed := false
 var rift_reroll_count := 0
 var _rift_entry_rollback_hp := -1.0
 var active_keepsake_id: String = KeepsakeCatalog.DEFAULT_KEEPSAKE_ID
+class EdictTimerDriver extends Node:
+	var host: RealmStage
+
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+
+	func _physics_process(_delta: float) -> void:
+		if is_instance_valid(host):
+			host._step_edict_floor_timer()
+
+
 var keepsake_free_rift := false
 var keepsake_rift_rarity_bonus := 0.0
+## M5-1 Edicts of Perfection runtime contract & per-floor SimClock timer.
+var edict_snapshot: Dictionary = {}
+var floor_timer_remaining: float = -1.0
+var extreme_measures_rank: int = 0
+var floor_timer: EdictFloorTimer
+var edict_overlay: EdictRunOverlay
+var _edict_timer_driver: EdictTimerDriver
 var keepsake_sin_rare_bonus: Dictionary = {}
 var boss_keepsake_swap_available := true
 var keepsake_box: KeepsakeBox
@@ -348,6 +366,7 @@ func _ready() -> void:
 	hud.name = "RealmHUD"
 	hud.stage = self
 	add_child(hud)
+	_setup_edict_runtime()
 	get_tree().paused = false
 	_install_audio()
 	if not boss_room and not rest_room and not shop_room and not rift_room:
@@ -450,17 +469,17 @@ func _spawn_encounter() -> void:
 		return
 	var encounter_room := room_index % 2
 	if is_miniboss:
-		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]), true)
+		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]), true, _edict_elite_quota_multiplier())
 		_spawn_wave(0)
 		return
 	if geometry is WrathRealm and (geometry as WrathRealm).divided_kiln:
 		_divided_kiln = geometry as WrathRealm
-		_encounter = RealmEncounter.new(depth, encounter_room, &"wrath")
+		_encounter = RealmEncounter.new(depth, encounter_room, &"wrath", false, _edict_elite_quota_multiplier())
 		_spawn_wave(0)
 		set_physics_process(true)
 		return
 	if geometry is SlothRealm or _multi_wave_enabled():
-		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]))
+		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]), false, _edict_elite_quota_multiplier())
 		_spawn_wave(0)
 		return
 	var path := "res://actors/enemy/%s/%s_realm_enemy.tscn" % [REALMS[realm],REALMS[realm]]
@@ -533,7 +552,8 @@ func _spawn_wave(wave_index: int) -> void:
 			actor.apply_miniboss_elite(str(slots[i].get("miniboss_title", "")))
 			miniboss_champion = actor
 		elif bool(slots[i].get("elite", false)):
-			actor.apply_elite()
+			var affix := _roll_elite_affix()
+			actor.apply_elite(0.65, 1.25, 1.10, affix)
 		if wave_index > 0:
 			CrystalBurst.spawn(self,points[i] + Vector3.UP*1.1,realm,&"spawn")
 	_waves_spawned = wave_index + 1
@@ -693,6 +713,9 @@ func _register_actor(actor: Enemy) -> void:
 	if _legacy_scalar_scaling:
 		hp_scale = damage_scale
 	actor.apply_realm_scaling(hp_scale,damage_scale,_effective_tempo())
+	var edict_haste := float(edict_snapshot.get("enemy_tempo_mult", 1.0))
+	if not is_equal_approx(edict_haste, 1.0) and actor.has_method("apply_edict_haste"):
+		actor.apply_edict_haste(edict_haste)
 	_apply_actor_deprivation(actor)
 	actor.setup(player,[])
 	player.boons.register_enemy(actor)
@@ -730,7 +753,8 @@ func _physics_process(_delta: float) -> void:
 			and not is_instance_valid(keepsake_selection) and keepsake_box.is_in_range(player)
 		keepsake_box.set_prompt_visible(show_box_prompt)
 	if awaiting_deep_kiln() and _divided_kiln.is_inside_deep_kiln(player.global_position):
-		if not shop_room and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box):
+		if not shop_room and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box) \
+				and (floor_timer == null or not floor_timer.enabled):
 			set_physics_process(false)
 		_spawn_wave(1)
 
@@ -987,9 +1011,8 @@ func can_interact_rest() -> bool:
 func request_rest() -> bool:
 	if not can_interact_rest():
 		return false
-	var before := player.health.health
-	player.health.health = player.health.max_health
-	var healed := player.health.health - before
+	var missing := maxf(0.0, player.health.max_health - player.health.health)
+	var healed := player.health.heal(missing)
 	rest_used = true
 	if geometry.has_method("set_rest_consumed"):
 		geometry.call("set_rest_consumed",true)
@@ -1011,6 +1034,7 @@ func _build_shop_pedestals() -> void:
 	var build_opts := shop_offer_options.duplicate(true)
 	if shop_reroll_count > 0:
 		build_opts["reroll_count"] = shop_reroll_count
+	build_opts["price_multiplier"] = float(edict_snapshot.get("shop_price_multiplier", 1.0))
 	var offers := ShopPedestal.build_shop_offers(run_seed, depth, realm, room_index, manager, build_opts)
 	for i in mini(offers.size(), SHOP_PEDESTAL_OFFSETS.size()):
 		var pedestal := ShopPedestal.new()
@@ -1059,6 +1083,7 @@ func request_shop_reroll() -> bool:
 	var manager := player.boons if is_instance_valid(player) else null
 	var build_opts := shop_offer_options.duplicate(true)
 	build_opts["reroll_count"] = shop_reroll_count
+	build_opts["price_multiplier"] = float(edict_snapshot.get("shop_price_multiplier", 1.0))
 	var fresh_offers := ShopPedestal.build_shop_offers(run_seed, depth, realm, room_index, manager, build_opts)
 	for i in mini(shop_pedestals.size(), fresh_offers.size()):
 		var pedestal := shop_pedestals[i]
@@ -1191,9 +1216,7 @@ func _fulfill_shop_item(pedestal: ShopPedestal) -> void:
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
 		ShopPedestal.ItemKind.HEAL:
 			var heal_cap := roundf(player.health.max_health * ShopPedestal.HEAL_FRACTION)
-			var before_hp := player.health.health
-			player.health.health = minf(player.health.max_health, player.health.health + heal_cap)
-			var healed := maxf(0.0, player.health.health - before_hp)
+			var healed := player.health.heal(heal_cap)
 			payload["healed"] = healed
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
 		ShopPedestal.ItemKind.REROLL:
@@ -1203,6 +1226,95 @@ func _fulfill_shop_item(pedestal: ShopPedestal) -> void:
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
 		_:
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
+
+
+func edict_offer_count() -> int:
+	return clampi(int(edict_snapshot.get("offer_count", 3)), 2, 3)
+
+
+func _edict_elite_quota_multiplier() -> int:
+	return maxi(1, int(edict_snapshot.get("elite_quota_multiplier", 1)))
+
+
+func _roll_elite_affix() -> StringName:
+	if not bool(edict_snapshot.get("elite_affixes_enabled", false)):
+		return &""
+	var pool := EdictCatalog.ELITE_AFFIXES
+	if pool.is_empty():
+		return &""
+	return pool[_offer_rng.randi_range(0, pool.size() - 1)]
+
+
+func get_extreme_measures_rank() -> int:
+	if extreme_measures_rank > 0:
+		return clampi(extreme_measures_rank, 0, EdictCatalog.max_rank("h7"))
+	return clampi(int(edict_snapshot.get("extreme_measures_rank", 0)), 0, EdictCatalog.max_rank("h7"))
+
+
+func get_floor_timer_remaining() -> float:
+	if floor_timer != null and floor_timer.enabled:
+		return floor_timer.remaining_seconds
+	return floor_timer_remaining
+
+
+func is_floor_timer_paused_room() -> bool:
+	return shop_room or rest_room or rift_room or cleared or boss_defeated
+
+
+func _setup_edict_runtime() -> void:
+	if edict_snapshot.is_empty():
+		return
+	extreme_measures_rank = maxi(extreme_measures_rank, int(edict_snapshot.get("extreme_measures_rank", 0)))
+	if is_instance_valid(player) and player.health != null:
+		player.health.healing_multiplier = clampf(float(edict_snapshot.get("healing_multiplier", 1.0)), 0.0, 10.0)
+	var limit_sec := float(edict_snapshot.get("floor_time_limit_sec", 0.0))
+	var dps := float(edict_snapshot.get("overtime_dps", EdictCatalog.OVERTIME_DPS))
+	floor_timer = EdictFloorTimer.new()
+	floor_timer.configure(limit_sec, floor_timer_remaining, dps)
+	floor_timer.set_paused(is_floor_timer_paused_room(), SimClock.now())
+	var total_h := int(edict_snapshot.get("total_heat", 0))
+	if total_h > 0 or floor_timer.enabled:
+		edict_overlay = EdictRunOverlay.new()
+		edict_overlay.name = "EdictRunOverlay"
+		add_child(edict_overlay)
+		edict_overlay.update_state(total_h, floor_timer, get_extreme_measures_rank())
+	if floor_timer.enabled:
+		if not is_instance_valid(_edict_timer_driver):
+			_edict_timer_driver = EdictTimerDriver.new()
+			_edict_timer_driver.name = "EdictTimerDriver"
+			_edict_timer_driver.host = self
+			add_child(_edict_timer_driver)
+
+
+func _step_edict_floor_timer() -> void:
+	if floor_timer == null or not floor_timer.enabled:
+		return
+	var now_sec := SimClock.now()
+	var should_pause := fallen or transitioning or is_floor_timer_paused_room() or get_tree().paused \
+		or is_instance_valid(selection) or is_instance_valid(resonance_selection) \
+		or is_instance_valid(hammer_selection) or is_instance_valid(rift_selection) \
+		or is_instance_valid(keepsake_selection)
+	if should_pause:
+		floor_timer.set_paused(true, now_sec)
+	else:
+		if floor_timer.paused:
+			floor_timer.set_paused(false, now_sec)
+		var dmg := floor_timer.step_sim_clock(now_sec)
+		if dmg > 0.0 and is_instance_valid(player) and player.health != null and not player.health.is_dead():
+			player.health.apply_true_damage(dmg, null, &"edict_overtime")
+	if is_instance_valid(edict_overlay):
+		edict_overlay.update_state(int(edict_snapshot.get("total_heat", 0)), floor_timer, get_extreme_measures_rank())
+
+
+func notify_bounty_claimed(claim: Dictionary) -> void:
+	if not bool(claim.get("claimed", false)):
+		return
+	if not is_instance_valid(edict_overlay):
+		edict_overlay = EdictRunOverlay.new()
+		edict_overlay.name = "EdictRunOverlay"
+		add_child(edict_overlay)
+		edict_overlay.update_state(int(edict_snapshot.get("total_heat", 0)), floor_timer, get_extreme_measures_rank())
+	edict_overlay.show_bounty_claimed(claim)
 
 
 ## Read-only HUD captions. Floor room count is latched on floor entry so killing
@@ -1337,7 +1449,7 @@ func trigger_resonance_reward() -> void:
 func _offer_resonance_reward(custom_title := "", upgrade_delta := 1, context := "resonance") -> void:
 	_reward_context = context
 	pending_resonance_delta = maxi(upgrade_delta, 1)
-	var offers := BoonOffers.pick_resonance(player.boons, _offer_rng, 3)
+	var offers := BoonOffers.pick_resonance(player.boons, _offer_rng, edict_offer_count())
 	_resonance_offer = offers.duplicate()
 	if offers.is_empty():
 		if campaign:
@@ -1373,7 +1485,7 @@ func _reroll_resonance() -> void:
 	if rerolls_remaining <= 0 or not is_instance_valid(resonance_selection) or not is_instance_valid(player):
 		return
 	rerolls_remaining -= 1
-	var next_offer := BoonOffers.pick_resonance(player.boons, _offer_rng, 3, _resonance_offer)
+	var next_offer := BoonOffers.pick_resonance(player.boons, _offer_rng, edict_offer_count(), _resonance_offer)
 	if not next_offer.is_empty():
 		_resonance_offer = next_offer
 	if resonance_selection.has_method("update_offer"):
@@ -1401,7 +1513,7 @@ func _offer_hammer_reward(custom_title := "", context := "hammer") -> void:
 		return
 	var weapon_id := player.equipped_weapon_id
 	var equipped := player.get_active_hammers()
-	var offers := WeaponHammerCatalog.pick_offers(_offer_rng, weapon_id, equipped, 3)
+	var offers := WeaponHammerCatalog.pick_offers(_offer_rng, weapon_id, equipped, edict_offer_count())
 	if offers.is_empty():
 		var msg := "认知重铸锤已满（%d/%d） · 保底发放 +%d 思绪尘" % [
 			equipped.size(),
@@ -1451,10 +1563,11 @@ func _offer_reward(entry := false, sin_filter: int = -1, custom_title := "", con
 	_reward_min_rarity = BoonData.Rarity.COMMON if entry else min_rarity
 	_reward_epic_weight_mult = 1 if entry else maxi(epic_weight_mult, 1)
 	var extra_rare_epic := _keepsake_bonus_for_filter(_reward_sin_filter)
-	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,[],entry,_reward_min_rarity,_reward_epic_weight_mult,extra_rare_epic)
+	var offer_n := edict_offer_count()
+	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,offer_n,_reward_sin_filter,[],entry,_reward_min_rarity,_reward_epic_weight_mult,extra_rare_epic)
 	if _reward_offer.is_empty() and _reward_sin_filter >= 0:
 		_reward_sin_filter = -1
-		_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,[],entry,_reward_min_rarity,_reward_epic_weight_mult,0.0)
+		_reward_offer = BoonOffers.pick(player.boons,_offer_rng,offer_n,-1,[],entry,_reward_min_rarity,_reward_epic_weight_mult,0.0)
 	if _reward_offer.is_empty() and _reward_min_rarity > BoonData.Rarity.COMMON:
 		# Preserve the miniboss RARE+ contract: when no eligible RARE+ boon exists
 		# yet for the player's current build, convert cleanly into Miniboss Double
@@ -1591,9 +1704,10 @@ func _reroll_reward() -> void:
 	rerolls_remaining -= 1
 	var entry := _reward_context == "enter"
 	var extra_rare_epic := _keepsake_bonus_for_filter(_reward_sin_filter)
-	var next_offer := BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult,extra_rare_epic)
+	var offer_n := edict_offer_count()
+	var next_offer := BoonOffers.pick(player.boons,_offer_rng,offer_n,_reward_sin_filter,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult,extra_rare_epic)
 	if next_offer.is_empty() and _reward_sin_filter >= 0:
-		next_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult,0.0)
+		next_offer = BoonOffers.pick(player.boons,_offer_rng,offer_n,-1,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult,0.0)
 	if not next_offer.is_empty():
 		_reward_offer = next_offer
 	selection.update_offer(_reward_offer,rerolls_remaining)
