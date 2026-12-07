@@ -640,7 +640,9 @@ func _update_exit_and_death_feedback() -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return
-	var focus: Vector3 = orb.global_position + Vector3.UP * 1.85 if orb_pending else stage.gate.global_position + Vector3.UP * 2.0
+	var door_info: Dictionary = stage.nearest_exit_door_info() if stage.has_method("nearest_exit_door_info") else {}
+	var door_pos: Vector3 = door_info.get("position", stage.gate.global_position)
+	var focus: Vector3 = orb.global_position + Vector3.UP * 1.85 if orb_pending else door_pos + Vector3.UP * 2.0
 	var target := focus
 	if orb_pending:
 		_exit_hint.size = Vector2(460, 92)
@@ -649,24 +651,47 @@ func _update_exit_and_death_feedback() -> void:
 		_exit_hint.add_theme_font_size_override("font_size", 24)
 		_exit_hint.add_theme_color_override("font_color", EditorialStyle.INK)
 		var orb_distance := stage.player.global_position.distance_to(orb.global_position)
-		var is_resonance := stage.room_reward == DoorRewardMarker.Reward.RESONANCE
+		var orb_name := "心智天赋"
+		var orb_action := "取回心智天赋"
+		match stage.room_reward:
+			DoorRewardMarker.Reward.RESONANCE:
+				orb_name = "心智共振"
+				orb_action = "开启心智共振"
+			DoorRewardMarker.Reward.VITALITY:
+				orb_name = "意志扩容"
+				orb_action = "汲取意志扩容 (+25 生命)"
+			DoorRewardMarker.Reward.MIND_DUST:
+				orb_name = "思绪尘"
+				orb_action = "收取思绪尘 (+100)"
+			DoorRewardMarker.Reward.PRIDE:
+				orb_name = "皇冠律令"
+				orb_action = "领取皇冠律令"
+			DoorRewardMarker.Reward.RIFT:
+				orb_name = "潜意识裂隙"
+				orb_action = "触碰潜意识裂隙"
+			DoorRewardMarker.Reward.HAMMER:
+				orb_name = "认知重铸锤"
+				orb_action = "领取认知重铸锤"
 		if orb_distance <= TalentOrb.INTERACT_RANGE:
-			_exit_hint.text = "[ %s ]  开启心智共振" % KeyHint.of("interact") if is_resonance else "[ %s ]  取回心智天赋" % KeyHint.of("interact")
+			_exit_hint.text = "[ %s ]  %s" % [KeyHint.of("interact"), orb_action]
 		else:
-			_exit_hint.text = ("心智共振  ·  前方 %.0f 米\n朝标记方向前进" if is_resonance else "天赋球  ·  前方 %.0f 米\n朝标记方向前进") % orb_distance
+			_exit_hint.text = "%s  ·  前方 %.0f 米\n朝标记方向前进" % [orb_name, orb_distance]
 		return
 
 	var location := camera.unproject_position(target)
 	if camera.is_position_behind(target):
 		var side := 1.0 if camera.global_basis.x.dot(target - camera.global_position) >= 0 else -1.0
 		location = Vector2(viewport_size.x * 0.5 + side * (viewport_size.x * 0.5 - 160), viewport_size.y * 0.5)
-	_exit_hint.size = Vector2(300, 66)
+	_exit_hint.size = Vector2(340, 66)
 	_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_gate)
 	_exit_hint.add_theme_font_size_override("font_size", 20)
 	_exit_hint.add_theme_color_override("font_color", EditorialStyle.PAPER)
-	_exit_hint.position = Vector2(clampf(location.x - 150, 24, viewport_size.x - 324), clampf(location.y - 72, 96, viewport_size.y - 180))
-	var distance := stage.player.global_position.distance_to(stage.gate.global_position)
-	var gate_name := "首领门扉" if stage.rest_room else "下一关门扉"
+	_exit_hint.position = Vector2(clampf(location.x - 170, 24, viewport_size.x - 364), clampf(location.y - 72, 96, viewport_size.y - 180))
+	var distance := stage.player.global_position.distance_to(door_pos)
+	var default_name := "首领门扉" if stage.rest_room else "下一关门扉"
+	var gate_name := str(door_info.get("title", default_name))
+	if gate_name.is_empty():
+		gate_name = default_name
 	_exit_hint.text = "%s  ·  %.0f 米\n%s" % [gate_name, distance, "[ %s ] 进入" % KeyHint.of("interact") if distance <= 3.0 else "朝标记方向前进"]
 
 

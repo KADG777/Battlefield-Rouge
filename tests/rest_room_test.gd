@@ -82,10 +82,10 @@ func _check_sanctuaries() -> void:
 		check("realm %d sanctuary altar waits for the player" % realm, stage.rest_altar_pending())
 		check("realm %d sanctuary spawns at the entrance" % realm,
 			stage.player.position.distance_to(Vector3(0, 0.1, 11)) < 0.2)
-		check("realm %d badge reads the fourth slot" % realm, stage.room_badge_text() == "休息室 3/4")
+		check("realm %d badge reads the fifth slot" % realm, stage.room_badge_text() == "休息室 5/6")
 		await process_frames(2)
 		check("realm %d HUD plaque announces the sanctuary" % realm,
-			stage.hud._realm_caption.text.contains("休息室 3/4"))
+			stage.hud._realm_caption.text.contains("休息室 5/6"))
 		if realm == PsycheFragments.SLOTH:
 			stage.player.health.health = 45.0
 			stage.player.aim_at(stage.geometry.to_global(stage.geometry.call("rest_position")) + Vector3.UP * 1.4)
@@ -153,7 +153,7 @@ func _check_pre_sloth_route() -> void:
 		RunDirector.floor_index = floor
 		RunDirector.room_index = RunDirector.ROOM_REST
 		sanctuaries_ok = sanctuaries_ok and RunDirector.has_rest_room() \
-			and RunDirector.rooms_in_floor() == 4 \
+			and RunDirector.rooms_in_floor() == 6 \
 			and RunDirector.scene_path().ends_with("_rest.tscn")
 	check("Fear, Wrath and Sloth each keep a sanctuary while Sloth lives", sanctuaries_ok)
 
@@ -164,17 +164,17 @@ func _check_pre_sloth_route() -> void:
 	RunDirector.shards.append(PsycheFragments.SLOTH)
 	check("the Sloth floor closes into Sorrow's first room",
 		RunDirector.advance_room() and RunDirector.floor_index == 3 and RunDirector.room_index == RunDirector.ROOM_COMBAT_1)
-	check("Sorrow's floor collapses to three rooms", not RunDirector.has_rest_room() and RunDirector.rooms_in_floor() == 3)
-	RunDirector.room_index = RunDirector.ROOM_COMBAT_2
-	check("Sorrow's second room skips the lost sanctuary", RunDirector.advance_room()
+	check("Sorrow's floor collapses to five rooms", not RunDirector.has_rest_room() and RunDirector.rooms_in_floor() == 5)
+	RunDirector.room_index = RunDirector.ROOM_COMBAT_4
+	check("Sorrow's fourth room skips the lost sanctuary", RunDirector.advance_room()
 		and RunDirector.room_index == RunDirector.ROOM_BOSS and RunDirector.scene_path().ends_with("sorrow_boss.tscn"))
 
-	check("Sorrow's first room reads 房间 1/3",
-		await _badge_for("res://maps/realms/sorrow_1.tscn", 0) == "房间 1/3")
-	check("Sorrow's second room reads 房间 2/3",
-		await _badge_for("res://maps/realms/sorrow_2.tscn", 1) == "房间 2/3")
-	check("Sorrow's boss reads 首领 3/3",
-		await _badge_for("res://maps/realms/sorrow_boss.tscn", 3) == "首领 3/3")
+	check("Sorrow's first room reads 房间 1/5",
+		await _badge_for("res://maps/realms/sorrow_1.tscn", 0) == "房间 1/5")
+	check("Sorrow's second room reads 房间 2/5",
+		await _badge_for("res://maps/realms/sorrow_2.tscn", 1) == "房间 2/5")
+	check("Sorrow's boss reads 首领 5/5",
+		await _badge_for("res://maps/realms/sorrow_boss.tscn", 5) == "首领 5/5")
 
 
 func _badge_for(scene_path: String, room: int) -> String:
@@ -195,6 +195,8 @@ func _check_resume_and_schema() -> void:
 	RunDirector.begin_run(70707)
 	RunDirector.order.assign([1, 2, 0, 3])
 	RunDirector.prepare_departure()
+	RunDirector.advance_room()
+	RunDirector.advance_room()
 	RunDirector.advance_room()
 	RunDirector.advance_room()
 	check("the Fear floor stops inside its sanctuary",
@@ -231,7 +233,7 @@ func _check_resume_and_schema() -> void:
 	var title := TITLE_SCENE.instantiate() as TitleScreen
 	add_child(title)
 	await process_frames(3)
-	check("the title summary names the sanctuary", title._summary.text == "第 1 层 · 恐惧 休息室 3/4")
+	check("the title summary names the sanctuary", title._summary.text == "第 1 层 · 恐惧 休息室 5/6")
 	title.queue_free()
 	cold.queue_free()
 	await frames(2)
@@ -291,13 +293,13 @@ func _check_sloth_contract() -> void:
 	add_child(sloth_boss)
 	await frames(4)
 	sloth_boss.player.set_physics_process(false)
-	check("Sloth boss enters on a four-room floor badge", sloth_boss.room_badge_text() == "首领 4/4")
+	check("Sloth boss enters on a six-room floor badge", sloth_boss.room_badge_text() == "首领 6/6")
 	sloth_boss.boss.health.apply_damage(100000, Hitbox.BodyPart.BODY, sloth_boss.player, {"true_damage": true})
 	await frames(4)
 	await process_frames(2)
-	check("killing Sloth keeps the current floor badge at 4/4 instead of jumping to 3/3",
+	check("killing Sloth keeps the current floor badge at 6/6 instead of jumping to 5/5",
 		sloth_boss.boss_defeated and sloth_boss.deprivations.has(PsycheFragments.SLOTH)
-		and sloth_boss.room_badge_text() == "首领 4/4"
-		and sloth_boss.hud._realm_caption.text.contains("首领 4/4"))
+		and sloth_boss.room_badge_text() == "首领 6/6"
+		and sloth_boss.hud._realm_caption.text.contains("首领 6/6"))
 	sloth_boss.queue_free()
 	await frames(2)

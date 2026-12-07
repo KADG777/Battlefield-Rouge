@@ -305,7 +305,7 @@ func press_f() -> void:
 func verify_escape() -> void:
 	player.position = Vector3(0, 0.04, -17.7)
 	var exits := [0]
-	room.exit_requested.connect(func(_stage: RealmStage) -> void: exits[0] += 1)
+	room.exit_requested.connect(func(_stage: RealmStage, _door: Dictionary = {}) -> void: exits[0] += 1)
 	for actor in room.enemies:
 		actor.health.apply_damage(actor.health.health + 1.0, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	for index in 250:

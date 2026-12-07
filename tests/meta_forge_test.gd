@@ -172,16 +172,16 @@ func _ready() -> void:
 	check("banked will makes at least one upgrade affordable",resume_store.settle_run("forge-ready",60,0) and resume_store.has_affordable_upgrade())
 	var snapshot := active_snapshot({"boon_ids":[core_id,trait_id]})
 	check("valid room snapshot is accepted",resume_store.save_active_run(snapshot) and resume_store.has_active_run() and resume_store.active_run_id=="active-run-77")
-	check("a sanctuary checkpoint is valid while Sloth lives",resume_store.save_active_run(active_snapshot({"room_index":2})) and int(resume_store.active_run.get("room_index",-1))==2)
+	check("a sanctuary checkpoint is valid while Sloth lives",resume_store.save_active_run(active_snapshot({"room_index":4})) and int(resume_store.active_run.get("room_index",-1))==4)
 	check("snapshot with non-positive hp is rejected without touching the stored one",not resume_store.save_active_run(active_snapshot({"hp":0.0})) and is_equal_approx(float(resume_store.active_run.get("hp",0.0)),96.5))
 	var tamper_cases := {
 		"empty run id":{"run_id":""},
 		"already settled run id":{"settled_run":true},
 		"order is not a permutation":{"order":[1,0,2,2]},
 		"floor above the return corridor":{"floor_index":5},
-		"room above the boss room":{"room_index":4},
-		"rest room after sloth deprivation":{"room_index":2,"defeated":[0],"deprivations":[0],"shards":[0]},
-		"contradictory defeated and deprivations":{"room_index":2,"defeated":[0],"deprivations":[],"shards":[0]},
+		"room above the boss room":{"room_index":6},
+		"rest room after sloth deprivation":{"room_index":4,"defeated":[0],"deprivations":[0],"shards":[0]},
+		"contradictory defeated and deprivations":{"room_index":4,"defeated":[0],"deprivations":[],"shards":[0]},
 		"unknown room schema":{"room_schema":99},
 		"return corridor with a sub-room":{"floor_index":4,"room_index":1},
 		"return corridor without four cores":{"floor_index":4,"room_index":0,"defeated":[0,1,2,3],"deprivations":[0,1,2,3],"shards":[0,1]},
@@ -264,12 +264,40 @@ func _ready() -> void:
 		var migrated := MetaProgressionStore.new()
 		migrated.override_path = legacy_boss_path
 		add_child(migrated)
-		check("legacy v1 %s boss checkpoint migrates slot 2 and selections to slot 3" % case_spec["tag"],
+		check("legacy v1 %s boss checkpoint migrates slot 2 and selections to slot 5" % case_spec["tag"],
 			migrated.load_status=="loaded" and migrated.has_active_run()
-			and int(migrated.active_run.get("room_index",-1))==3
-			and int(migrated.active_run.selections[0].get("room",-1))==3
+			and int(migrated.active_run.get("room_index",-1))==5
+			and int(migrated.active_run.selections[0].get("room",-1))==5
 			and int(migrated.active_run.get("room_schema",-1))==MetaProgressionStore.ACTIVE_RUN_ROOM_SCHEMA)
 		migrated.queue_free()
+	# Legacy v2 checkpoints (room_schema=2: rest=2, boss=3) migrate cleanly to v3 (rest=4, boss=5).
+	for v2_spec in [
+		{"tag":"rest","room":2,"expected":4,"floor_index":0,"defeated":[],"deprivations":[],"shards":[]},
+		{"tag":"boss","room":3,"expected":5,"floor_index":1,"defeated":[0],"deprivations":[0],"shards":[0]},
+	]:
+		var v2_path := profile+".v2-"+str(v2_spec["tag"])
+		files.append(v2_path)
+		var v2_data := resume_store._payload()
+		v2_data.active_run = active_snapshot({
+			"run_id":"legacy-v2-"+str(v2_spec["tag"]),
+			"room_schema":2,
+			"floor_index":v2_spec["floor_index"],
+			"room_index":v2_spec["room"],
+			"defeated":v2_spec["defeated"],
+			"deprivations":v2_spec["deprivations"],
+			"shards":v2_spec["shards"],
+			"selections":[{"floor":1,"room":v2_spec["room"],"realm":1,"boon_id":"dual_slumber_magma"}],
+		})
+		write_checksummed(v2_path,v2_data)
+		var migrated_v2 := MetaProgressionStore.new()
+		migrated_v2.override_path = v2_path
+		add_child(migrated_v2)
+		check("legacy v2 %s checkpoint migrates slot %d to slot %d" % [v2_spec["tag"], v2_spec["room"], v2_spec["expected"]],
+			migrated_v2.load_status=="loaded" and migrated_v2.has_active_run()
+			and int(migrated_v2.active_run.get("room_index",-1))==int(v2_spec["expected"])
+			and int(migrated_v2.active_run.selections[0].get("room",-1))==int(v2_spec["expected"])
+			and int(migrated_v2.active_run.get("room_schema",-1))==MetaProgressionStore.ACTIVE_RUN_ROOM_SCHEMA)
+		migrated_v2.queue_free()
 	legacy_fields.queue_free()
 	var blank_fields_data := legacy_fields_data.duplicate(true)
 	blank_fields_data.history = {"run_count":0,"last_depth":0,"death_cause":""}

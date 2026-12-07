@@ -4,8 +4,11 @@ extends Node3D
 signal stage_cleared(stage: RealmStage)
 signal enemy_defeated(stage: RealmStage, actor: Enemy)
 signal realm_defeated(stage: RealmStage)
-signal exit_requested(stage: RealmStage)
+signal exit_requested(stage: RealmStage, chosen_door: Dictionary)
+signal exit_doors_unlocked(stage: RealmStage, doors: Array[Dictionary])
 signal reward_selected(stage: RealmStage, card: BoonData)
+signal room_reward_granted(stage: RealmStage, reward_type: int, payload: Dictionary)
+signal special_reward_requested(stage: RealmStage, reward_type: int, room_context: Dictionary)
 signal resonance_requested(stage: RealmStage, offers: Array[BoonData], title: String)
 signal resonance_upgraded(stage: RealmStage, card: BoonData, from_level: int, to_level: int)
 signal resonance_fallback_granted(stage: RealmStage, reward_kind: StringName, amount: int, message: String)
@@ -21,6 +24,10 @@ signal rest_healed(stage: RealmStage, amount: float)
 @export var boss_room := false
 ## The pre-boss sanctuary: no enemies, an open boss gate and a single full heal.
 @export var rest_room := false
+## Placeholder shop sanctuary (M2-2 will mount the 3 supply pedestals here).
+@export var shop_room := false
+@export var room_type: String = "combat"
+@export var is_miniboss := false
 @export var campaign := false
 ## Damage multiplier. Kept under the historical name so standing callers work.
 @export var difficulty_multiplier := 1.0
@@ -47,6 +54,11 @@ const PICKER := preload("res://ui/boon_picker/boon_picker.tscn")
 const DOOR_MARKER := preload("res://zone/door/door_reward_marker.tscn")
 const RESONANCE_FALLBACK_DUST := 60
 const RESONANCE_FALLBACK_HEALTH := 25.0
+const VITALITY_REWARD_HEALTH := 25.0
+const DUST_DOOR_REWARD := 100
+const EXIT_INTERACT_RANGE := 3.0
+const TWO_DOOR_OFFSETS: Array[float] = [-4.2, 4.2]
+const THREE_DOOR_OFFSETS: Array[float] = [-5.6, 0.0, 5.6]
 ## Optional room reward override (-1 = default realm boon offer; e.g. DoorRewardMarker.Reward.RESONANCE).
 @export var room_reward: int = -1
 var player: Player
@@ -62,7 +74,18 @@ var selection: RewardPicker
 var resonance_selection: RewardPicker
 var reward_marker: DoorRewardMarker
 var _fallback_vitality_bonus := 0.0
+var _vitality_bonus := 0.0
 var gate: Node3D
+var _sealed_gate: Node3D
+var _exit_anchor := Vector3(0, 0, -20)
+var exit_door_options: Array[Dictionary] = []
+var exit_door_nodes: Array[Node3D] = []
+var exit_door_entries: Array[Dictionary] = []
+var chosen_door: Dictionary = {}
+var chosen_door_index := -1
+var special_reward_handler: Callable = Callable()
+var _shop_notice_label: Label3D
+var _reward_sin_filter := -1
 var cleared := false
 var exit_ready := false
 var transitioning := false
@@ -81,6 +104,7 @@ var _region: NavigationRegion3D
 var _gate_material: StandardMaterial3D
 var _portal_material: StandardMaterial3D
 var _gate_label: Label3D
+var _sealed_gate_label: Label3D
 var run_seed := 13800
 var rerolls_remaining := 2
 ## Injected by the run director when resuming a run whose opening three-card
@@ -131,10 +155,52 @@ func set_room_reward(reward: DoorRewardMarker.Reward) -> void:
 	room_reward = int(reward)
 	if is_instance_valid(reward_marker):
 		reward_marker.reward = reward
-		if reward == DoorRewardMarker.Reward.RESONANCE:
-			reward_marker.hint = "按 %s 开启心智共振" % KeyHint.of("interact")
+		reward_marker.hint = _orb_marker_hint(int(reward))
 	if is_instance_valid(talent_orb):
-		talent_orb.set_accent(Color("eddfb7") if reward == DoorRewardMarker.Reward.RESONANCE else BoonIdentity.COLORS[realm])
+		talent_orb.set_accent(DoorRewardMarker.color_for(int(reward)))
+
+
+func configure_exit_doors(options: Array[Dictionary]) -> void:
+	exit_door_options.clear()
+	var seen_rewards: Dictionary = {}
+	for raw in options:
+		if exit_door_options.size() >= 3:
+			break
+		var entry := raw.duplicate(true)
+		var reward_val := int(entry.get("reward_type", -1))
+		if reward_val >= 0:
+			if seen_rewards.has(reward_val):
+				continue
+			seen_rewards[reward_val] = true
+		entry["index"] = exit_door_options.size()
+		if not entry.has("room_type"):
+			entry["room_type"] = "combat"
+		if not entry.has("reward_type"):
+			entry["reward_type"] = -1
+		if not entry.has("is_miniboss"):
+			entry["is_miniboss"] = false
+		exit_door_options.append(entry)
+	if is_node_ready() and exit_ready and not transitioning:
+		_unlock_gate()
+
+
+func _orb_marker_hint(reward_val: int) -> String:
+	var key := KeyHint.of("interact")
+	match reward_val:
+		DoorRewardMarker.Reward.RESONANCE:
+			return "按 %s 开启心智共振" % key
+		DoorRewardMarker.Reward.VITALITY:
+			return "按 %s 意志扩容 (+25 生命)" % key
+		DoorRewardMarker.Reward.MIND_DUST:
+			return "按 %s 收取思绪尘 (+100)" % key
+		DoorRewardMarker.Reward.PRIDE:
+			return "按 %s 领取皇冠律令" % key
+		DoorRewardMarker.Reward.RIFT:
+			return "按 %s 触碰潜意识裂隙" % key
+		DoorRewardMarker.Reward.HAMMER:
+			return "按 %s 领取认知重铸锤" % key
+		_:
+			return "按 %s 领取门扉馈赠" % key
 
 func _ready() -> void:
 	set_physics_process(false)
@@ -148,7 +214,7 @@ func _ready() -> void:
 	seed(run_seed + realm*100 + room_index + depth*1000)
 	_offer_rng.seed = run_seed + 16338 + realm*100 + room_index + depth*1000
 	geometry = get_node_or_null("Geometry") as Node3D
-	if geometry == null and rest_room:
+	if geometry == null and (rest_room or shop_room):
 		var sanctuary := RestSanctuary.new()
 		sanctuary.name = "Geometry"
 		sanctuary.realm = realm
@@ -181,7 +247,7 @@ func _ready() -> void:
 		(geometry as SorrowRealm).start_whirlpools(run_seed, room_index)
 	_apply_run()
 	player.health.died.connect(_on_player_died)
-	if not rest_room:
+	if not rest_room and not shop_room:
 		_spawn_encounter()
 	_build_gate()
 	if rest_room:
@@ -189,13 +255,27 @@ func _ready() -> void:
 		# no waves, reward orb or encounter bookkeeping ever starts.
 		cleared = true
 		_unlock_gate("首领门扉\n靠近后按 %s 进入" % KeyHint.of("interact"))
+	elif shop_room:
+		# M2-1 placeholder shop sanctuary: fire SHOP hook (M2-2 mounts supply
+		# pedestals here), spawn no waves, and open next-room exits immediately.
+		cleared = true
+		_build_shop_placeholder_notice()
+		special_reward_requested.emit(self, int(DoorRewardMarker.Reward.SHOP), {
+			"realm": realm,
+			"depth": depth,
+			"room_index": room_index,
+			"shop_room": true,
+		})
+		if special_reward_handler.is_valid():
+			special_reward_handler.call(self, int(DoorRewardMarker.Reward.SHOP))
+		_unlock_gate()
 	hud = RealmHUD.new()
 	hud.name = "RealmHUD"
 	hud.stage = self
 	add_child(hud)
 	get_tree().paused = false
 	_install_audio()
-	if not boss_room and not rest_room:
+	if not boss_room and not rest_room and not shop_room:
 		_prepare_room_rewards()
 	# Opening three-card choice. Deferred on purpose: the run controller restores
 	# the saved loadout right after add_child, and that restore replaces the whole
@@ -276,14 +356,15 @@ func _spawn_encounter() -> void:
 	if boss_room:
 		_spawn_boss()
 		return
+	var encounter_room := room_index % 2
 	if geometry is WrathRealm and (geometry as WrathRealm).divided_kiln:
 		_divided_kiln = geometry as WrathRealm
-		_encounter = RealmEncounter.new(depth, room_index, &"wrath")
+		_encounter = RealmEncounter.new(depth, encounter_room, &"wrath")
 		_spawn_wave(0)
 		set_physics_process(true)
 		return
 	if geometry is SlothRealm or _multi_wave_enabled():
-		_encounter = RealmEncounter.new(depth,room_index,StringName(REALMS[realm]))
+		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]))
 		_spawn_wave(0)
 		return
 	var path := "res://actors/enemy/%s/%s_realm_enemy.tscn" % [REALMS[realm],REALMS[realm]]
@@ -648,12 +729,12 @@ func _spawn_talent_orb() -> void:
 	# shatter the shell into its own armour pieces, then fly them back together
 	talent_orb.set_core_visible(false)
 	talent_orb.scatter(1.9)
-	var is_resonance := room_reward == DoorRewardMarker.Reward.RESONANCE
-	talent_orb.set_accent(Color("eddfb7") if is_resonance else BoonIdentity.COLORS[realm])
-	if is_resonance:
+	var effective_reward := room_reward if room_reward >= 0 else realm
+	talent_orb.set_accent(DoorRewardMarker.color_for(effective_reward))
+	if room_reward >= 4:
 		reward_marker = DOOR_MARKER.instantiate() as DoorRewardMarker
-		reward_marker.reward = DoorRewardMarker.Reward.RESONANCE
-		reward_marker.hint = "按 %s 开启心智共振" % KeyHint.of("interact")
+		reward_marker.reward = room_reward as DoorRewardMarker.Reward
+		reward_marker.hint = _orb_marker_hint(room_reward)
 		talent_orb.add_child(reward_marker)
 		reward_marker.position = Vector3(0.0, 1.45, 0.0)
 	_play_orb_arrival()
@@ -786,30 +867,34 @@ func request_rest() -> bool:
 
 
 ## Read-only HUD captions. Floor room count is latched on floor entry so killing
-## Sloth inside its own boss room never rewrites the current floor from 4 to 3.
+## Sloth inside its own boss room never rewrites the current floor from 6 to 5.
 func has_rest_room_in_floor() -> bool:
 	return _floor_has_rest
 
 func total_floor_rooms() -> int:
-	return 4 if has_rest_room_in_floor() else 3
+	return 6 if has_rest_room_in_floor() else 5
 
 func display_room_number() -> int:
 	if boss_room:
 		return total_floor_rooms()
 	if rest_room:
-		return 3
-	return room_index + 1
+		return 5
+	return clampi(room_index + 1, 1, total_floor_rooms())
 
 func room_badge_text() -> String:
 	if rest_room:
-		return "休息室 3/4"
+		return "休息室 5/6"
 	if boss_room:
 		return "首领 %d/%d" % [total_floor_rooms(),total_floor_rooms()]
+	if shop_room:
+		return "补给站 %d/%d" % [display_room_number(),total_floor_rooms()]
+	if is_miniboss:
+		return "精英试炼 %d/%d" % [display_room_number(),total_floor_rooms()]
 	return "房间 %d/%d" % [display_room_number(),total_floor_rooms()]
 
 
 ## Called when the player presses interact next to the orb: swallow the orb, then
-## open the ordinary three-card offer.
+## fulfill the exact reward promised by the door that led into this room.
 func claim_talent() -> void:
 	if not _orb_ready or not is_instance_valid(talent_orb):
 		return
@@ -828,10 +913,64 @@ func claim_talent() -> void:
 	tween.tween_property(orb, "position", orb.position + Vector3.UP * 1.6, 0.3) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	tween.chain().tween_callback(orb.queue_free)
-	if room_reward == DoorRewardMarker.Reward.RESONANCE:
-		_offer_resonance_reward()
-	else:
-		_offer_reward()
+	_fulfill_room_reward()
+
+
+func _fulfill_room_reward() -> void:
+	match room_reward:
+		DoorRewardMarker.Reward.RESONANCE:
+			_offer_resonance_reward()
+		DoorRewardMarker.Reward.VITALITY:
+			_reward_context = "vitality"
+			_vitality_bonus += VITALITY_REWARD_HEALTH
+			var before_hp := player.health.health
+			player.stats.set_modifier(&"room_vitality_bonus", {Stats.MAX_HEALTH: {"add": _vitality_bonus}})
+			var healed := maxf(0.0, player.health.health - before_hp)
+			room_reward_granted.emit(self, int(DoorRewardMarker.Reward.VITALITY), {
+				"max_health_add": VITALITY_REWARD_HEALTH,
+				"healed": healed,
+			})
+			_finish_reward()
+		DoorRewardMarker.Reward.MIND_DUST:
+			_reward_context = "mind_dust"
+			room_reward_granted.emit(self, int(DoorRewardMarker.Reward.MIND_DUST), {
+				"mind_dust": DUST_DOOR_REWARD,
+			})
+			_finish_reward()
+		DoorRewardMarker.Reward.PRIDE:
+			special_reward_requested.emit(self, int(DoorRewardMarker.Reward.PRIDE), {
+				"realm": realm,
+				"depth": depth,
+				"room_index": room_index,
+			})
+			if special_reward_handler.is_valid():
+				special_reward_handler.call(self, int(DoorRewardMarker.Reward.PRIDE))
+			else:
+				room_reward_granted.emit(self, int(DoorRewardMarker.Reward.PRIDE), {
+					"placeholder": true,
+					"fallback": "boon_offer",
+				})
+				_offer_reward(false, -1, "%s · 皇冠律令（占位赐福）" % TITLES[realm])
+		DoorRewardMarker.Reward.RIFT, DoorRewardMarker.Reward.HAMMER, DoorRewardMarker.Reward.SHOP:
+			special_reward_requested.emit(self, room_reward, {
+				"realm": realm,
+				"depth": depth,
+				"room_index": room_index,
+			})
+			if special_reward_handler.is_valid():
+				special_reward_handler.call(self, room_reward)
+			else:
+				_reward_context = "special_fallback"
+				room_reward_granted.emit(self, room_reward, {
+					"placeholder": true,
+					"fallback": "mind_dust",
+					"mind_dust": DUST_DOOR_REWARD,
+				})
+				_finish_reward()
+		DoorRewardMarker.Reward.SLOTH, DoorRewardMarker.Reward.FEAR, DoorRewardMarker.Reward.WRATH, DoorRewardMarker.Reward.SORROW:
+			_offer_reward(false, room_reward)
+		_:
+			_offer_reward(false, -1)
 
 
 func trigger_resonance_reward() -> void:
@@ -872,11 +1011,14 @@ func _resonance_chosen(card: BoonData, from_lv: int, to_lv: int) -> void:
 	resonance_upgraded.emit(self, card, from_lv, to_lv)
 	_finish_reward()
 
-func _offer_reward(entry := false) -> void:
+func _offer_reward(entry := false, sin_filter: int = -1, custom_title := "") -> void:
 	_reward_context = "enter" if entry else "clear"
-	# Reward draws from the whole pool: the room no longer filters to its own sin.
-	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,[],entry)
-	_build_picker()
+	_reward_sin_filter = -1 if entry else sin_filter
+	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,[],entry)
+	if _reward_offer.is_empty() and _reward_sin_filter >= 0:
+		_reward_sin_filter = -1
+		_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,[],entry)
+	_build_picker(custom_title)
 
 
 ## 领域机制说明从选卡前的一次性面板，改成了卡片自己的悬浮提示（见
@@ -976,7 +1118,7 @@ func _exit_tree() -> void:
 	_prepared_picker = null
 
 
-func _build_picker() -> void:
+func _build_picker(custom_title := "") -> void:
 	if is_instance_valid(_prepared_picker):
 		selection = _prepared_picker
 		_prepared_picker = null
@@ -984,7 +1126,15 @@ func _build_picker() -> void:
 		selection = PICKER.instantiate() as BoonPicker
 	add_child(selection)
 	var entry := _reward_context == "enter"
-	selection.setup(_reward_offer,player.boons,"选择初始馈赠" if entry else "%s · 门扉馈赠" % TITLES[realm],rerolls_remaining)
+	var picker_title := custom_title
+	if picker_title.is_empty():
+		if entry:
+			picker_title = "选择初始馈赠"
+		elif _reward_sin_filter >= 0 and _reward_sin_filter < 4:
+			picker_title = "%s · %s" % [TITLES[realm], DoorRewardMarker.title_for(_reward_sin_filter)]
+		else:
+			picker_title = "%s · 门扉馈赠" % TITLES[realm]
+	selection.setup(_reward_offer,player.boons,picker_title,rerolls_remaining)
 	selection.reroll_requested.connect(_reroll_reward)
 	selection.chosen.connect(_reward_chosen)
 	selection.skipped.connect(_reward_skipped)
@@ -994,7 +1144,9 @@ func _reroll_reward() -> void:
 		return
 	rerolls_remaining -= 1
 	var entry := _reward_context == "enter"
-	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,_reward_offer,entry)
+	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,_reward_offer,entry)
+	if _reward_offer.is_empty() and _reward_sin_filter >= 0:
+		_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,_reward_offer,entry)
 	selection.update_offer(_reward_offer,rerolls_remaining)
 	selection.show_reroll_cost()
 	reroll_spent.emit(self)
@@ -1019,15 +1171,363 @@ func _finish_reward() -> void:
 		return
 	_unlock_gate()
 
-## Turns the exit gate green and interactive. The sanctuary supplies its own
-## caption because the next room is always the boss floor.
+func _door_x_offsets(count: int) -> Array[float]:
+	match count:
+		2:
+			return TWO_DOOR_OFFSETS
+		3:
+			return THREE_DOOR_OFFSETS
+		_:
+			return [0.0]
+
+
+func _clear_dynamic_doors() -> void:
+	for entry in exit_door_entries:
+		var node: Node = entry.get("node")
+		if is_instance_valid(node) and node != _sealed_gate:
+			node.queue_free()
+		var marker: Node = entry.get("marker")
+		if is_instance_valid(marker) and node == _sealed_gate:
+			marker.queue_free()
+	exit_door_entries.clear()
+	exit_door_nodes.clear()
+
+
+func _effective_exit_doors(label_text := "") -> Array[Dictionary]:
+	if not exit_door_options.is_empty():
+		var copy: Array[Dictionary] = []
+		for opt in exit_door_options:
+			copy.append(opt.duplicate(true))
+		return copy
+	var default_label := label_text if not label_text.is_empty() else ("首领门扉" if rest_room else "下一关")
+	var default_type := "boss" if rest_room else ("next_floor" if boss_room else "combat")
+	return [{
+		"index": 0,
+		"room_index": room_index + 1,
+		"room_type": default_type,
+		"reward_type": -1,
+		"is_miniboss": false,
+		"label": default_label,
+	}]
+
+
+func _door_accent_color(door_data: Dictionary) -> Color:
+	var reward_val := int(door_data.get("reward_type", -1))
+	if reward_val >= 0:
+		return DoorRewardMarker.color_for(reward_val)
+	if str(door_data.get("room_type", "")) == "boss":
+		return Color("e69a5c")
+	return Color(0.35, 0.9, 0.75)
+
+
+func _door_display_title(door_data: Dictionary) -> String:
+	var custom := str(door_data.get("label", ""))
+	var reward_val := int(door_data.get("reward_type", -1))
+	var miniboss_flag := bool(door_data.get("is_miniboss", false))
+	if reward_val >= 0:
+		var title := DoorRewardMarker.title_for(reward_val)
+		return "【中Boss】" + title if miniboss_flag else title
+	if not custom.is_empty():
+		return custom.split("\n")[0]
+	return "首领门扉" if rest_room else "下一关门扉"
+
+
+func _build_door_arch(node_name: String, origin: Vector3, door_data: Dictionary) -> Dictionary:
+	var root := Node3D.new()
+	root.name = node_name
+	root.position = origin
+	add_child(root)
+	var accent := _door_accent_color(door_data)
+	var stone_mat := StandardMaterial3D.new()
+	stone_mat.albedo_color = Color("161922")
+	stone_mat.roughness = 0.35
+	stone_mat.metallic = 0.25
+	var frame_mat := StandardMaterial3D.new()
+	frame_mat.albedo_color = accent
+	frame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	frame_mat.emission_enabled = true
+	frame_mat.emission = accent
+	frame_mat.emission_energy_multiplier = 1.15
+	for side in [-1.0, 1.0]:
+		var outer := MeshInstance3D.new()
+		var outer_mesh := BoxMesh.new()
+		outer_mesh.size = Vector3(0.32, 3.9, 0.36)
+		outer.mesh = outer_mesh
+		outer.position = Vector3(side * 1.56, 1.95, 0.0)
+		outer.material_override = stone_mat
+		root.add_child(outer)
+		var trim := MeshInstance3D.new()
+		var trim_mesh := BoxMesh.new()
+		trim_mesh.size = Vector3(0.09, 3.72, 0.40)
+		trim.mesh = trim_mesh
+		trim.position = Vector3(side * 1.38, 1.88, 0.0)
+		trim.material_override = frame_mat
+		root.add_child(trim)
+	var lintel_outer := MeshInstance3D.new()
+	var beam_outer := BoxMesh.new()
+	beam_outer.size = Vector3(3.44, 0.30, 0.38)
+	lintel_outer.mesh = beam_outer
+	lintel_outer.position.y = 3.92
+	lintel_outer.material_override = stone_mat
+	root.add_child(lintel_outer)
+	var lintel := MeshInstance3D.new()
+	var beam := BoxMesh.new()
+	beam.size = Vector3(2.96, 0.09, 0.42)
+	lintel.mesh = beam
+	lintel.position.y = 3.74
+	lintel.material_override = frame_mat
+	root.add_child(lintel)
+	var portal_mat := StandardMaterial3D.new()
+	portal_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	portal_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	portal_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	portal_mat.albedo_color = Color(accent.r, accent.g, accent.b, 0.40)
+	portal_mat.emission_enabled = true
+	portal_mat.emission = accent
+	portal_mat.emission_energy_multiplier = 1.1
+	var portal := MeshInstance3D.new()
+	var surface := QuadMesh.new()
+	surface.size = Vector2(2.68, 3.62)
+	portal.mesh = surface
+	portal.position.y = 1.82
+	portal.material_override = portal_mat
+	portal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(portal)
+	var marker: DoorRewardMarker = null
+	var reward_val := int(door_data.get("reward_type", -1))
+	if reward_val >= 0:
+		var plaque_mat := StandardMaterial3D.new()
+		plaque_mat.albedo_color = Color(0.06, 0.07, 0.11, 0.78)
+		plaque_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		plaque_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		plaque_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var plaque := MeshInstance3D.new()
+		var plaque_quad := QuadMesh.new()
+		plaque_quad.size = Vector2(2.85, 2.25)
+		plaque.mesh = plaque_quad
+		plaque.position = Vector3(0.0, 5.10, -0.08)
+		plaque.material_override = plaque_mat
+		plaque.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(plaque)
+		marker = DOOR_MARKER.instantiate() as DoorRewardMarker
+		marker.name = "RewardMarker"
+		marker.reward = reward_val as DoorRewardMarker.Reward
+		marker.badge = "【中Boss · 精英试炼】" if bool(door_data.get("is_miniboss", false)) else ""
+		marker.hint = "靠近按 %s 进入" % KeyHint.of("interact")
+		marker.position = Vector3(0.0, 5.45, 0.05)
+		root.add_child(marker)
+	var label := Label3D.new()
+	label.name = "DoorPrompt"
+	var key := KeyHint.of("interact")
+	if reward_val >= 0:
+		label.text = "按 %s 进入" % key
+		label.position = Vector3(0.0, 2.0, 0.18)
+		label.font_size = 44
+	else:
+		var custom_text := str(door_data.get("label", "下一关"))
+		label.text = custom_text if custom_text.contains("\n") else "%s\n靠近后按 %s 进入" % [custom_text, key]
+		label.position = Vector3(0.0, 4.5, 0.0)
+		label.font_size = 48
+	label.outline_size = 14
+	label.outline_modulate = Color(0.04, 0.05, 0.08, 0.96)
+	label.modulate = accent.lerp(Color.WHITE, 0.45)
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	root.add_child(label)
+	return {
+		"index": int(door_data.get("index", 0)),
+		"data": door_data.duplicate(true),
+		"node": root,
+		"frame_material": frame_mat,
+		"portal_material": portal_mat,
+		"label": label,
+		"marker": marker,
+		"locked": false,
+		"selected": false,
+	}
+
+
+## Unlocks 1, 2, or 3 mutually exclusive exit doors on the exit platform.
 func _unlock_gate(label_text := "") -> void:
 	exit_ready = true
-	_gate_material.albedo_color = Color(0.55,0.82,0.77)
-	_gate_material.emission = Color(0.25,0.8,0.66)
-	_portal_material.albedo_color = Color(0.35,0.9,0.75,0.24)
-	_portal_material.emission = Color(0.2,0.8,0.6)
-	_gate_label.text = label_text if not label_text.is_empty() else "下一关\n靠近后按 %s 进入" % KeyHint.of("interact")
+	chosen_door.clear()
+	chosen_door_index = -1
+	_clear_dynamic_doors()
+	var doors := _effective_exit_doors(label_text)
+	if doors.size() == 1:
+		var door_data := doors[0]
+		_sealed_gate.visible = true
+		_sealed_gate.position = _exit_anchor
+		gate = _sealed_gate
+		_gate_label = _sealed_gate_label
+		var accent := _door_accent_color(door_data)
+		_gate_material.albedo_color = Color(0.55, 0.82, 0.77) if int(door_data.get("reward_type", -1)) < 0 else accent.lerp(Color.WHITE, 0.25)
+		_gate_material.emission = Color(0.25, 0.8, 0.66) if int(door_data.get("reward_type", -1)) < 0 else accent
+		_gate_material.emission_energy_multiplier = 0.75
+		_portal_material.albedo_color = Color(0.35, 0.9, 0.75, 0.24) if int(door_data.get("reward_type", -1)) < 0 else Color(accent.r, accent.g, accent.b, 0.26)
+		_portal_material.emission = Color(0.2, 0.8, 0.6) if int(door_data.get("reward_type", -1)) < 0 else accent
+		_portal_material.emission_energy_multiplier = 0.9
+		var custom_label := label_text if not label_text.is_empty() else str(door_data.get("label", ""))
+		if custom_label.is_empty():
+			_gate_label.text = "下一关\n靠近后按 %s 进入" % KeyHint.of("interact")
+		elif custom_label.contains("\n"):
+			_gate_label.text = custom_label
+		else:
+			_gate_label.text = "%s\n靠近后按 %s 进入" % [custom_label, KeyHint.of("interact")]
+		_gate_label.modulate = Color.WHITE
+		var marker: DoorRewardMarker = null
+		var reward_val := int(door_data.get("reward_type", -1))
+		if reward_val >= 0:
+			marker = DOOR_MARKER.instantiate() as DoorRewardMarker
+			marker.name = "RewardMarker"
+			marker.reward = reward_val as DoorRewardMarker.Reward
+			marker.badge = "【中Boss · 精英试炼】" if bool(door_data.get("is_miniboss", false)) else ""
+			marker.hint = "靠近按 %s 进入" % KeyHint.of("interact")
+			marker.position = Vector3(0.0, 5.15, 0.0)
+			_sealed_gate.add_child(marker)
+		exit_door_entries.append({
+			"index": 0,
+			"data": door_data.duplicate(true),
+			"node": _sealed_gate,
+			"frame_material": _gate_material,
+			"portal_material": _portal_material,
+			"label": _gate_label,
+			"marker": marker,
+			"locked": false,
+			"selected": false,
+		})
+		exit_door_nodes.append(_sealed_gate)
+	else:
+		_sealed_gate.visible = false
+		var offsets := _door_x_offsets(doors.size())
+		for i in doors.size():
+			var pos := Vector3(_exit_anchor.x + offsets[i], _exit_anchor.y, _exit_anchor.z)
+			var entry := _build_door_arch("ExitDoor_%d" % i, pos, doors[i])
+			exit_door_entries.append(entry)
+			exit_door_nodes.append(entry["node"])
+		gate = exit_door_nodes[0]
+		_gate_label = exit_door_entries[0]["label"]
+	exit_doors_unlocked.emit(self, doors)
+
+
+func get_exit_door_position(door_index: int) -> Vector3:
+	if door_index >= 0 and door_index < exit_door_nodes.size() and is_instance_valid(exit_door_nodes[door_index]):
+		return exit_door_nodes[door_index].global_position
+	return gate.global_position if is_instance_valid(gate) else _exit_anchor
+
+
+func is_door_locked(door_index: int) -> bool:
+	if door_index < 0 or door_index >= exit_door_entries.size():
+		return true
+	return bool(exit_door_entries[door_index].get("locked", false))
+
+
+func nearest_exit_door_info() -> Dictionary:
+	if not is_instance_valid(player) or exit_door_entries.is_empty():
+		return {
+			"index": -1,
+			"position": gate.global_position if is_instance_valid(gate) else _exit_anchor,
+			"title": "首领门扉" if rest_room else "下一关门扉",
+		}
+	var best_idx := -1
+	var best_dist := INF
+	for i in exit_door_entries.size():
+		var entry := exit_door_entries[i]
+		if bool(entry.get("locked", false)):
+			continue
+		var node: Node3D = entry.get("node")
+		if not is_instance_valid(node):
+			continue
+		var dist := player.global_position.distance_to(node.global_position)
+		if dist < best_dist:
+			best_dist = dist
+			best_idx = i
+	if best_idx < 0:
+		best_idx = 0
+	var chosen_entry := exit_door_entries[best_idx]
+	var chosen_node: Node3D = chosen_entry.get("node")
+	return {
+		"index": best_idx,
+		"position": chosen_node.global_position if is_instance_valid(chosen_node) else _exit_anchor,
+		"title": _door_display_title(chosen_entry.get("data", {})),
+		"distance": best_dist,
+	}
+
+
+func find_nearest_exit_door() -> int:
+	if not is_instance_valid(player) or exit_door_entries.is_empty():
+		return -1
+	var best_idx := -1
+	var best_dist := INF
+	var space := get_world_3d().direct_space_state
+	for i in exit_door_entries.size():
+		var entry := exit_door_entries[i]
+		if bool(entry.get("locked", false)):
+			continue
+		var node: Node3D = entry.get("node")
+		if not is_instance_valid(node):
+			continue
+		var dist := player.global_position.distance_to(node.global_position)
+		if dist > EXIT_INTERACT_RANGE or dist >= best_dist:
+			continue
+		var ray := PhysicsRayQueryParameters3D.create(player.eye_position(), node.global_position + Vector3.UP, CollisionLayers.WORLD)
+		if not space.intersect_ray(ray).is_empty():
+			continue
+		best_dist = dist
+		best_idx = i
+	return best_idx
+
+
+func request_exit_door(door_index: int) -> bool:
+	if not exit_ready or fallen or transitioning or get_tree().paused:
+		return false
+	if door_index < 0 or door_index >= exit_door_entries.size():
+		return false
+	return _commit_door_choice(door_index)
+
+
+func _commit_door_choice(door_index: int) -> bool:
+	if transitioning or not exit_ready or door_index < 0 or door_index >= exit_door_entries.size():
+		return false
+	if bool(exit_door_entries[door_index].get("locked", false)):
+		return false
+	transitioning = true
+	chosen_door_index = door_index
+	chosen_door = (exit_door_entries[door_index]["data"] as Dictionary).duplicate(true)
+	for i in exit_door_entries.size():
+		var entry := exit_door_entries[i]
+		var frame_mat: StandardMaterial3D = entry.get("frame_material")
+		var portal_mat: StandardMaterial3D = entry.get("portal_material")
+		var label: Label3D = entry.get("label")
+		var marker: DoorRewardMarker = entry.get("marker")
+		if i == door_index:
+			entry["selected"] = true
+			if frame_mat != null:
+				frame_mat.emission_energy_multiplier = 1.4
+			if portal_mat != null:
+				portal_mat.emission_energy_multiplier = 1.6
+				portal_mat.albedo_color.a = minf(0.45, portal_mat.albedo_color.a + 0.14)
+			if is_instance_valid(label):
+				label.text = "穿越门扉…"
+		else:
+			entry["locked"] = true
+			entry["selected"] = false
+			if frame_mat != null:
+				frame_mat.albedo_color = Color(0.16, 0.17, 0.20)
+				frame_mat.emission = Color(0.05, 0.05, 0.07)
+				frame_mat.emission_energy_multiplier = 0.08
+			if portal_mat != null:
+				portal_mat.albedo_color = Color(0.09, 0.10, 0.13, 0.06)
+				portal_mat.emission = Color(0.04, 0.04, 0.06)
+				portal_mat.emission_energy_multiplier = 0.05
+			if is_instance_valid(marker):
+				marker.set_dimmed(true)
+			if is_instance_valid(label):
+				label.text = "已锁定"
+				label.modulate = Color(0.45, 0.47, 0.52, 0.72)
+	exit_requested.emit(self, chosen_door)
+	if not campaign and get_tree().current_scene == self:
+		_standalone_next.call_deferred()
+	return true
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact"):
@@ -1059,19 +1559,21 @@ func request_hub() -> void:
 func request_title() -> void:
 	title_requested.emit(self)
 
+func cancel_exit_transition() -> void:
+	transitioning = false
+	chosen_door.clear()
+	chosen_door_index = -1
+	if exit_ready:
+		_unlock_gate()
+
+
 func request_exit() -> bool:
 	if not exit_ready or fallen or transitioning or get_tree().paused:
 		return false
-	if player.global_position.distance_to(gate.global_position) > 3.0:
+	var idx := find_nearest_exit_door()
+	if idx < 0:
 		return false
-	var ray := PhysicsRayQueryParameters3D.create(player.eye_position(),gate.global_position+Vector3.UP,CollisionLayers.WORLD)
-	if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
-		return false
-	transitioning = true
-	exit_requested.emit(self)
-	if not campaign and get_tree().current_scene == self:
-		_standalone_next.call_deferred()
-	return true
+	return _commit_door_choice(idx)
 
 func _standalone_next() -> void:
 	var next_realm := realm
@@ -1129,12 +1631,30 @@ func objective_text() -> String:
 		if rest_used:
 			return "心绪已平复 · 前往首领门扉按 %s" % KeyHint.of("interact")
 		return "静息石座 · 靠近后按 %s 恢复生命" % KeyHint.of("interact")
+	if shop_room:
+		return "皇冠补给站 · 挑选下一房门扉按 %s" % KeyHint.of("interact")
 	if exit_ready:
+		if exit_door_entries.size() > 1:
+			return "选择下一房门扉 · 靠近后按 %s" % KeyHint.of("interact")
 		return "前往门扉 · 靠近后按 %s" % KeyHint.of("interact")
 	if boss_defeated and not cleared:
 		return "拾取%s · 走近获得独立能力" % PsycheShardPickup.TITLES[realm]
 	if cleared:
-		return "触碰心智共振 · 强化已有赐福" if room_reward == DoorRewardMarker.Reward.RESONANCE else "接受心魔的馈赠"
+		match room_reward:
+			DoorRewardMarker.Reward.RESONANCE:
+				return "触碰心智共振 · 强化已有赐福"
+			DoorRewardMarker.Reward.VITALITY:
+				return "汲取意志扩容 · 生命上限 +25"
+			DoorRewardMarker.Reward.MIND_DUST:
+				return "收取思绪尘 · 局内货币 +100"
+			DoorRewardMarker.Reward.PRIDE:
+				return "领取皇冠律令 · 傲慢加速"
+			DoorRewardMarker.Reward.RIFT:
+				return "触碰潜意识裂隙"
+			DoorRewardMarker.Reward.HAMMER:
+				return "领取认知重铸锤"
+			_:
+				return "接受心魔的馈赠"
 	if boss_room:
 		return "击败聚合体 · 留意招式间隙"
 	if awaiting_deep_kiln():
@@ -1184,11 +1704,26 @@ func _bake_navigation() -> void:
 	add_child(_region)
 	_region.bake_navigation_mesh(false)
 
+func _build_shop_placeholder_notice() -> void:
+	var spot: Vector3 = geometry.call("rest_position") if geometry != null and geometry.has_method("rest_position") else Vector3(0, 0, -2)
+	_shop_notice_label = Label3D.new()
+	_shop_notice_label.name = "ShopPlaceholderNotice"
+	_shop_notice_label.text = "皇冠补给站\n（补给货架筹备中 · 请从后方门扉继续推进）"
+	_shop_notice_label.position = spot + Vector3(0.0, 2.4, 0.0)
+	_shop_notice_label.font_size = 44
+	_shop_notice_label.outline_size = 10
+	_shop_notice_label.modulate = DoorRewardMarker.color_for(int(DoorRewardMarker.Reward.SHOP))
+	_shop_notice_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	add_child(_shop_notice_label)
+
+
 func _build_gate() -> void:
-	gate = Node3D.new()
-	gate.name = "ExitGate"
-	gate.position = geometry.call("exit_position") if geometry.has_method("exit_position") else Vector3(0,0,-20)
-	add_child(gate)
+	_exit_anchor = geometry.call("exit_position") if geometry.has_method("exit_position") else Vector3(0,0,-20)
+	_sealed_gate = Node3D.new()
+	_sealed_gate.name = "ExitGate"
+	_sealed_gate.position = _exit_anchor
+	gate = _sealed_gate
+	add_child(_sealed_gate)
 	_gate_material = StandardMaterial3D.new()
 	_gate_material.albedo_color = Color("b1843c") if realm == 0 else Color("8568a8")
 	_gate_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1226,6 +1761,7 @@ func _build_gate() -> void:
 	portal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gate.add_child(portal)
 	_gate_label = Label3D.new()
+	_sealed_gate_label = _gate_label
 	_gate_label.text = "下一关门扉\n%s" % ("击败聚合体并拾取碎片后开启" if boss_room else "击碎守卫并领取馈赠后开启")
 	_gate_label.position = Vector3(0,4.5,0)
 	_gate_label.font_size = 48

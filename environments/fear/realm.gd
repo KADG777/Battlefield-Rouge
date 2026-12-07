@@ -8,7 +8,7 @@ extends Node3D
 const STAIR_START := -12.20
 const STAIR_END := -24.40
 const STAIR_WIDTH := 10.8
-const LANDING_WIDTH := 12.8
+const LANDING_WIDTH := 16.4
 const LANDING_HEIGHT := 2.90
 const WEST_GALLERY_X := -8.63
 const WEST_GALLERY_HEIGHT := 1.50

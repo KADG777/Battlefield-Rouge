@@ -53,7 +53,7 @@ func _ready() -> void:
 	stage.player.position = Vector3(0,0.1,-18.5)
 	await frames(2)
 	var exits := [0]
-	stage.exit_requested.connect(func(_stage):exits[0]+=1)
+	stage.exit_requested.connect(func(_stage, _door := {}):exits[0]+=1)
 	var wall := StaticBody3D.new()
 	wall.collision_layer = CollisionLayers.WORLD
 	var shape := CollisionShape3D.new()

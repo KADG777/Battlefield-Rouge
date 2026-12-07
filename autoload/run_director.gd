@@ -5,6 +5,7 @@ signal mind_dust_changed(amount: int, delta: int)
 signal realm_completed(realm: int, count: int)
 signal run_failed(depth: int, cause: StringName)
 signal threshold_reached
+signal inter_floor_transition(completed_floor: int, next_floor: int)
 const REALMS := ["sloth","fear","wrath","sorrow"]
 ## Optional fixed route for focused Fear diagnostics; ordinary runs use shuffle.
 const PLAYTEST_ORDER := [1,0,2,3]
@@ -42,12 +43,52 @@ const DUST_ROOM_CLEAR := 30
 const DUST_ELITE_KILL := 15
 const DUST_BOSS_KILL := 80
 const DUST_DOOR_REWARD := 100
-## Room slots inside one realm floor. A rest sanctuary sits between the second
-## combat room and the boss while the Sloth deprivation has not been taken.
+## Room slots inside one realm floor (5-6 room progression graph).
+## Slots 0..3 are combat/branch/shop/reinforcement rooms; slot 4 is the pre-boss
+## rest sanctuary (skipped once Sloth is deprived, collapsing 6 rooms to 5);
+## slot 5 is the realm boss.
 const ROOM_COMBAT_1 := 0
 const ROOM_COMBAT_2 := 1
-const ROOM_REST := 2
-const ROOM_BOSS := 3
+const ROOM_BRANCH := 2
+const ROOM_COMBAT_4 := 3
+const ROOM_REST := 4
+const ROOM_BOSS := 5
+const ROOM_TYPE_COMBAT := "combat"
+const ROOM_TYPE_SHOP := "shop"
+const ROOM_TYPE_MINIBOSS := "miniboss"
+const ROOM_TYPE_REST := "rest"
+const ROOM_TYPE_BOSS := "boss"
+const ROOM_TYPE_NEXT_FLOOR := "next_floor"
+const ROOM_TYPE_THRESHOLD := "threshold"
+const CORE_GROWTH_REWARDS: Array[int] = [
+	DoorRewardMarker.Reward.SLOTH,
+	DoorRewardMarker.Reward.FEAR,
+	DoorRewardMarker.Reward.WRATH,
+	DoorRewardMarker.Reward.SORROW,
+	DoorRewardMarker.Reward.RESONANCE,
+	DoorRewardMarker.Reward.VITALITY,
+	DoorRewardMarker.Reward.MIND_DUST,
+]
+const UTILITY_GROWTH_REWARDS: Array[int] = [
+	DoorRewardMarker.Reward.RESONANCE,
+	DoorRewardMarker.Reward.VITALITY,
+	DoorRewardMarker.Reward.MIND_DUST,
+]
+var current_room_type: String = ROOM_TYPE_COMBAT
+var current_room_reward: int = -1
+var _reward_bound_floor: int = -1
+var _reward_bound_room: int = -1
+var current_is_miniboss := false
+var bonus_max_health := 0.0
+var floor_shop_visited := false
+var floor_pride_offered := false
+var floors_since_pride_offer := 0
+var pending_doors: Array[Dictionary] = []
+var _doors_bound_floor: int = -1
+var _doors_bound_room: int = -1
+var _doors_bound_has_rest := true
+## Optional inter-floor transition hook reserved for M4 keepsake swapping.
+var inter_floor_hook: Callable = Callable()
 ## Depth scaling is a three-axis vector and never depends on realm identity:
 ## health climbs fastest, damage stays fair, and tempo tightens the enemy
 ## attack cadence. Only the depth and the lost realms may change it.
@@ -120,6 +161,19 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 			order[other] = saved
 	floor_index = 0
 	room_index = 0
+	current_room_type = ROOM_TYPE_COMBAT
+	current_room_reward = current_realm()
+	_reward_bound_floor = 0
+	_reward_bound_room = 0
+	current_is_miniboss = false
+	bonus_max_health = 0.0
+	floor_shop_visited = false
+	floor_pride_offered = false
+	floors_since_pride_offer = 0
+	pending_doors.clear()
+	_doors_bound_floor = -1
+	_doors_bound_room = -1
+	_doors_bound_has_rest = true
 	defeated.clear()
 	deprivations.clear()
 	shards.clear()
@@ -136,6 +190,7 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	entry_reward_claimed = false
 	suppress_entry_history_voice = false
 	_epoch += 1
+	_refresh_pending_doors()
 	if persist_history:
 		MetaProgression.record_history(run_count,last_death_depth,str(last_death_cause))
 	changed.emit()
@@ -224,6 +279,14 @@ func _active_run_snapshot() -> Dictionary:
 		"order":order.duplicate(),
 		"floor_index":floor_index,
 		"room_index":room_index,
+		"room_type":current_room_type,
+		"room_reward":current_room_reward,
+		"is_miniboss":current_is_miniboss,
+		"bonus_max_health":bonus_max_health,
+		"floor_shop_visited":floor_shop_visited,
+		"floor_pride_offered":floor_pride_offered,
+		"floors_since_pride_offer":floors_since_pride_offer,
+		"pending_doors":_copy_doors(pending_doors),
 		"defeated":defeated.duplicate(),
 		"deprivations":deprivations.duplicate(),
 		"shards":shards.duplicate(),
@@ -257,18 +320,26 @@ func _revived_for_checkpoint(_player: Player) -> void:
 
 func _flush_pending_checkpoint() -> bool:
 	if _pending_checkpoint.is_empty():
-		return true
-	if MetaProgression.save_active_run(_pending_checkpoint):
-		_pending_checkpoint.clear()
-		settlement_error = ""
-		if is_instance_valid(_save_notice):
-			_save_notice.queue_free()
-			_save_notice = null
-			_save_retry = null
-		return true
-	settlement_error = MetaProgression.last_error if not MetaProgression.last_error.is_empty() else "无法保存当前进度"
-	_show_checkpoint_save_failure()
-	return false
+		if not is_instance_valid(_save_notice):
+			return true
+		if not _checkpoint_active_run():
+			settlement_error = MetaProgression.last_error if not MetaProgression.last_error.is_empty() else "无法保存当前进度"
+			_show_checkpoint_save_failure()
+			return false
+	elif not MetaProgression.save_active_run(_pending_checkpoint):
+		settlement_error = MetaProgression.last_error if not MetaProgression.last_error.is_empty() else "无法保存当前进度"
+		_show_checkpoint_save_failure()
+		return false
+	_pending_checkpoint.clear()
+	settlement_error = ""
+	if is_instance_valid(_save_notice):
+		_save_notice.queue_free()
+		_save_notice = null
+		_save_retry = null
+	if is_instance_valid(current_stage) and current_stage is RealmStage \
+			and not bool(current_stage.get("fallen")) and not is_instance_valid(current_stage.get("selection")):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	return true
 
 func _show_checkpoint_save_failure() -> void:
 	if is_instance_valid(_save_notice):
@@ -344,6 +415,39 @@ func restore_snapshot(data: Dictionary) -> bool:
 	defeated.assign(data.get("defeated",[]))
 	deprivations.assign(data.get("deprivations",[]))
 	shards.assign(data.get("shards",[]))
+	current_room_type = str(data.get("room_type", _default_room_type_for(room_index)))
+	if data.has("room_reward"):
+		current_room_reward = int(data.get("room_reward",-1))
+		_reward_bound_floor = floor_index
+		_reward_bound_room = room_index
+	else:
+		current_room_reward = -1
+		_reward_bound_floor = -1
+		_reward_bound_room = -1
+	current_is_miniboss = bool(data.get("is_miniboss", current_room_type == ROOM_TYPE_MINIBOSS))
+	bonus_max_health = maxf(0.0, float(data.get("bonus_max_health", 0.0)))
+	floor_shop_visited = bool(data.get("floor_shop_visited", current_room_type == ROOM_TYPE_SHOP))
+	floor_pride_offered = bool(data.get("floor_pride_offered", false))
+	floors_since_pride_offer = maxi(0, int(data.get("floors_since_pride_offer", 0)))
+	pending_doors.clear()
+	if data.has("pending_doors") and data.get("pending_doors") is Array:
+		for raw_door in data.get("pending_doors"):
+			if raw_door is Dictionary:
+				pending_doors.append(_door_entry(
+					int(raw_door.get("index", pending_doors.size())),
+					int(raw_door.get("room_index", 0)),
+					str(raw_door.get("room_type", ROOM_TYPE_COMBAT)),
+					int(raw_door.get("reward_type", -1)),
+					bool(raw_door.get("is_miniboss", false)),
+					str(raw_door.get("label", ""))
+				))
+		_doors_bound_floor = floor_index
+		_doors_bound_room = room_index
+		_doors_bound_has_rest = has_rest_room()
+	else:
+		_doors_bound_floor = -1
+		_doors_bound_room = -1
+		_refresh_pending_doors()
 	hp = float(data.get("hp",MetaProgression.maximum_health()))
 	boons = restored_boons
 	boon_levels = restored_levels
@@ -418,6 +522,19 @@ func reset_run() -> void:
 	selections.clear()
 	floor_index = 0
 	room_index = 0
+	current_room_type = ROOM_TYPE_COMBAT
+	current_room_reward = -1
+	_reward_bound_floor = -1
+	_reward_bound_room = -1
+	current_is_miniboss = false
+	bonus_max_health = 0.0
+	floor_shop_visited = false
+	floor_pride_offered = false
+	floors_since_pride_offer = 0
+	pending_doors.clear()
+	_doors_bound_floor = -1
+	_doors_bound_room = -1
+	_doors_bound_has_rest = true
 	hp = -1.0
 	run_seed = 0
 	order.clear()
@@ -542,8 +659,8 @@ func _enemy_defeated(stage: Node, actor: Enemy) -> void:
 func _stage_cleared(stage: Node) -> void:
 	if stage != current_stage or not active or _dead or _settled or not bool(stage.get("cleared")):
 		return
-	# The rest sanctuary is a free pause, never a paid room.
-	if bool(stage.get("rest_room")):
+	# Rest sanctuaries and placeholder shop rooms are non-combat stops, never paid clear rooms.
+	if bool(stage.get("rest_room")) or bool(stage.get("shop_room")):
 		return
 	var key := "%d:%d" % [floor_index,room_index]
 	if _rewarded_rooms.has(key):
@@ -591,20 +708,23 @@ func has_rest_room(active_deprivations = null) -> bool:
 	return not values.has(PsycheFragments.SLOTH)
 
 func rooms_in_floor(active_deprivations = null) -> int:
-	return 4 if has_rest_room(active_deprivations) else 3
+	return 6 if has_rest_room(active_deprivations) else 5
 
-## Human-facing 1-based room number. With the sanctuary the slots map straight
-## through; without it the boss keeps the third slot's number.
+## Human-facing 1-based room number. With the sanctuary slots 0..5 map to 1..6;
+## without it room 4 (rest) is skipped and the boss (slot 5) displays as room 5.
 func display_room_number(room: int = -1, active_deprivations = null) -> int:
 	var index := room_index if room < 0 else room
 	if has_rest_room(active_deprivations):
-		return index + 1
-	match index:
-		ROOM_COMBAT_1:
-			return 1
-		ROOM_COMBAT_2:
-			return 2
-	return 3
+		return clampi(index + 1, 1, 6)
+	if index >= ROOM_BOSS:
+		return 5
+	return clampi(index + 1, 1, 5)
+
+func is_shop_room() -> bool:
+	return floor_index < 4 and current_room_type == ROOM_TYPE_SHOP
+
+func is_miniboss_room() -> bool:
+	return floor_index < 4 and (current_is_miniboss or current_room_type == ROOM_TYPE_MINIBOSS)
 
 func is_rest_room() -> bool:
 	return floor_index < 4 and room_index == ROOM_REST
@@ -612,11 +732,174 @@ func is_rest_room() -> bool:
 func is_boss_room() -> bool:
 	return floor_index < 4 and room_index == ROOM_BOSS
 
-func room_reward_for(_floor_idx: int = -1, room_idx: int = -1) -> int:
+func _default_room_type_for(slot: int) -> String:
+	match slot:
+		ROOM_REST:
+			return ROOM_TYPE_REST
+		ROOM_BOSS:
+			return ROOM_TYPE_BOSS
+	return ROOM_TYPE_COMBAT
+
+func room_reward_for(floor_idx: int = -1, room_idx: int = -1) -> int:
+	var target_floor := floor_index if floor_idx < 0 else floor_idx
 	var target_room := room_index if room_idx < 0 else room_idx
-	if floor_index < 4 and target_room == ROOM_COMBAT_2:
+	if room_idx < 0 and floor_idx < 0 and current_room_reward >= 0 \
+			and _reward_bound_floor == floor_index and _reward_bound_room == room_index:
+		return current_room_reward
+	if target_floor < 4 and target_room == ROOM_COMBAT_2:
 		return int(DoorRewardMarker.Reward.RESONANCE)
 	return -1
+
+func _copy_doors(doors: Array[Dictionary]) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for door in doors:
+		result.append(door.duplicate(true))
+	return result
+
+func _door_entry(index: int, target_room: int, room_type: String, reward_type: int,
+		is_miniboss := false, label := "") -> Dictionary:
+	return {
+		"index": index,
+		"room_index": target_room,
+		"room_type": room_type,
+		"reward_type": reward_type,
+		"is_miniboss": is_miniboss,
+		"label": label,
+	}
+
+func _pick_unique_reward(rng: RandomNumberGenerator, pool: Array[int], used: Dictionary) -> int:
+	var available: Array[int] = []
+	for reward in pool:
+		if not used.has(reward):
+			available.append(reward)
+	if available.is_empty():
+		for reward in CORE_GROWTH_REWARDS:
+			if not used.has(reward):
+				available.append(reward)
+	if available.is_empty():
+		return int(DoorRewardMarker.Reward.MIND_DUST)
+	var chosen := available[rng.randi_range(0, available.size() - 1)]
+	used[chosen] = true
+	return chosen
+
+func _shuffle_doors(rng: RandomNumberGenerator, doors: Array[Dictionary]) -> void:
+	for i in range(doors.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := doors[i]
+		doors[i] = doors[j]
+		doors[j] = tmp
+	for i in doors.size():
+		doors[i]["index"] = i
+
+## Deterministic exit-door generator for a given (floor, room) node on the 5-6
+## room progression graph. Guarantees strict reward deduplication per exit,
+## Room-4 shop guarantee when Room 3 was not a shop, and Pride anti-drought
+## (at least once every 2 floors).
+func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
+		shop_visited_override = null, pride_offered_override = null,
+		since_pride_override = null, active_deprivations = null) -> Array[Dictionary]:
+	var f := floor_index if target_floor < 0 else target_floor
+	var r := room_index if target_room < 0 else target_room
+	if f >= 4 or order.size() != 4:
+		return []
+	var has_rest := has_rest_room(active_deprivations)
+	var shop_visited := floor_shop_visited if shop_visited_override == null else bool(shop_visited_override)
+	var pride_offered := floor_pride_offered if pride_offered_override == null else bool(pride_offered_override)
+	var since_pride := floors_since_pride_offer if since_pride_override == null else int(since_pride_override)
+	var realm := order[f]
+	var rng := RandomNumberGenerator.new()
+	var seed_mix: int = run_seed + (f + 1) * 7919 + (r + 1) * 104729 + realm * 131
+	if shop_visited:
+		seed_mix += 4099
+	if pride_offered:
+		seed_mix += 8191
+	seed_mix += since_pride * 521
+	rng.seed = seed_mix
+	var doors: Array[Dictionary] = []
+	var used: Dictionary = {}
+	match r:
+		ROOM_COMBAT_1:
+			# Room 1 clear -> 2 mutually exclusive core growth doors to Room 2.
+			var sin_pool: Array[int] = [realm, 0, 1, 2, 3]
+			var first_reward := _pick_unique_reward(rng, sin_pool, used)
+			var second_reward := _pick_unique_reward(rng, UTILITY_GROWTH_REWARDS, used)
+			doors.append(_door_entry(0, ROOM_COMBAT_2, ROOM_TYPE_COMBAT, first_reward, false))
+			doors.append(_door_entry(1, ROOM_COMBAT_2, ROOM_TYPE_COMBAT, second_reward, false))
+			_shuffle_doors(rng, doors)
+		ROOM_COMBAT_2:
+			# Room 2 clear -> 2-3 doors leading into Room 3 fork (Shop / Miniboss / Combat).
+			var door_count := 3 if rng.randf() < 0.78 else 2
+			if rng.randf() < 0.72:
+				used[int(DoorRewardMarker.Reward.SHOP)] = true
+				doors.append(_door_entry(doors.size(), ROOM_BRANCH, ROOM_TYPE_SHOP, int(DoorRewardMarker.Reward.SHOP), false))
+			var miniboss_pool: Array[int] = [realm, int(DoorRewardMarker.Reward.RESONANCE), 0, 1, 2, 3]
+			var mb_reward := _pick_unique_reward(rng, miniboss_pool, used)
+			doors.append(_door_entry(doors.size(), ROOM_BRANCH, ROOM_TYPE_MINIBOSS, mb_reward, true))
+			while doors.size() < door_count:
+				var want_pride := not pride_offered and not used.has(int(DoorRewardMarker.Reward.PRIDE)) and rng.randf() < 0.35
+				var reward: int
+				if want_pride:
+					reward = int(DoorRewardMarker.Reward.PRIDE)
+					used[reward] = true
+				else:
+					reward = _pick_unique_reward(rng, CORE_GROWTH_REWARDS, used)
+				doors.append(_door_entry(doors.size(), ROOM_BRANCH, ROOM_TYPE_COMBAT, reward, false))
+			_shuffle_doors(rng, doors)
+		ROOM_BRANCH:
+			# Room 3 clear -> 2-3 doors into Room 4 with Shop guarantee & Pride anti-drought.
+			var need_shop := not shop_visited
+			var need_pride := since_pride >= 1 and not pride_offered
+			if need_shop:
+				used[int(DoorRewardMarker.Reward.SHOP)] = true
+				doors.append(_door_entry(doors.size(), ROOM_COMBAT_4, ROOM_TYPE_SHOP, int(DoorRewardMarker.Reward.SHOP), false))
+			if need_pride or (not pride_offered and rng.randf() < 0.35):
+				used[int(DoorRewardMarker.Reward.PRIDE)] = true
+				doors.append(_door_entry(doors.size(), ROOM_COMBAT_4, ROOM_TYPE_COMBAT, int(DoorRewardMarker.Reward.PRIDE), false))
+			var target_count := maxi(doors.size(), 3 if rng.randf() < 0.65 else 2)
+			target_count = clampi(target_count, 2, 3)
+			while doors.size() < target_count:
+				var reward := _pick_unique_reward(rng, CORE_GROWTH_REWARDS, used)
+				doors.append(_door_entry(doors.size(), ROOM_COMBAT_4, ROOM_TYPE_COMBAT, reward, false))
+			_shuffle_doors(rng, doors)
+		ROOM_COMBAT_4:
+			# Room 4 clear -> Room 5 Rest Sanctuary while Sloth lives, else straight to Boss!
+			if has_rest:
+				doors.append(_door_entry(0, ROOM_REST, ROOM_TYPE_REST, -1, false, "静息石室"))
+			else:
+				doors.append(_door_entry(0, ROOM_BOSS, ROOM_TYPE_BOSS, -1, false, "首领门扉"))
+		ROOM_REST:
+			doors.append(_door_entry(0, ROOM_BOSS, ROOM_TYPE_BOSS, -1, false, "首领门扉"))
+		ROOM_BOSS:
+			if f < 3:
+				doors.append(_door_entry(0, ROOM_COMBAT_1, ROOM_TYPE_NEXT_FLOOR, -1, false, "前往下一领域"))
+			else:
+				doors.append(_door_entry(0, ROOM_COMBAT_1, ROOM_TYPE_THRESHOLD, -1, false, "踏入归返回廊"))
+	return doors
+
+func _refresh_pending_doors() -> void:
+	if floor_index >= 4 or order.size() != 4:
+		pending_doors.clear()
+		_doors_bound_floor = floor_index
+		_doors_bound_room = room_index
+		_doors_bound_has_rest = has_rest_room()
+		return
+	pending_doors = generate_exit_doors()
+	_doors_bound_floor = floor_index
+	_doors_bound_room = room_index
+	_doors_bound_has_rest = has_rest_room()
+	for door in pending_doors:
+		if int(door.get("reward_type", -1)) == int(DoorRewardMarker.Reward.PRIDE):
+			floor_pride_offered = true
+			floors_since_pride_offer = 0
+			break
+
+func exit_doors_for_current_room() -> Array[Dictionary]:
+	if floor_index >= 4:
+		return []
+	if pending_doors.is_empty() or _doors_bound_floor != floor_index \
+			or _doors_bound_room != room_index or _doors_bound_has_rest != has_rest_room():
+		_refresh_pending_doors()
+	return _copy_doors(pending_doors)
 
 func scene_path() -> String:
 	if floor_index >= 4:
@@ -624,13 +907,12 @@ func scene_path() -> String:
 	if order.size() != 4:
 		return ""
 	var suffix := "1"
-	match room_index:
-		ROOM_COMBAT_2:
-			suffix = "2"
-		ROOM_REST:
-			suffix = "rest"
-		ROOM_BOSS:
-			suffix = "boss"
+	if room_index == ROOM_BOSS:
+		suffix = "boss"
+	elif room_index == ROOM_REST or current_room_type == ROOM_TYPE_SHOP:
+		suffix = "rest"
+	elif room_index == ROOM_COMBAT_2 or room_index == ROOM_COMBAT_4:
+		suffix = "2"
 	return "res://maps/realms/%s_%s.tscn" % [REALMS[current_realm()],suffix]
 
 func defeat_realm(realm: int) -> bool:
@@ -660,6 +942,10 @@ func capture_player(player: Player) -> void:
 
 func restore_player(player: Player) -> void:
 	MetaProgression.apply_to_player(player)
+	if bonus_max_health > 0.0:
+		player.stats.set_modifier(&"run_vitality_bonus", {Stats.MAX_HEALTH: {"add": bonus_max_health}})
+	else:
+		player.stats.remove_modifier(&"run_vitality_bonus")
 	if player.boons.all_equipped() != boons or player.boons.export_levels() != boon_levels:
 		player.boons.restore(boons, boon_levels)
 	MetaProgression.record_discoveries(player.boons.all_equipped())
@@ -699,6 +985,16 @@ func install_stage(packed: PackedScene) -> Error:
 	var next := packed.instantiate()
 	if next.has_method("configure_run"):
 		next.set("campaign",true)
+		next.set("room_index",room_index)
+		if "room_type" in next:
+			next.set("room_type",current_room_type)
+		if "shop_room" in next:
+			var is_shop := current_room_type == ROOM_TYPE_SHOP
+			next.set("shop_room",is_shop)
+			if is_shop:
+				next.set("rest_room",false)
+		if "is_miniboss" in next:
+			next.set("is_miniboss",current_is_miniboss)
 		next.set("hp_multiplier",hp_scale())
 		next.set("difficulty_multiplier",damage_scale())
 		next.set("tempo_multiplier",tempo_scale())
@@ -711,6 +1007,8 @@ func install_stage(packed: PackedScene) -> Error:
 			next.set("skip_entry_reward",floor_index == 0 and room_index == 0 and entry_reward_claimed)
 		if "room_reward" in next:
 			next.set("room_reward",room_reward_for())
+		if next.has_method("configure_exit_doors"):
+			next.call("configure_exit_doors",exit_doors_for_current_room())
 		next.configure_run(floor_index,deprivations,shards,hp,boons,boon_levels)
 		next.realm_defeated.connect(_realm_defeated)
 		next.enemy_defeated.connect(_enemy_defeated)
@@ -726,6 +1024,8 @@ func install_stage(packed: PackedScene) -> Error:
 			next.connect("resonance_upgraded", _resonance_upgraded)
 		if next.has_signal("resonance_fallback_granted"):
 			next.connect("resonance_fallback_granted", _resonance_fallback_granted)
+		if next.has_signal("room_reward_granted"):
+			next.connect("room_reward_granted", _room_reward_granted)
 	elif next.has_signal("title_requested"):
 		next.connect("title_requested", _stage_title, CONNECT_DEFERRED)
 	var previous := get_tree().current_scene
@@ -785,46 +1085,133 @@ func _resonance_fallback_granted(stage: Node, reward_kind: StringName, amount: i
 	if reward_kind == &"mind_dust" and amount > 0:
 		add_mind_dust(amount)
 
-func _stage_exit(stage: Node) -> void:
+func _room_reward_granted(stage: Node, reward_type: int, payload: Dictionary) -> void:
+	if stage != current_stage or not active or _dead:
+		return
+	var dust_amount := int(payload.get("mind_dust", 0))
+	if dust_amount > 0:
+		add_mind_dust(dust_amount)
+	var hp_add := float(payload.get("max_health_add", 0.0))
+	if hp_add > 0.0:
+		bonus_max_health += hp_add
+	if reward_type == int(DoorRewardMarker.Reward.VITALITY) and "player" in stage and stage.get("player") is Player:
+		capture_player(stage.get("player"))
+	changed.emit()
+
+func _stage_exit(stage: Node, chosen_door: Dictionary = {}) -> void:
 	if stage != current_stage or _transitioning or _dead or not active:
 		return
 	if bool(stage.boss_room) and (not defeated.has(current_realm()) or not stage.player.fragments.has_shard(current_realm())):
-		stage.transitioning = false
+		if stage.has_method("cancel_exit_transition"):
+			stage.call("cancel_exit_transition")
+		else:
+			stage.transitioning = false
 		return
 	capture_player(stage.player)
 	rerolls = int(stage.rerolls_remaining)
-	if not advance_room():
-		stage.transitioning = false
+	if not advance_room(chosen_door):
+		if stage.has_method("cancel_exit_transition"):
+			stage.call("cancel_exit_transition")
+		else:
+			stage.transitioning = false
 		return
 	_transitioning = true
 	_load_current.call_deferred(_epoch)
 
-func advance_room() -> bool:
+func _default_exit_door() -> Dictionary:
+	var doors := exit_doors_for_current_room()
+	if doors.is_empty():
+		return {}
+	return doors[0]
+
+func advance_room(chosen_door: Dictionary = {}) -> bool:
 	if not active or _dead or floor_index >= 4:
 		return false
 	var old_floor := floor_index
 	var old_room := room_index
+	var old_room_type := current_room_type
+	var old_room_reward := current_room_reward
+	var old_reward_floor := _reward_bound_floor
+	var old_reward_room := _reward_bound_room
+	var old_miniboss := current_is_miniboss
+	var old_shop_visited := floor_shop_visited
+	var old_pride_offered := floor_pride_offered
+	var old_since_pride := floors_since_pride_offer
+	var old_doors := _copy_doors(pending_doors)
+	var old_doors_floor := _doors_bound_floor
+	var old_doors_room := _doors_bound_room
+	var old_doors_rest := _doors_bound_has_rest
 	var old_fragment_state := fragment_state.duplicate(true)
 	var old_pending := _pending_checkpoint.duplicate(true)
+	var crossed_floor := false
 	if room_index == ROOM_BOSS:
 		if not defeated.has(current_realm()) or not shards.has(current_realm()):
 			return false
+		crossed_floor = true
+		floors_since_pride_offer = 0 if floor_pride_offered else (floors_since_pride_offer + 1)
+		floor_shop_visited = false
+		floor_pride_offered = false
 		floor_index += 1
 		room_index = ROOM_COMBAT_1
-	elif room_index == ROOM_COMBAT_2 and not has_rest_room():
-		room_index = ROOM_BOSS
+		current_room_type = ROOM_TYPE_COMBAT
+		current_room_reward = current_realm() if floor_index < 4 else -1
+		_reward_bound_floor = floor_index
+		_reward_bound_room = room_index
+		current_is_miniboss = false
 	else:
-		room_index += 1
+		var door := chosen_door if not chosen_door.is_empty() else _default_exit_door()
+		var next_room := room_index + 1
+		if room_index == ROOM_COMBAT_4 and not has_rest_room():
+			next_room = ROOM_BOSS
+		elif room_index == ROOM_REST:
+			next_room = ROOM_BOSS
+		room_index = next_room
+		if room_index == ROOM_REST:
+			current_room_type = ROOM_TYPE_REST
+			current_room_reward = -1
+			current_is_miniboss = false
+		elif room_index == ROOM_BOSS:
+			current_room_type = ROOM_TYPE_BOSS
+			current_room_reward = -1
+			current_is_miniboss = false
+		else:
+			var raw_type := str(door.get("room_type", ROOM_TYPE_COMBAT))
+			if raw_type != ROOM_TYPE_COMBAT and raw_type != ROOM_TYPE_SHOP and raw_type != ROOM_TYPE_MINIBOSS:
+				raw_type = ROOM_TYPE_COMBAT
+			current_room_type = raw_type
+			current_room_reward = int(door.get("reward_type", -1))
+			current_is_miniboss = (bool(door.get("is_miniboss", false)) or current_room_type == ROOM_TYPE_MINIBOSS) and current_room_type != ROOM_TYPE_SHOP
+			if current_room_type == ROOM_TYPE_SHOP:
+				floor_shop_visited = true
+		_reward_bound_floor = floor_index
+		_reward_bound_room = room_index
 	if not fragment_state.is_empty():
 		fragment_state["room_healed"] = 0.0
+	_refresh_pending_doors()
 	if not _checkpoint_active_run():
 		floor_index = old_floor
 		room_index = old_room
+		current_room_type = old_room_type
+		current_room_reward = old_room_reward
+		_reward_bound_floor = old_reward_floor
+		_reward_bound_room = old_reward_room
+		current_is_miniboss = old_miniboss
+		floor_shop_visited = old_shop_visited
+		floor_pride_offered = old_pride_offered
+		floors_since_pride_offer = old_since_pride
+		pending_doors = old_doors
+		_doors_bound_floor = old_doors_floor
+		_doors_bound_room = old_doors_room
+		_doors_bound_has_rest = old_doors_rest
 		fragment_state = old_fragment_state
 		_pending_checkpoint = old_pending
 		settlement_error = MetaProgression.last_error if not MetaProgression.last_error.is_empty() else "无法保存当前进度"
 		_show_checkpoint_save_failure()
 		return false
+	if crossed_floor:
+		inter_floor_transition.emit(old_floor, floor_index)
+		if inter_floor_hook.is_valid():
+			inter_floor_hook.call(old_floor, floor_index)
 	changed.emit()
 	return true
 

@@ -103,27 +103,32 @@ func refresh_from_store(store: MetaProgressionStore) -> void:
 	_link_focus()
 
 
-## Resume caption. The sanctuary occupies slot three while Sloth is alive, so
-## the same room index reads 2/3 in a three-room floor and 2/4 in a four-room one.
+## Resume caption. The sanctuary occupies slot five (index 4) while Sloth lives,
+## so the same floor reads /6 with rest and collapses to /5 once Sloth is lost.
 func _checkpoint_summary(checkpoint: Dictionary, floor_index: int) -> String:
 	var realm_name: String = REALM_NAMES[checkpoint.order[floor_index]]
 	var room_value := int(checkpoint.room_index)
+	var room_type := str(checkpoint.get("room_type", "combat"))
 	var has_rest := not (checkpoint.deprivations as Array).any(
 		func(value: Variant) -> bool: return int(value) == 0)
-	if has_rest:
-		var kind := "房"
-		var number := room_value + 1
-		if room_value == 2:
-			kind = "休息室"
-		elif room_value == 3:
-			kind = "首领"
-		return "第 %d 层 · %s %s %d/4" % [floor_index + 1, realm_name, kind, number]
-	var number := room_value + 1
+	var total := 6 if has_rest else 5
 	var kind := "房"
-	if room_value == 3:
-		number = 3
+	if room_type == "shop":
+		kind = "补给站"
+	elif bool(checkpoint.get("is_miniboss", false)) or room_type == "miniboss":
+		kind = "精英试炼"
+	if has_rest:
+		var number := clampi(room_value + 1, 1, 6)
+		if room_value == 4:
+			kind = "休息室"
+		elif room_value == 5:
+			kind = "首领"
+		return "第 %d 层 · %s %s %d/%d" % [floor_index + 1, realm_name, kind, number, total]
+	var number := clampi(room_value + 1, 1, 5)
+	if room_value >= 5:
+		number = 5
 		kind = "首领"
-	return "第 %d 层 · %s %s %d/3" % [floor_index + 1, realm_name, kind, number]
+	return "第 %d 层 · %s %s %d/%d" % [floor_index + 1, realm_name, kind, number, total]
 
 
 func bust_state() -> Dictionary:

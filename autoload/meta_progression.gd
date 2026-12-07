@@ -5,7 +5,9 @@ signal changed
 signal revived(player: Player)
 const SAVE_PATH := "user://meta_progression.json"
 const VERSION := 1
-const ACTIVE_RUN_ROOM_SCHEMA := 2
+const ACTIVE_RUN_ROOM_SCHEMA := 3
+const VALID_ROOM_TYPES := ["combat","shop","miniboss","rest","boss"]
+const VALID_DOOR_ROOM_TYPES := ["combat","shop","miniboss","rest","boss","next_floor","threshold"]
 const IDS := ["resolve","reflex","defiance","focus","reroll","first_edge","keepsake_slots"]
 const NAMES := {"resolve":"坚韧心智","reflex":"突触反射","defiance":"不屈意志","focus":"专注容量","reroll":"重构决意","first_edge":"初见锋芒","keepsake_slots":"高阶信物槽"}
 const MAX_LEVEL := {"resolve":5,"reflex":3,"defiance":1,"focus":3,"reroll":2,"first_edge":1,"keepsake_slots":2}
@@ -482,15 +484,33 @@ func _restore(payload: Dictionary) -> void:
 	var inferred_opening := int(history.run_count) > 0 or not settled_runs.is_empty() or not visited_realms.is_empty()
 	opening_completed = bool(payload["opening_completed"]) if payload.has("opening_completed") else inferred_opening
 	active_run = payload.get("active_run",{}).duplicate(true)
-	if not active_run.is_empty() and not active_run.has("room_schema"):
-		# Legacy v1 checkpoints encoded the boss room at slot 2 before the rest
-		# sanctuary took slot 2; migrate boss-room checkpoints to slot 3 on load.
-		if int(active_run.get("floor_index",0)) < 4 and int(active_run.get("room_index",0)) == 2:
-			active_run["room_index"] = 3
-			if active_run.get("selections") is Array:
-				for entry in active_run.selections:
-					if entry is Dictionary and int(entry.get("room",0)) == 2:
-						entry["room"] = 3
+	if not active_run.is_empty():
+		if not active_run.has("room_schema"):
+			# Legacy v1 checkpoints encoded the boss room at slot 2 before the rest
+			# sanctuary and multi-door branch rooms existed; migrate boss checkpoints to slot 5.
+			if int(active_run.get("floor_index",0)) < 4 and int(active_run.get("room_index",0)) == 2:
+				active_run["room_index"] = 5
+				if active_run.get("selections") is Array:
+					for entry in active_run.selections:
+						if entry is Dictionary and int(entry.get("room",0)) == 2:
+							entry["room"] = 5
+				active_run["room_schema"] = ACTIVE_RUN_ROOM_SCHEMA
+		elif int(active_run.get("room_schema",0)) == 2:
+			# Legacy v2 checkpoints encoded 4-room floors (rest=2, boss=3); map to 6-room slots (rest=4, boss=5).
+			if int(active_run.get("floor_index",0)) < 4:
+				var old_room := int(active_run.get("room_index",0))
+				if old_room == 2:
+					active_run["room_index"] = 4
+				elif old_room == 3:
+					active_run["room_index"] = 5
+				if active_run.get("selections") is Array:
+					for entry in active_run.selections:
+						if entry is Dictionary:
+							var sel_room := int(entry.get("room",0))
+							if sel_room == 2:
+								entry["room"] = 4
+							elif sel_room == 3:
+								entry["room"] = 5
 			active_run["room_schema"] = ACTIVE_RUN_ROOM_SCHEMA
 	active_run_id = str(active_run.get("run_id","")) if not active_run.is_empty() else ""
 	if not active_run.is_empty():
@@ -570,7 +590,7 @@ func _read_payload(path: String) -> Dictionary:
 		if not data.active_run is Dictionary:
 			return {}
 		var legacy_rooms: bool = not (data.active_run as Dictionary).has("room_schema")
-		if not data.active_run.is_empty() and not _valid_active_run(data.active_run,seen,legacy_rooms):
+		if not data.active_run.is_empty() and not _valid_active_run(data.active_run,seen,legacy_rooms,true):
 			return {}
 	var effective_unlocked := {WeaponCatalog.DEFAULT_WEAPON_ID: true}
 	if data.has("unlocked_weapons"):
@@ -605,11 +625,12 @@ func _valid_integer(value: Variant,low: int,high: int) -> bool:
 ## Strict room-start snapshot schema. A checkpoint is a replayable claim on the
 ## wallet, so every field that can pay out or skip a room must be well formed
 ## before it is trusted; a settled run id can never be resumed and paid again.
-func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false) -> bool:
+func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false,allow_legacy_schema := false) -> bool:
 	var id: Variant = run.get("run_id")
 	if not id is String or id.is_empty() or id.length() > 128 or settled.has(id):
 		return false
-	if run.has("room_schema") and not _valid_integer(run.get("room_schema"),ACTIVE_RUN_ROOM_SCHEMA,ACTIVE_RUN_ROOM_SCHEMA):
+	var min_schema := 2 if allow_legacy_schema else ACTIVE_RUN_ROOM_SCHEMA
+	if run.has("room_schema") and not _valid_integer(run.get("room_schema"),min_schema,ACTIVE_RUN_ROOM_SCHEMA):
 		return false
 	if run.has("run_seed") and not _valid_integer(run.run_seed,0,9007199254740992):
 		return false
@@ -621,8 +642,10 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 		if not _valid_integer(realm,0,3) or order_seen.has(int(realm)):
 			return false
 		order_seen[int(realm)] = true
-	var max_room := 2 if legacy_rooms else 3
-	var boss_slot := 2 if legacy_rooms else 3
+	var effective_schema := 1 if legacy_rooms else int(run.get("room_schema",ACTIVE_RUN_ROOM_SCHEMA))
+	var max_room := 2 if effective_schema == 1 else (3 if effective_schema == 2 else 5)
+	var boss_slot := max_room
+	var rest_slot := -1 if effective_schema == 1 else (2 if effective_schema == 2 else 4)
 	if not _valid_integer(run.get("floor_index"),0,4) or not _valid_integer(run.get("room_index"),0,max_room):
 		return false
 	var floor_value := int(run.floor_index)
@@ -645,13 +668,13 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 	if floor_value == 4:
 		if room_value != 0 or run.defeated.size() != 4 or run.shards.size() != 4:
 			return false
-	# Current-schema checkpoints at or above the sanctuary slot must carry
-	# room_schema explicitly so a reload never misclassifies them as legacy v1.
+	# Current-schema checkpoints at or above slot 2 must carry room_schema
+	# explicitly so a reload never misclassifies them as legacy v1.
 	if not legacy_rooms and room_value >= 2 and not run.has("room_schema"):
 		return false
 	# A run cannot resume inside the sanctuary once Sloth has been deprived:
 	# that room no longer exists in the realm flow.
-	if not legacy_rooms and room_value == 2 and (realm_sets["deprivations"].has(0) or realm_sets["defeated"].has(0)):
+	if not legacy_rooms and rest_slot >= 0 and room_value == rest_slot and (realm_sets["deprivations"].has(0) or realm_sets["defeated"].has(0)):
 		return false
 	if run.defeated.size() > floor_value + (1 if room_value == boss_slot else 0):
 		return false
@@ -710,6 +733,76 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 				return false
 			if not _valid_integer(entry.get("realm"),0,3) or not entry.get("boon_id") is String:
 				return false
+	var sloth_lost: bool = realm_sets["deprivations"].has(0) or realm_sets["defeated"].has(0)
+	if run.has("room_type"):
+		var rt: Variant = run.get("room_type")
+		if not rt is String or not VALID_ROOM_TYPES.has(rt):
+			return false
+		if floor_value == 4 and rt != "combat":
+			return false
+		if floor_value < 4:
+			if rest_slot >= 0 and room_value == rest_slot and rt != "rest":
+				return false
+			if room_value == boss_slot and rt != "boss":
+				return false
+			if room_value != rest_slot and rt == "rest":
+				return false
+			if room_value != boss_slot and rt == "boss":
+				return false
+			if room_value <= 1 and rt != "combat":
+				return false
+	if run.has("room_reward") and not _valid_integer(run.get("room_reward"),-1,10):
+		return false
+	if run.has("is_miniboss"):
+		if not run.get("is_miniboss") is bool:
+			return false
+		if bool(run.get("is_miniboss")):
+			if floor_value == 4 or room_value <= 1 or room_value == rest_slot or room_value == boss_slot:
+				return false
+			if str(run.get("room_type","combat")) == "shop":
+				return false
+	if run.has("bonus_max_health"):
+		var bmh: Variant = run.get("bonus_max_health")
+		if not (bmh is int or bmh is float) or not is_finite(float(bmh)) or float(bmh) < 0.0 or float(bmh) > 5000.0:
+			return false
+	if run.has("floor_shop_visited") and not run.get("floor_shop_visited") is bool:
+		return false
+	if run.has("floor_pride_offered") and not run.get("floor_pride_offered") is bool:
+		return false
+	if run.has("floors_since_pride_offer") and not _valid_integer(run.get("floors_since_pride_offer"),0,16):
+		return false
+	if run.has("pending_doors"):
+		var raw_doors: Variant = run.get("pending_doors")
+		if not raw_doors is Array or raw_doors.size() > 4:
+			return false
+		if floor_value == 4 and not raw_doors.is_empty():
+			return false
+		var seen_door_rewards := {}
+		for door in raw_doors:
+			if not door is Dictionary:
+				return false
+			if door.has("index") and not _valid_integer(door.get("index"),0,3):
+				return false
+			if not _valid_integer(door.get("room_index",0),0,max_room):
+				return false
+			var drt: Variant = door.get("room_type","")
+			if not drt is String or not VALID_DOOR_ROOM_TYPES.has(drt):
+				return false
+			if sloth_lost and (drt == "rest" or (rest_slot >= 0 and int(door.get("room_index",0)) == rest_slot)):
+				return false
+			if not _valid_integer(door.get("reward_type",-1),-1,10):
+				return false
+			var drw := int(door.get("reward_type",-1))
+			if drw >= 0:
+				if seen_door_rewards.has(drw):
+					return false
+				seen_door_rewards[drw] = true
+			if not door.get("is_miniboss",false) is bool:
+				return false
+			if door.has("label"):
+				var lbl: Variant = door.get("label")
+				if not lbl is String or (lbl as String).length() > 64:
+					return false
 	return true
 
 func _boon_by_id(id: String) -> BoonData:

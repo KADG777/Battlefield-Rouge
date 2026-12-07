@@ -20,15 +20,20 @@ func _ready()->void:
 	RunDirector.order.assign([0,1,2,3])
 	check("first production room installs",RunDirector.install_stage(load(RunDirector.scene_path()))==OK)
 	var visited:Array[String]=[]
+	var visited_slots:Array[String]=[]
+	var rest_realms:Array[int]=[]
 	var depth_waves:Array[int]=[0,0,0,0]
 	var depth_elites:Array[int]=[0,0,0,0]
-	for index in 13:
+	for index in 21:
 		await frames(8)
 		var stage:=RunDirector.current_stage as RealmStage
 		if stage==null:
 			check("production stage exists at room %d"%index,false)
 			break
 		visited.append(stage.scene_file_path)
+		visited_slots.append("%d:%d:%s" % [stage.depth, stage.room_index, stage.room_type])
+		if stage.rest_room:
+			rest_realms.append(stage.realm)
 		stage.player.set_physics_process(false)
 		for enemy in stage.enemies:enemy.set_physics_process(false)
 		check("room %d has baked traversable geometry"%index,stage._region.navigation_mesh.get_polygon_count()>0)
@@ -68,6 +73,12 @@ func _ready()->void:
 				healed and is_equal_approx(stage.player.health.health,stage.player.health.max_health)
 				and not stage.request_rest())
 			check("depth %d sanctuary unlocks its boss door immediately" % [stage.depth+1], stage.exit_ready and not get_tree().paused)
+		elif stage.shop_room:
+			check("depth %d shop stop carries no enemies and opens exit doors immediately" % [stage.depth+1],
+				stage.enemies.is_empty() and stage.cleared and stage.exit_ready and not get_tree().paused)
+			var will_before := RunDirector.earned_will
+			RunDirector._stage_cleared(stage)
+			check("depth %d shop stop never pays room will" % [stage.depth+1], RunDirector.earned_will==will_before)
 		else:
 			if not stage.boss_room:
 				check("depth %d room %d authors %d waves" % [stage.depth+1,stage.room_index+1,_wave_total_expectation(stage.depth,stage.room_index).size()],
@@ -116,16 +127,32 @@ func _ready()->void:
 					stage.claim_talent()
 					for _f in 4:
 						await get_tree().physics_frame
-				check("normal room clear opens actual reward choice",is_instance_valid(stage.selection) and get_tree().paused)
-				if is_instance_valid(stage.selection):
-					var picker:=stage.selection
-					if not picker._offered.is_empty():
-						picker._choose(picker._offered[0])
-						picker.confirm_replacement(true)
-					else:picker._skip_empty()
+				var instant_reward := stage.room_reward in [
+					DoorRewardMarker.Reward.VITALITY,
+					DoorRewardMarker.Reward.MIND_DUST,
+					DoorRewardMarker.Reward.RIFT,
+					DoorRewardMarker.Reward.HAMMER,
+					DoorRewardMarker.Reward.SHOP,
+				]
+				if stage.room_reward == DoorRewardMarker.Reward.RESONANCE:
+					if is_instance_valid(stage.resonance_selection):
+						var rpicker := stage.resonance_selection
+						if not rpicker._offered.is_empty():
+							rpicker._choose(rpicker._offered[0])
+						else:
+							rpicker._skip_empty()
+				elif not instant_reward:
+					check("normal room clear opens actual reward choice",is_instance_valid(stage.selection) and get_tree().paused)
+					if is_instance_valid(stage.selection):
+						var picker:=stage.selection
+						if not picker._offered.is_empty():
+							picker._choose(picker._offered[0])
+							picker.confirm_replacement(true)
+						else:picker._skip_empty()
 				await frames(3)
 			check("room %d unlocks only after completion"%index,stage.exit_ready and not get_tree().paused)
-		stage.player.position=stage.gate.position+Vector3(0,0.1,1.4)
+		var door_pos := stage.get_exit_door_position(0)
+		stage.player.position=door_pos+Vector3(0,0.1,1.4)
 		await frames(2)
 		check("room %d physical gate advances"%index,stage.request_exit())
 		var loops:=0
@@ -133,15 +160,13 @@ func _ready()->void:
 			await frames(1)
 			loops+=1
 		check("room %d loads next scene without duplicate exit"%index,RunDirector.current_stage!=stage)
-	check("the fixed route sees 3/3/4/5 encounter waves per floor",depth_waves==[3,3,4,5])
-	check("elite quotas escalate with depth (0/1/3/5)",depth_elites==[0,1,3,5])
-	check("all thirteen actual rooms visited without repetition",visited.size()==13 and _unique(visited)==13)
-	check("the Sloth floor runs combat, combat, sanctuary, boss",
-		visited.slice(0,4)==[
-			"res://maps/realms/sloth_1.tscn","res://maps/realms/sloth_2.tscn",
-			"res://maps/realms/sloth_rest.tscn","res://maps/realms/sloth_boss.tscn"])
+	check("every depth runs combat waves across its non-boss rooms",depth_waves[0]>=3 and depth_waves[1]>=3 and depth_waves[2]>=4 and depth_waves[3]>=5)
+	check("elite quotas escalate with depth",depth_elites[3]>=depth_elites[2] and depth_elites[2]>=depth_elites[1] and depth_elites[1]>=depth_elites[0])
+	check("all twenty-one campaign room slots visited in order",visited_slots.size()==21 and _unique(visited_slots)==21)
+	check("the Sloth floor runs six rooms ending with sanctuary and boss",
+		visited.slice(4,6)==["res://maps/realms/sloth_rest.tscn","res://maps/realms/sloth_boss.tscn"])
 	check("no later realm reopens a sanctuary once Sloth is lost",
-		visited.filter(func(path:String):return path.ends_with("fear_rest.tscn") or path.ends_with("wrath_rest.tscn") or path.ends_with("sorrow_rest.tscn")).is_empty())
+		rest_realms==[PsycheFragments.SLOTH])
 	check("final destination is the real return corridor",RunDirector.current_stage.scene_file_path==RunDirector.THRESHOLD)
 	var final_player:Player=RunDirector.current_stage.player
 	check("final player owns all four cores and losses",final_player.fragments.shards.size()==4 and final_player.fragments.deprivations.size()==4)
@@ -161,14 +186,16 @@ func _unique(values:Array[String])->int:
 	return result.size()
 
 func _wave_total_expectation(depth:int,room:int)->Array:
-	if RunDirector.current_realm()==2 and room==1:
+	var enc_room := room % 2
+	if RunDirector.current_realm()==2 and enc_room==1:
 		return [[6,6],[8,9],[9,11],[9,9,8]][depth]
 	var table:Array=RealmEncounter.SLOTH_WAVES if RunDirector.current_realm()==0 else RealmEncounter.WAVES
-	return table[depth][room]
+	return table[depth][enc_room]
 
 func _elite_expectation(depth:int,room:int)->int:
+	var enc_room := room % 2
 	var total:=0
-	for count in RealmEncounter.ELITES[depth][room]:total+=count
+	for count in RealmEncounter.ELITES[depth][enc_room]:total+=count
 	return total
 
 func _clear_all_waves(stage:RealmStage)->void:

@@ -54,11 +54,13 @@ func _ready()->void:
 		check("depth %d damage scaling stays fair" % (depth+1),is_equal_approx(RunDirector.difficulty(),damage_curve[depth]) and is_equal_approx(float(profile["damage_scale"]),damage_curve[depth]))
 		check("depth %d tempo follows the lost Sloth" % (depth+1),is_equal_approx(RunDirector.tempo_scale(),tempo_curve[depth]+haste) and is_equal_approx(float(profile["tempo_scale"]),tempo_curve[depth]+haste))
 		check("first combat room advances to second",RunDirector.advance_room() and RunDirector.room_index==RunDirector.ROOM_COMBAT_2)
+		check("second combat room advances to branch node",RunDirector.advance_room() and RunDirector.room_index==RunDirector.ROOM_BRANCH)
+		check("branch node advances to fourth room",RunDirector.advance_room() and RunDirector.room_index==RunDirector.ROOM_COMBAT_4)
 		if RunDirector.has_rest_room():
-			check("second combat room opens the rest sanctuary",RunDirector.advance_room() and RunDirector.room_index==RunDirector.ROOM_REST and RunDirector.is_rest_room())
+			check("fourth room opens the rest sanctuary",RunDirector.advance_room() and RunDirector.room_index==RunDirector.ROOM_REST and RunDirector.is_rest_room())
 			check("the sanctuary advances into the boss slot",RunDirector.advance_room() and RunDirector.room_index==RunDirector.ROOM_BOSS)
 		else:
-			check("second combat room skips the lost sanctuary",RunDirector.advance_room() and RunDirector.room_index==RunDirector.ROOM_BOSS)
+			check("fourth room skips the lost sanctuary",RunDirector.advance_room() and RunDirector.room_index==RunDirector.ROOM_BOSS)
 		check("boss gate blocks before defeat",not RunDirector.advance_room())
 		var realm:=RunDirector.current_realm()
 		check("boss death records one deprivation",RunDirector.defeat_realm(realm) and RunDirector.deprivations.size()==depth+1)
@@ -148,7 +150,7 @@ func _ready()->void:
 	check("taking the opening card marks the checkpoint claimed",RunDirector.entry_reward_claimed and bool(MetaProgression.active_run.get("entry_reward_claimed",false)))
 	# Simulate a mid-campaign boundary: two lost realms, one core each.
 	RunDirector.floor_index = 2
-	RunDirector.room_index = 1
+	RunDirector.room_index = RunDirector.ROOM_COMBAT_4
 	RunDirector.defeated.assign([RunDirector.order[0],RunDirector.order[1]])
 	RunDirector.deprivations.assign(RunDirector.defeated)
 	RunDirector.shards.assign(RunDirector.defeated)
@@ -229,14 +231,16 @@ func _ready()->void:
 	add_child(stale_resume)
 	check("resume refuses to start without a checkpoint",not stale_resume.resume_run(fake_packed))
 	stale_resume.queue_free()
-	# --- Pre-boss sanctuary: four-slot floor, checkpoint and post-Sloth collapse ---
+	# --- Pre-boss sanctuary: six-slot floor, checkpoint and post-Sloth collapse to five ---
 	RunDirector.begin_run(5150)
 	RunDirector.order.assign([0,1,2,3])
 	RunDirector.prepare_departure()
-	check("a Sloth-alive floor is four rooms long",RunDirector.has_rest_room() and RunDirector.rooms_in_floor()==4)
-	check("four-slot display numbers stay one-based",RunDirector.display_room_number(0)==1 and RunDirector.display_room_number(1)==2 and RunDirector.display_room_number(2)==3 and RunDirector.display_room_number(3)==4)
+	check("a Sloth-alive floor is six rooms long",RunDirector.has_rest_room() and RunDirector.rooms_in_floor()==6)
+	check("six-slot display numbers stay one-based",RunDirector.display_room_number(0)==1 and RunDirector.display_room_number(1)==2 and RunDirector.display_room_number(2)==3 and RunDirector.display_room_number(3)==4 and RunDirector.display_room_number(4)==5 and RunDirector.display_room_number(5)==6)
 	RunDirector.advance_room()
-	check("second combat room leads into the sanctuary",RunDirector.advance_room() and RunDirector.room_index==RunDirector.ROOM_REST and RunDirector.is_rest_room() and RunDirector.scene_path().ends_with("sloth_rest.tscn"))
+	RunDirector.advance_room()
+	RunDirector.advance_room()
+	check("fourth room leads into the sanctuary",RunDirector.advance_room() and RunDirector.room_index==RunDirector.ROOM_REST and RunDirector.is_rest_room() and RunDirector.scene_path().ends_with("sloth_rest.tscn"))
 	check("the sanctuary checkpoint is written",int(MetaProgression.active_run.get("room_index",-1))==RunDirector.ROOM_REST)
 	var rest_resume = load("res://autoload/run_director.gd").new()
 	add_child(rest_resume)
@@ -245,9 +249,9 @@ func _ready()->void:
 	rest_resume.floor_index = 1
 	rest_resume.defeated.append(PsycheFragments.SLOTH)
 	rest_resume.deprivations.append(PsycheFragments.SLOTH)
-	check("losing Sloth collapses every later floor to three rooms",not rest_resume.has_rest_room() and rest_resume.rooms_in_floor()==3 and rest_resume.display_room_number(3)==3 and rest_resume.display_room_number(1)==2)
-	rest_resume.room_index = RunDirector.ROOM_COMBAT_2
-	check("post-Sloth second room jumps straight to the boss",rest_resume.advance_room() and rest_resume.room_index==RunDirector.ROOM_BOSS)
+	check("losing Sloth collapses every later floor to five rooms",not rest_resume.has_rest_room() and rest_resume.rooms_in_floor()==5 and rest_resume.display_room_number(RunDirector.ROOM_BOSS)==5 and rest_resume.display_room_number(RunDirector.ROOM_COMBAT_4)==4)
+	rest_resume.room_index = RunDirector.ROOM_COMBAT_4
+	check("post-Sloth fourth room jumps straight to the boss",rest_resume.advance_room() and rest_resume.room_index==RunDirector.ROOM_BOSS)
 	rest_resume.room_index = RunDirector.ROOM_REST
 	check("the schema refuses a sanctuary checkpoint after Sloth",not MetaProgression.save_active_run(rest_resume._active_run_snapshot()))
 	rest_resume.queue_free()

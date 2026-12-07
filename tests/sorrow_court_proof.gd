@@ -349,7 +349,7 @@ func _until(realm: SorrowRealm, target_time: float) -> void:
 func _clear_and_exit(stage: RealmStage, room: String) -> void:
 	var player := stage.player
 	var exit_signals := [0]
-	stage.exit_requested.connect(func(_stage: RealmStage) -> void: exit_signals[0] += 1)
+	stage.exit_requested.connect(func(_stage: RealmStage, _door: Dictionary = {}) -> void: exit_signals[0] += 1)
 	for actor in stage.enemies:
 		actor.health.apply_damage(actor.health.health + 1.0, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	await _frames(12)
