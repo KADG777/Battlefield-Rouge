@@ -2,9 +2,27 @@ class_name FlawlessDoppelganger
 extends Enemy
 signal defeated
 signal shell_broken(reason: StringName)
+signal shattered_crown_awakened
+signal shattered_crown_started
+signal crown_shard_broken(remaining: int)
+signal crown_collapsed
+signal echo_cast(echo_kind: int)
 enum Move { GUN, DASH_BLADE, GUARD }
 enum Phase { WAIT, WINDUP, FIRING, DASHING, GUARD, RECOVER, EXPOSED }
+enum CrownStage { STANDARD, P3_AWAKENING, P3_SHATTERED_CROWN }
+enum EchoKind { SLOTH_STASIS, FEAR_PRISM_BEAM, WRATH_FISSURE, SORROW_TIDE_RING }
 const BASE_HEALTH := 3600.0
+const P3_HEALTH_RATIO := 0.55
+const P3_AWAKENING_DURATION := 1.75
+const P3_SHARD_COUNT := 3
+const P3_SHARD_ORBIT_RADIUS := 2.45
+const P3_SHARD_REFORM_COOLDOWN := 14.0
+const P3_ECHO_INTERVAL := 4.2
+const P3_COLLAPSE_EXPOSE := 2.4
+const P3_VERDICT_DAMAGE := 20.0
+const P3_VERDICT_SPEED := 22.0
+const P3_BEAM_DAMAGE := 22.0
+const P3_BEAM_RANGE := 34.0
 const GUN_DAMAGE := 14.0
 const SLASH_DAMAGE := 28.0
 const CRESCENT_DAMAGE := 16.0
@@ -39,6 +57,21 @@ const CRESCENT_TINT := Color(0.85,0.96,1.0)
 const PLATINUM := Color(0.93,0.97,1.0)
 var visual: FlawlessVisual
 var realm_damage_scale := 1.0
+var extreme_measures_rank := 0
+var extreme_measures_active := false
+var crown_stage := CrownStage.STANDARD
+var p3_awakening_left := 0.0
+var crown_shards: Array[CrownPrismShard] = []
+var crown_shards_broken := 0
+var crown_collapses := 0
+var parried_verdicts := 0
+var echoes_cast := 0
+var last_echo_kind := -1
+var _echo_cursor := 0
+var _echo_cooldown := 1.4
+var _shard_reform_left := -1.0
+var _shard_orbit_angle := 0.0
+var _beam_visual_left := 0.0
 var combat_active := false
 var phase := Phase.WAIT
 var move_kind := Move.GUN
@@ -82,11 +115,41 @@ func _ready() -> void:
 	health.before_damage.connect(_before_damage)
 	health.damaged.connect(_on_damaged)
 	health.died.connect(_on_died)
+	health.lethal_guard = Callable(self, "_on_lethal_guard")
 	_hitbox_rids.append(get_rid())
 	for box in find_children("*","Hitbox",true,false):
 		_hitbox_rids.append((box as Hitbox).get_rid())
 	set_combat_active(false)
+	if extreme_measures_rank > 0:
+		apply_extreme_measures(extreme_measures_rank)
 	Events.enemy_registered.emit(self)
+
+
+func apply_extreme_measures(rank: int) -> void:
+	extreme_measures_rank = clampi(rank, 0, EdictCatalog.max_rank("h7"))
+	extreme_measures_active = EdictCatalog.is_boss_extreme_active("pride", extreme_measures_rank)
+
+
+func is_extreme_p3_enabled() -> bool:
+	return extreme_measures_active
+
+
+func p3_max_health() -> float:
+	return roundf(health.max_health * P3_HEALTH_RATIO)
+
+
+func active_crown_shards() -> int:
+	var count := 0
+	for shard in crown_shards:
+		if is_instance_valid(shard) and not shard.broken:
+			count += 1
+	return count
+
+
+func p3_damage_reduction() -> float:
+	if crown_stage != CrownStage.P3_SHATTERED_CROWN:
+		return 0.0
+	return minf(0.60, float(active_crown_shards()) * 0.25)
 func set_combat_active(value: bool) -> void:
 	combat_active = value
 	for box in find_children("*","Hitbox",true,false):
@@ -99,7 +162,7 @@ func setup(value: CharacterBody3D,covers: Array[CoverPoint],board: FiringPositio
 func tempo_multiplier() -> float:
 	return resonance_scale if resonance_left > 0 else 1.0
 func receive_slumber_resonance(duration: float,scale_value: float) -> void:
-	if state == State.DEAD or not combat_active:
+	if state == State.DEAD or not combat_active or crown_stage == CrownStage.P3_AWAKENING:
 		return
 	resonance_left = maxf(resonance_left,duration)
 	resonance_scale = clampf(scale_value,0.05,1.0)
@@ -119,6 +182,11 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= gravity*delta
 	if not is_instance_valid(target):
 		return
+	if crown_stage == CrownStage.P3_AWAKENING:
+		_tick_p3_awakening(delta)
+		return
+	if crown_stage == CrownStage.P3_SHATTERED_CROWN:
+		_tick_p3_systems(delta)
 	_evade_cooldown = maxf(0,_evade_cooldown-delta)
 	if _impact_left > 0:
 		_impact_left -= delta
@@ -299,7 +367,7 @@ func _spawn_round(direction: Vector3,damage: float,speed: float,range_limit: flo
 	bullet.max_distance = range_limit
 	bullet.tint = tint
 	bullet.crescent = crescent
-	bullet.exclude = _hitbox_rids.duplicate()
+	bullet.exclude = _projectile_exclusions()
 	get_parent().add_child(bullet)
 	var origin := _muzzle()
 	bullet.global_position = origin
@@ -330,7 +398,7 @@ func _recover() -> void:
 	visual.set_guard(false)
 	guard_hits_taken = 0
 func _high_pressure() -> bool:
-	return health.health + 0.001 < health.max_health*HIGH_PRESSURE
+	return crown_stage == CrownStage.P3_SHATTERED_CROWN or health.health + 0.001 < health.max_health*HIGH_PRESSURE
 func _expose(duration: float,reason: StringName) -> void:
 	phase = Phase.EXPOSED
 	phase_left = duration
@@ -338,10 +406,31 @@ func _expose(duration: float,reason: StringName) -> void:
 	guard_hits_taken = 0
 	_force_move = false
 	shell_broken.emit(reason)
+func _projectile_exclusions() -> Array[RID]:
+	var ex: Array[RID] = _hitbox_rids.duplicate()
+	for shard in crown_shards:
+		if is_instance_valid(shard) and not shard.broken and is_instance_valid(shard.hitbox):
+			ex.append(shard.hitbox.get_rid())
+	return ex
+
+
 func _before_damage(ctx: Dictionary) -> void:
-	if not combat_active:
+	if not combat_active or crown_stage == CrownStage.P3_AWAKENING:
 		ctx.cancelled = true
-	elif phase == Phase.GUARD:
+		return
+	var is_parried := crown_stage == CrownStage.P3_SHATTERED_CROWN \
+		and (bool(ctx.get("parried_verdict", false)) or bool(ctx.get("parried_pride_bolt", false)))
+	if is_parried:
+		parried_verdicts += 1
+		ctx.damage *= 1.5
+		shatter_one_crown_shard(&"parry")
+		if phase != Phase.EXPOSED:
+			_expose(1.35, &"parried_verdict")
+		if phase in [Phase.EXPOSED, Phase.RECOVER] and bool(ctx.get("critical", false)):
+			ctx.damage *= 1.5
+			critical_weak_hits += 1
+		return
+	if phase == Phase.GUARD:
 		if boon_stunned or state == State.DEAD:
 			return
 		ctx.cancelled = true
@@ -350,11 +439,186 @@ func _before_damage(ctx: Dictionary) -> void:
 			guard_hits_taken += 1
 			if guard_hits_taken >= 2 and _has_live_target():
 				_riposte()
-	elif phase in [Phase.EXPOSED,Phase.RECOVER] and bool(ctx.get("critical",false)):
-		ctx.damage *= 1.5
-		critical_weak_hits += 1
+	else:
+		if crown_stage == CrownStage.P3_SHATTERED_CROWN and not bool(ctx.get("true_damage", false)) and phase != Phase.EXPOSED:
+			var dr := p3_damage_reduction()
+			if dr > 0.0:
+				ctx.damage *= (1.0 - dr)
+		if phase in [Phase.EXPOSED,Phase.RECOVER] and bool(ctx.get("critical",false)):
+			ctx.damage *= 1.5
+			critical_weak_hits += 1
+
+
+func _on_lethal_guard(_ctx: Dictionary) -> float:
+	if crown_stage != CrownStage.STANDARD or not is_extreme_p3_enabled() or not combat_active:
+		return 0.0
+	crown_stage = CrownStage.P3_AWAKENING
+	p3_awakening_left = P3_AWAKENING_DURATION
+	phase = Phase.WAIT
+	phase_left = P3_AWAKENING_DURATION
+	_burst_left = 0
+	_force_move = false
+	_evade_left = 0.0
+	_backstep_left = 0.0
+	_impact_left = 0.0
+	_fragment_motion = false
+	_stop()
+	_clear_bullets()
+	visual.set_guard(false)
+	visual.set_shattered_crown_mode(true, 0.25)
+	visual.play_motion("idle")
+	shattered_crown_awakened.emit()
+	return p3_max_health()
+
+
+func _tick_p3_awakening(delta: float) -> void:
+	_stop()
+	var flat := (target.global_position - global_position) * Vector3(1, 0, 1)
+	_face(flat, delta * 3.0)
+	p3_awakening_left = maxf(0.0, p3_awakening_left - delta)
+	var progress := clampf(1.0 - p3_awakening_left / P3_AWAKENING_DURATION, 0.0, 1.0)
+	visual.set_shattered_crown_mode(true, 0.25 + progress * 0.75)
+	_move_timed()
+	if p3_awakening_left <= 0.0:
+		_begin_shattered_crown_phase()
+
+
+func _begin_shattered_crown_phase() -> void:
+	if crown_stage == CrownStage.P3_SHATTERED_CROWN:
+		return
+	crown_stage = CrownStage.P3_SHATTERED_CROWN
+	visual.set_shattered_crown_mode(true, 1.0)
+	_spawn_crown_shards(P3_SHARD_COUNT)
+	_echo_cooldown = 1.4
+	_shard_reform_left = -1.0
+	phase = Phase.WAIT
+	phase_left = 0.25
+	shattered_crown_started.emit()
+
+
+func _spawn_crown_shards(count: int) -> void:
+	_clear_crown_shards()
+	var parent_node := get_parent()
+	if parent_node == null:
+		return
+	for i in count:
+		var shard := CrownPrismShard.new()
+		shard.name = "CrownPrismShard_%d" % i
+		shard.orbit_index = i
+		shard.shattered.connect(_on_crown_shard_shattered)
+		parent_node.add_child(shard)
+		crown_shards.append(shard)
+	_update_crown_shards(0.0)
+
+
+func _update_crown_shards(delta: float) -> void:
+	_shard_orbit_angle += delta * 1.15
+	var anchor := visual.crown_anchor.global_position if is_instance_valid(visual) and is_instance_valid(visual.crown_anchor) else global_position + Vector3.UP * 2.15
+	var live: Array[CrownPrismShard] = []
+	for shard in crown_shards:
+		if is_instance_valid(shard) and not shard.broken:
+			live.append(shard)
+	var total := maxi(live.size(), 1)
+	for i in live.size():
+		var shard := live[i]
+		var angle := _shard_orbit_angle + TAU * float(i) / float(total)
+		var height := 2.05 + sin(_shard_orbit_angle * 2.0 + float(i) * 1.7) * 0.22
+		shard.global_position = global_position + Vector3(cos(angle) * P3_SHARD_ORBIT_RADIUS, height, sin(angle) * P3_SHARD_ORBIT_RADIUS)
+		shard.update_tether(anchor)
+
+
+func _tick_p3_systems(delta: float) -> void:
+	_update_crown_shards(delta)
+	if _beam_visual_left > 0.0:
+		_beam_visual_left -= delta
+		if _beam_visual_left <= 0.0 and is_instance_valid(visual):
+			visual.set_echo_beam(Vector3.ZERO, Vector3.FORWARD, 0.0, Color.WHITE, false)
+	if _shard_reform_left > 0.0:
+		_shard_reform_left -= delta
+		if _shard_reform_left <= 0.0 and active_crown_shards() == 0:
+			_shard_reform_left = -1.0
+			_spawn_crown_shards(2)
+	if _has_live_target() and phase != Phase.EXPOSED:
+		_echo_cooldown -= delta
+		if _echo_cooldown <= 0.0 and phase in [Phase.WAIT, Phase.RECOVER]:
+			trigger_next_echo()
+			_echo_cooldown = P3_ECHO_INTERVAL
+
+
+func shatter_one_crown_shard(reason: StringName = &"parry") -> bool:
+	for shard in crown_shards:
+		if is_instance_valid(shard) and not shard.broken:
+			shard.shatter(reason)
+			return true
+	return false
+
+
+func _on_crown_shard_shattered(_shard: CrownPrismShard, _reason: StringName) -> void:
+	crown_shards_broken += 1
+	var remaining := active_crown_shards()
+	crown_shard_broken.emit(remaining)
+	if remaining == 0 and crown_stage == CrownStage.P3_SHATTERED_CROWN and not health.is_dead():
+		crown_collapses += 1
+		_shard_reform_left = P3_SHARD_REFORM_COOLDOWN
+		_expose(P3_COLLAPSE_EXPOSE, &"shattered_crown")
+		crown_collapsed.emit()
+
+
+func trigger_next_echo() -> int:
+	if not _has_live_target() or state == State.DEAD:
+		return -1
+	var kind := _echo_cursor % 4
+	_echo_cursor += 1
+	last_echo_kind = kind
+	echoes_cast += 1
+	var aim_pos := target.global_position + Vector3.UP * 1.05
+	var origin := _muzzle()
+	var to_target := (aim_pos - origin).normalized()
+	if to_target.length_squared() < 0.0001:
+		to_target = Vector3.FORWARD
+	match kind:
+		EchoKind.SLOTH_STASIS:
+			var tint: Color = EdictCatalog.BOSS_SLOT_ACCENTS["sloth"]
+			for i in 8:
+				var angle := TAU * float(i) / 8.0
+				var dir := Vector3(cos(angle), 0.0, sin(angle))
+				_spawn_round(dir, 14.0, 15.0, 26.0, tint, false)
+		EchoKind.FEAR_PRISM_BEAM:
+			var tint: Color = EdictCatalog.BOSS_SLOT_ACCENTS["fear"]
+			var ray := PhysicsRayQueryParameters3D.create(origin, origin + to_target * P3_BEAM_RANGE, CollisionLayers.WORLD | CollisionLayers.HITBOXES, _projectile_exclusions())
+			var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+			var dist := P3_BEAM_RANGE if hit.is_empty() else origin.distance_to(hit.position)
+			if is_instance_valid(visual):
+				visual.set_echo_beam(origin, to_target, dist, tint.lerp(PLATINUM, 0.35), true)
+			_beam_visual_left = 0.55
+			if not hit.is_empty() and hit.collider is Hitbox:
+				(hit.collider as Hitbox).apply_hit_at(P3_BEAM_DAMAGE * maxf(0.1, realm_damage_scale), self, hit.position, to_target, false, {"tag": &"pride_echo_beam"})
+			var verdict := _spawn_round(to_target, P3_VERDICT_DAMAGE, P3_VERDICT_SPEED, 38.0, Color("e8dcc4"), true)
+			verdict.is_verdict_bolt = true
+		EchoKind.WRATH_FISSURE:
+			var tint: Color = EdictCatalog.BOSS_SLOT_ACCENTS["wrath"]
+			var flat_dir := Vector3(to_target.x, 0.0, to_target.z).normalized()
+			if flat_dir.length_squared() < 0.0001:
+				flat_dir = Vector3.BACK
+			for angle in [-0.28, 0.0, 0.28]:
+				_spawn_round(flat_dir.rotated(Vector3.UP, angle), CRESCENT_DAMAGE * 1.15, CRESCENT_SPEED, 22.0, tint, true)
+		EchoKind.SORROW_TIDE_RING:
+			var tint: Color = EdictCatalog.BOSS_SLOT_ACCENTS["sorrow"]
+			for i in 10:
+				var angle := TAU * float(i) / 10.0 + float(_echo_cursor) * 0.2
+				var dir := Vector3(cos(angle), 0.0, sin(angle))
+				_spawn_round(dir, 13.0, 17.5, 28.0, tint, false)
+	echo_cast.emit(kind)
+	return kind
+
+
+func _clear_crown_shards() -> void:
+	for shard in crown_shards:
+		if is_instance_valid(shard):
+			shard.queue_free()
+	crown_shards.clear()
 func _on_damaged(_amount: float,_part: Hitbox.BodyPart,_source: Node) -> void:
-	if health.is_dead() or not combat_active or not is_instance_valid(target):
+	if health.is_dead() or not combat_active or not is_instance_valid(target) or crown_stage == CrownStage.P3_AWAKENING:
 		return
 	if phase not in [Phase.WAIT,Phase.WINDUP] or _evade_cooldown > 0:
 		return
@@ -393,6 +657,7 @@ func _on_died(_source: Node) -> void:
 	for box in find_children("*","Hitbox",true,false):
 		(box as Hitbox).collision_layer = 0
 	_clear_bullets()
+	_clear_crown_shards()
 	visual.die(global_position+Vector3.UP,Vector3.UP)
 	Events.enemy_killed.emit(self)
 	defeated.emit()
@@ -404,6 +669,7 @@ func _clear_bullets() -> void:
 	_owned.clear()
 func _exit_tree() -> void:
 	_clear_bullets()
+	_clear_crown_shards()
 func set_boon_animation_scale(value: float) -> void:
 	if is_instance_valid(visual) and visual.animation != null:
 		visual.animation.speed_scale = value*tempo_multiplier()

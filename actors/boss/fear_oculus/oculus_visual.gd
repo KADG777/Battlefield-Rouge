@@ -10,6 +10,8 @@ var charge := 0.0
 var dead := false
 var ghost_count := 0
 var ghosts: Array[Node3D] = []
+var _extreme_aura: ExtremeCrownAura
+var _extreme_active := false
 
 func _ready() -> void:
 	FearShatter.prepare_templates()
@@ -138,7 +140,28 @@ func shatter() -> void:
 		piece.linear_velocity = Vector3(cos(angle) * 4, sin(angle) * 3 + 2, cos(index * 1.5) * 3)
 		piece.angular_velocity = Vector3(1, cos(angle), sin(angle)) * 4
 	burst.release(material,false)
+	if is_instance_valid(_extreme_aura):
+		_extreme_aura.hide()
 	hide()
+
+
+func set_extreme_mode(active: bool) -> void:
+	_extreme_active = active
+	if active:
+		if not is_instance_valid(_extreme_aura):
+			_extreme_aura = ExtremeCrownAura.new()
+			_extreme_aura.name = "ExtremeCrownAura"
+			_extreme_aura.position = Vector3(0.0, 5.3, 0.0)
+			_extreme_aura.configure(EdictCatalog.BOSS_SLOT_ACCENTS["fear"], 3.25, 4, 1.15, -0.9)
+			add_child(_extreme_aura)
+		_extreme_aura.visible = not dead
+	elif is_instance_valid(_extreme_aura):
+		_extreme_aura.visible = false
+
+
+func set_extreme_pulse(intensity: float) -> void:
+	if is_instance_valid(_extreme_aura):
+		_extreme_aura.set_pulse(intensity)
 
 ## A frozen violet echo of the current ring pose, left behind by a blink.
 func spawn_ghost() -> void:

@@ -33,6 +33,8 @@ var _muzzle_light: StandardMaterial3D
 var _plates: Array[Node3D] = []
 var _teeth: Array[Node3D] = []
 var _pods: Array[GunPod] = []
+var _extreme_aura: ExtremeCrownAura
+var _extreme_active := false
 var _sparks: GPUParticles3D
 
 func _build() -> void:
@@ -299,6 +301,27 @@ func die(point := Vector3.INF, direction := Vector3.FORWARD) -> void:
 	_sparks.emitting = false
 	_sparks.hide()
 	_hull.hide()
+	if is_instance_valid(_extreme_aura):
+		_extreme_aura.hide()
+
+
+func set_extreme_mode(active: bool) -> void:
+	_extreme_active = active
+	if active:
+		if not is_instance_valid(_extreme_aura):
+			_extreme_aura = ExtremeCrownAura.new()
+			_extreme_aura.name = "ExtremeCrownAura"
+			_extreme_aura.position = Vector3(0.0, 4.15, 0.0)
+			_extreme_aura.configure(EdictCatalog.BOSS_SLOT_ACCENTS["wrath"], 2.15, 5, 1.05, 1.15)
+			add_child(_extreme_aura)
+		_extreme_aura.visible = not _dead
+	elif is_instance_valid(_extreme_aura):
+		_extreme_aura.visible = false
+
+
+func set_extreme_pulse(intensity: float) -> void:
+	if is_instance_valid(_extreme_aura):
+		_extreme_aura.set_pulse(intensity)
 
 func _surface(color: Color, fire_livery: bool) -> ShaderMaterial:
 	var material := ShaderMaterial.new()

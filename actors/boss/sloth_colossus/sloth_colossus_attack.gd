@@ -8,6 +8,8 @@ const WAVE_DAMAGE := 22.0
 const WAVE_SPEED := 11.0
 const WAVE_SECOND_SPEED := 15.0
 const WAVE_SECOND_DELAY := 0.55
+const WAVE_THIRD_SPEED := 18.5
+const WAVE_THIRD_DELAY := 0.98
 const WAVE_MAX_RADIUS := 18.0
 const WAVE_DURATION := 1.9
 const RAY_SWEEP := 0.80
@@ -33,8 +35,9 @@ var _ring: MeshInstance3D
 var _beam: MeshInstance3D
 var _audio: AudioStreamPlayer3D
 var _waves: Array[Dictionary] = []
-var _wave_queue: Array[float] = []
+var _wave_queue: Array[Dictionary] = []
 var _ray_damage_left := 0.0
+var _ray_splinter_fired := false
 var _resin_left := -1.0
 var _pending_pools: Array[SlothResinPool] = []
 var _field: SlothTimeField
@@ -98,9 +101,13 @@ func _physics_process(delta: float) -> void:
 				finish()
 		2:
 			_ray_damage_left = maxf(0,_ray_damage_left-delta)
-			var rate := RAY_RATE*(2.0 if caster.boss_phase>=2 else 1.0)
+			var rate_mult := 2.4 if (caster.extreme_measures_active and caster.boss_phase >= 2) else (2.0 if caster.boss_phase >= 2 else 1.0)
+			var rate := RAY_RATE * rate_mult
 			var direction := _aim.rotated(Vector3.UP,sin(active*rate)*RAY_SWEEP)
 			_update_ray(direction)
+			if caster.extreme_measures_active and caster.boss_phase >= 2 and not _ray_splinter_fired and active >= RAY_DURATION * 0.48:
+				_ray_splinter_fired = true
+				_fire_extreme_ray_splinters()
 			if active>=RAY_DURATION:
 				finish()
 		3:
@@ -120,7 +127,10 @@ func _release() -> void:
 		0:
 			_spawn_wave(WAVE_SPEED)
 			if caster.boss_phase>=2:
-				_wave_queue.append(WAVE_SECOND_DELAY)
+				_wave_queue.append({"delay": WAVE_SECOND_DELAY, "speed": WAVE_SECOND_SPEED, "drop_resin": caster.extreme_measures_active})
+			if caster.extreme_measures_active:
+				_wave_queue.append({"delay": WAVE_THIRD_DELAY, "speed": WAVE_THIRD_SPEED, "drop_resin": false})
+				caster.extreme_combos_triggered += 1
 		1:
 			_barrage()
 		3:
@@ -135,9 +145,11 @@ func _spawn_wave(speed: float) -> void:
 	_waves.append({"radius":0.0,"speed":speed,"hit":false,"ring":ring})
 
 func _update_waves(active: float,delta: float) -> void:
-	while not _wave_queue.is_empty() and active>=_wave_queue[0]:
-		_spawn_wave(WAVE_SECOND_SPEED)
-		_wave_queue.pop_front()
+	while not _wave_queue.is_empty() and active >= float(_wave_queue[0]["delay"]):
+		var item: Dictionary = _wave_queue.pop_front()
+		_spawn_wave(float(item["speed"]))
+		if bool(item.get("drop_resin", false)) and is_instance_valid(target):
+			caster.spawn_resin_pool(target.global_position)
 	for index in range(_waves.size()-1,-1,-1):
 		var wave: Dictionary = _waves[index]
 		var previous: float = wave["radius"]
@@ -151,8 +163,23 @@ func _update_waves(active: float,delta: float) -> void:
 			if is_instance_valid(ring):
 				ring.queue_free()
 			_waves.remove_at(index)
-	if active>=WAVE_DURATION:
+	var wait_cap := WAVE_DURATION + (0.45 if caster.extreme_measures_active else 0.0)
+	if active>=wait_cap:
 		finish()
+
+
+func _fire_extreme_ray_splinters() -> void:
+	if not is_instance_valid(target):
+		return
+	var origin := caster.clock_ray_origin()
+	var base_dir := (target.global_position + Vector3.UP - origin).normalized()
+	for angle in [-0.24, 0.0, 0.24]:
+		var heading := base_dir.rotated(Vector3.UP, angle)
+		caster.register_projectile(SlothRealmProjectile.launch(
+			caster.get_parent(), origin, heading, caster,
+			13.0 * caster.realm_damage_scale, 0.35, null
+		))
+	caster.extreme_combos_triggered += 1
 
 func _test_wave(wave: Dictionary,previous: float) -> void:
 	if bool(wave["hit"]):

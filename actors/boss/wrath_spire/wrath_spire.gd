@@ -10,6 +10,9 @@ enum Move { VORTEX, FISSURE, SHRAPNEL, VOLLEY, ERUPTION }
 const BASE_HEALTH := 1450.0
 const BASE_RUN_SPEED := 5.6
 const PHASE2_RUN_SPEED := 7.0
+const EXTREME_PHASE2_RATIO := 0.75
+const EXTREME_PHASE2_TEMPO := 1.32
+const EXTREME_PHASE2_RUN_SPEED := 7.8
 const APPROACH_DELAY := 0.25
 const RECOVER_PHASE1 := 0.85
 const RECOVER_PHASE2 := 1.15
@@ -53,6 +56,10 @@ var _aim_tell: MeshInstance3D
 var _rage_tell: MeshInstance3D
 var _rage_primed := false
 var boss_phase := 1
+var extreme_measures_rank := 0
+var extreme_measures_active := false
+var extreme_combos_triggered := 0
+var _fissure_aftershock_left := -1.0
 var rage := 0.0
 var rage_bursts := 0
 var wall_slams := 0
@@ -80,20 +87,45 @@ func _ready() -> void:
 	_refresh_tempo_speed()
 	health.after_damage.connect(_on_phase_damage)
 	health.after_damage.connect(_on_rage_damage)
+	if extreme_measures_rank > 0:
+		apply_extreme_measures(extreme_measures_rank)
+
+
+func phase2_threshold() -> float:
+	return EXTREME_PHASE2_RATIO if extreme_measures_active else 0.50
+
+
+func apply_extreme_measures(rank: int) -> void:
+	extreme_measures_rank = clampi(rank, 0, EdictCatalog.max_rank("h7"))
+	extreme_measures_active = EdictCatalog.is_boss_extreme_active("wrath", extreme_measures_rank)
+	if is_instance_valid(visual) and visual.has_method("set_extreme_mode"):
+		visual.call("set_extreme_mode", extreme_measures_active)
+	if extreme_measures_active and is_instance_valid(health) and not health.is_dead() \
+			and boss_phase == 1 and health.health <= health.max_health * phase2_threshold():
+		_enter_phase_two()
+
 
 func _on_phase_damage(_context: Dictionary) -> void:
 	if boss_phase != 1 or health.is_dead():
 		return
-	if health.health > health.max_health * 0.50:
+	if health.health > health.max_health * phase2_threshold():
+		return
+	_enter_phase_two()
+
+
+func _enter_phase_two() -> void:
+	if boss_phase >= 2 or health.is_dead():
 		return
 	boss_phase = 2
-	boss_phase_tempo_scale = 1.20
+	boss_phase_tempo_scale = EXTREME_PHASE2_TEMPO if extreme_measures_active else 1.20
 	health.max_shield = roundf(health.max_health * 0.15)
 	health.shield_points = health.max_shield
 	health.shield_regeneration_rate = 0.0
 	health.shield_changed.emit(health.shield_points)
-	_base_run_speed = PHASE2_RUN_SPEED
+	_base_run_speed = EXTREME_PHASE2_RUN_SPEED if extreme_measures_active else PHASE2_RUN_SPEED
 	_refresh_tempo_speed()
+	if is_instance_valid(visual) and visual.has_method("set_extreme_pulse"):
+		visual.call("set_extreme_pulse", 1.6 if extreme_measures_active else 1.0)
 	phase_changed.emit(2)
 
 func _on_rage_damage(context: Dictionary) -> void:
@@ -131,6 +163,11 @@ func _physics_process(delta: float) -> void:
 	phase_elapsed += attack_delta
 	attack_left -= attack_delta
 	_pulse_left -= delta
+	if _fissure_aftershock_left > 0.0:
+		_fissure_aftershock_left -= attack_delta
+		if _fissure_aftershock_left <= 0.0:
+			_fissure_aftershock_left = -1.0
+			_release_extreme_fissure_aftershock()
 	var missing := 1.0 - clampf(health.health / maxf(health.max_health, 1.0), 0.0, 1.0)
 	model.speed_factor = 1.0 + rage / RAGE_MAX * 2.4 + missing * 2.0 + (6.0 if attack_phase == Attack.RUSH else 0.0)
 	model.molten = clampf(rage / RAGE_MAX * 0.65 + missing * 0.55, 0.0, 1.0)
@@ -156,7 +193,7 @@ func _physics_process(delta: float) -> void:
 				_rage_primed = false
 				_release_rage_burst()
 			if move_kind == Move.VORTEX:
-				_dashes_left = VORTEX_PHASE2_DASHES if boss_phase >= 2 else 1
+				_dashes_left = (VORTEX_PHASE2_DASHES + 1) if (extreme_measures_active and boss_phase >= 2) else (VORTEX_PHASE2_DASHES if boss_phase >= 2 else 1)
 				_start_vortex_dash(false)
 			else:
 				attack_left = 0.8
@@ -174,6 +211,8 @@ func _physics_process(delta: float) -> void:
 						get_parent().add_child(wave)
 						wave.global_position = global_position
 						spawned_waves += 1
+					if extreme_measures_active:
+						_fissure_aftershock_left = 0.38
 				elif move_kind == Move.SHRAPNEL:
 					_fire_radial(0.0)
 	elif attack_phase == Attack.RUSH:
@@ -240,10 +279,47 @@ func _pursue_target(delta: float, flat: Vector3) -> void:
 
 func _start_vortex_dash(relock: bool) -> void:
 	if relock and _has_live_target():
+		if extreme_measures_active:
+			_spawn_extreme_dash_eruption()
 		locked_direction = ((target.global_position - global_position) * Vector3(1, 0, 1)).normalized()
 		_face(locked_direction, 1.0)
 	attack_left = VORTEX_DASH_TIME
 	_wall_burst_ready = true
+
+
+func _spawn_extreme_dash_eruption() -> void:
+	var ray := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 3.0, global_position - Vector3.UP * 5.0, CollisionLayers.WORLD)
+	var ground := get_world_3d().direct_space_state.intersect_ray(ray)
+	if ground.is_empty() or ground.normal.y < 0.7:
+		return
+	var eruption := SpireEruption.new()
+	eruption.source = self
+	eruption.target = target
+	eruption.damage = 16.0 * realm_damage_scale
+	eruption.warning_seconds = 0.72
+	get_parent().add_child(eruption)
+	eruption.global_position = ground.position
+	_owned_bullets.append(weakref(eruption))
+	spawned_eruptions += 1
+	extreme_combos_triggered += 1
+
+
+func _release_extreme_fissure_aftershock() -> void:
+	if state == State.DEAD or health.is_dead() or not _has_live_target():
+		return
+	for offset in [-0.48, -0.16, 0.16, 0.48]:
+		var wave := WrathShockwave.new()
+		wave.source = self
+		wave.target = target
+		wave.max_radius = 27
+		wave.half_angle = 0.22
+		wave.direction = locked_direction.rotated(Vector3.UP, offset)
+		wave.damage = 14.0 * realm_damage_scale
+		wave.speed = 26.5
+		get_parent().add_child(wave)
+		wave.global_position = global_position
+		spawned_waves += 1
+	extreme_combos_triggered += 1
 
 func _enter_recover() -> void:
 	attack_phase = Attack.RECOVER
@@ -463,6 +539,7 @@ func _on_died(source: Node) -> void:
 	_rage_primed = false
 	_dashes_left = 0
 	_wall_burst_ready = false
+	_fissure_aftershock_left = -1.0
 	if is_instance_valid(arena) and arena.has_method("set_deprivation"):
 		arena.call("set_deprivation", true)
 	realm_defeated.emit(2)

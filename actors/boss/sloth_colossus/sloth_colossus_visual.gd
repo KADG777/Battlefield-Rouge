@@ -16,6 +16,8 @@ var _pendulum: Node3D
 var _minute_hand: Node3D
 var _hour_hand: Node3D
 var _shutter_light: Node3D
+var _extreme_aura: ExtremeCrownAura
+var _extreme_active := false
 var _shutters: Array[Node3D] = []
 var _gears: Array[Node3D] = []
 var _eye_slots: Array[MeshInstance3D] = []
@@ -272,8 +274,29 @@ func _process(delta: float) -> void:
 	for i in _gears.size():
 		_gears[i].rotate_z(step * (0.22 + _closed * 1.5 + _rise * 0.40) * (1 if i == 0 else -1))
 	var clock_heat := maxf(_closed * 0.52, 0.65 if move_kind == 2 and active >= 0.0 else _rise * 0.28)
-	_amber_armor.set_shader_parameter("emission_strength", 0.12 + 0.28 * clock_heat)
-	_glow.emission_energy_multiplier = 0.38 + clock_heat * 1.1
+	var em_boost := 0.24 if _extreme_active else 0.0
+	_amber_armor.set_shader_parameter("emission_strength", 0.12 + 0.28 * clock_heat + em_boost)
+	_glow.emission_energy_multiplier = 0.38 + clock_heat * 1.1 + em_boost * 1.6
+
+
+func set_extreme_mode(active: bool) -> void:
+	_extreme_active = active
+	if active:
+		if not is_instance_valid(_extreme_aura):
+			_extreme_aura = ExtremeCrownAura.new()
+			_extreme_aura.name = "ExtremeCrownAura"
+			_extreme_aura.position = Vector3(0.0, 4.95, -0.10)
+			_extreme_aura.configure(EdictCatalog.BOSS_SLOT_ACCENTS["sloth"], 2.35, 6, 1.38, 0.72)
+			var host: Node3D = _sculpture if is_instance_valid(_sculpture) else self
+			host.add_child(_extreme_aura)
+		_extreme_aura.visible = not _dead
+	elif is_instance_valid(_extreme_aura):
+		_extreme_aura.visible = false
+
+
+func set_extreme_pulse(intensity: float) -> void:
+	if is_instance_valid(_extreme_aura):
+		_extreme_aura.set_pulse(intensity)
 
 func _pose_shutters() -> void:
 	_shutter_light.visible = _closed > 0.91
@@ -284,6 +307,8 @@ func _pose_shutters() -> void:
 func die(point := Vector3.INF, direction := Vector3.FORWARD) -> void:
 	super.die(point, direction)
 	_sculpture.hide()
+	if is_instance_valid(_extreme_aura):
+		_extreme_aura.hide()
 
 func _stone_segment(a: Vector3, b: Vector3, width: float, depth: float, material: Material) -> Node3D:
 	var dir := (a - b).normalized()

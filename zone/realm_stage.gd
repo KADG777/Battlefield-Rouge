@@ -662,6 +662,11 @@ func _spawn_boss() -> void:
 	_register_actor(boss)
 	if campaign and boss.has_signal("phase_changed"):
 		boss.connect("phase_changed",Callable(self,"_on_boss_phase_changed"))
+	var em_rank := get_extreme_measures_rank()
+	if boss.has_method("apply_extreme_measures"):
+		boss.call("apply_extreme_measures", em_rank)
+	elif "extreme_measures_rank" in boss:
+		boss.set("extreme_measures_rank", em_rank)
 
 func _on_boss_phase_changed(new_phase: int) -> void:
 	if new_phase != 2 or not campaign or not boss_room or fallen or boss_defeated:

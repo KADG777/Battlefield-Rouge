@@ -4,10 +4,16 @@ const CRESCENT_SEGMENTS := 10
 const CRESCENT_INNER := 0.34
 const CRESCENT_OUTER := 0.56
 var crescent := false
+var is_verdict_bolt := false
 func _ready() -> void:
 	super._ready()
 	if crescent:
 		_add_crescent()
+func reflect(new_source: CollisionObject3D, point: Vector3) -> void:
+	super.reflect(new_source, point)
+	boon_context["parried_pride_bolt"] = true
+	boon_context["parried_verdict"] = is_verdict_bolt
+	boon_context["tag"] = &"parried_projectile"
 func _physics_process(delta: float) -> void:
 	if is_instance_valid(source) and source.has_method("tempo_multiplier"):
 		delta *= source.call("tempo_multiplier")

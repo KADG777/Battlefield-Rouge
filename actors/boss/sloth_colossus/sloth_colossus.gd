@@ -8,6 +8,8 @@ signal phase_changed(new_phase: int)
 const BASE_HEALTH := 1750.0
 const CLOCK_RAY_ORIGIN := Vector3(0.0, 3.34, -1.17)
 const PHASE_SHIELD_RATIO := 0.15
+const EXTREME_PHASE2_RATIO := 0.75
+const EXTREME_PHASE2_TEMPO := 1.32
 ## The amber shell trades offence for 55% mitigation that true damage and the
 ## blade ignore; bullets still add up until the shell cracks.
 const HIBERNATION_MITIGATION := 0.45
@@ -24,6 +26,9 @@ var last_attack_kind := -1
 var recovery_left := 0.0
 var defeated_once := false
 var boss_phase := 1
+var extreme_measures_rank := 0
+var extreme_measures_active := false
+var extreme_combos_triggered := 0
 var hibernating := false
 var hibernation_damage := 0.0
 var hibernation_cooldown_left := 0.0
@@ -50,6 +55,22 @@ func _ready() -> void:
 	health.after_damage.connect(_on_phase_damage)
 	# Warm the resin shader once so the first mortar never hitches.
 	SlothResinPool.prepare_shader(self)
+	if extreme_measures_rank > 0:
+		apply_extreme_measures(extreme_measures_rank)
+
+
+func phase2_threshold() -> float:
+	return EXTREME_PHASE2_RATIO if extreme_measures_active else 0.50
+
+
+func apply_extreme_measures(rank: int) -> void:
+	extreme_measures_rank = clampi(rank, 0, EdictCatalog.max_rank("h7"))
+	extreme_measures_active = EdictCatalog.is_boss_extreme_active("sloth", extreme_measures_rank)
+	if is_instance_valid(visual) and visual.has_method("set_extreme_mode"):
+		visual.call("set_extreme_mode", extreme_measures_active)
+	if extreme_measures_active and is_instance_valid(health) and not health.is_dead() \
+			and boss_phase == 1 and health.health <= health.max_health * phase2_threshold():
+		_enter_phase_two()
 
 func setup(p_target: CharacterBody3D, p_cover_points: Array[CoverPoint],
 		p_firing_board: FiringPositionBoard = null) -> void:
@@ -120,21 +141,32 @@ func start_attack(kind: int) -> bool:
 
 func attack_finished() -> void:
 	active_attack = null
-	recovery_left = 1.0 if boss_phase >= 2 else 0.95
-	cooldown_left = 0.9 if boss_phase >= 2 else 0.85
+	if extreme_measures_active and boss_phase >= 2:
+		recovery_left = 0.72
+		cooldown_left = 0.65
+	else:
+		recovery_left = 1.0 if boss_phase >= 2 else 0.95
+		cooldown_left = 0.9 if boss_phase >= 2 else 0.85
 	visual.set_cast(0)
 
 func _on_phase_damage(_context: Dictionary) -> void:
 	if boss_phase != 1 or health.is_dead():
 		return
-	if health.health > health.max_health*0.50:
+	if health.health > health.max_health * phase2_threshold():
+		return
+	_enter_phase_two()
+
+func _enter_phase_two() -> void:
+	if boss_phase >= 2 or health.is_dead():
 		return
 	boss_phase = 2
-	boss_phase_tempo_scale = 1.20
+	boss_phase_tempo_scale = EXTREME_PHASE2_TEMPO if extreme_measures_active else 1.20
 	health.max_shield = roundf(health.max_health*PHASE_SHIELD_RATIO)
 	health.shield_points = health.max_shield
 	health.shield_regeneration_rate = 0.0
 	health.shield_changed.emit(health.shield_points)
+	if is_instance_valid(visual) and visual.has_method("set_extreme_pulse"):
+		visual.call("set_extreme_pulse", 1.55 if extreme_measures_active else 1.0)
 	phase_changed.emit(2)
 
 ## The shell turns the titan inward: damage is cut unless it is true damage or

@@ -8,6 +8,9 @@ enum Phase { DROP, RANT, RISE, PRINT, SEAL, COMBAT, ANNIHILATE, COMPLETE }
 var player: Player
 var crown: Node3D
 var boss: FlawlessDoppelganger
+var extreme_measures_rank := 0
+var _p3_triggered := false
+var _banner_left := 0.0
 var phase := Phase.DROP
 var phase_elapsed := 0.0
 var carrier: RigidBody3D
@@ -47,11 +50,15 @@ func _ready() -> void:
 	boss.rotation.y = PI
 	add_child(boss)
 	boss.setup(player,[])
+	boss.apply_extreme_measures(extreme_measures_rank)
 	boss.visual.shader_origin = global_position.y
 	boss.visual.set_print_progress(0)
 	boss.visual.hide()
 	player.boons.register_enemy(boss)
 	boss.defeated.connect(_on_boss_defeated)
+	boss.shattered_crown_awakened.connect(_on_shattered_crown_awakened)
+	boss.shattered_crown_started.connect(_on_shattered_crown_started)
+	boss.crown_collapsed.connect(_on_crown_collapsed)
 	crown = CROWN_SCRIPT.new() as Node3D
 	carrier = _carrier()
 	carrier.position = Vector3(0,4.4,0)
@@ -231,9 +238,14 @@ func _physics_process(delta: float) -> void:
 			hud.set_combat_visible(true)
 			combat_started.emit()
 	elif phase == Phase.COMBAT:
-		label.hide()
+		if _banner_left > 0.0:
+			_banner_left -= delta
+			if _banner_left <= 0.0:
+				label.hide()
+		else:
+			label.hide()
 	elif phase == Phase.ANNIHILATE:
-		label.text = "完美，已经碎了。"
+		label.text = "王冠碎了……但我还在。" if _p3_triggered else "完美，已经碎了。"
 		label.show()
 		flash.color.a = clampf(1.0-absf(phase_elapsed-0.25)/0.9,0,0.9)
 		nova.scale = Vector3.ONE*(0.1+phase_elapsed*9)
@@ -264,6 +276,31 @@ func _update_crown_glare(delta: float) -> void:
 	crown_glare.set_shader_parameter("fracture_level",4.0)
 	crown_glare.set_shader_parameter("visual_time",_glare_time)
 	crown_glare.set_shader_parameter("reduced_motion",(player.get_node("CrownVoiceSystem") as CrownVoiceSystem).reduced_motion)
+func _on_shattered_crown_awakened() -> void:
+	_p3_triggered = true
+	if is_instance_valid(crown):
+		crown.position = Vector3(0.0, 0.28, 0.0)
+		crown.call("set_emission_strength", 5.8)
+	label.text = "三阶段 · 破碎王冠"
+	label.show()
+	_banner_left = 2.4
+
+
+func _on_shattered_crown_started() -> void:
+	if is_instance_valid(crown):
+		crown.position = Vector3(0.0, 0.22, 0.0)
+		crown.call("set_emission_strength", 3.4)
+	label.text = "击碎环绕棱片或弹反裁决弹幕"
+	label.show()
+	_banner_left = 2.4
+
+
+func _on_crown_collapsed() -> void:
+	label.text = "王冠棱片碎裂 · 破绽显现"
+	label.show()
+	_banner_left = 1.6
+
+
 func _on_boss_defeated() -> void:
 	if phase != Phase.COMBAT:
 		return

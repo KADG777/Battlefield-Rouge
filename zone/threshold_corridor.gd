@@ -117,7 +117,9 @@ func _start_duel()->void:
 	add_child(duel)
 	if "boss" in duel and is_instance_valid(duel.get("boss")):
 		var boss_actor: Node = duel.get("boss")
-		if "extreme_measures_rank" in boss_actor:
+		if boss_actor.has_method("apply_extreme_measures"):
+			boss_actor.call("apply_extreme_measures", get_extreme_measures_rank())
+		elif "extreme_measures_rank" in boss_actor:
 			boss_actor.set("extreme_measures_rank", get_extreme_measures_rank())
 		var dmg_mult := float(edict_snapshot.get("enemy_damage_mult", 1.0))
 		if not is_equal_approx(dmg_mult, 1.0) and "realm_damage_scale" in boss_actor:

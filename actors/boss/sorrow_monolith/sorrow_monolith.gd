@@ -93,19 +93,52 @@ func _ready() -> void:
 	_undertow_key = StringName("%s_undertow" % effect_key)
 	rotation.y = 1.94
 	health.after_damage.connect(_on_phase_damage)
+	if extreme_measures_rank > 0:
+		apply_extreme_measures(extreme_measures_rank)
+
+
+const EXTREME_PHASE2_RATIO := 0.75
+const EXTREME_PHASE2_TEMPO := 1.32
+var extreme_measures_rank := 0
+var extreme_measures_active := false
+var extreme_combos_triggered := 0
+var _extreme_cross_tide_left := -1.0
+
+
+func phase2_threshold() -> float:
+	return EXTREME_PHASE2_RATIO if extreme_measures_active else 0.50
+
+
+func apply_extreme_measures(rank: int) -> void:
+	extreme_measures_rank = clampi(rank, 0, EdictCatalog.max_rank("h7"))
+	extreme_measures_active = EdictCatalog.is_boss_extreme_active("sorrow", extreme_measures_rank)
+	if is_instance_valid(visual) and visual.has_method("set_extreme_mode"):
+		visual.call("set_extreme_mode", extreme_measures_active)
+	if extreme_measures_active and is_instance_valid(health) and not health.is_dead() \
+			and boss_phase == 1 and health.health <= health.max_health * phase2_threshold():
+		_enter_phase_two()
+
 
 func _on_phase_damage(_context: Dictionary) -> void:
 	if boss_phase != 1 or health.is_dead():
 		return
-	if health.health > health.max_health * 0.50:
+	if health.health > health.max_health * phase2_threshold():
+		return
+	_enter_phase_two()
+
+
+func _enter_phase_two() -> void:
+	if boss_phase >= 2 or health.is_dead():
 		return
 	boss_phase = 2
-	boss_phase_tempo_scale = 1.20
-	_vortex_cooldown = minf(_vortex_cooldown,2.0)
+	boss_phase_tempo_scale = EXTREME_PHASE2_TEMPO if extreme_measures_active else 1.20
+	_vortex_cooldown = minf(_vortex_cooldown, 1.4 if extreme_measures_active else 2.0)
 	health.max_shield = roundf(health.max_health * 0.15)
 	health.shield_points = health.max_shield
 	health.shield_regeneration_rate = 0.0
 	health.shield_changed.emit(health.shield_points)
+	if is_instance_valid(visual) and visual.has_method("set_extreme_pulse"):
+		visual.call("set_extreme_pulse", 1.55 if extreme_measures_active else 1.0)
 	phase_changed.emit(2)
 func _swim_channel(delta: float) -> void:
 	if not is_instance_valid(arena):
@@ -154,6 +187,7 @@ func _physics_process(delta: float) -> void:
 		_clear_tell()
 		_clear_undertow()
 		_second_tide_left = -1.0
+		_extreme_cross_tide_left = -1.0
 		if submerged or _breach_elapsed >= 0.0:
 			_finish_breach()
 		return
@@ -162,6 +196,11 @@ func _physics_process(delta: float) -> void:
 		if _second_tide_left <= 0.0:
 			_second_tide_left = -1.0
 			_spawn_tide()
+	if _extreme_cross_tide_left > 0.0:
+		_extreme_cross_tide_left -= delta
+		if _extreme_cross_tide_left <= 0.0:
+			_extreme_cross_tide_left = -1.0
+			_release_extreme_cross_tide()
 	battle_elapsed += delta
 	_rise_water()
 	_cry_cooldown = maxf(0.0,_cry_cooldown-delta)
@@ -367,6 +406,8 @@ func _release_vortex() -> void:
 			if arena.spawn_whirlpool(point,VORTEX_RADIUS,VORTEX_DURATION) != Vector3.INF:
 				vortices_released += 1
 	_vortex_points.clear()
+	if extreme_measures_active and is_instance_valid(target):
+		_release_extreme_weeping_ring()
 
 func _release() -> void:
 	_clear_tell()
@@ -377,12 +418,39 @@ func _release() -> void:
 		_spawn_tide()
 		if boss_phase >= 2:
 			_second_tide_left = 0.55
+		if extreme_measures_active:
+			_extreme_cross_tide_left = 0.42
 	elif move_kind == Move.SLAP:
 		_release_slap()
 	elif move_kind == Move.VORTEX:
 		_release_vortex()
 	else:
 		_release_cry()
+
+
+func _release_extreme_cross_tide() -> void:
+	if state == State.DEAD or health.is_dead() or not _has_live_target():
+		return
+	_spawn_tide()
+	var origin := global_position + DORSAL_VENT
+	var base := (target.global_position + AIM_OFFSET - origin).normalized()
+	for angle in [-0.32, -0.12, 0.12, 0.32]:
+		var heading := base.rotated(Vector3.UP, angle)
+		var bolt := Projectile.spawn(get_parent(), origin + heading * 1.1, heading, self,
+			11.0 * realm_damage_scale, 18.0, _hitbox_rids.duplicate(), Color(0.35, 0.62, 0.78))
+		_owned.append(weakref(bolt))
+	extreme_combos_triggered += 1
+
+
+func _release_extreme_weeping_ring() -> void:
+	var origin := global_position + DORSAL_VENT
+	for i in 6:
+		var angle := TAU * float(i) / 6.0 + 0.25
+		var dir := Vector3(cos(angle), 0.0, sin(angle))
+		var bolt := Projectile.spawn(get_parent(), origin + dir * 1.4, dir, self,
+			12.0 * realm_damage_scale, 16.5, _hitbox_rids.duplicate(), Color(0.42, 0.72, 0.88))
+		_owned.append(weakref(bolt))
+	extreme_combos_triggered += 1
 
 func _release_rain() -> void:
 	for x in range(-2,3):
@@ -697,6 +765,7 @@ func _on_died(source: Node) -> void:
 	if state == State.DEAD:
 		return
 	_second_tide_left = -1.0
+	_extreme_cross_tide_left = -1.0
 	submerged = false
 	submerge_left = 0.0
 	_breach_elapsed = -1.0

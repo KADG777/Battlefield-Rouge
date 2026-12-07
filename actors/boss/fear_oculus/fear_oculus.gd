@@ -4,6 +4,8 @@ signal defeated
 signal phase_changed(new_phase: int)
 
 const BASE_HEALTH := 1500.0
+const EXTREME_PHASE2_RATIO := 0.75
+const EXTREME_PHASE2_TEMPO := 1.32
 ## Dais and island centres: the eye folds between them, never over the void.
 const BLINK_ANCHORS := [
 	Vector3(0, 0, -8), Vector3(-7, 0, -8), Vector3(7, 0, -8),
@@ -56,6 +58,9 @@ var blink_count := 0
 var gaze_punishments := 0
 var beam_panic_inflictions := 0
 var boss_phase := 1
+var extreme_measures_rank := 0
+var extreme_measures_active := false
+var extreme_salvos := 0
 var _live_combat := false
 var _blink_on_cycle := true
 var _bridge_timer := BRIDGE_INTERVAL
@@ -71,6 +76,7 @@ var _stock: Array[FearWisp] = []
 var _alarm: AudioStreamPlayer3D
 var _started := false
 var _second_ring_left := -1.0
+var _third_ring_left := -1.0
 
 func _ready() -> void:
 	enable_crystal_feedback(1)
@@ -111,6 +117,22 @@ func _ready() -> void:
 	for index in MAX_WISPS:
 		_reserve_wisp()
 	Events.enemy_registered.emit(self)
+	if extreme_measures_rank > 0:
+		apply_extreme_measures(extreme_measures_rank)
+
+
+func phase2_threshold() -> float:
+	return EXTREME_PHASE2_RATIO if extreme_measures_active else 0.50
+
+
+func apply_extreme_measures(rank: int) -> void:
+	extreme_measures_rank = clampi(rank, 0, EdictCatalog.max_rank("h7"))
+	extreme_measures_active = EdictCatalog.is_boss_extreme_active("fear", extreme_measures_rank)
+	if is_instance_valid(visual) and visual.has_method("set_extreme_mode"):
+		visual.call("set_extreme_mode", extreme_measures_active)
+	if extreme_measures_active and is_instance_valid(health) and not health.is_dead() \
+			and boss_phase == 1 and health.health <= health.max_health * phase2_threshold():
+		_enter_phase_two()
 
 func _process(_delta: float) -> void:
 	if state == State.DEAD or health.is_dead():
@@ -154,7 +176,7 @@ func _physics_process(delta: float) -> void:
 	var scaled := delta * boon_time_scale
 	_bridge_timer -= scaled
 	if _bridge_timer <= 0.0:
-		_bridge_timer = BRIDGE_INTERVAL
+		_bridge_timer = BRIDGE_INTERVAL * (0.75 if extreme_measures_active and boss_phase >= 2 else 1.0)
 		flip_bridge_near_player()
 	advance_attack(scaled)
 
@@ -166,6 +188,11 @@ func advance_attack(delta: float) -> void:
 		if _second_ring_left <= 0.0:
 			_second_ring_left = -1.0
 			_release_offset_ring()
+	if _third_ring_left > 0.0:
+		_third_ring_left -= delta
+		if _third_ring_left <= 0.0:
+			_third_ring_left = -1.0
+			_release_extreme_counter_ring()
 	phase_time += delta
 	visual.charge = minf(1.0, phase_time / windup()) if phase == 0 and warnings_enabled else 0.1
 	_face_target(delta)
@@ -201,14 +228,16 @@ func advance_attack(delta: float) -> void:
 				else:
 					beam_damage(direction)
 			if phase_time >= active_duration():
-				if attack_kind == 1 and boss_phase >= 2:
+				if attack_kind == 1 and extreme_measures_active:
+					_fire_extreme_sniper_fan(direction)
+				elif attack_kind == 1 and boss_phase >= 2:
 					_fire_sniper(direction)
 				phase = 2
 				phase_time = 0.0
 				_beam.hide()
 		2:
 			visual.charge = 0.85
-			var recovery := 1.05 if boss_phase >= 2 else 1.2
+			var recovery := 0.85 if (extreme_measures_active and boss_phase >= 2) else (1.05 if boss_phase >= 2 else 1.2)
 			if phase_time >= recovery / maxf(effective_attack_scale(), 0.1):
 				if _live_combat and blink_enabled and _blink_on_cycle and attack_count >= 1:
 					try_blink()
@@ -313,7 +342,10 @@ func release_ring() -> void:
 		var bullet := Projectile.spawn(get_parent(), global_position + Vector3.UP * 1.1 + direction * 1.0,
 			direction, self, RING_DAMAGE * realm_damage_scale, RING_SPEED, _hitbox_rids, Color(0.6, 0.2, 0.95))
 		_projectiles.append(weakref(bullet))
-	if boss_phase >= 2:
+	if extreme_measures_active:
+		_second_ring_left = 0.28
+		_third_ring_left = 0.56
+	elif boss_phase >= 2:
 		_second_ring_left = 0.35
 	_summon_wisps()
 	flip_bridge_near_player()
@@ -325,6 +357,28 @@ func _release_offset_ring() -> void:
 		var bullet := Projectile.spawn(get_parent(), global_position + Vector3.UP * 1.1 + direction * 1.0,
 			direction, self, RING_DAMAGE * realm_damage_scale, RING_SPEED, _hitbox_rids, Color(0.6, 0.2, 0.95))
 		_projectiles.append(weakref(bullet))
+
+func _release_extreme_counter_ring() -> void:
+	for index in 8:
+		var angle := TAU * float(index) / 8.0 + 0.2
+		var direction := Vector3(sin(angle), 0, cos(angle))
+		var bullet := Projectile.spawn(get_parent(), global_position + Vector3.UP * 1.1 + direction * 1.0,
+			direction, self, RING_DAMAGE * realm_damage_scale, RING_SPEED * 1.18, _hitbox_rids, Color(0.84, 0.72, 1.0))
+		_projectiles.append(weakref(bullet))
+	extreme_salvos += 1
+
+func _fire_extreme_sniper_fan(fallback_direction: Vector3) -> void:
+	var direction := fallback_direction
+	if is_instance_valid(target):
+		var hp := target.get_node_or_null("Health") as Health
+		if hp == null or not hp.is_dead():
+			direction = (target.global_position + Vector3.UP * 1.1 - eye_position()).normalized()
+	for offset in [-0.22, 0.0, 0.22]:
+		var heading := direction.rotated(Vector3.UP, offset)
+		var bullet := Projectile.spawn(get_parent(), eye_position() + heading * 1.0, heading, self,
+			SNIPER_DAMAGE * realm_damage_scale, SNIPER_SPEED * 1.08, _hitbox_rids, Color(0.82, 0.64, 1.0))
+		_projectiles.append(weakref(bullet))
+	extreme_salvos += 1
 
 func _fire_sniper(fallback_direction: Vector3) -> void:
 	var direction := fallback_direction
@@ -428,14 +482,21 @@ func flip_bridge_near_player() -> bool:
 func _on_phase_damage(_context: Dictionary) -> void:
 	if boss_phase != 1 or health.is_dead():
 		return
-	if health.health > health.max_health * 0.50:
+	if health.health > health.max_health * phase2_threshold():
+		return
+	_enter_phase_two()
+
+func _enter_phase_two() -> void:
+	if boss_phase >= 2 or health.is_dead():
 		return
 	boss_phase = 2
-	boss_phase_tempo_scale = 1.20
+	boss_phase_tempo_scale = EXTREME_PHASE2_TEMPO if extreme_measures_active else 1.20
 	health.max_shield = roundf(health.max_health * 0.15)
 	health.shield_points = health.max_shield
 	health.shield_regeneration_rate = 0.0
 	health.shield_changed.emit(health.shield_points)
+	if is_instance_valid(visual) and visual.has_method("set_extreme_pulse"):
+		visual.call("set_extreme_pulse", 1.55 if extreme_measures_active else 1.0)
 	phase_changed.emit(2)
 
 func set_beam(direction: Vector3, radius: float, distance: float) -> void:
@@ -461,6 +522,7 @@ func _on_died(_source: Node) -> void:
 	_started = false
 	_live_combat = false
 	_second_ring_left = -1.0
+	_third_ring_left = -1.0
 	_beam.hide()
 	_alarm.stop()
 	collision_layer = 0

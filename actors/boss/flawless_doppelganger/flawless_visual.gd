@@ -13,6 +13,11 @@ var _crown_offset := Vector3(0,0.10,0)
 var crown_fit := Vector3.ONE
 var head_bounds := AABB()
 var head_mesh: MeshInstance3D
+var shattered_level := 0.0
+var _crown_aura: ExtremeCrownAura
+var _echo_beam: MeshInstance3D
+var _echo_beam_cyl: CylinderMesh
+var _echo_beam_mat: StandardMaterial3D
 func _build() -> void:
 	if _built:
 		return
@@ -96,6 +101,70 @@ func set_print_clock(time: float, reduce: bool) -> void:
 func set_guard(value: bool) -> void:
 	guard_shell.visible = value and not _dead
 	_crystal.set_shader_parameter("guard",1.0 if value else 0.0)
+
+
+func set_shattered_crown_mode(active: bool, progress: float = 1.0) -> void:
+	shattered_level = clampf(progress, 0.0, 1.0) if active else 0.0
+	if _crystal != null:
+		_crystal.set_shader_parameter("shattered", shattered_level)
+	if active:
+		if not is_instance_valid(_crown_aura):
+			_crown_aura = ExtremeCrownAura.new()
+			_crown_aura.name = "ShatteredCrownHalo"
+			_crown_aura.position = Vector3(0.0, 2.35, 0.0)
+			_crown_aura.configure(EdictCatalog.BOSS_SLOT_ACCENTS["pride"], 1.55, 6, 0.82, 1.05)
+			add_child(_crown_aura)
+		_crown_aura.visible = not _dead
+		_crown_aura.set_pulse(1.0 + shattered_level * 0.85)
+	elif is_instance_valid(_crown_aura):
+		_crown_aura.visible = false
+
+
+func _ensure_echo_beam() -> bool:
+	if is_instance_valid(_echo_beam):
+		return true
+	var host := get_parent() as Node3D
+	if host == null:
+		return false
+	_echo_beam_cyl = CylinderMesh.new()
+	_echo_beam_cyl.top_radius = 0.14
+	_echo_beam_cyl.bottom_radius = 0.07
+	_echo_beam_cyl.radial_segments = 10
+	_echo_beam_cyl.height = 1.0
+	_echo_beam_mat = StandardMaterial3D.new()
+	_echo_beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_echo_beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_echo_beam_mat.albedo_color = Color(0.68, 0.56, 0.94, 0.78)
+	_echo_beam_mat.emission_enabled = true
+	_echo_beam_mat.emission = Color(0.74, 0.62, 0.98)
+	_echo_beam_mat.emission_energy_multiplier = 3.6
+	_echo_beam = MeshInstance3D.new()
+	_echo_beam.name = "PrideEchoBeam"
+	_echo_beam.mesh = _echo_beam_cyl
+	_echo_beam.material_override = _echo_beam_mat
+	_echo_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_echo_beam.visible = false
+	host.add_child(_echo_beam)
+	return true
+
+
+func set_echo_beam(origin: Vector3, direction: Vector3, length: float, color: Color, show_beam: bool) -> void:
+	if not show_beam or _dead or length <= 0.05 or direction.length_squared() < 0.0001:
+		if is_instance_valid(_echo_beam):
+			_echo_beam.hide()
+		return
+	if not _ensure_echo_beam():
+		return
+	var axis := direction.normalized()
+	var side := axis.cross(Vector3.FORWARD)
+	if side.length_squared() < 0.001:
+		side = axis.cross(Vector3.RIGHT)
+	side = side.normalized()
+	_echo_beam_cyl.height = length
+	_echo_beam_mat.albedo_color = Color(color.r, color.g, color.b, 0.78)
+	_echo_beam_mat.emission = color
+	_echo_beam.global_transform = Transform3D(Basis(side, axis, side.cross(axis).normalized()), origin + axis * (length * 0.5))
+	_echo_beam.show()
 func play_motion(motion: String) -> void:
 	if animation != null and not _dead and animation.has_animation(motion) and animation.current_animation != motion:
 		animation.play(motion,0.08)
@@ -158,6 +227,11 @@ func die(point := Vector3.INF,direction := Vector3.FORWARD) -> void:
 	_dead = true
 	animation.stop()
 	guard_shell.hide()
+	if is_instance_valid(_crown_aura):
+		_crown_aura.hide()
+	if is_instance_valid(_echo_beam):
+		_echo_beam.queue_free()
+		_echo_beam = null
 	shatter = WrathShatter.take(self, _crystal)
 	get_parent().get_parent().add_child(shatter)
 	shatter.build(self,global_position+Vector3.UP if point == Vector3.INF else point,direction)

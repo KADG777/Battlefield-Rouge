@@ -54,12 +54,20 @@ const DAMAGE_MULTS := [1.0, 1.15, 1.30, 1.45]
 const SHOP_PRICE_MULTS := [1.0, 1.40, 1.80]
 const HEALING_MULTS := [1.0, 0.75, 0.50, 0.25]
 
+const EXTREME_MEASURES_MIN_RANK := {
+	"sloth": 1,
+	"fear": 2,
+	"wrath": 3,
+	"sorrow": 4,
+	"pride": 4,
+}
+
 const EXTREME_MEASURES_TIERS := [
 	"未启用",
-	"1 档 · 怠惰领域 Boss 极端形态预留",
-	"2 档 · 怠惰 + 恐惧 Boss 极端形态预留",
-	"3 档 · 四心魔前 3 界 Boss 极端形态预留",
-	"4 档 · 四心魔 + 傲慢三阶段「破碎王冠」预留",
+	"1 档 · 怠惰「沉眠巨像」极端形态",
+	"2 档 · 怠惰 + 恐惧「审判之瞳」极端形态",
+	"3 档 · 怠惰 + 恐惧 + 愤怒「狂暴尖塔」极端形态",
+	"4 档 · 四心魔全界极端形态 + 傲慢三阶段「破碎王冠」",
 ]
 
 const ORDER: Array[String] = [
@@ -154,7 +162,7 @@ const EDICTS := {
 		"max_rank": 4,
 		"heat_steps": [1, 3, 6, 10],
 		"rank_labels": EXTREME_MEASURES_TIERS,
-		"summary": "向局内注入 extreme_measures_rank (0..4) 契约，供 M5-3 四心魔 Boss 强化与傲慢三阶段「破碎王冠」读取。",
+		"summary": "按档位解锁四心魔 Boss 极端强化（1 怠惰 / 2 +恐惧 / 3 +愤怒 / 4 +悲伤），4 档额外开启终局傲慢三阶段「破碎王冠」。",
 	},
 	"h8": {
 		"id": "h8",
@@ -212,6 +220,25 @@ static func is_valid_boss_slot(boss_slot: String) -> bool:
 
 static func boss_slot_for_realm(realm: int) -> String:
 	return str(REALM_TO_BOSS_SLOT.get(realm, ""))
+
+
+static func extreme_min_rank(boss_slot: String) -> int:
+	if not EXTREME_MEASURES_MIN_RANK.has(boss_slot):
+		return 99
+	return int(EXTREME_MEASURES_MIN_RANK[boss_slot])
+
+
+static func is_boss_extreme_active(boss_slot: String, rank: int) -> bool:
+	if not is_valid_boss_slot(boss_slot):
+		return false
+	return clampi(rank, 0, max_rank("h7")) >= extreme_min_rank(boss_slot)
+
+
+static func is_realm_extreme_active(realm: int, rank: int) -> bool:
+	var slot := boss_slot_for_realm(realm)
+	if slot.is_empty():
+		return false
+	return is_boss_extreme_active(slot, rank)
 
 
 static func spec(edict_id: String) -> Dictionary:

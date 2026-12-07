@@ -23,6 +23,8 @@ var _pitch := 0.0
 var _phase := 0.0
 var _song := 0.0
 var _hulls: Array[Hitbox] = []
+var _extreme_aura: ExtremeCrownAura
+var _extreme_active := false
 
 func _build() -> void:
 	if _built:
@@ -193,3 +195,24 @@ func advance_pose(step: float, water_height: float, windup: float, singing: bool
 func die(point := Vector3.INF, direction := Vector3.FORWARD) -> void:
 	super.die(point,direction)
 	whale.hide()
+	if is_instance_valid(_extreme_aura):
+		_extreme_aura.hide()
+
+
+func set_extreme_mode(active: bool) -> void:
+	_extreme_active = active
+	if active:
+		if not is_instance_valid(_extreme_aura):
+			_extreme_aura = ExtremeCrownAura.new()
+			_extreme_aura.name = "ExtremeCrownAura"
+			_extreme_aura.position = Vector3(0.0, 2.55, 0.2)
+			_extreme_aura.configure(EdictCatalog.BOSS_SLOT_ACCENTS["sorrow"], 2.85, 5, 1.15, 0.65)
+			whale.add_child(_extreme_aura)
+		_extreme_aura.visible = not _dead
+	elif is_instance_valid(_extreme_aura):
+		_extreme_aura.visible = false
+
+
+func set_extreme_pulse(intensity: float) -> void:
+	if is_instance_valid(_extreme_aura):
+		_extreme_aura.set_pulse(intensity)
