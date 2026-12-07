@@ -122,8 +122,6 @@ func _before_hit(context: Dictionary) -> void:
 	var target := context.get("target") as Node3D
 	if not manager.is_enemy(target):
 		return
-	if has_pulse_mark(target):
-		context["crit_chance_add"] = float(context.get("crit_chance_add", 0.0)) + pulse_mark_crit_bonus(target)
 	var status := status_for(target)
 	var active := status != null and status.is_active()
 	var point: Vector3 = context.get("position", target.global_position + Vector3.UP)
@@ -136,7 +134,10 @@ func _before_hit(context: Dictionary) -> void:
 	var backstab := _is_backstab(target, context.get("source"))
 	var headshot: bool = context.get("body_part", Hitbox.BodyPart.BODY) == Hitbox.BodyPart.HEAD
 	var physical_contact := kind in [&"gun", &"blade"] or direction.length_squared() > 0.0001
-	var critical := active and (index >= 0 or (physical_contact and (backstab or headshot)))
+	var weakpoint := index >= 0 or (physical_contact and (backstab or headshot))
+	if has_pulse_mark(target) and weakpoint:
+		context["crit_chance_add"] = float(context.get("crit_chance_add", 0.0)) + pulse_mark_crit_bonus(target)
+	var critical := active and weakpoint
 	critical = critical or (kind == &"blade" and manager.has(BLADE) and backstab)
 	if not critical:
 		return

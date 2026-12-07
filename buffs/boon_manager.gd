@@ -205,16 +205,10 @@ func try_cast_pulse(origin := Vector3.ZERO, direction := Vector3.ZERO) -> bool:
 	var cast_origin := origin
 	var cast_dir := direction
 	if cast_dir.length_squared() < 0.0001:
-		var aim_cam: Node3D = null
-		if is_instance_valid(player):
-			if "aim_camera" in player and is_instance_valid(player.aim_camera):
-				aim_cam = player.aim_camera
-			elif "camera" in player and is_instance_valid(player.camera):
-				aim_cam = player.camera
-		if aim_cam != null:
-			cast_dir = -aim_cam.global_basis.z
-			if cast_origin == Vector3.ZERO:
-				cast_origin = aim_cam.global_position + cast_dir * 0.65
+		if is_instance_valid(player) and player.has_method("view_forward"):
+			cast_dir = (player.call("view_forward") as Vector3).normalized()
+			if cast_origin == Vector3.ZERO and player.has_method("eye_position"):
+				cast_origin = (player.call("eye_position") as Vector3) + cast_dir * 0.65
 		elif is_instance_valid(player):
 			cast_dir = -player.global_basis.z
 			if cast_origin == Vector3.ZERO:
@@ -224,7 +218,10 @@ func try_cast_pulse(origin := Vector3.ZERO, direction := Vector3.ZERO) -> bool:
 	else:
 		cast_dir = cast_dir.normalized()
 		if cast_origin == Vector3.ZERO and is_instance_valid(player):
-			cast_origin = player.global_position + Vector3.UP * 1.45 + cast_dir * 0.6
+			if player.has_method("eye_position"):
+				cast_origin = (player.call("eye_position") as Vector3) + cast_dir * 0.65
+			else:
+				cast_origin = player.global_position + Vector3.UP * 1.45 + cast_dir * 0.6
 	var ctx := {
 		"kind": &"pulse",
 		"card": card,

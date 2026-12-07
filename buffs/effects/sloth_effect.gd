@@ -10,6 +10,7 @@ const STATUS := &"sloth_latency"
 const ROOT := &"sloth_ripple_root"
 const PULSE_FIELD := &"sloth_pulse_field"
 var clocks: Dictionary = {}
+var _clock_sources: Dictionary = {}
 var auras: Array[Dictionary] = []
 var pulse_fields: Array[Dictionary] = []
 var _burst_depth := 0
@@ -159,6 +160,7 @@ func apply_latency(victim: Node3D, card := GUN, deep := false) -> LatencyStatus:
 	clock.setup(victim, parameter(card, "latency_duration", 1.5), parameter(card, "burst_damage", 60.0), deep)
 	clock.offense_scale = manager.stats.get_value.bind(Stats.DAMAGE)
 	clocks[key] = clock
+	_clock_sources[key] = card
 	victim.add_child(clock)
 	clock.detonated.connect(_on_detonated)
 	_traits.prepare_clock(clock)
@@ -201,6 +203,7 @@ func _remove_clock(key: int, cancel := true) -> void:
 		if cancel:
 			clock.cancel()
 	clocks.erase(key)
+	_clock_sources.erase(key)
 
 
 func _spawn_aura(origin: Vector3) -> void:
@@ -460,3 +463,6 @@ func _clear_pulse() -> void:
 	pulse_fields.clear()
 	for victim: Node3D in manager.enemies():
 		manager.clear_status(victim, PULSE_FIELD)
+	for key: int in _clock_sources.keys():
+		if String(_clock_sources.get(key, "")) == PULSE:
+			_remove_clock(key, true)

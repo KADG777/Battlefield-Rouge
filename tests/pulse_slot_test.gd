@@ -202,35 +202,67 @@ func _ready() -> void:
 		and is_equal_approx(sloth_boss.boon_time_scale, 0.45)
 		and not sloth_boss.boon_stunned and boons._boss_cc.is_empty(),
 		"minion_ts=%.3f boss_ts=%.3f boss_cc=%d" % [sloth_minion.boon_time_scale, sloth_boss.boon_time_scale, boons._boss_cc.size()])
-	# Replace Sloth PULSE with Fear PULSE while still holding SLOTH_GUN -> old Sloth field cleanly removed, GUN stays intact.
+	# Replace Sloth PULSE with Fear PULSE while still holding SLOTH_GUN -> old Sloth field AND pulse clocks cleanly removed, GUN stays intact.
 	boons.equip(SLOTH_GUN)
+	var hp_before_replace := sloth_minion.health.health
 	boons.equip(FEAR_PULSE)
 	await _step(2)
-	_check("Replacing PULSE cleans up previous Sloth field even when same-sin GUN stays equipped",
+	_check("Replacing PULSE cleans up previous Sloth field, pulse clocks, and movement slow even when same-sin GUN stays equipped",
 		boons.slots[BoonData.Slot.GUN].data == SLOTH_GUN
 		and boons.pulse_cooldown_remaining == 0.0
 		and sloth_eff.pulse_fields.is_empty()
+		and not sloth_eff.has_latency(sloth_minion)
+		and not sloth_eff.has_latency(sloth_boss)
 		and is_equal_approx(sloth_minion.boon_time_scale, 1.0)
-		and is_equal_approx(sloth_boss.boon_time_scale, 1.0))
+		and is_equal_approx(sloth_minion.boon_movement_scale, 1.0)
+		and is_equal_approx(sloth_boss.boon_time_scale, 1.0),
+		"lat=%s ms=%.2f ts=%.2f" % [sloth_eff.has_latency(sloth_minion), sloth_minion.boon_movement_scale, sloth_minion.boon_time_scale])
+	await _step(100)
+	_check("Canceled Sloth pulse clock never detonates after PULSE replacement",
+		is_equal_approx(sloth_minion.health.health, hp_before_replace),
+		"before=%.1f after=%.1f" % [hp_before_replace, sloth_minion.health.health])
 	boons.remove(SLOTH_GUN.id)
 	sloth_minion.queue_free()
 	sloth_boss.queue_free()
 	await _step(2)
 
-	# 7. Fear PULSE: homing shuttle, 6s panic mark (+25% crit), kill refunds 50% C cooldown.
-	var fear_target := _spawn_enemy(Vector3(0.4, 0.0, -7.0), 120.0)
-	var fear_cast := boons.try_cast_pulse(Vector3(0.0, 1.4, -0.8), Vector3(0.0, 0.0, -1.0))
-	_check("Fear PULSE casts and enters 7s cooldown", fear_cast and boons.pulse_cooldown_remaining > 6.5)
-	await _step(20)
+	# 7. Fear PULSE: default C-key respects pitch aiming (looking up ~51 deg),
+	#    homing shuttle hits elevated target, body hit gets NO +25% crit bonus,
+	#    weakpoint hit gets +25% crit bonus, kill refunds 50% C cooldown.
+	var fear_target := _spawn_enemy(Vector3(0.0, 6.2, -5.0), 180.0)
+	fear_target.rotation.y = PI
+	player.aim_at(fear_target.global_position + Vector3.UP)
+	var fear_cast := boons.try_cast_pulse()
+	_check("Fear PULSE casts along pitched view_forward and enters 7s cooldown", fear_cast and boons.pulse_cooldown_remaining > 6.5)
+	await _step(25)
+	player.aim_at(Vector3(0.0, 1.5, -10.0))
 	var fear_eff := boons.effect_for(FEAR_PULSE.script_hook) as FearEffect
-	_check("Fear homing shuttle hits, deals damage, and applies 6s mark (+25% crit) + panic",
-		fear_eff != null and fear_target.health.health < 120.0
+	_check("Fear homing shuttle hits elevated target, deals damage, and applies 6s mark (+25% weakpoint crit) + panic",
+		fear_eff != null and fear_target.health.health < 180.0
 		and fear_eff.has_pulse_mark(fear_target)
 		and is_equal_approx(fear_eff.pulse_mark_crit_bonus(fear_target), 0.25)
 		and fear_eff.has_panic(fear_target),
 		"hp=%.1f mark=%s bonus=%.2f" % [fear_target.health.health,
 			fear_eff.has_pulse_mark(fear_target) if fear_eff else false,
 			fear_eff.pulse_mark_crit_bonus(fear_target) if fear_eff else 0.0])
+	# Verify plain non-facet front torso hit does NOT receive the weakpoint +25% crit bonus,
+	# while weakpoint (HEAD) DOES receive +25%.
+	var body_pos := fear_target.global_position + Vector3(0.0, 0.25, 0.4)
+	var st := fear_eff.status_for(fear_target)
+	if st != null and st.contact_index(body_pos, Vector3.FORWARD, 0.0) >= 0:
+		body_pos = fear_target.global_position + Vector3(0.45, 0.25, 0.0)
+	var body_ctx := {"kind": &"gun", "source": player, "target": fear_target, "damage": 10.0,
+		"body_part": Hitbox.BodyPart.BODY, "position": body_pos,
+		"direction": Vector3.FORWARD, "proc_depth": 0}
+	fear_eff.on_event(&"hit_before", body_ctx)
+	var head_ctx := {"kind": &"gun", "source": player, "target": fear_target, "damage": 10.0,
+		"body_part": Hitbox.BodyPart.HEAD, "position": fear_target.global_position + Vector3(0.0, 1.7, 0.0),
+		"direction": Vector3.FORWARD, "proc_depth": 0}
+	fear_eff.on_event(&"hit_before", head_ctx)
+	_check("Fear mark adds +25% crit only on weakpoint hits, not plain torso hits",
+		is_equal_approx(float(body_ctx.get("crit_chance_add", 0.0)), 0.0)
+		and is_equal_approx(float(head_ctx.get("crit_chance_add", 0.0)), 0.25),
+		"body=%.2f head=%.2f" % [float(body_ctx.get("crit_chance_add", 0.0)), float(head_ctx.get("crit_chance_add", 0.0))])
 	var cd_before_kill := boons.pulse_cooldown_remaining
 	boons.apply_damage(fear_target, 500.0, {"kind": &"gun", "proc_depth": 0})
 	await _step(2)
@@ -263,25 +295,31 @@ func _ready() -> void:
 	boons.equip(SORROW_PULSE)
 	var sorrow_e1 := _spawn_enemy(Vector3(-1.5, 0.0, -5.0), 300.0)
 	var sorrow_e2 := _spawn_enemy(Vector3(1.5, 0.0, -5.5), 300.0)
+	var close_shot := Projectile.spawn(self, Vector3(0.0, 1.2, -0.4), Vector3.BACK, sorrow_e1, 10.0, 4.0, [])
+	close_shot.set_physics_process(false)
 	var enemy_shot := Projectile.spawn(self, Vector3(0.0, 1.2, -3.5), Vector3.BACK, sorrow_e1, 10.0, 4.0, [])
 	enemy_shot.set_physics_process(false)
 	var rear_shot := Projectile.spawn(self, Vector3(0.0, 1.2, 3.5), Vector3.FORWARD, sorrow_e1, 10.0, 4.0, [])
 	rear_shot.set_physics_process(false)
-	var sorrow_cast := boons.try_cast_pulse(Vector3(0.0, 1.2, -0.5), Vector3(0.0, 0.0, -1.0))
+	var sorrow_cast := boons.try_cast_pulse()
 	await _step(4)
 	var sorrow_eff := boons.effect_for(SORROW_PULSE.script_hook) as SorrowEffect
-	_check("Sorrow 7m fan surge destroys forward enemy projectile (keeps rear) and applies wet + 2 erosion to group",
-		sorrow_cast and (not is_instance_valid(enemy_shot) or enemy_shot.is_queued_for_deletion())
+	_check("Sorrow 7m fan surge destroys point-blank (0.4m) and forward enemy projectiles (keeps rear) and applies wet + 2 erosion to group",
+		sorrow_cast and (not is_instance_valid(close_shot) or close_shot.is_queued_for_deletion())
+		and (not is_instance_valid(enemy_shot) or enemy_shot.is_queued_for_deletion())
 		and is_instance_valid(rear_shot) and not rear_shot.is_queued_for_deletion()
 		and sorrow_eff != null
 		and sorrow_eff.erosion_layers(sorrow_e1) >= 2 and sorrow_eff.erosion_layers(sorrow_e2) >= 2
 		and sorrow_e1.boon_movement_scale < 0.8 and sorrow_e2.boon_movement_scale < 0.8
 		and sorrow_e1.health.health < 300.0 and sorrow_e2.health.health < 300.0,
-		"shot_valid=%s e1_ero=%d e2_ero=%d e1_ms=%.2f" % [
+		"close_valid=%s shot_valid=%s e1_ero=%d e2_ero=%d e1_ms=%.2f" % [
+			is_instance_valid(close_shot) and not close_shot.is_queued_for_deletion(),
 			is_instance_valid(enemy_shot) and not enemy_shot.is_queued_for_deletion(),
 			sorrow_eff.erosion_layers(sorrow_e1) if sorrow_eff else -1,
 			sorrow_eff.erosion_layers(sorrow_e2) if sorrow_eff else -1,
 			sorrow_e1.boon_movement_scale])
+	if is_instance_valid(close_shot):
+		close_shot.queue_free()
 	if is_instance_valid(rear_shot):
 		rear_shot.queue_free()
 	# Unload PULSE -> reverts HUD C-key back to magazine mode.

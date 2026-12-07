@@ -603,9 +603,10 @@ func _cast_pulse_surge(origin: Vector3, direction: Vector3) -> Node3D:
 	var half_angle_deg := parameter(PULSE, "half_angle_deg", 55.0)
 	var half_angle_rad := deg_to_rad(half_angle_deg)
 	var vfx_origin := Vector3(manager.player.global_position.x, manager.player.global_position.y + 0.18, manager.player.global_position.z)
+	var fan_origin := Vector3(manager.player.global_position.x, origin.y, manager.player.global_position.z)
 	var vfx := _build_pulse_surge_vfx(vfx_origin, flat_dir, half_angle_rad)
 	var wave := {
-		"origin": origin,
+		"origin": fan_origin,
 		"direction": flat_dir,
 		"max_range": max_range,
 		"half_angle_cos": cos(half_angle_rad),
