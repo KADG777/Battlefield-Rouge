@@ -165,11 +165,14 @@ var _base_max_health := -1.0
 ## Additive tempo layers beside the boon status and realm depth axes. Boon
 ## refreshes and set_realm_tempo() never write them.
 var is_elite := false
+var is_miniboss_elite := false
+var miniboss_title := ""
 var elite_tempo_scale := 1.0
 var boss_phase_tempo_scale := 1.0
 var _elite_shield_ratio := 0.65
 var _elite_hp_bonus := 1.25
 var _elite_tempo_bonus := 1.10
+var _elite_model_scale := ELITE_MODEL_SCALE
 var _elite_pending := false
 var _elite_visual_scaled := false
 var _elite_halo: MeshInstance3D
@@ -178,6 +181,9 @@ const ELITE_SHIELD_REGEN_DELAY := 5.5
 const ELITE_SHIELD_REGEN_FRACTION := 0.10
 const ELITE_HALO_SPIN := 1.6
 const ELITE_MODEL_SCALE := 1.12
+const MINIBOSS_ELITE_MULTIPLIER := 1.6
+const MINIBOSS_MODEL_SCALE := 1.28
+const MINIBOSS_TEMPO_BONUS := 1.15
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_READY:
@@ -720,6 +726,23 @@ func apply_realm_scaling(hp_scale: float, damage_scale: float, tempo_scale: floa
 		set("realm_damage_scale",maxf(damage_scale,0.0))
 	set_realm_tempo(tempo_scale)
 
+## Reinforced shielded elite for M2-2 miniboss trial rooms: 1.6x HP & shield
+## relative to ordinary shielded elites (2.0x base HP, 0.65 shield ratio),
+## larger silhouette, and twin gold-crimson crown halo.
+func apply_miniboss_elite(title: String = "", multiplier := MINIBOSS_ELITE_MULTIPLIER, tempo_bonus := MINIBOSS_TEMPO_BONUS) -> void:
+	if not title.is_empty():
+		miniboss_title = title
+	elif miniboss_title.is_empty():
+		miniboss_title = "精英试炼守卫"
+	if is_miniboss_elite:
+		if is_node_ready() and not _elite_pending:
+			_ensure_elite_halo()
+		return
+	is_miniboss_elite = true
+	_elite_model_scale = MINIBOSS_MODEL_SCALE
+	apply_elite(0.65, 1.25 * maxf(multiplier, 1.0), tempo_bonus)
+
+
 ## Idempotent elite promotion. The hp bonus folds into the base snapshot, so
 ## calling this before or after apply_realm_scaling() lands on the same
 ## max_health == _base_max_health * realm_hp_scale, and the crystal shield
@@ -755,7 +778,7 @@ func _finalize_elite() -> void:
 	var model := get_node_or_null("Model") as Node3D
 	if model != null and not _elite_visual_scaled:
 		_elite_visual_scaled = true
-		model.scale *= ELITE_MODEL_SCALE
+		model.scale *= _elite_model_scale
 
 func _sync_elite_shield(hp: Health, fill_fraction: float) -> void:
 	hp.max_shield = roundf(hp.max_health * _elite_shield_ratio)
@@ -780,21 +803,48 @@ func _ensure_elite_halo() -> void:
 	halo.name = "EliteHalo"
 	halo.host = self
 	var ring := TorusMesh.new()
-	ring.inner_radius = 0.30
-	ring.outer_radius = 0.42
-	ring.rings = 6
-	ring.ring_segments = 16
+	ring.inner_radius = 0.42 if is_miniboss_elite else 0.30
+	ring.outer_radius = 0.56 if is_miniboss_elite else 0.42
+	ring.rings = 8 if is_miniboss_elite else 6
+	ring.ring_segments = 20 if is_miniboss_elite else 16
 	halo.mesh = ring
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color(1.0, 0.85, 0.4, 0.85)
+	material.albedo_color = Color(1.0, 0.78, 0.28, 0.92) if is_miniboss_elite else Color(1.0, 0.85, 0.4, 0.85)
 	material.emission_enabled = true
-	material.emission = Color(1.0, 0.8, 0.35)
-	material.emission_energy_multiplier = 1.5
+	material.emission = Color(1.0, 0.68, 0.20) if is_miniboss_elite else Color(1.0, 0.8, 0.35)
+	material.emission_energy_multiplier = 2.1 if is_miniboss_elite else 1.5
 	halo.material_override = material
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	halo.position = Vector3(0.0, eye_height + 0.55, 0.0)
+	halo.position = Vector3(0.0, eye_height + (0.78 if is_miniboss_elite else 0.55), 0.0)
+	if is_miniboss_elite:
+		var inner_ring := MeshInstance3D.new()
+		inner_ring.name = "MinibossInnerCrown"
+		var inner_mesh := TorusMesh.new()
+		inner_mesh.inner_radius = 0.26
+		inner_mesh.outer_radius = 0.35
+		inner_mesh.rings = 6
+		inner_mesh.ring_segments = 16
+		inner_ring.mesh = inner_mesh
+		var inner_mat := StandardMaterial3D.new()
+		inner_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		inner_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		inner_mat.albedo_color = Color(0.45, 0.95, 1.0, 0.92)
+		inner_mat.emission_enabled = true
+		inner_mat.emission = Color(0.40, 0.92, 1.0)
+		inner_mat.emission_energy_multiplier = 2.2
+		inner_ring.material_override = inner_mat
+		inner_ring.rotation_degrees = Vector3(26.0, 0.0, 18.0)
+		inner_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		halo.add_child(inner_ring)
+
+		var aura := OmniLight3D.new()
+		aura.name = "MinibossAura"
+		aura.light_color = Color("ffbe4f")
+		aura.light_energy = 1.6
+		aura.omni_range = 6.5
+		halo.add_child(aura)
 	add_child(halo)
 	_elite_halo = halo
 

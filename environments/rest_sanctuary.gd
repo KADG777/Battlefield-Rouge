@@ -37,6 +37,8 @@ var altar_light: OmniLight3D
 var altar_ring: MeshInstance3D
 var altar_ring_material: StandardMaterial3D
 var altar_label: Label3D
+var _altar_node: Node3D
+var _shop_gallery: Node3D
 var _stone: Material
 var _floor_stone: Material
 var _accent_material: StandardMaterial3D
@@ -84,6 +86,73 @@ func set_rest_consumed(consumed: bool) -> void:
 		_dim(0.35)
 	else:
 		_dim(1.0)
+
+
+func set_shop_mode(enabled: bool) -> void:
+	if is_instance_valid(_altar_node):
+		_altar_node.visible = not enabled
+	if is_instance_valid(altar_light):
+		altar_light.visible = not enabled
+	if is_instance_valid(altar_label):
+		altar_label.visible = not enabled
+	if enabled:
+		_ensure_shop_gallery()
+	elif is_instance_valid(_shop_gallery):
+		_shop_gallery.visible = false
+
+
+func _ensure_shop_gallery() -> void:
+	if is_instance_valid(_shop_gallery):
+		_shop_gallery.visible = true
+		return
+	var gallery := Node3D.new()
+	gallery.name = "ShopGalleryPlinth"
+	var lift := DAIS_HEIGHT if realm == 3 else 0.0
+	gallery.position = ALTAR_POINT + Vector3.UP * lift
+	add_child(gallery)
+	_shop_gallery = gallery
+
+	var runner_mat := StandardMaterial3D.new()
+	runner_mat.albedo_color = Color("13161e")
+	runner_mat.roughness = 0.42
+	runner_mat.metallic = 0.25
+
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color("d9aa4e")
+	trim_mat.metallic = 0.88
+	trim_mat.roughness = 0.24
+	trim_mat.emission_enabled = true
+	trim_mat.emission = Color("b6822c")
+	trim_mat.emission_energy_multiplier = 0.32
+
+	var slab := MeshInstance3D.new()
+	slab.name = "GalleryCarpet"
+	var slab_mesh := BoxMesh.new()
+	slab_mesh.size = Vector3(10.8, 0.03, 4.4)
+	slab.mesh = slab_mesh
+	slab.position = Vector3(0.0, 0.015, -0.5)
+	slab.material_override = runner_mat
+	gallery.add_child(slab)
+
+	for side_z in [-2.72, 1.72]:
+		var bar := MeshInstance3D.new()
+		var bar_mesh := BoxMesh.new()
+		bar_mesh.size = Vector3(10.9, 0.04, 0.08)
+		bar.mesh = bar_mesh
+		bar.position = Vector3(0.0, 0.02, side_z)
+		bar.material_override = trim_mat
+		gallery.add_child(bar)
+
+	var header := Label3D.new()
+	header.name = "ShopGalleryTitle"
+	header.text = "皇冠补给站"
+	header.position = Vector3(0.0, 4.45, -1.0)
+	header.font_size = 56
+	header.outline_size = 10
+	header.outline_modulate = Color(0.05, 0.06, 0.09, 0.92)
+	header.modulate = Color("f0c665")
+	header.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	gallery.add_child(header)
 
 
 func play_rest_pulse() -> void:
@@ -368,6 +437,7 @@ func _build_sorrow_accent() -> void:
 func _build_altar() -> void:
 	var altar := Node3D.new()
 	altar.name = "RestAltar"
+	_altar_node = altar
 	var lift := DAIS_HEIGHT if realm == 3 else 0.0
 	altar.position = ALTAR_POINT + Vector3.UP * lift
 	add_child(altar)

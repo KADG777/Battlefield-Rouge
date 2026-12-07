@@ -349,8 +349,10 @@ func _test_run_director_graph_and_guarantees() -> void:
 	RunDirector.advance_room() # 1 -> 2
 	RunDirector.advance_room() # 2 -> 3
 	var r4_doors := RunDirector.exit_doors_for_current_room()
+	var r4_expected_count := 2 if RunDirector.is_shop_room() else 1
 	check("Sloth deprived -> Room 4 exit door points directly to ROOM_BOSS",
-		r4_doors.size() == 1 and int(r4_doors[0].get("room_index", -1)) == RunDirector.ROOM_BOSS)
+		r4_doors.size() == r4_expected_count and r4_doors.all(func(d: Dictionary) -> bool:
+			return int(d.get("room_index", -1)) == RunDirector.ROOM_BOSS))
 	RunDirector.advance_room() # 3 -> 5 (skips ROOM_REST!)
 	check("Sloth deprived -> Room 4 jumps straight to ROOM_BOSS skipping Room 5",
 		RunDirector.room_index == RunDirector.ROOM_BOSS and RunDirector.display_room_number() == 5)

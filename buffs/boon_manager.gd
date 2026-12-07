@@ -381,7 +381,7 @@ func upgrade_boon(boon_id: String, delta: int = 1) -> int:
 	return to_lv
 
 
-func preview_upgrade(boon_id: String) -> Dictionary:
+func preview_upgrade(boon_id: String, delta: int = 1) -> Dictionary:
 	var card := get_boon(boon_id)
 	if card == null:
 		return {
@@ -393,7 +393,7 @@ func preview_upgrade(boon_id: String) -> Dictionary:
 			"diffs": [],
 		}
 	var from_lv := get_boon_level(boon_id)
-	var to_lv := mini(from_lv + 1, POM_MAX_LEVEL)
+	var to_lv := clampi(from_lv + maxi(delta, 1), 1, POM_MAX_LEVEL)
 	return {
 		"boon_id": boon_id,
 		"from_lv": from_lv,

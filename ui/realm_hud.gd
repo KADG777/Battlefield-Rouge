@@ -160,6 +160,10 @@ func _ready() -> void:
 	stage.resonance_requested.connect(_on_resonance_requested)
 	stage.resonance_upgraded.connect(_on_resonance_upgraded)
 	stage.resonance_fallback_granted.connect(_on_resonance_fallback)
+	if stage.has_signal("shop_item_purchased"):
+		stage.shop_item_purchased.connect(_on_shop_item_purchased)
+	if stage.has_signal("shop_purchase_failed"):
+		stage.shop_purchase_failed.connect(_on_shop_purchase_failed)
 
 
 func _build_top_left_plaque() -> void:
@@ -619,6 +623,26 @@ func _update_exit_and_death_feedback() -> void:
 		_exit_hint.add_theme_color_override("font_color", EditorialStyle.PAPER)
 		_exit_hint.text = "[ %s ]  冲刺脱离漩涡" % KeyHint.of("dash")
 		return
+	if stage.shop_room:
+		var pedestal: ShopPedestal = stage.nearest_shop_pedestal() if stage.has_method("nearest_shop_pedestal") else null
+		if pedestal != null:
+			var dust := RunDirector.mind_dust
+			var affordable := dust >= pedestal.price
+			_exit_hint.size = Vector2(540, 96)
+			_exit_hint.position = Vector2(viewport_size.x * 0.5 - 270.0, viewport_size.y * 0.72)
+			_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_orb if affordable else _exit_hint_style_gate)
+			_exit_hint.add_theme_font_size_override("font_size", 21)
+			_exit_hint.add_theme_color_override("font_color", EditorialStyle.INK if affordable else Color("fca5a5"))
+			if affordable:
+				_exit_hint.text = "[ %s ]  购买 · %s  (◆ %d 思绪尘)\n%s" % [KeyHint.of("interact"), pedestal.title, pedestal.price, pedestal.summary]
+			else:
+				_exit_hint.text = "思绪尘不足  ·  %s  (需 %d / 当前 %d 尘)\n%s" % [pedestal.title, pedestal.price, dust, pedestal.summary]
+			return
+		var shop_door: Dictionary = stage.nearest_exit_door_info() if stage.has_method("nearest_exit_door_info") else {}
+		var shop_door_pos: Vector3 = shop_door.get("position", stage.gate.global_position)
+		if stage.player.global_position.distance_to(shop_door_pos) > 5.0:
+			_exit_hint.hide()
+			return
 	if stage.rest_altar_pending():
 		if stage.can_interact_rest():
 			var max_health := int(ceil(stage.player.health.max_health))
@@ -789,8 +813,31 @@ func _on_resonance_requested(target_stage: RealmStage, offers: Array[BoonData], 
 		return
 	var picker := RESONANCE_PICKER.instantiate() as ResonancePicker
 	target_stage.add_child(picker)
-	picker.setup(offers, target_stage.player.boons, title)
+	var delta := int(target_stage.get("pending_resonance_delta")) if "pending_resonance_delta" in target_stage else 1
+	picker.setup(offers, target_stage.player.boons, title, maxi(delta, 1))
 	target_stage.attach_resonance_picker(picker)
+
+
+func _on_shop_item_purchased(_stage: RealmStage, _slot_index: int, item_kind: int, price: int, payload: Dictionary) -> void:
+	var title := str(payload.get("title", "补给"))
+	match item_kind:
+		ShopPedestal.ItemKind.HEAL:
+			var healed := roundi(float(payload.get("healed", 0.0)))
+			_wave_notice.text = "已购入 · %s  +%d 生命  (-%d 思绪尘)" % [title, healed, price]
+		ShopPedestal.ItemKind.VITALITY:
+			var add_hp := roundi(float(payload.get("max_health_add", 25.0)))
+			_wave_notice.text = "已购入 · %s  上限 +%d  (-%d 思绪尘)" % [title, add_hp, price]
+		ShopPedestal.ItemKind.REROLL:
+			var left := int(payload.get("rerolls_remaining", stage.rerolls_remaining))
+			_wave_notice.text = "已购入 · %s  剩余重抽 %d 次  (-%d 思绪尘)" % [title, left, price]
+		_:
+			_wave_notice.text = "已购入 · %s  (-%d 思绪尘)" % [title, price]
+	_wave_notice_left = 2.8
+
+
+func _on_shop_purchase_failed(_stage: RealmStage, _slot_index: int, title: String, price: int, current_dust: int) -> void:
+	_wave_notice.text = "思绪尘不足 · %s 需要 %d 尘（当前 %d 尘）" % [title, price, current_dust]
+	_wave_notice_left = 2.6
 
 
 func _on_resonance_upgraded(_stage: RealmStage, card: BoonData, from_lv: int, to_lv: int) -> void:

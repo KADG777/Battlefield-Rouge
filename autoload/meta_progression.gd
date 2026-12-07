@@ -767,6 +767,18 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 			return false
 	if run.has("floor_shop_visited") and not run.get("floor_shop_visited") is bool:
 		return false
+	if run.has("shop_purchased_slots"):
+		var raw_slots: Variant = run.get("shop_purchased_slots")
+		if not raw_slots is Array or raw_slots.size() > 3:
+			return false
+		var seen_slots := {}
+		for slot_v in raw_slots:
+			if not _valid_integer(slot_v, 0, 2):
+				return false
+			var slot_idx := int(slot_v)
+			if seen_slots.has(slot_idx):
+				return false
+			seen_slots[slot_idx] = true
 	if run.has("floor_pride_offered") and not run.get("floor_pride_offered") is bool:
 		return false
 	if run.has("floors_since_pride_offer") and not _valid_integer(run.get("floors_since_pride_offer"),0,16):

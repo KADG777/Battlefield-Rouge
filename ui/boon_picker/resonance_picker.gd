@@ -19,6 +19,7 @@ const UPGRADE_GREEN_BG := Color("ecf8f0")
 const IDLE_HINT := "以心智共振推升已有赐福阶位   ·   按 1 / 2 / 3 选择强化"
 
 var manager: BoonManager
+var level_delta := 1
 var _previews: Dictionary = {}
 var _tweens: Array[Tween] = []
 var _selected := false
@@ -53,10 +54,13 @@ func _ready() -> void:
 	prebuild_ui()
 
 
-func setup(boons: Array[BoonData], owner_manager: BoonManager, title: String = "选择心智共振") -> void:
+func setup(boons: Array[BoonData], owner_manager: BoonManager, title: String = "选择心智共振", upgrade_delta: int = 1) -> void:
 	prebuild_ui()
 	manager = owner_manager
+	level_delta = maxi(upgrade_delta, 1)
 	_title.text = title
+	if is_instance_valid(_subtitle):
+		_subtitle.text = ("精英试炼 · 双倍心智共振（单次强化 Lv+%d）   ·   按 1 / 2 / 3 选择" % level_delta) if level_delta > 1 else IDLE_HINT
 	update_offer(boons)
 
 
@@ -75,7 +79,7 @@ func update_offer(boons: Array[BoonData]) -> void:
 		child.queue_free()
 	for i in _offered.size():
 		var card := _offered[i]
-		var preview: Dictionary = manager.preview_upgrade(card.id) if manager != null else {}
+		var preview: Dictionary = manager.preview_upgrade(card.id, level_delta) if manager != null else {}
 		_previews[card.id] = preview
 		var button := _make_card(card, preview, i)
 		_choices.add_child(button)
@@ -324,7 +328,8 @@ func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
 	description.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(description)
 
-	var cta_text := "[ %d ]   共振强化  Lv.%d → Lv.%d  →" % [index + 1, from_lv, to_lv]
+	var cta_text := ("[ %d ]   双倍共振  Lv.%d → Lv.%d (+%d)  →" % [index + 1, from_lv, to_lv, to_lv - from_lv]) \
+		if level_delta > 1 else ("[ %d ]   共振强化  Lv.%d → Lv.%d  →" % [index + 1, from_lv, to_lv])
 	var cta := EditorialStyle.make_label(cta_text, 15, UPGRADE_GREEN_BRIGHT, 800, false, 1)
 	cta.name = "CTA"
 	cta.custom_minimum_size.y = 44
@@ -376,7 +381,7 @@ func _choose(data: BoonData) -> void:
 	if is_instance_valid(_audio):
 		_audio.play()
 	var from_lv := manager.get_boon_level(data.id) if manager != null else 1
-	var to_lv := manager.upgrade_boon(data.id, 1) if manager != null else from_lv + 1
+	var to_lv := manager.upgrade_boon(data.id, level_delta) if manager != null else from_lv + level_delta
 	_complete()
 	upgraded.emit(data, from_lv, to_lv)
 	queue_free()

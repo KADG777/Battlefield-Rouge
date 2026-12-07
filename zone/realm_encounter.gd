@@ -23,15 +23,51 @@ const ELITES := [
 	[[1,1],[1,1,1]],
 ]
 const SLOTH_KIND_CYCLE := [0,1,2,0]
+const MINIBOSS_CONFIGS := {
+	&"sloth": {
+		"title": "怠惰铁律守望者",
+		"champion_variant": 1,
+		"wave0_escorts": [0, 2],
+		"wave1_escorts": [0, 2],
+		"wave1_signature": &"sloth_mire",
+	},
+	&"fear": {
+		"title": "恐惧凝视裁决者",
+		"champion_variant": 0,
+		"wave0_escorts": [1, 2],
+		"wave1_escorts": [1, 2],
+		"wave1_signature": &"fear_reaper",
+	},
+	&"wrath": {
+		"title": "愤怒炽盾统领",
+		"champion_variant": 1,
+		"wave0_escorts": [0, 2],
+		"wave1_escorts": [0, 2, 3],
+		"wave1_signature": &"",
+	},
+	&"sorrow": {
+		"title": "悲伤溺潮守卫",
+		"champion_variant": 0,
+		"wave0_escorts": [1, 2],
+		"wave1_escorts": [1, 2, 0],
+		"wave1_signature": &"",
+	},
+}
 
 var depth := 0
 var room_index := 0
 var realm := &""
+var is_miniboss := false
 
-func _init(stage_depth: int, room: int, realm_name: StringName) -> void:
+func _init(stage_depth: int, room: int, realm_name: StringName, miniboss: bool = false) -> void:
 	depth = clampi(stage_depth,0,3)
 	room_index = clampi(room,0,1)
 	realm = realm_name
+	is_miniboss = miniboss
+
+func miniboss_title() -> String:
+	var cfg: Dictionary = MINIBOSS_CONFIGS.get(realm, MINIBOSS_CONFIGS[&"sloth"])
+	return str(cfg.get("title", "精英试炼守卫"))
 
 func wave_count() -> int:
 	return _counts().size()
@@ -40,6 +76,8 @@ func wave_size(wave_index: int) -> int:
 	return _counts()[wave_index]
 
 func elite_count(wave_index: int) -> int:
+	if is_miniboss:
+		return 1 if wave_index == 0 else 0
 	if realm == &"sloth" and depth == 3 and room_index == 1 and wave_index == 1:
 		return 2
 	var quotas: Array = ELITES[depth][room_index]
@@ -52,6 +90,8 @@ func total_enemies() -> int:
 
 ## Specials follow regular units and never consume the elite quota.
 func wave_slots(wave_index: int) -> Array[Dictionary]:
+	if is_miniboss:
+		return _miniboss_wave_slots(wave_index)
 	var slots: Array[Dictionary] = []
 	var signature := _signature_unit(wave_index)
 	var charge_mage := realm == &"sloth" and wave_index == 0
@@ -91,10 +131,40 @@ func _mark_elites(slots: Array[Dictionary], regular: int, wave_index: int) -> vo
 		from_tail += 1
 
 func _counts() -> Array:
+	if is_miniboss:
+		return [_miniboss_wave_slots(0).size(), _miniboss_wave_slots(1).size()]
 	if realm == &"wrath" and room_index == 1:
 		return WRATH_SECOND_WAVES[depth]
 	var table: Array = SLOTH_WAVES if realm == &"sloth" else WAVES
 	return table[depth][room_index]
+
+func _miniboss_wave_slots(wave_index: int) -> Array[Dictionary]:
+	var cfg: Dictionary = MINIBOSS_CONFIGS.get(realm, MINIBOSS_CONFIGS[&"sloth"])
+	var slots: Array[Dictionary] = []
+	if wave_index == 0:
+		slots.append({
+			"type": &"regular",
+			"variant": int(cfg.get("champion_variant", 0)),
+			"elite": true,
+			"miniboss": true,
+			"miniboss_title": str(cfg.get("title", "精英试炼守卫")),
+		})
+		var escorts: Array = cfg.get("wave0_escorts", [0, 2])
+		for variant in escorts:
+			slots.append({"type": &"regular", "variant": int(variant), "elite": false, "miniboss": false})
+		if depth >= 2:
+			slots.append({"type": &"regular", "variant": int(escorts[0]), "elite": false, "miniboss": false})
+		return slots
+	if wave_index == 1:
+		var flankers: Array = cfg.get("wave1_escorts", [0, 2])
+		var take := mini(flankers.size(), 2 if depth < 2 else 3)
+		for i in take:
+			slots.append({"type": &"regular", "variant": int(flankers[i]), "elite": false, "miniboss": false})
+		var sig: StringName = cfg.get("wave1_signature", &"")
+		if sig != &"":
+			slots.append({"type": sig, "variant": 0, "elite": false, "miniboss": false})
+		return slots
+	return slots
 
 func _signature_unit(wave_index: int) -> StringName:
 	if wave_index == 0:

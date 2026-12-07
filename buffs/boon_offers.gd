@@ -3,9 +3,10 @@ extends RefCounted
 ## Uses a zone-owned independent stream; inspecting UI never consumes combat RNG.
 
 
-static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 3, sin_filter: int = -1, previous: Array[BoonData] = [], starter: bool = false) -> Array[BoonData]:
+static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 3, sin_filter: int = -1, previous: Array[BoonData] = [], starter: bool = false, min_rarity: int = BoonData.Rarity.COMMON, epic_weight_multiplier: int = 1) -> Array[BoonData]:
+	var all_eligible := BoonCatalog.eligible(manager)
 	var candidates: Array[BoonData] = []
-	for card in BoonCatalog.eligible(manager):
+	for card in all_eligible:
 		if sin_filter < 0 or card.sin == sin_filter or (card.rarity == BoonData.Rarity.DUAL and card.required_sins.has(sin_filter)):
 			candidates.append(card)
 	var result: Array[BoonData] = []
@@ -58,6 +59,18 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 			if result.size() >= count:
 				break
 		return result
+	if min_rarity > BoonData.Rarity.COMMON:
+		var elevated: Array[BoonData] = []
+		for card in candidates:
+			if card.rarity >= min_rarity:
+				elevated.append(card)
+		if elevated.size() < count and sin_filter >= 0:
+			for card in all_eligible:
+				if card.rarity >= min_rarity and not elevated.has(card):
+					elevated.append(card)
+		if elevated.is_empty():
+			return result
+		candidates = elevated
 	var fresh: Array[BoonData] = []
 	for card in candidates:
 		if not previous.has(card):
@@ -74,24 +87,25 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 			swaps.append(card)
 		else:
 			frees.append(card)
+	var epic_mult := maxi(epic_weight_multiplier, 1)
 	if not swaps.is_empty() and not frees.is_empty():
-		var first := _draw(swaps, rng, 1, manager)
+		var first := _draw(swaps, rng, 1, manager, epic_mult)
 		result.append_array(first)
 		# 已经给出过的替换卡要从池里拿掉，否则特性不够时补位会把它再抽一次。
 		for card in first:
 			swaps.erase(card)
 		if result.size() < count:
-			result.append_array(_draw(frees, rng, count - result.size(), manager))
+			result.append_array(_draw(frees, rng, count - result.size(), manager, epic_mult))
 		if result.size() < count:
-			result.append_array(_draw(swaps, rng, count - result.size(), manager))
+			result.append_array(_draw(swaps, rng, count - result.size(), manager, epic_mult))
 	else:
-		result.append_array(_draw(candidates, rng, count, manager))
+		result.append_array(_draw(candidates, rng, count, manager, epic_mult))
 	return result
 
 
 ## 加权不放回抽样。每张卡的权重由 _weight 决定，绝不给零权重卡机会。
 static func _draw(pool: Array[BoonData], rng: RandomNumberGenerator, count: int,
-		manager: BoonManager) -> Array[BoonData]:
+		manager: BoonManager, epic_weight_multiplier: int = 1) -> Array[BoonData]:
 	var picked: Array[BoonData] = []
 	if count <= 0:
 		return picked
@@ -99,13 +113,13 @@ static func _draw(pool: Array[BoonData], rng: RandomNumberGenerator, count: int,
 	while picked.size() < count and not remaining.is_empty():
 		var total := 0
 		for card in remaining:
-			total += _weight(card, manager)
+			total += _weight(card, manager, epic_weight_multiplier)
 		if total <= 0:
 			break
 		var roll := rng.randi_range(1, total)
 		var chosen := 0
 		for i in remaining.size():
-			roll -= _weight(remaining[i], manager)
+			roll -= _weight(remaining[i], manager, epic_weight_multiplier)
 			if roll <= 0:
 				chosen = i
 				break
@@ -122,8 +136,10 @@ static func _would_replace(card: BoonData, manager: BoonManager) -> bool:
 
 ## 替换卡内部再分轻重：没投资过的领域优先出现，玩家才看得到转系入口；
 ## 已经投资过的系只是补位，避免每轮都劝人拆掉自己刚建的构筑。
-static func _weight(card: BoonData, manager: BoonManager = null) -> int:
+static func _weight(card: BoonData, manager: BoonManager = null, epic_weight_multiplier: int = 1) -> int:
 	var base: int = [6, 4, 2, 1, 1][card.rarity]
+	if card.rarity == BoonData.Rarity.EPIC and epic_weight_multiplier > 1:
+		base *= epic_weight_multiplier
 	if manager == null or not card.core or card.rarity == BoonData.Rarity.DUAL:
 		return base
 	if manager.slots[card.slot].data != null:

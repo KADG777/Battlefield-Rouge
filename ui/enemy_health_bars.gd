@@ -8,10 +8,12 @@ const AIM_COSINE := 0.9902680687 # cos(8 degrees)
 const REVEAL_TIME := 0.10
 const BAR_SIZE := Vector2(58, 5)
 const ELITE_BAR_SIZE := Vector2(72, 6)
+const MINIBOSS_BAR_SIZE := Vector2(124, 9)
 const TRACK_COLOR := Color(0.06, 0.06, 0.07, 0.85)
 const DEFAULT_FILL := Color("f26464")
 const SHIELD_COLOR := Color("73f1ff")
 const ELITE_MARK_COLOR := Color("ffd75e")
+const MINIBOSS_BORDER_COLOR := Color("f5be4f")
 
 class Entry:
 	var enemy: WeakRef
@@ -239,8 +241,9 @@ func _project(id: int, entry: Entry, enemy: Enemy, camera: Camera3D, delta: floa
 	var offset := anchor - view.origin
 	var distance_squared := offset.length_squared()
 	var in_aim := (-view.basis.z).dot(offset.normalized()) >= AIM_COSINE
+	var is_miniboss_el: bool = enemy.is_miniboss_elite
 	if distance_squared > MAX_RANGE * MAX_RANGE or camera.is_position_behind(anchor) \
-			or (not entry.was_damaged and distance_squared > NEAR_RANGE * NEAR_RANGE and not in_aim):
+			or (not is_miniboss_el and not entry.was_damaged and distance_squared > NEAR_RANGE * NEAR_RANGE and not in_aim):
 		entry.alpha = 0.0
 		return
 	var point := camera.unproject_position(anchor)
@@ -248,7 +251,7 @@ func _project(id: int, entry: Entry, enemy: Enemy, camera: Camera3D, delta: floa
 		entry.alpha = 0.0
 		return
 	var health := enemy.health
-	entry.alpha = 1.0 if entry.was_damaged else move_toward(entry.alpha, 1.0, delta / REVEAL_TIME)
+	entry.alpha = 1.0 if (entry.was_damaged or is_miniboss_el) else move_toward(entry.alpha, 1.0, delta / REVEAL_TIME)
 	_shown[id] = {
 		"position": get_global_transform_with_canvas().affine_inverse() * point,
 		"health": entry.trail.current,
@@ -258,35 +261,62 @@ func _project(id: int, entry: Entry, enemy: Enemy, camera: Camera3D, delta: floa
 		"max_shield": health.max_shield,
 		"alpha": entry.alpha,
 		"elite": enemy.is_elite,
+		"miniboss_elite": is_miniboss_el,
+		"title": enemy.miniboss_title,
 	}
 
 
 func _draw() -> void:
 	if not _can_show():
 		return
+	var font := get_theme_default_font()
 	for bar in _shown.values():
 		var elite: bool = bar.get("elite", false)
-		var size: Vector2 = ELITE_BAR_SIZE if elite else BAR_SIZE
+		var miniboss_el: bool = bar.get("miniboss_elite", false)
+		var size: Vector2 = MINIBOSS_BAR_SIZE if miniboss_el else (ELITE_BAR_SIZE if elite else BAR_SIZE)
 		var origin: Vector2 = (bar.position - Vector2(size.x * 0.5, size.y)).round()
 		var inner := origin + Vector2.ONE
 		var interior := size - Vector2(2, 2)
 		var current := _fill_width(bar.health, bar.max_health, interior.x)
 		var delayed := _fill_width(bar.delayed, bar.max_health, interior.x)
+		if miniboss_el:
+			draw_rect(Rect2(origin - Vector2(2, 2), size + Vector2(4, 4)), Color(MINIBOSS_BORDER_COLOR, 0.92 * bar.alpha), false, 1.5)
 		draw_rect(Rect2(origin, size), Color(TRACK_COLOR, TRACK_COLOR.a * bar.alpha))
 		draw_rect(Rect2(inner, Vector2(current, interior.y)), Color(_fill, bar.alpha))
 		if delayed > current:
 			draw_rect(Rect2(inner + Vector2(current, 0), Vector2(delayed - current, interior.y)),
 				Color(Color.WHITE, bar.alpha))
-		if elite:
+		if miniboss_el:
+			var mark := origin + Vector2(-9.0, size.y * 0.5)
+			draw_colored_polygon(PackedVector2Array([
+				mark + Vector2(0, -5), mark + Vector2(5, 0),
+				mark + Vector2(0, 5), mark + Vector2(-5, 0)]), Color(MINIBOSS_BORDER_COLOR, bar.alpha))
+			draw_colored_polygon(PackedVector2Array([
+				mark + Vector2(0, -2.5), mark + Vector2(2.5, 0),
+				mark + Vector2(0, 2.5), mark + Vector2(-2.5, 0)]), Color(SHIELD_COLOR, bar.alpha))
+		elif elite:
 			var mark := origin + Vector2(-5.0, size.y * 0.5)
 			draw_colored_polygon(PackedVector2Array([
 				mark + Vector2(0, -3), mark + Vector2(3, 0),
 				mark + Vector2(0, 3), mark + Vector2(-3, 0)]), Color(ELITE_MARK_COLOR, bar.alpha))
+		var shield_height := 4.0 if miniboss_el else 2.0
+		var shield_gap := 6.0 if miniboss_el else 3.0
 		if bar.max_shield > 0.0 or bar.shield > 0.0:
-			var shield_origin := origin - Vector2(0, 3)
+			var shield_origin := origin - Vector2(0, shield_gap)
 			var shield_width := _fill_width(bar.shield, maxf(bar.max_shield, bar.shield), size.x)
-			draw_rect(Rect2(shield_origin, Vector2(size.x, 2)), Color(TRACK_COLOR, TRACK_COLOR.a * bar.alpha))
-			draw_rect(Rect2(shield_origin, Vector2(shield_width, 2)), Color(SHIELD_COLOR, bar.alpha))
+			draw_rect(Rect2(shield_origin, Vector2(size.x, shield_height)), Color(TRACK_COLOR, TRACK_COLOR.a * bar.alpha))
+			draw_rect(Rect2(shield_origin, Vector2(shield_width, shield_height)), Color(SHIELD_COLOR, bar.alpha))
+		if miniboss_el and font != null:
+			var tag_title := str(bar.get("title", ""))
+			var label_text := "【精英试炼】%s" % (tag_title if not tag_title.is_empty() else "强化护盾精英")
+			var font_size := 13
+			var text_size := font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
+			var plate_w := maxf(size.x + 16.0, text_size.x + 16.0)
+			var plate_pos := Vector2(origin.x + size.x * 0.5 - plate_w * 0.5, origin.y - shield_gap - 22.0)
+			draw_rect(Rect2(plate_pos, Vector2(plate_w, 18.0)), Color(0.06, 0.07, 0.10, 0.86 * bar.alpha))
+			draw_rect(Rect2(plate_pos, Vector2(plate_w, 18.0)), Color(MINIBOSS_BORDER_COLOR, 0.80 * bar.alpha), false, 1.0)
+			draw_string(font, Vector2(plate_pos.x, plate_pos.y + 13.5), label_text,
+				HORIZONTAL_ALIGNMENT_CENTER, plate_w, font_size, Color(MINIBOSS_BORDER_COLOR, bar.alpha))
 
 
 func _fill_width(value: float, maximum: float, width: float) -> float:

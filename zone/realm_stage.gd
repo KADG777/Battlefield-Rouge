@@ -19,12 +19,15 @@ signal hub_requested(stage: RealmStage)
 signal title_requested(stage: RealmStage)
 signal wave_spawned(stage: RealmStage, wave_index: int, total_waves: int)
 signal rest_healed(stage: RealmStage, amount: float)
+signal shop_item_purchased(stage: RealmStage, slot_index: int, item_kind: int, price: int, payload: Dictionary)
+signal shop_purchase_failed(stage: RealmStage, slot_index: int, title: String, price: int, current_dust: int)
+signal shop_transaction_settled(stage: RealmStage)
 @export_range(0,3) var realm: int = 0
 @export var room_index: int = 0
 @export var boss_room := false
 ## The pre-boss sanctuary: no enemies, an open boss gate and a single full heal.
 @export var rest_room := false
-## Placeholder shop sanctuary (M2-2 will mount the 3 supply pedestals here).
+## Crown Supply Shop room: quiet sanctuary with 3 interactive supply pedestals and open exits.
 @export var shop_room := false
 @export var room_type: String = "combat"
 @export var is_miniboss := false
@@ -59,6 +62,11 @@ const DUST_DOOR_REWARD := 100
 const EXIT_INTERACT_RANGE := 3.0
 const TWO_DOOR_OFFSETS: Array[float] = [-4.2, 4.2]
 const THREE_DOOR_OFFSETS: Array[float] = [-5.6, 0.0, 5.6]
+const SHOP_PEDESTAL_OFFSETS: Array[Vector3] = [
+	Vector3(-3.6, 0.0, -0.4),
+	Vector3(0.0, 0.0, -1.0),
+	Vector3(3.6, 0.0, -0.4),
+]
 ## Optional room reward override (-1 = default realm boon offer; e.g. DoorRewardMarker.Reward.RESONANCE).
 @export var room_reward: int = -1
 var player: Player
@@ -84,8 +92,14 @@ var exit_door_entries: Array[Dictionary] = []
 var chosen_door: Dictionary = {}
 var chosen_door_index := -1
 var special_reward_handler: Callable = Callable()
-var _shop_notice_label: Label3D
+var shop_pedestals: Array[ShopPedestal] = []
+var shop_purchased_slots: Array[int] = []
+var shop_offer_options: Dictionary = {}
+var miniboss_champion: Enemy
+var pending_resonance_delta := 1
 var _reward_sin_filter := -1
+var _reward_min_rarity: int = BoonData.Rarity.COMMON
+var _reward_epic_weight_mult: int = 1
 var cleared := false
 var exit_ready := false
 var transitioning := false
@@ -256,10 +270,13 @@ func _ready() -> void:
 		cleared = true
 		_unlock_gate("首领门扉\n靠近后按 %s 进入" % KeyHint.of("interact"))
 	elif shop_room:
-		# M2-1 placeholder shop sanctuary: fire SHOP hook (M2-2 mounts supply
-		# pedestals here), spawn no waves, and open next-room exits immediately.
+		# Crown Supply Shop: quiet sanctuary with 3 black-gold supply pedestals
+		# and immediately unlocked exits to the next room.
 		cleared = true
-		_build_shop_placeholder_notice()
+		if geometry != null and geometry.has_method("set_shop_mode"):
+			geometry.call("set_shop_mode", true)
+		_build_shop_pedestals()
+		set_physics_process(true)
 		special_reward_requested.emit(self, int(DoorRewardMarker.Reward.SHOP), {
 			"realm": realm,
 			"depth": depth,
@@ -357,6 +374,10 @@ func _spawn_encounter() -> void:
 		_spawn_boss()
 		return
 	var encounter_room := room_index % 2
+	if is_miniboss:
+		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]), true)
+		_spawn_wave(0)
+		return
 	if geometry is WrathRealm and (geometry as WrathRealm).divided_kiln:
 		_divided_kiln = geometry as WrathRealm
 		_encounter = RealmEncounter.new(depth, encounter_room, &"wrath")
@@ -433,7 +454,10 @@ func _spawn_wave(wave_index: int) -> void:
 			actor.set("arena",geometry)
 		add_child(actor)
 		_register_actor(actor)
-		if slots[i].elite:
+		if bool(slots[i].get("miniboss", false)):
+			actor.apply_miniboss_elite(str(slots[i].get("miniboss_title", "")))
+			miniboss_champion = actor
+		elif bool(slots[i].get("elite", false)):
 			actor.apply_elite()
 		if wave_index > 0:
 			CrystalBurst.spawn(self,points[i] + Vector3.UP*1.1,realm,&"spawn")
@@ -622,8 +646,11 @@ func _physics_process(_delta: float) -> void:
 	if fallen or transitioning:
 		set_physics_process(false)
 		return
+	if shop_room:
+		_update_shop_pedestals()
 	if awaiting_deep_kiln() and _divided_kiln.is_inside_deep_kiln(player.global_position):
-		set_physics_process(false)
+		if not shop_room:
+			set_physics_process(false)
 		_spawn_wave(1)
 
 
@@ -866,6 +893,176 @@ func request_rest() -> bool:
 	return true
 
 
+func _build_shop_pedestals() -> void:
+	for existing in shop_pedestals:
+		if is_instance_valid(existing):
+			existing.queue_free()
+	shop_pedestals.clear()
+	var anchor: Vector3 = geometry.call("rest_position") if geometry != null and geometry.has_method("rest_position") else Vector3(0.0, 0.0, -2.0)
+	if geometry != null:
+		anchor = geometry.to_global(anchor)
+	var manager := player.boons if is_instance_valid(player) else null
+	var offers := ShopPedestal.build_shop_offers(run_seed, depth, realm, room_index, manager, shop_offer_options)
+	for i in mini(offers.size(), SHOP_PEDESTAL_OFFSETS.size()):
+		var pedestal := ShopPedestal.new()
+		pedestal.name = "ShopPedestal%d" % i
+		pedestal.configure(offers[i])
+		pedestal.position = anchor + SHOP_PEDESTAL_OFFSETS[i]
+		add_child(pedestal)
+		if shop_purchased_slots.has(i):
+			pedestal.mark_sold_out()
+		shop_pedestals.append(pedestal)
+	_update_shop_pedestals()
+
+
+func _update_shop_pedestals() -> void:
+	if not shop_room or not is_instance_valid(player):
+		return
+	var focused := nearest_shop_pedestal()
+	var dust := RunDirector.mind_dust
+	for pedestal in shop_pedestals:
+		if is_instance_valid(pedestal):
+			pedestal.update_proximity(player.global_position, dust, pedestal == focused)
+
+
+func all_shop_sold_out() -> bool:
+	if shop_pedestals.is_empty():
+		return false
+	for pedestal in shop_pedestals:
+		if is_instance_valid(pedestal) and not pedestal.sold_out:
+			return false
+	return true
+
+
+func nearest_shop_pedestal(include_sold_out := false) -> ShopPedestal:
+	if not shop_room or not is_instance_valid(player) or shop_pedestals.is_empty():
+		return null
+	var best: ShopPedestal = null
+	var best_dist := INF
+	var space := get_world_3d().direct_space_state
+	for pedestal in shop_pedestals:
+		if not is_instance_valid(pedestal):
+			continue
+		if pedestal.sold_out and not include_sold_out:
+			continue
+		var dist := player.global_position.distance_to(pedestal.global_position)
+		if dist > ShopPedestal.INTERACT_RANGE or dist >= best_dist:
+			continue
+		var ray := PhysicsRayQueryParameters3D.create(
+			player.eye_position(),
+			pedestal.global_position + Vector3.UP * 1.6,
+			CollisionLayers.WORLD
+		)
+		if pedestal.body_rid.is_valid():
+			ray.exclude = [pedestal.body_rid]
+		if not space.intersect_ray(ray).is_empty():
+			continue
+		best_dist = dist
+		best = pedestal
+	return best
+
+
+func can_interact_shop() -> bool:
+	if not shop_room or fallen or transitioning or get_tree().paused:
+		return false
+	if is_instance_valid(selection) or is_instance_valid(resonance_selection):
+		return false
+	return nearest_shop_pedestal() != null
+
+
+func request_shop_purchase() -> bool:
+	if not can_interact_shop():
+		return false
+	var target := nearest_shop_pedestal()
+	if target == null:
+		return false
+	return purchase_shop_pedestal(target.slot_index)
+
+
+func purchase_shop_pedestal(slot_index: int) -> bool:
+	if not shop_room or fallen or transitioning or get_tree().paused:
+		return false
+	if is_instance_valid(selection) or is_instance_valid(resonance_selection):
+		return false
+	if slot_index < 0 or slot_index >= shop_pedestals.size():
+		return false
+	var pedestal := shop_pedestals[slot_index]
+	if not is_instance_valid(pedestal) or pedestal.sold_out:
+		return false
+	if not RunDirector.spend_mind_dust(pedestal.price):
+		pedestal.play_denied_feedback()
+		shop_purchase_failed.emit(self, slot_index, pedestal.title, pedestal.price, RunDirector.mind_dust)
+		return false
+	pedestal.play_purchase_pulse()
+	pedestal.mark_sold_out()
+	if not shop_purchased_slots.has(slot_index):
+		shop_purchased_slots.append(slot_index)
+	_fulfill_shop_item(pedestal)
+	_update_shop_pedestals()
+	return true
+
+
+func _fulfill_shop_item(pedestal: ShopPedestal) -> void:
+	var payload: Dictionary = {
+		"title": pedestal.title,
+		"summary": pedestal.summary,
+		"item_kind": pedestal.item_kind,
+		"slot_index": pedestal.slot_index,
+	}
+	match pedestal.item_kind:
+		ShopPedestal.ItemKind.BOON:
+			payload["deferred_picker"] = true
+			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
+			_offer_reward(false, -1, "皇冠补给站 · 随机心魔祝福", "shop_boon")
+		ShopPedestal.ItemKind.PRIDE_EDICT:
+			var pride_sin := ShopPedestal.pride_sin_value()
+			var pride_ready := pride_sin >= 0 and not ShopPedestal.available_pride_cards(player.boons).is_empty()
+			payload["pride_fallback"] = not pride_ready
+			payload["deferred_picker"] = true
+			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
+			if pride_ready:
+				_offer_reward(false, pride_sin, "皇冠补给站 · 皇冠律令", "shop_pride")
+			else:
+				_offer_reward(false, -1, "皇冠补给站 · 随机心魔祝福", "shop_boon")
+		ShopPedestal.ItemKind.HAMMER:
+			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
+			special_reward_requested.emit(self, int(DoorRewardMarker.Reward.HAMMER), {
+				"realm": realm,
+				"depth": depth,
+				"room_index": room_index,
+				"shop_room": true,
+				"slot_index": pedestal.slot_index,
+			})
+			if special_reward_handler.is_valid():
+				special_reward_handler.call(self, int(DoorRewardMarker.Reward.HAMMER))
+		ShopPedestal.ItemKind.RESONANCE:
+			payload["deferred_picker"] = true
+			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
+			_offer_resonance_reward("皇冠补给站 · 心智共振", 1, "shop_resonance")
+		ShopPedestal.ItemKind.VITALITY:
+			_vitality_bonus += ShopPedestal.VITALITY_MAX_HP_ADD
+			var before_hp := player.health.health
+			player.stats.set_modifier(&"room_vitality_bonus", {Stats.MAX_HEALTH: {"add": _vitality_bonus}})
+			var healed := maxf(0.0, player.health.health - before_hp)
+			payload["max_health_add"] = ShopPedestal.VITALITY_MAX_HP_ADD
+			payload["healed"] = healed
+			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
+		ShopPedestal.ItemKind.HEAL:
+			var heal_cap := roundf(player.health.max_health * ShopPedestal.HEAL_FRACTION)
+			var before_hp := player.health.health
+			player.health.health = minf(player.health.max_health, player.health.health + heal_cap)
+			var healed := maxf(0.0, player.health.health - before_hp)
+			payload["healed"] = healed
+			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
+		ShopPedestal.ItemKind.REROLL:
+			rerolls_remaining = mini(rerolls_remaining + 1, 10)
+			payload["reroll_add"] = 1
+			payload["rerolls_remaining"] = rerolls_remaining
+			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
+		_:
+			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
+
+
 ## Read-only HUD captions. Floor room count is latched on floor entry so killing
 ## Sloth inside its own boss room never rewrites the current floor from 6 to 5.
 func has_rest_room_in_floor() -> bool:
@@ -919,7 +1116,9 @@ func claim_talent() -> void:
 func _fulfill_room_reward() -> void:
 	match room_reward:
 		DoorRewardMarker.Reward.RESONANCE:
-			_offer_resonance_reward()
+			var delta := 2 if is_miniboss else 1
+			var res_title := ("%s · 精英试炼双倍共振（Lv+2）" % TITLES[realm]) if is_miniboss else ("%s · 心智共振" % TITLES[realm])
+			_offer_resonance_reward(res_title, delta, "resonance")
 		DoorRewardMarker.Reward.VITALITY:
 			_reward_context = "vitality"
 			_vitality_bonus += VITALITY_REWARD_HEALTH
@@ -950,7 +1149,9 @@ func _fulfill_room_reward() -> void:
 					"placeholder": true,
 					"fallback": "boon_offer",
 				})
-				_offer_reward(false, -1, "%s · 皇冠律令（占位赐福）" % TITLES[realm])
+				var min_rar := BoonData.Rarity.RARE if is_miniboss else BoonData.Rarity.COMMON
+				var epic_mult := 2 if is_miniboss else 1
+				_offer_reward(false, -1, "%s · 皇冠律令（占位赐福）" % TITLES[realm], "clear", min_rar, epic_mult)
 		DoorRewardMarker.Reward.RIFT, DoorRewardMarker.Reward.HAMMER, DoorRewardMarker.Reward.SHOP:
 			special_reward_requested.emit(self, room_reward, {
 				"realm": realm,
@@ -968,32 +1169,46 @@ func _fulfill_room_reward() -> void:
 				})
 				_finish_reward()
 		DoorRewardMarker.Reward.SLOTH, DoorRewardMarker.Reward.FEAR, DoorRewardMarker.Reward.WRATH, DoorRewardMarker.Reward.SORROW:
-			_offer_reward(false, room_reward)
+			if is_miniboss:
+				_offer_reward(false, room_reward,
+					"%s · 精英试炼 · %s（稀有+）" % [TITLES[realm], DoorRewardMarker.title_for(room_reward)],
+					"clear", BoonData.Rarity.RARE, 2)
+			else:
+				_offer_reward(false, room_reward)
 		_:
-			_offer_reward(false, -1)
+			if is_miniboss:
+				_offer_reward(false, -1, "%s · 精英试炼奖励（稀有+）" % TITLES[realm], "clear", BoonData.Rarity.RARE, 2)
+			else:
+				_offer_reward(false, -1)
 
 
 func trigger_resonance_reward() -> void:
 	if fallen or is_instance_valid(selection) or is_instance_valid(resonance_selection):
 		return
-	_offer_resonance_reward()
+	var delta := 2 if is_miniboss else 1
+	var res_title := ("%s · 精英试炼双倍共振（Lv+2）" % TITLES[realm]) if is_miniboss else ("%s · 心智共振" % TITLES[realm])
+	_offer_resonance_reward(res_title, delta, "resonance")
 
 
-func _offer_resonance_reward() -> void:
-	_reward_context = "resonance"
+func _offer_resonance_reward(custom_title := "", upgrade_delta := 1, context := "resonance") -> void:
+	_reward_context = context
+	pending_resonance_delta = maxi(upgrade_delta, 1)
 	var offers := BoonOffers.pick_resonance(player.boons, _offer_rng, 3)
 	if offers.is_empty():
 		if campaign:
-			var dust_msg := "无可强化赐福 · 转为保底奖励 +%d 思绪尘" % RESONANCE_FALLBACK_DUST
-			resonance_fallback_granted.emit(self, &"mind_dust", RESONANCE_FALLBACK_DUST, dust_msg)
+			var dust_amt := RESONANCE_FALLBACK_DUST * pending_resonance_delta
+			var dust_msg := "无可强化赐福 · 转为保底奖励 +%d 思绪尘" % dust_amt
+			resonance_fallback_granted.emit(self, &"mind_dust", dust_amt, dust_msg)
 		else:
-			_fallback_vitality_bonus += RESONANCE_FALLBACK_HEALTH
+			var hp_amt := RESONANCE_FALLBACK_HEALTH * float(pending_resonance_delta)
+			_fallback_vitality_bonus += hp_amt
 			player.stats.set_modifier(&"resonance_fallback_vitality", {Stats.MAX_HEALTH: {"add": _fallback_vitality_bonus}})
-			var hp_msg := "无可强化赐福 · 转为保底奖励 +%d 最大生命" % int(RESONANCE_FALLBACK_HEALTH)
-			resonance_fallback_granted.emit(self, &"max_health", int(RESONANCE_FALLBACK_HEALTH), hp_msg)
+			var hp_msg := "无可强化赐福 · 转为保底奖励 +%d 最大生命" % int(hp_amt)
+			resonance_fallback_granted.emit(self, &"max_health", int(hp_amt), hp_msg)
 		_finish_reward()
 		return
-	resonance_requested.emit(self, offers, "%s · 心智共振" % TITLES[realm])
+	var picker_title := custom_title if not custom_title.is_empty() else ("%s · 心智共振" % TITLES[realm])
+	resonance_requested.emit(self, offers, picker_title)
 
 
 func attach_resonance_picker(picker: RewardPicker) -> void:
@@ -1011,13 +1226,22 @@ func _resonance_chosen(card: BoonData, from_lv: int, to_lv: int) -> void:
 	resonance_upgraded.emit(self, card, from_lv, to_lv)
 	_finish_reward()
 
-func _offer_reward(entry := false, sin_filter: int = -1, custom_title := "") -> void:
-	_reward_context = "enter" if entry else "clear"
+func _offer_reward(entry := false, sin_filter: int = -1, custom_title := "", context := "", min_rarity: int = BoonData.Rarity.COMMON, epic_weight_mult: int = 1) -> void:
+	_reward_context = context if not context.is_empty() else ("enter" if entry else "clear")
 	_reward_sin_filter = -1 if entry else sin_filter
-	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,[],entry)
+	_reward_min_rarity = BoonData.Rarity.COMMON if entry else min_rarity
+	_reward_epic_weight_mult = 1 if entry else maxi(epic_weight_mult, 1)
+	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,[],entry,_reward_min_rarity,_reward_epic_weight_mult)
 	if _reward_offer.is_empty() and _reward_sin_filter >= 0:
 		_reward_sin_filter = -1
-		_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,[],entry)
+		_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,[],entry,_reward_min_rarity,_reward_epic_weight_mult)
+	if _reward_offer.is_empty() and _reward_min_rarity > BoonData.Rarity.COMMON:
+		# Preserve the miniboss RARE+ contract: when no eligible RARE+ boon exists
+		# yet for the player's current build, convert cleanly into Miniboss Double
+		# Resonance (Lv+2, or doubled 0-card fallback) instead of leaking COMMON cards.
+		var fallback_title := "%s · 精英试炼 · 无稀有池转为双倍共振（Lv+2）" % TITLES[realm]
+		_offer_resonance_reward(fallback_title, 2, "resonance")
+		return
 	_build_picker(custom_title)
 
 
@@ -1144,9 +1368,11 @@ func _reroll_reward() -> void:
 		return
 	rerolls_remaining -= 1
 	var entry := _reward_context == "enter"
-	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,_reward_offer,entry)
-	if _reward_offer.is_empty() and _reward_sin_filter >= 0:
-		_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,_reward_offer,entry)
+	var next_offer := BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult)
+	if next_offer.is_empty() and _reward_sin_filter >= 0:
+		next_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult)
+	if not next_offer.is_empty():
+		_reward_offer = next_offer
 	selection.update_offer(_reward_offer,rerolls_remaining)
 	selection.show_reroll_cost()
 	reroll_spent.emit(self)
@@ -1162,12 +1388,16 @@ func _reward_skipped() -> void:
 func _finish_reward() -> void:
 	selection = null
 	resonance_selection = null
+	pending_resonance_delta = 1
 	var completed := _reward_context
 	_reward_context = ""
 	if completed == "enter":
 		if not boss_room and not is_instance_valid(_prepared_picker):
 			_prepared_picker = PICKER.instantiate() as BoonPicker
 			_prepared_picker.prebuild_ui()
+		return
+	if completed.begins_with("shop_"):
+		shop_transaction_settled.emit(self)
 		return
 	_unlock_gate()
 
@@ -1199,6 +1429,26 @@ func _effective_exit_doors(label_text := "") -> Array[Dictionary]:
 		for opt in exit_door_options:
 			copy.append(opt.duplicate(true))
 		return copy
+	if shop_room:
+		var alt_sin := (realm + 1) % 4
+		return [
+			{
+				"index": 0,
+				"room_index": room_index + 1,
+				"room_type": "combat",
+				"reward_type": realm,
+				"is_miniboss": false,
+				"label": DoorRewardMarker.title_for(realm),
+			},
+			{
+				"index": 1,
+				"room_index": room_index + 1,
+				"room_type": "combat",
+				"reward_type": alt_sin,
+				"is_miniboss": false,
+				"label": DoorRewardMarker.title_for(alt_sin),
+			},
+		]
 	var default_label := label_text if not label_text.is_empty() else ("首领门扉" if rest_room else "下一关")
 	var default_type := "boss" if rest_room else ("next_floor" if boss_room else "combat")
 	return [{
@@ -1536,6 +1786,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			claim_talent()
 			get_viewport().set_input_as_handled()
 			return
+		if request_shop_purchase():
+			get_viewport().set_input_as_handled()
+			return
 		if request_rest():
 			get_viewport().set_input_as_handled()
 			return
@@ -1632,7 +1885,9 @@ func objective_text() -> String:
 			return "心绪已平复 · 前往首领门扉按 %s" % KeyHint.of("interact")
 		return "静息石座 · 靠近后按 %s 恢复生命" % KeyHint.of("interact")
 	if shop_room:
-		return "皇冠补给站 · 挑选下一房门扉按 %s" % KeyHint.of("interact")
+		if all_shop_sold_out():
+			return "皇冠补给站 · 货架已售罄 · 前往门扉按 %s" % KeyHint.of("interact")
+		return "皇冠补给站 · 靠近陈列柱按 %s 购买补给，或直接穿门离开" % KeyHint.of("interact")
 	if exit_ready:
 		if exit_door_entries.size() > 1:
 			return "选择下一房门扉 · 靠近后按 %s" % KeyHint.of("interact")
@@ -1661,6 +1916,10 @@ func objective_text() -> String:
 		if living_enemies() == 0:
 			return "绕过炉芯进入深炉区"
 		return "外炉区 · 守卫 %d" % living_enemies()
+	if is_miniboss:
+		if is_instance_valid(miniboss_champion) and not miniboss_champion.health.is_dead():
+			return "精英试炼 · 击倒 %s · 剩余 %d" % [miniboss_champion.miniboss_title, living_enemies()]
+		return "精英试炼 · 清剿侧翼护卫 · 剩余 %d" % living_enemies()
 	return "击碎领域守卫 · 剩余 %d" % living_enemies()
 
 func _build_world() -> void:
@@ -1703,19 +1962,6 @@ func _bake_navigation() -> void:
 	_region.navigation_mesh = nav
 	add_child(_region)
 	_region.bake_navigation_mesh(false)
-
-func _build_shop_placeholder_notice() -> void:
-	var spot: Vector3 = geometry.call("rest_position") if geometry != null and geometry.has_method("rest_position") else Vector3(0, 0, -2)
-	_shop_notice_label = Label3D.new()
-	_shop_notice_label.name = "ShopPlaceholderNotice"
-	_shop_notice_label.text = "皇冠补给站\n（补给货架筹备中 · 请从后方门扉继续推进）"
-	_shop_notice_label.position = spot + Vector3(0.0, 2.4, 0.0)
-	_shop_notice_label.font_size = 44
-	_shop_notice_label.outline_size = 10
-	_shop_notice_label.modulate = DoorRewardMarker.color_for(int(DoorRewardMarker.Reward.SHOP))
-	_shop_notice_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	add_child(_shop_notice_label)
-
 
 func _build_gate() -> void:
 	_exit_anchor = geometry.call("exit_position") if geometry.has_method("exit_position") else Vector3(0,0,-20)
