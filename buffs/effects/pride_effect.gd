@@ -128,9 +128,17 @@ var _local_flawless_hp := 0.0
 var _rally_entries: Array[Dictionary] = []
 
 
-static func roll_rarity(rng: RandomNumberGenerator, rare_epic_bonus: float = 0.0) -> int:
+static func roll_rarity(rng: RandomNumberGenerator, rare_epic_bonus: float = 0.0, min_rarity: int = BoonData.Rarity.COMMON) -> int:
+	var floor_rarity := clampi(min_rarity, BoonData.Rarity.COMMON, BoonData.Rarity.EPIC)
 	if rng == null:
-		return BoonData.Rarity.COMMON
+		return floor_rarity
+	if floor_rarity >= BoonData.Rarity.EPIC:
+		return BoonData.Rarity.EPIC
+	if floor_rarity == BoonData.Rarity.RARE:
+		var rare_base := float(int(RARITY_WEIGHTS[BoonData.Rarity.RARE]))
+		var epic_base := float(int(RARITY_WEIGHTS[BoonData.Rarity.EPIC]))
+		var epic_ratio := clampf(epic_base / maxf(rare_base + epic_base, 1.0) + maxf(0.0, rare_epic_bonus) * 0.5, 0.05, 0.90)
+		return BoonData.Rarity.EPIC if rng.randf() < epic_ratio else BoonData.Rarity.RARE
 	if rare_epic_bonus <= 0.0:
 		var total := 0
 		for w in RARITY_WEIGHTS.values():

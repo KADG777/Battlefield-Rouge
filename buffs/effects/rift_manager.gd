@@ -299,7 +299,7 @@ static func format_curse_hud_line(entry: Dictionary) -> String:
 	return "%s %s · 剩 %d 房 → %s" % [icon, c_name, rooms, b_short]
 
 
-func roll_offers(rng: RandomNumberGenerator, count := 3) -> Array[Dictionary]:
+func roll_offers(rng: RandomNumberGenerator, count := 3, rarity_bonus := 0.0) -> Array[Dictionary]:
 	var target_count := clampi(count, 1, mini(CURSE_IDS.size(), BLESSING_IDS.size()))
 	var active_curse_set := {}
 	for entry in active_rift_curses:
@@ -339,7 +339,7 @@ func roll_offers(rng: RandomNumberGenerator, count := 3) -> Array[Dictionary]:
 		else:
 			bid = normal_blessings[normal_idx % normal_blessings.size()]
 			normal_idx += 1
-			tier = _roll_normal_tier(rng)
+			tier = _roll_normal_tier(rng, rarity_bonus)
 		var rooms := rng.randi_range(2, 3)
 		offers.append({
 			"curse_id": cid,
@@ -742,11 +742,15 @@ func _standalone_lethal_guard(_context: Dictionary) -> float:
 	return health.max_health * 0.4 if is_instance_valid(health) else 40.0
 
 
-static func _roll_normal_tier(rng: RandomNumberGenerator) -> int:
+static func _roll_normal_tier(rng: RandomNumberGenerator, rarity_bonus := 0.0) -> int:
 	var roll := rng.randf()
-	if roll < 0.55:
+	var bonus := clampf(rarity_bonus, 0.0, 0.50)
+	var common_cutoff := clampf(0.55 - bonus, 0.05, 0.55)
+	var rare_span := 0.32 + bonus * 0.60
+	var rare_cutoff := clampf(common_cutoff + rare_span, common_cutoff, 0.98)
+	if roll < common_cutoff:
 		return TIER_COMMON
-	if roll < 0.87:
+	if roll < rare_cutoff:
 		return TIER_RARE
 	return TIER_EPIC
 

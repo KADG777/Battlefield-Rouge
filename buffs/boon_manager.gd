@@ -221,6 +221,7 @@ var _feedback: Array[Node3D] = []
 var _active := true
 var rift: RiftManager = RiftManager.new()
 var _mirror_bonuses: Dictionary = {}
+var _keepsake_bonuses: Dictionary = {}
 var _mirror_mended_rooms: Dictionary = {}
 var _unbalanced_slow_left := 0.0
 var _unbalanced_triggered_this_dash := false
@@ -832,6 +833,18 @@ func set_mirror_bonuses(bonuses: Dictionary) -> void:
 func mirror_bonuses() -> Dictionary:
 	return _mirror_bonuses.duplicate(true)
 
+func set_keepsake_bonuses(bonuses: Dictionary) -> void:
+	_keepsake_bonuses = bonuses.duplicate(true)
+	if is_instance_valid(stats):
+		var spd := maxf(0.0, float(_keepsake_bonuses.get("flawless_speed_bonus", 0.0)))
+		if spd > 0.0:
+			stats.set_modifier(&"keepsake_flawless_pebble", {Stats.MOVE_SPEED: {"mul": 1.0 + spd}})
+		else:
+			stats.remove_modifier(&"keepsake_flawless_pebble")
+
+func keepsake_bonuses() -> Dictionary:
+	return _keepsake_bonuses.duplicate(true)
+
 func privileged_status_multiplier() -> float:
 	return 1.4 + maxf(0.0, float(_mirror_bonuses.get("privileged_status_add", 0.0)))
 
@@ -894,6 +907,10 @@ func _apply_mirror_outgoing_modifiers(context: Dictionary) -> void:
 	if context.get("source") != player or context.get("mirror_outgoing_applied", false):
 		return
 	context["mirror_outgoing_applied"] = true
+	if not _keepsake_bonuses.is_empty():
+		var ks_dmg := maxf(0.0, float(_keepsake_bonuses.get("flawless_damage_bonus", 0.0)))
+		if ks_dmg > 0.0:
+			context.damage = float(context.get("damage", 0.0)) * (1.0 + ks_dmg)
 	if _mirror_bonuses.is_empty() or not is_instance_valid(health):
 		return
 	var first_edge := float(_mirror_bonuses.get("first_edge_bonus", 0.0))

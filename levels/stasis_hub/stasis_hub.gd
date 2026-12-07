@@ -7,6 +7,7 @@ signal title_requested
 const DEFAULT_ENV := preload("res://environments/default_env.tres")
 const FORGE := preload("res://ui/meta_forge/crown_forge.tscn")
 const ARMORY := preload("res://ui/weapon_armory/weapon_armory.tscn")
+const KEEPSAKE_CABINET_UI := preload("res://ui/keepsakes/keepsake_cabinet_ui.tscn")
 const INTERACT_RANGE := 3.0
 const GATE_HALF_WIDTH := 2.8
 const WHITE := Color("f4f4f3")
@@ -27,6 +28,8 @@ var _forge_light: OmniLight3D
 var _armory_display: Node3D
 var _armory_weapon_id := ""
 var _armory_light: OmniLight3D
+var _cabinet_parts: Dictionary = {}
+var _cabinet_state_sig := ""
 var _pillar_bodies: Array[MeshInstance3D] = []
 var _pillar_caps: Array[MeshInstance3D] = []
 var _pillar_inlays: Array[Node3D] = []
@@ -45,6 +48,7 @@ var _archive: StasisArchiveModal
 @onready var _altar: Node3D = $ForgeAltar
 @onready var _armory: Node3D = $ArmoryAltar
 @onready var _stele: Node3D = $ArchiveStele
+@onready var _cabinet: Node3D = $KeepsakeCabinet
 @onready var _gate: Node3D = $DepartureGate
 
 
@@ -53,6 +57,7 @@ func _ready() -> void:
 	_build_forge()
 	_build_armory()
 	_build_archive()
+	_build_keepsake_cabinet()
 	_build_gate()
 	_build_interface()
 
@@ -244,8 +249,10 @@ func _refresh_progression() -> void:
 	_forge_light.light_color = GOLD if affordable_upgrade else WHITE
 	_armory_light.light_color = GOLD if affordable_weapon_action else WHITE
 	_refresh_armory_display()
+	_refresh_keepsake_cabinet()
 	_update_forge_visual()
 	_update_armory_visual()
+	_update_cabinet_visual()
 
 	var archive := MetaProgression.archive_snapshot()
 	for realm in REALM_NAMES.size():
@@ -286,6 +293,81 @@ func _refresh_armory_display() -> void:
 	_armory_weapon_id = equipped
 
 
+func _build_keepsake_cabinet() -> void:
+	if not is_instance_valid(_cabinet):
+		return
+	_cabinet_parts = KeepsakeVisuals.build_stasis_cabinet(_cabinet, _white, _stone)
+	_collider(_cabinet, Vector3(0.0, 1.55, -0.10), Vector3(2.86, 3.10, 1.15))
+
+
+func _refresh_keepsake_cabinet() -> void:
+	if _cabinet_parts.is_empty():
+		return
+	var eq_id := MetaProgression.equipped_keepsake
+	var eq_rank := MetaProgression.keepsake_rank(eq_id)
+	var sig_parts: Array[String] = [eq_id]
+	for id in KeepsakeCatalog.IDS:
+		sig_parts.append("%s:%d:%d" % [id, 1 if MetaProgression.is_keepsake_unlocked(id) else 0, MetaProgression.keepsake_rank(id)])
+	var sig := "|".join(sig_parts)
+	if sig == _cabinet_state_sig:
+		return
+	_cabinet_state_sig = sig
+
+	var slot_anchors: Dictionary = _cabinet_parts.get("slot_anchors", {})
+	var slot_trims: Dictionary = _cabinet_parts.get("slot_trim_mats", {})
+	for id in KeepsakeCatalog.IDS:
+		var anchor := slot_anchors.get(id) as Node3D
+		if is_instance_valid(anchor):
+			for child in anchor.get_children():
+				anchor.remove_child(child)
+				child.queue_free()
+			var unlocked := MetaProgression.is_keepsake_unlocked(id)
+			var rank := MetaProgression.keepsake_rank(id)
+			var relic := KeepsakeVisuals.build_keepsake_relic(id, unlocked, rank, 0.92 if id == eq_id else 0.78)
+			anchor.add_child(relic)
+		var trim := slot_trims.get(id) as StandardMaterial3D
+		if trim != null:
+			var active_slot := id == eq_id
+			var accent := KeepsakeCatalog.accent_color(id)
+			trim.albedo_color = Color("e2b15a") if active_slot else (accent.lerp(Color("987941"), 0.55) if MetaProgression.is_keepsake_unlocked(id) else Color("3a3e49"))
+			trim.emission_enabled = active_slot
+			trim.emission = accent
+			trim.emission_energy_multiplier = 0.65 if active_slot else 0.0
+
+	var featured := _cabinet_parts.get("featured_anchor") as Node3D
+	if is_instance_valid(featured):
+		for child in featured.get_children():
+			featured.remove_child(child)
+			child.queue_free()
+		featured.add_child(KeepsakeVisuals.build_keepsake_relic(eq_id, true, eq_rank, 1.12))
+
+	var subtitle := _cabinet_parts.get("subtitle") as Label3D
+	if is_instance_valid(subtitle):
+		subtitle.text = "%s · %s" % [KeepsakeCatalog.display_name(eq_id), KeepsakeCatalog.stars_text(eq_rank)]
+	var light := _cabinet_parts.get("light") as OmniLight3D
+	if is_instance_valid(light):
+		light.light_color = KeepsakeCatalog.accent_color(eq_id).lerp(Color("f4dcb0"), 0.6)
+
+
+func _update_cabinet_visual() -> void:
+	if _cabinet_parts.is_empty():
+		return
+	var featured := _cabinet_parts.get("featured_anchor") as Node3D
+	if is_instance_valid(featured):
+		featured.position.y = 1.28 + 0.04 * sin(_elapsed * 1.7)
+		featured.rotation.y = _elapsed * 0.48
+	var slot_anchors: Dictionary = _cabinet_parts.get("slot_anchors", {})
+	var idx := 0
+	for id in KeepsakeCatalog.IDS:
+		var anchor := slot_anchors.get(id) as Node3D
+		if is_instance_valid(anchor):
+			anchor.rotation.y = sin(_elapsed * 0.8 + float(idx) * 0.65) * 0.24
+		idx += 1
+	var light := _cabinet_parts.get("light") as OmniLight3D
+	if is_instance_valid(light):
+		light.light_energy = 0.82 + 0.14 * sin(_elapsed * 2.0)
+
+
 func _update_armory_visual() -> void:
 	var pulse := 0.5 + 0.5 * sin(_elapsed * 2.2)
 	if is_instance_valid(_armory_display):
@@ -301,6 +383,7 @@ func _physics_process(delta: float) -> void:
 	_elapsed += delta
 	_update_forge_visual()
 	_update_armory_visual()
+	_update_cabinet_visual()
 
 	var point := player.position
 	if point.z < _gate.position.z - 0.7 and absf(point.x) < GATE_HALF_WIDTH:
@@ -315,14 +398,24 @@ func _physics_process(delta: float) -> void:
 		_prompt_label.text = "[ %s ] 武器军械架" % KeyHint.of("interact")
 	elif target == _stele:
 		_prompt_label.text = "[ %s ] 心象档案与赐福图鉴" % KeyHint.of("interact")
+	elif target == _cabinet:
+		var eq_id := MetaProgression.equipped_keepsake
+		_prompt_label.text = "[ %s ] 心锚陈列柜（当前：%s %s）" % [
+			KeyHint.of("interact"),
+			KeepsakeCatalog.display_name(eq_id),
+			KeepsakeCatalog.stars_text(MetaProgression.keepsake_rank(eq_id)),
+		]
 	elif target == _gate:
 		_prompt_label.text = "[ %s ] 穿过心智之门 · 开启挑战" % KeyHint.of("interact")
 
 
 func _interaction_target() -> Node3D:
-	for target: Node3D in [_altar, _armory, _stele, _gate]:
+	for target: Node3D in [_altar, _armory, _stele, _cabinet, _gate]:
+		if not is_instance_valid(target):
+			continue
 		var offset := target.global_position - player.global_position
-		if offset.length_squared() > INTERACT_RANGE * INTERACT_RANGE:
+		var range_limit := INTERACT_RANGE + (0.6 if target == _cabinet else 0.0)
+		if offset.length_squared() > range_limit * range_limit:
 			continue
 		if target == _gate:
 			if absf(offset.x) < GATE_HALF_WIDTH:
@@ -357,8 +450,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif target == _stele:
 		_archive.setup(MetaProgression.archive_snapshot(), MetaProgression.discovered_boons)
 		_archive.try_open()
+	elif target == _cabinet:
+		open_keepsake_cabinet()
 	else:
 		_request_departure()
+
+
+func open_keepsake_cabinet() -> KeepsakeCabinetUI:
+	if is_instance_valid(_prompt):
+		_prompt.hide()
+	var cabinet_ui := KEEPSAKE_CABINET_UI.instantiate() as KeepsakeCabinetUI
+	cabinet_ui.name = "KeepsakeCabinetUI"
+	add_child(cabinet_ui)
+	cabinet_ui.setup(MetaProgression, player, KeepsakeCabinetUI.Mode.HUB, true)
+	cabinet_ui.closed.connect(_refresh_progression, CONNECT_ONE_SHOT)
+	return cabinet_ui
 
 
 func _request_departure() -> void:

@@ -489,7 +489,9 @@ func _test_codex_r1_regressions() -> void:
 	RunDirector.current_room_type = RunDirector.ROOM_TYPE_SHOP
 	RunDirector.current_room_reward = int(DoorRewardMarker.Reward.SHOP)
 	RunDirector.floor_shop_visited = true
+	var pre_add_dust := RunDirector.mind_dust
 	RunDirector.add_mind_dust(160)
+	var expected_mid_dust := pre_add_dust + 160
 	RunDirector._checkpoint_active_run()
 
 	var shop_stage := preload("res://maps/realms/sloth_rest.tscn").instantiate() as RealmStage
@@ -521,7 +523,7 @@ func _test_codex_r1_regressions() -> void:
 	_check("Quitting mid-picker preserves pre-purchase dust & unsold slot on disk",
 		bought
 		and is_instance_valid(shop_stage.selection)
-		and int(mid_picker_snap.get("mind_dust", -1)) == 160
+		and int(mid_picker_snap.get("mind_dust", -1)) == expected_mid_dust
 		and (mid_picker_snap.get("shop_purchased_slots", []) as Array).is_empty())
 
 	var chosen: BoonData = shop_stage.selection._offered[0]
@@ -529,7 +531,7 @@ func _test_codex_r1_regressions() -> void:
 	await _frames(2)
 	var settled_snap: Dictionary = MetaProgression.active_run.duplicate(true)
 	_check("Settling shop BoonPicker atomically checkpoints dust, sold slot, and chosen boon",
-		int(settled_snap.get("mind_dust", -1)) == 10
+		int(settled_snap.get("mind_dust", -1)) == expected_mid_dust - 150
 		and (settled_snap.get("shop_purchased_slots", []) as Array) == [0]
 		and (settled_snap.get("boon_ids", []) as Array).has(chosen.id)
 		and MetaProgression._valid_active_run(settled_snap, {}))

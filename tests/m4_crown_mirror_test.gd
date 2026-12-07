@@ -385,13 +385,15 @@ func _test_r6_r7_r8_economy_rarity_and_reroll() -> void:
 	MetaProgression.set_mirror_side("r6", "A")
 	MetaProgression.set_mirror_side("r8", "A")
 	RunDirector.begin_run(4401, false)
+	var ks_start_dust := MetaProgression.keepsake_starting_mind_dust()
 	_check("R6-A Order Ration rank 3 grants +120 starting Mind Dust on new run",
-		RunDirector.mind_dust == 120 and RunDirector.rerolls == 3 and RunDirector.door_rerolls == 0)
+		RunDirector.mind_dust == 120 + ks_start_dust and MetaProgression.mirror_starting_mind_dust() == 120 and RunDirector.rerolls == 3 and RunDirector.door_rerolls == 0)
 
 	# R6-B: Renunciation in BoonPicker -> permanent +25 max HP and +85 Mind Dust
 	MetaProgression.set_mirror_side("r6", "B")
 	RunDirector.begin_run(4402, false)
-	_check("switching R6 to B zeros starting Mind Dust (0)", RunDirector.mind_dust == 0)
+	_check("switching R6 to B zeros mirror starting Mind Dust (leaving only keepsake dust)",
+		RunDirector.mind_dust == ks_start_dust and MetaProgression.mirror_starting_mind_dust() == 0)
 	var stage := SLOTH_STAGE.instantiate() as RealmStage
 	stage.campaign = true
 	stage.run_seed = 4402

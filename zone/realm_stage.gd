@@ -32,6 +32,8 @@ signal rift_offer_accepted(stage: RealmStage, entry: Dictionary)
 signal hammer_requested(stage: RealmStage, offers: Array[WeaponHammerCatalog.HammerSpec], weapon_id: String, equipped_hammers: Array[String], title: String)
 signal hammer_selected(stage: RealmStage, hammer_id: String)
 signal hammer_fallback_granted(stage: RealmStage, amount: int, message: String)
+signal keepsake_box_open_requested(stage: RealmStage)
+signal keepsake_swap_requested(stage: RealmStage, new_keepsake_id: String)
 @export_range(0,3) var realm: int = 0
 @export var room_index: int = 0
 @export var boss_room := false
@@ -100,6 +102,14 @@ var rift_portal: RiftPortal
 var rift_reward_claimed := false
 var rift_reroll_count := 0
 var _rift_entry_rollback_hp := -1.0
+var active_keepsake_id: String = KeepsakeCatalog.DEFAULT_KEEPSAKE_ID
+var keepsake_free_rift := false
+var keepsake_rift_rarity_bonus := 0.0
+var keepsake_sin_rare_bonus: Dictionary = {}
+var boss_keepsake_swap_available := true
+var keepsake_box: KeepsakeBox
+var keepsake_selection: Node
+var _room_player_damaged := false
 var reward_marker: DoorRewardMarker
 var _fallback_vitality_bonus := 0.0
 var _vitality_bonus := 0.0
@@ -285,13 +295,21 @@ func _ready() -> void:
 	if geometry is SorrowRealm:
 		(geometry as SorrowRealm).start_whirlpools(run_seed, room_index)
 	_apply_run()
+	_room_player_damaged = false
 	player.health.died.connect(_on_player_died)
+	if not player.health.damaged.is_connected(_on_player_damaged):
+		player.health.damaged.connect(_on_player_damaged)
 	if not player.boons.rift_changed.is_connected(_sync_warnings):
 		player.boons.rift_changed.connect(_sync_warnings)
-	if not rest_room and not shop_room and not rift_room:
+	var boss_already_cleared := boss_room and saved_shards.has(realm)
+	if not rest_room and not shop_room and not rift_room and not boss_already_cleared:
 		_spawn_encounter()
 	_build_gate()
-	if rest_room:
+	if boss_already_cleared:
+		boss_defeated = true
+		cleared = true
+		_unlock_gate("前往下一领域")
+	elif rest_room:
 		# A sanctuary is already "cleared": its boss door opens on arrival and
 		# no waves, reward orb or encounter bookkeeping ever starts.
 		cleared = true
@@ -707,10 +725,37 @@ func _physics_process(_delta: float) -> void:
 		_update_shop_pedestals()
 	if is_instance_valid(rift_portal) and is_instance_valid(player):
 		rift_portal.refresh_for_player(player)
+	if is_instance_valid(keepsake_box) and is_instance_valid(player):
+		var show_box_prompt := not fallen and not transitioning and not get_tree().paused \
+			and not is_instance_valid(keepsake_selection) and keepsake_box.is_in_range(player)
+		keepsake_box.set_prompt_visible(show_box_prompt)
 	if awaiting_deep_kiln() and _divided_kiln.is_inside_deep_kiln(player.global_position):
-		if not shop_room and not is_instance_valid(rift_portal):
+		if not shop_room and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box):
 			set_physics_process(false)
 		_spawn_wave(1)
+
+
+func _on_player_damaged(amount: float, _body_part: Hitbox.BodyPart, _source: Node) -> void:
+	if amount <= 0.0 or cleared or fallen:
+		return
+	if is_instance_valid(player) and player.health != null:
+		if player.health.last_damage_context.get("tag", &"") == &"rift_cost":
+			return
+	_room_player_damaged = true
+
+
+func was_player_damaged_in_room() -> bool:
+	return _room_player_damaged
+
+
+func refresh_keepsake_runtime() -> void:
+	if is_instance_valid(rift_portal):
+		rift_portal.set_free_entry(keepsake_free_rift)
+		if is_instance_valid(player):
+			rift_portal.refresh_for_player(player)
+	if is_instance_valid(keepsake_box):
+		var rank := MetaProgression.keepsake_rank(active_keepsake_id)
+		keepsake_box.setup(active_keepsake_id, rank, boss_keepsake_swap_available)
 
 
 func _check_clear() -> void:
@@ -1405,10 +1450,11 @@ func _offer_reward(entry := false, sin_filter: int = -1, custom_title := "", con
 	_reward_sin_filter = -1 if entry else sin_filter
 	_reward_min_rarity = BoonData.Rarity.COMMON if entry else min_rarity
 	_reward_epic_weight_mult = 1 if entry else maxi(epic_weight_mult, 1)
-	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,[],entry,_reward_min_rarity,_reward_epic_weight_mult)
+	var extra_rare_epic := _keepsake_bonus_for_filter(_reward_sin_filter)
+	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,[],entry,_reward_min_rarity,_reward_epic_weight_mult,extra_rare_epic)
 	if _reward_offer.is_empty() and _reward_sin_filter >= 0:
 		_reward_sin_filter = -1
-		_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,[],entry,_reward_min_rarity,_reward_epic_weight_mult)
+		_reward_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,[],entry,_reward_min_rarity,_reward_epic_weight_mult,0.0)
 	if _reward_offer.is_empty() and _reward_min_rarity > BoonData.Rarity.COMMON:
 		# Preserve the miniboss RARE+ contract: when no eligible RARE+ boon exists
 		# yet for the player's current build, convert cleanly into Miniboss Double
@@ -1544,9 +1590,10 @@ func _reroll_reward() -> void:
 		return
 	rerolls_remaining -= 1
 	var entry := _reward_context == "enter"
-	var next_offer := BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult)
+	var extra_rare_epic := _keepsake_bonus_for_filter(_reward_sin_filter)
+	var next_offer := BoonOffers.pick(player.boons,_offer_rng,3,_reward_sin_filter,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult,extra_rare_epic)
 	if next_offer.is_empty() and _reward_sin_filter >= 0:
-		next_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult)
+		next_offer = BoonOffers.pick(player.boons,_offer_rng,3,-1,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult,0.0)
 	if not next_offer.is_empty():
 		_reward_offer = next_offer
 	selection.update_offer(_reward_offer,rerolls_remaining)
@@ -1849,7 +1896,96 @@ func _unlock_gate(label_text := "") -> void:
 			exit_door_nodes.append(entry["node"])
 		gate = exit_door_nodes[0]
 		_gate_label = exit_door_entries[0]["label"]
+	if boss_room and cleared:
+		_spawn_boss_keepsake_box()
 	exit_doors_unlocked.emit(self, doors)
+
+
+func _keepsake_bonus_for_filter(sin_filter: int) -> float:
+	if sin_filter < 0 or sin_filter > 3:
+		return 0.0
+	return maxf(0.0, float(keepsake_sin_rare_bonus.get(sin_filter, keepsake_sin_rare_bonus.get(str(sin_filter), 0.0))))
+
+
+func _spawn_boss_keepsake_box() -> void:
+	if is_instance_valid(keepsake_box):
+		refresh_keepsake_runtime()
+		return
+	var anchor := _exit_anchor
+	var candidates: Array[Vector3] = [
+		Vector3(anchor.x + 3.2, anchor.y, anchor.z + 2.4),
+		Vector3(anchor.x - 3.2, anchor.y, anchor.z + 2.4),
+		Vector3(anchor.x + 2.4, anchor.y, anchor.z + 3.6),
+		Vector3(anchor.x, anchor.y, anchor.z + 3.2),
+	]
+	var pos := _probe_walkable_floor(candidates, Vector3(anchor.x + 3.0, anchor.y, anchor.z + 2.4))
+	keepsake_box = KeepsakeBox.new()
+	keepsake_box.name = "PortableKeepsakeBox"
+	keepsake_box.position = pos
+	# Turn slightly toward the central exit lane so the open obsidian chest faces the player.
+	keepsake_box.rotation.y = -0.45 if pos.x >= anchor.x else 0.45
+	var ks_id := active_keepsake_id if KeepsakeCatalog.is_valid(active_keepsake_id) else MetaProgression.equipped_keepsake
+	keepsake_box.setup(ks_id, MetaProgression.keepsake_rank(ks_id), boss_keepsake_swap_available)
+	add_child(keepsake_box)
+	set_physics_process(true)
+
+
+func can_interact_keepsake_box() -> bool:
+	if not is_instance_valid(keepsake_box) or fallen or transitioning or get_tree().paused:
+		return false
+	if is_instance_valid(selection) or is_instance_valid(resonance_selection) or is_instance_valid(hammer_selection) or is_instance_valid(rift_selection) or is_instance_valid(keepsake_selection):
+		return false
+	return keepsake_box.is_in_range(player)
+
+
+func request_keepsake_box_interact() -> bool:
+	if not can_interact_keepsake_box():
+		return false
+	open_boss_keepsake_box()
+	return true
+
+
+func open_boss_keepsake_box() -> Node:
+	if is_instance_valid(keepsake_selection):
+		return keepsake_selection
+	if is_instance_valid(keepsake_box):
+		keepsake_box.set_prompt_visible(false)
+	keepsake_box_open_requested.emit(self)
+	return keepsake_selection
+
+
+func attach_keepsake_picker(ui: Node) -> void:
+	if not is_instance_valid(ui):
+		return
+	keepsake_selection = ui
+	if ui.has_signal("closed") and not ui.is_connected("closed", _on_keepsake_picker_closed):
+		ui.connect("closed", _on_keepsake_picker_closed, CONNECT_ONE_SHOT)
+
+
+func _on_keepsake_picker_closed() -> void:
+	keepsake_selection = null
+	refresh_keepsake_runtime()
+
+
+func _commit_boss_keepsake_swap(new_id: String) -> bool:
+	if not boss_keepsake_swap_available or not KeepsakeCatalog.is_valid(new_id) or not MetaProgression.is_keepsake_unlocked(new_id):
+		return false
+	if new_id == active_keepsake_id:
+		return false
+	if campaign:
+		keepsake_swap_requested.emit(self, new_id)
+		var swapped := (active_keepsake_id == new_id and not boss_keepsake_swap_available)
+		if swapped:
+			refresh_keepsake_runtime()
+		return swapped
+	if not MetaProgression.equip_keepsake(new_id, true):
+		return false
+	active_keepsake_id = new_id
+	boss_keepsake_swap_available = false
+	keepsake_free_rift = KeepsakeCatalog.grants_free_rift_entry(new_id)
+	keepsake_rift_rarity_bonus = KeepsakeCatalog.rift_rarity_bonus(new_id, MetaProgression.keepsake_rank(new_id))
+	refresh_keepsake_runtime()
+	return true
 
 
 func get_exit_door_position(door_index: int) -> Vector3:
@@ -1986,6 +2122,10 @@ func request_reroll_exit_door(door_index: int = -1) -> bool:
 	rng.seed = int(abs(run_seed * 197 + (depth + 1) * 7919 + (room_index + 1) * 104729 + (idx + 1) * 3571 + room_door_reroll_count * 65537 + old_reward * 521))
 	var new_reward := candidates[rng.randi_range(0, candidates.size() - 1)]
 	data["reward_type"] = new_reward
+	if data.has("keepsake_guaranteed"):
+		var kg := str(data.get("keepsake_guaranteed", ""))
+		if kg.is_empty() or KeepsakeCatalog.guaranteed_door_reward(kg) != new_reward:
+			data.erase("keepsake_guaranteed")
 	if str(data.get("room_type", "combat")) == "shop" and new_reward != int(DoorRewardMarker.Reward.SHOP):
 		data["room_type"] = "combat"
 	entry["data"] = data
@@ -2079,6 +2219,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if request_rift_interact():
+			get_viewport().set_input_as_handled()
+			return
+		if request_keepsake_box_interact():
 			get_viewport().set_input_as_handled()
 			return
 		if request_exit():
@@ -2354,6 +2497,7 @@ func _build_floor_rift_portal() -> void:
 	rift_portal = RiftPortal.new()
 	rift_portal.name = "SubconsciousRiftPortal"
 	rift_portal.altar_mode = false
+	rift_portal.free_entry = keepsake_free_rift
 	rift_portal.position = pos
 	add_child(rift_portal)
 	if is_instance_valid(player):
@@ -2419,7 +2563,7 @@ func rollback_rift_portal_entry() -> void:
 func _roll_deterministic_rift_offers() -> Array[Dictionary]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(abs(run_seed * 131 + (depth + 1) * 7919 + (room_index + 1) * 104729 + rift_reroll_count * 65537 + 0x51F7))
-	return player.boons.rift.roll_offers(rng, 3)
+	return player.boons.rift.roll_offers(rng, 3, keepsake_rift_rarity_bonus)
 
 
 func open_rift_picker(custom_offers: Array[Dictionary] = []) -> Node:

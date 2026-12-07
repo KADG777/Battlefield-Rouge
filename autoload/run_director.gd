@@ -11,6 +11,7 @@ const REALMS := ["sloth","fear","wrath","sorrow"]
 const PLAYTEST_ORDER := [1,0,2,3]
 var randomize_realm_order := true
 const THRESHOLD := "res://levels/climax/threshold_corridor.tscn"
+const KEEPSAKE_CABINET_UI := preload("res://ui/keepsakes/keepsake_cabinet_ui.tscn")
 const STASIS_HUB := "res://levels/stasis_hub/stasis_hub.tscn"
 const TITLE_ENTRY := "res://ui/game_start.tscn"
 var active := false
@@ -103,6 +104,13 @@ var _doors_bound_floor: int = -1
 var _doors_bound_room: int = -1
 var _doors_bound_has_rest := true
 var _doors_bound_room_type: String = ""
+## Active run keepsake tracking (M4-2).
+var run_keepsake_id: String = ""
+var used_keepsake_guarantees: Array[String] = []
+var pride_emblem_first_door_used := false
+var flawless_pebble_stacks := 0
+var boss_keepsake_swapped_floors: Array[int] = []
+var _counted_encounter_floors := {}
 ## Optional inter-floor transition hook reserved for M4 keepsake swapping.
 var inter_floor_hook: Callable = Callable()
 ## Depth scaling is a three-axis vector and never depends on realm identity:
@@ -162,9 +170,15 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	_rewarded_rooms.clear()
 	_rewarded_boss_dust.clear()
 	_pride_ledger_rooms.clear()
+	_counted_encounter_floors.clear()
 	_settled = false
 	_departure_prepared = false
 	MetaProgression.begin_run(run_id)
+	run_keepsake_id = MetaProgression.equipped_keepsake
+	used_keepsake_guarantees.clear()
+	pride_emblem_first_door_used = false
+	flawless_pebble_stacks = 0
+	boss_keepsake_swapped_floors.clear()
 	run_count += 1
 	run_seed = randi() if value_seed < 0 else value_seed
 	var rng := RandomNumberGenerator.new()
@@ -408,6 +422,12 @@ func _active_run_snapshot() -> Dictionary:
 		"mind_dust":mind_dust,
 		"defiance_consumed":MetaProgression.defiance_consumed,
 		"defiance_used_count":MetaProgression.defiance_used_count,
+		"run_keepsake_id":active_keepsake_id(),
+		"used_keepsake_guarantees":used_keepsake_guarantees.duplicate(),
+		"pride_emblem_first_door_used":pride_emblem_first_door_used,
+		"flawless_pebble_stacks":flawless_pebble_stacks,
+		"boss_keepsake_swapped_floors":boss_keepsake_swapped_floors.duplicate(),
+		"anchor_watch_used":MetaProgression.anchor_watch_used,
 	}
 
 func _revived_for_checkpoint(player: Player) -> void:
@@ -421,6 +441,7 @@ func _revived_for_checkpoint(player: Player) -> void:
 	var updated: Dictionary = base.duplicate(true)
 	updated["defiance_consumed"] = MetaProgression.defiance_consumed
 	updated["defiance_used_count"] = MetaProgression.defiance_used_count
+	updated["anchor_watch_used"] = MetaProgression.anchor_watch_used
 	updated["rift_state"] = rift_state.duplicate(true)
 	if MetaProgression.save_active_run(updated):
 		_pending_checkpoint.clear()
@@ -583,18 +604,41 @@ func restore_snapshot(data: Dictionary) -> bool:
 	rift_reward_claimed = bool(data.get("rift_reward_claimed", false))
 	rift_reroll_count = maxi(0, int(data.get("rift_reroll_count", 0)))
 	rift_state = data.get("rift_state", {}).duplicate(true) if data.get("rift_state") is Dictionary else {}
+	run_keepsake_id = str(data.get("run_keepsake_id", MetaProgression.equipped_keepsake))
+	if not KeepsakeCatalog.is_valid(run_keepsake_id):
+		run_keepsake_id = MetaProgression.equipped_keepsake
+	used_keepsake_guarantees.clear()
+	var raw_ug: Variant = data.get("used_keepsake_guarantees", [])
+	if raw_ug is Array:
+		for gid in raw_ug:
+			var s_gid := str(gid)
+			if KeepsakeCatalog.is_valid(s_gid) and not used_keepsake_guarantees.has(s_gid):
+				used_keepsake_guarantees.append(s_gid)
+	pride_emblem_first_door_used = bool(data.get("pride_emblem_first_door_used", false))
+	flawless_pebble_stacks = maxi(0, int(data.get("flawless_pebble_stacks", 0)))
+	boss_keepsake_swapped_floors.clear()
+	var raw_sf: Variant = data.get("boss_keepsake_swapped_floors", [])
+	if raw_sf is Array:
+		for fl in raw_sf:
+			var fi := int(fl)
+			if fi >= 0 and fi <= 3 and not boss_keepsake_swapped_floors.has(fi):
+				boss_keepsake_swapped_floors.append(fi)
+	_counted_encounter_floors.clear()
 	pending_doors.clear()
 	if data.has("pending_doors") and data.get("pending_doors") is Array:
 		for raw_door in data.get("pending_doors"):
 			if raw_door is Dictionary:
-				pending_doors.append(_door_entry(
+				var restored_door := _door_entry(
 					int(raw_door.get("index", pending_doors.size())),
 					int(raw_door.get("room_index", 0)),
 					str(raw_door.get("room_type", ROOM_TYPE_COMBAT)),
 					int(raw_door.get("reward_type", -1)),
 					bool(raw_door.get("is_miniboss", false)),
 					str(raw_door.get("label", ""))
-				))
+				)
+				if raw_door.has("keepsake_guaranteed") and not str(raw_door.get("keepsake_guaranteed", "")).is_empty():
+					restored_door["keepsake_guaranteed"] = str(raw_door.get("keepsake_guaranteed", ""))
+				pending_doors.append(restored_door)
 		if current_room_type == ROOM_TYPE_SHOP and pending_doors.size() != 2:
 			_refresh_pending_doors()
 		else:
@@ -643,6 +687,7 @@ func restore_snapshot(data: Dictionary) -> bool:
 		MetaProgression.defiance_used_count = 1 if bool(data.get("defiance_consumed", false)) else 0
 	var max_def := MetaProgression.defiance_charges_max()
 	MetaProgression.defiance_consumed = (MetaProgression.defiance_used_count >= max_def) if max_def > 0 else bool(data.get("defiance_consumed", false))
+	MetaProgression.anchor_watch_used = bool(data.get("anchor_watch_used", false))
 	_epoch += 1
 	changed.emit()
 	return true
@@ -715,6 +760,12 @@ func reset_run() -> void:
 	_doors_bound_room = -1
 	_doors_bound_has_rest = true
 	_doors_bound_room_type = ""
+	run_keepsake_id = ""
+	used_keepsake_guarantees.clear()
+	pride_emblem_first_door_used = false
+	flawless_pebble_stacks = 0
+	boss_keepsake_swapped_floors.clear()
+	_counted_encounter_floors.clear()
 	hp = -1.0
 	run_seed = 0
 	order.clear()
@@ -861,7 +912,167 @@ func _stage_cleared(stage: Node) -> void:
 		stage_player.boons.notify_combat_room_cleared(key, combat_kind)
 		rift_state = stage_player.boons.export_rift_state()
 		hp = stage_player.health.health
+		var active_ks := active_keepsake_id()
+		var was_damaged := bool(stage.call("was_player_damaged_in_room")) if stage.has_method("was_player_damaged_in_room") else false
+		if not active_ks.is_empty():
+			MetaProgression.record_keepsake_room_clear_once(run_id, key, active_ks, not was_damaged)
+		elif not was_damaged:
+			MetaProgression.record_keepsake_room_clear_once(run_id, key, "", true)
+		if not was_damaged and active_ks == "flawless_pebble":
+			flawless_pebble_stacks += 1
+			stage_player.boons.set_keepsake_bonuses(keepsake_flawless_bonuses())
 	changed.emit()
+
+
+func active_keepsake_id() -> String:
+	if not run_keepsake_id.is_empty() and KeepsakeCatalog.is_valid(run_keepsake_id):
+		return run_keepsake_id
+	return MetaProgression.equipped_keepsake
+
+
+func active_keepsake_rank() -> int:
+	return MetaProgression.keepsake_rank(active_keepsake_id())
+
+
+func has_unused_keepsake_guarantee(id: String = "") -> bool:
+	var target := active_keepsake_id() if id.is_empty() else id
+	return KeepsakeCatalog.is_sin_guarantee_keepsake(target) and not used_keepsake_guarantees.has(target)
+
+
+func consume_keepsake_guarantee(id: String = "") -> bool:
+	var target := active_keepsake_id() if id.is_empty() else id
+	if not KeepsakeCatalog.is_sin_guarantee_keepsake(target):
+		return false
+	if used_keepsake_guarantees.has(target):
+		return false
+	used_keepsake_guarantees.append(target)
+	return true
+
+
+func keepsake_rare_epic_bonus_for_sin(sin_index: int) -> float:
+	var ks_id := active_keepsake_id()
+	if not KeepsakeCatalog.is_sin_guarantee_keepsake(ks_id):
+		return 0.0
+	if KeepsakeCatalog.guaranteed_sin(ks_id) != sin_index:
+		return 0.0
+	return KeepsakeCatalog.rare_epic_bonus(ks_id, active_keepsake_rank())
+
+
+func keepsake_rift_rarity_bonus() -> float:
+	var ks_id := active_keepsake_id()
+	return KeepsakeCatalog.rift_rarity_bonus(ks_id, active_keepsake_rank())
+
+
+func keepsake_free_rift_entry() -> bool:
+	return KeepsakeCatalog.grants_free_rift_entry(active_keepsake_id())
+
+
+func keepsake_flawless_bonuses() -> Dictionary:
+	if active_keepsake_id() != "flawless_pebble" or flawless_pebble_stacks <= 0:
+		return {}
+	var rank := active_keepsake_rank()
+	return {
+		"stacks": flawless_pebble_stacks,
+		"flawless_damage_bonus": float(flawless_pebble_stacks) * KeepsakeCatalog.flawless_damage_per_clear("flawless_pebble", rank),
+		"flawless_speed_bonus": float(flawless_pebble_stacks) * KeepsakeCatalog.flawless_speed_per_clear("flawless_pebble", rank),
+	}
+
+
+func can_swap_keepsake_on_floor(floor_idx: int = -1) -> bool:
+	var target_floor := floor_index if floor_idx < 0 else floor_idx
+	if target_floor < 0 or target_floor > 3:
+		return false
+	return not boss_keepsake_swapped_floors.has(target_floor)
+
+
+func swap_keepsake_in_run(new_id: String, floor_idx: int = -1) -> bool:
+	if not KeepsakeCatalog.is_valid(new_id) or not MetaProgression.is_keepsake_unlocked(new_id):
+		return false
+	var target_floor := floor_index if floor_idx < 0 else floor_idx
+	if floor_idx >= 0 or active:
+		if target_floor >= 0 and target_floor <= 3 and boss_keepsake_swapped_floors.has(target_floor):
+			return false
+	var prev_id := active_keepsake_id()
+	if prev_id == new_id:
+		return false
+	var old_run_ks := run_keepsake_id
+	var old_flawless := flawless_pebble_stacks
+	var old_swapped := boss_keepsake_swapped_floors.duplicate()
+	var old_hp := hp
+	var old_shards := shards.duplicate()
+	var old_deprivations := deprivations.duplicate()
+	var old_boons := boons.duplicate()
+	var old_boon_levels := boon_levels.duplicate()
+	var old_boon_rarities := boon_rarities.duplicate()
+	var old_rift_state := rift_state.duplicate(true)
+	var old_active_hammers := active_hammers.duplicate()
+	var old_fragment_state := fragment_state.duplicate(true)
+	var old_pending := _pending_checkpoint.duplicate(true)
+
+	var stage_player: Player = null
+	if is_instance_valid(current_stage) and "player" in current_stage and current_stage.get("player") is Player:
+		stage_player = current_stage.get("player") as Player
+		# Capture collected boss shard & post-combat player state so the transition checkpoint is coherent.
+		capture_player(stage_player)
+	if prev_id == "flawless_pebble":
+		flawless_pebble_stacks = 0
+	run_keepsake_id = new_id
+	if target_floor >= 0 and target_floor <= 3 and not boss_keepsake_swapped_floors.has(target_floor):
+		boss_keepsake_swapped_floors.append(target_floor)
+
+	var committed := false
+	if active and not run_id.is_empty():
+		committed = MetaProgression.commit_keepsake_swap(new_id, _active_run_snapshot())
+	else:
+		committed = MetaProgression.equip_keepsake(new_id, true)
+	if not committed:
+		run_keepsake_id = old_run_ks
+		flawless_pebble_stacks = old_flawless
+		boss_keepsake_swapped_floors = old_swapped
+		hp = old_hp
+		shards = old_shards
+		deprivations = old_deprivations
+		boons = old_boons
+		boon_levels = old_boon_levels
+		boon_rarities = old_boon_rarities
+		rift_state = old_rift_state
+		active_hammers.assign(old_active_hammers)
+		fragment_state = old_fragment_state
+		_pending_checkpoint = old_pending
+		if is_instance_valid(stage_player):
+			stage_player.boons.set_keepsake_bonuses(keepsake_flawless_bonuses())
+			_sync_stage_keepsake_props(current_stage)
+		return false
+
+	_pending_checkpoint.clear()
+	if is_instance_valid(stage_player):
+		stage_player.boons.set_keepsake_bonuses(keepsake_flawless_bonuses())
+		_sync_stage_keepsake_props(current_stage)
+	changed.emit()
+	return true
+
+
+func _sync_stage_keepsake_props(stage: Node) -> void:
+	if stage == null:
+		return
+	var ks_id := active_keepsake_id()
+	if "active_keepsake_id" in stage:
+		stage.set("active_keepsake_id", ks_id)
+	if "keepsake_free_rift" in stage:
+		stage.set("keepsake_free_rift", keepsake_free_rift_entry())
+	if "keepsake_rift_rarity_bonus" in stage:
+		stage.set("keepsake_rift_rarity_bonus", keepsake_rift_rarity_bonus())
+	if "keepsake_sin_rare_bonus" in stage:
+		var sin_map := {}
+		for s in 4:
+			var b := keepsake_rare_epic_bonus_for_sin(s)
+			if b > 0.0:
+				sin_map[s] = b
+		stage.set("keepsake_sin_rare_bonus", sin_map)
+	if "boss_keepsake_swap_available" in stage:
+		stage.set("boss_keepsake_swap_available", can_swap_keepsake_on_floor())
+	if stage.has_method("refresh_keepsake_runtime"):
+		stage.call("refresh_keepsake_runtime")
 
 func _depth_index(depth: int) -> int:
 	return clampi(floor_index if depth < 0 else depth,0,3)
@@ -1087,6 +1298,7 @@ func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 			doors.append(_door_entry(0, ROOM_COMBAT_2, ROOM_TYPE_COMBAT, first_reward, false))
 			doors.append(_door_entry(1, ROOM_COMBAT_2, ROOM_TYPE_COMBAT, second_reward, false))
 			_shuffle_doors(rng, doors)
+			_apply_keepsake_door_guarantee(doors)
 		ROOM_COMBAT_2:
 			# Room 2 clear -> 2-3 doors leading into Room 3 fork (Shop / Miniboss / Combat).
 			var door_count := 3 if rng.randf() < 0.78 else 2
@@ -1112,6 +1324,7 @@ func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 					reward = _pick_unique_reward(rng, CORE_GROWTH_REWARDS, used)
 				doors.append(_door_entry(doors.size(), ROOM_BRANCH, ROOM_TYPE_COMBAT, reward, false))
 			_shuffle_doors(rng, doors)
+			_apply_keepsake_door_guarantee(doors)
 		ROOM_BRANCH:
 			# Room 3 clear -> 2-3 doors into Room 4 with Shop guarantee, Pride anti-drought,
 			# and 2-floor band Daedalus Hammer guarantee (Band 1: floors 0-1, Band 2: floors 2-3).
@@ -1134,6 +1347,7 @@ func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 				var reward := _pick_unique_reward(rng, CORE_GROWTH_REWARDS, used)
 				doors.append(_door_entry(doors.size(), ROOM_COMBAT_4, ROOM_TYPE_COMBAT, reward, false))
 			_shuffle_doors(rng, doors)
+			_apply_keepsake_door_guarantee(doors)
 		ROOM_COMBAT_4:
 			# Room 4 clear -> Room 5 Rest Sanctuary while Sloth lives, else straight to Boss.
 			# A Room 4 Crown Supply Shop opens 2 legal exits while preserving Rest/Boss routing.
@@ -1230,8 +1444,49 @@ func capture_player(player: Player) -> void:
 		"room_healed":player.fragments.room_healed,
 	}
 
+func _apply_keepsake_door_guarantee(doors: Array[Dictionary]) -> void:
+	var ks_id := active_keepsake_id()
+	if not has_unused_keepsake_guarantee(ks_id) or doors.is_empty():
+		return
+	var target_reward := KeepsakeCatalog.guaranteed_door_reward(ks_id)
+	if target_reward < 0:
+		return
+	for d in doors:
+		if int(d.get("reward_type", -1)) == target_reward:
+			d["keepsake_guaranteed"] = ks_id
+			return
+	var replace_idx := -1
+	for i in doors.size():
+		var d := doors[i]
+		var rt := str(d.get("room_type", ""))
+		var rw := int(d.get("reward_type", -1))
+		if rt == ROOM_TYPE_SHOP:
+			continue
+		if rw >= 0 and rw <= 3:
+			replace_idx = i
+			break
+	if replace_idx < 0:
+		for i in doors.size():
+			var d := doors[i]
+			var rt := str(d.get("room_type", ""))
+			var rw := int(d.get("reward_type", -1))
+			if rt == ROOM_TYPE_SHOP or rw == int(DoorRewardMarker.Reward.HAMMER) or rw == int(DoorRewardMarker.Reward.PRIDE):
+				continue
+			replace_idx = i
+			break
+	if replace_idx < 0:
+		for i in doors.size():
+			if str(doors[i].get("room_type", "")) != ROOM_TYPE_SHOP:
+				replace_idx = i
+				break
+	if replace_idx >= 0:
+		doors[replace_idx]["reward_type"] = target_reward
+		doors[replace_idx]["keepsake_guaranteed"] = ks_id
+
+
 func restore_player(player: Player) -> void:
 	MetaProgression.apply_to_player(player)
+	player.boons.set_keepsake_bonuses(keepsake_flawless_bonuses())
 	player.set_active_hammers(active_hammers)
 	active_hammers.assign(player.get_active_hammers())
 	if bonus_max_health > 0.0:
@@ -1335,6 +1590,7 @@ func install_stage(packed: PackedScene) -> Error:
 				next.set("special_reward_handler", Callable(self, "_handle_special_reward"))
 		if next.has_method("configure_exit_doors"):
 			next.call("configure_exit_doors",exit_doors_for_current_room())
+		_sync_stage_keepsake_props(next)
 		next.configure_run(floor_index,deprivations,shards,hp,boons,boon_levels)
 		next.realm_defeated.connect(_realm_defeated)
 		next.enemy_defeated.connect(_enemy_defeated)
@@ -1366,6 +1622,10 @@ func install_stage(packed: PackedScene) -> Error:
 			next.connect("rift_offer_accepted", _stage_rift_accepted)
 		if next.has_signal("hammer_selected"):
 			next.connect("hammer_selected", _hammer_selected)
+		if next.has_signal("keepsake_swap_requested"):
+			next.connect("keepsake_swap_requested", _on_stage_keepsake_swap)
+		if next.has_signal("keepsake_box_open_requested"):
+			next.connect("keepsake_box_open_requested", _on_stage_keepsake_box_open)
 	elif next.has_signal("title_requested"):
 		next.connect("title_requested", _stage_title, CONNECT_DEFERRED)
 	var previous := get_tree().current_scene
@@ -1388,7 +1648,11 @@ func install_stage(packed: PackedScene) -> Error:
 	suppress_entry_history_voice = false
 	if active and next is RealmStage and current_realm() >= 0:
 		MetaProgression.record_archive(current_realm())
+		if not _counted_encounter_floors.has(floor_index):
+			_counted_encounter_floors[floor_index] = true
+			MetaProgression.record_realm_encounter_once(run_id, floor_index, current_realm())
 	if floor_index >= 4:
+		MetaProgression.record_climax_reached()
 		threshold_reached.emit()
 	# The opening three-card gift is gone: a fresh run starts with the base
 	# loadout and meets its first realm card when the first room is cleared,
@@ -1560,13 +1824,37 @@ func _hammer_selected(stage: Node, hammer_id: String) -> void:
 	changed.emit()
 
 
+func _on_stage_keepsake_box_open(stage: Node) -> void:
+	if stage != current_stage or _dead or not is_instance_valid(stage):
+		return
+	var ui := KEEPSAKE_CABINET_UI.instantiate() as KeepsakeCabinetUI
+	ui.name = "BossKeepsakeBoxUI"
+	stage.add_child(ui)
+	var stage_player := stage.get("player") as Player if "player" in stage else null
+	var can_swap := bool(stage.get("boss_keepsake_swap_available")) if "boss_keepsake_swap_available" in stage else can_swap_keepsake_on_floor()
+	ui.setup(MetaProgression, stage_player, KeepsakeCabinetUI.Mode.BOSS_BOX, can_swap, Callable(stage, "_commit_boss_keepsake_swap"))
+	if stage.has_method("attach_keepsake_picker"):
+		stage.call("attach_keepsake_picker", ui)
+
+
+func _on_stage_keepsake_swap(stage: Node, new_id: String) -> void:
+	if stage != current_stage or not active or _dead:
+		return
+	swap_keepsake_in_run(new_id, floor_index)
+
+
 func _handle_pride_reward(stage: Node, reward_type: int) -> void:
 	if stage != current_stage or reward_type != int(DoorRewardMarker.Reward.PRIDE) or _dead:
 		return
 	var stage_player := stage.get("player") as Player if "player" in stage else null
 	if stage_player != null and BoonOffers.has_unowned_pride(stage_player.boons.all_equipped()):
 		var realm_idx := clampi(int(stage.get("realm")), 0, RealmStage.TITLES.size() - 1)
-		stage.call("_offer_reward", false, BoonData.Sin.PRIDE, "%s · 皇冠律令" % RealmStage.TITLES[realm_idx])
+		var min_rarity := BoonData.Rarity.COMMON
+		if current_room_type != ROOM_TYPE_SHOP and not pride_emblem_first_door_used \
+				and KeepsakeCatalog.grants_first_pride_rare_floor(active_keepsake_id()):
+			min_rarity = BoonData.Rarity.RARE
+			pride_emblem_first_door_used = true
+		stage.call("_offer_reward", false, BoonData.Sin.PRIDE, "%s · 皇冠律令" % RealmStage.TITLES[realm_idx], "", min_rarity)
 	else:
 		stage.room_reward_granted.emit(stage, int(DoorRewardMarker.Reward.PRIDE), {
 			"mind_dust": RealmStage.DUST_DOOR_REWARD,
@@ -1694,6 +1982,7 @@ func enter_rift_transition(_entered_after_clear := true, return_door_override: D
 		settlement_error = MetaProgression.last_error if not MetaProgression.last_error.is_empty() else "无法保存当前进度"
 		_show_checkpoint_save_failure()
 		return false
+	MetaProgression.record_rift_entry()
 	changed.emit()
 	return true
 
@@ -1708,7 +1997,8 @@ func _stage_exit(stage: Node, chosen_door: Dictionary = {}) -> void:
 			stage.transitioning = false
 		return
 	if current_room_type != ROOM_TYPE_RIFT and _is_rift_door(chosen_door):
-		if not RiftPortal.can_player_enter(stage.player):
+		var free_rift := keepsake_free_rift_entry()
+		if not RiftPortal.can_player_enter(stage.player, free_rift):
 			if stage.has_method("notify_rift_rejected"):
 				stage.call("notify_rift_rejected", RiftPortal.REJECT_MESSAGE)
 			if stage.has_method("cancel_exit_transition"):
@@ -1717,7 +2007,8 @@ func _stage_exit(stage: Node, chosen_door: Dictionary = {}) -> void:
 				stage.transitioning = false
 			return
 		var pre_hp: float = float(stage.player.health.health)
-		stage.player.health.apply_rift_cost(RiftPortal.ENTRY_HP_COST, 1.0)
+		if not free_rift:
+			stage.player.health.apply_rift_cost(RiftPortal.ENTRY_HP_COST, 1.0)
 		capture_player(stage.player)
 		rerolls = int(stage.rerolls_remaining)
 		if not enter_rift_transition(true):
@@ -1779,6 +2070,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 	var old_doors_type := _doors_bound_room_type
 	var old_fragment_state := fragment_state.duplicate(true)
 	var old_pending := _pending_checkpoint.duplicate(true)
+	var old_used_guarantees := used_keepsake_guarantees.duplicate()
 	var crossed_floor := false
 	if room_index == ROOM_BOSS:
 		if not defeated.has(current_realm()) or not shards.has(current_realm()):
@@ -1839,6 +2131,10 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 	shop_purchased_slots.clear()
 	if not fragment_state.is_empty():
 		fragment_state["room_healed"] = 0.0
+	for old_d in old_doors:
+		var kg := str(old_d.get("keepsake_guaranteed", ""))
+		if not kg.is_empty() and int(old_d.get("reward_type", -1)) == KeepsakeCatalog.guaranteed_door_reward(kg):
+			consume_keepsake_guarantee(kg)
 	room_door_reroll_count = 0
 	shop_reroll_count = 0
 	_refresh_pending_doors()
@@ -1869,6 +2165,7 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		_doors_bound_room_type = old_doors_type
 		fragment_state = old_fragment_state
 		_pending_checkpoint = old_pending
+		used_keepsake_guarantees = old_used_guarantees
 		settlement_error = MetaProgression.last_error if not MetaProgression.last_error.is_empty() else "无法保存当前进度"
 		_show_checkpoint_save_failure()
 		return false
@@ -2001,6 +2298,7 @@ func record_death(cause: StringName) -> void:
 	last_death_cause = cause
 	if current_realm() >= 0:
 		MetaProgression.record_archive(current_realm())
+	MetaProgression.record_death_for_keepsakes()
 	if settle_rewards() and not run_id.is_empty():
 		_pending_checkpoint.clear()
 		MetaProgression.clear_active_run()

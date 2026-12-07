@@ -3,7 +3,7 @@ extends RefCounted
 ## Uses a zone-owned independent stream; inspecting UI never consumes combat RNG.
 
 
-static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 3, sin_filter: int = -1, previous: Array[BoonData] = [], starter: bool = false, min_rarity: int = BoonData.Rarity.COMMON, epic_weight_multiplier: int = 1) -> Array[BoonData]:
+static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 3, sin_filter: int = -1, previous: Array[BoonData] = [], starter: bool = false, min_rarity: int = BoonData.Rarity.COMMON, epic_weight_multiplier: int = 1, extra_rare_epic_bonus: float = 0.0) -> Array[BoonData]:
 	if sin_filter == BoonData.Sin.PRIDE:
 		var owned_ids: Array[String] = []
 		if manager != null:
@@ -13,10 +13,10 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 		for prev in previous:
 			if prev != null:
 				previous_ids.append(prev.id)
-		var rare_epic_bonus := 0.0
+		var rare_epic_bonus := maxf(0.0, extra_rare_epic_bonus)
 		if manager != null and manager.has_method("mirror_rarity_bonuses"):
-			rare_epic_bonus = float(manager.mirror_rarity_bonuses().get("rare_epic", 0.0))
-		return pick_pride(rng, owned_ids, count, previous_ids, rare_epic_bonus)
+			rare_epic_bonus += float(manager.mirror_rarity_bonuses().get("rare_epic", 0.0))
+		return pick_pride(rng, owned_ids, count, previous_ids, rare_epic_bonus, min_rarity)
 	var all_eligible: Array[BoonData] = []
 	for card in BoonCatalog.eligible(manager):
 		if not BoonData.is_neutral_sin(card.sin):
@@ -105,32 +105,32 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 			frees.append(card)
 	var epic_mult := maxi(epic_weight_multiplier, 1)
 	if not swaps.is_empty() and not frees.is_empty():
-		var first := _draw(swaps, rng, 1, manager, epic_mult)
+		var first := _draw(swaps, rng, 1, manager, epic_mult, extra_rare_epic_bonus)
 		result.append_array(first)
 		# 已经给出过的替换卡要从池里拿掉，否则特性不够时补位会把它再抽一次。
 		for card in first:
 			swaps.erase(card)
 		if result.size() < count:
-			result.append_array(_draw(frees, rng, count - result.size(), manager, epic_mult))
+			result.append_array(_draw(frees, rng, count - result.size(), manager, epic_mult, extra_rare_epic_bonus))
 		if result.size() < count:
-			result.append_array(_draw(swaps, rng, count - result.size(), manager, epic_mult))
+			result.append_array(_draw(swaps, rng, count - result.size(), manager, epic_mult, extra_rare_epic_bonus))
 	else:
-		result.append_array(_draw(candidates, rng, count, manager, epic_mult))
+		result.append_array(_draw(candidates, rng, count, manager, epic_mult, extra_rare_epic_bonus))
 	return result
 
 
 ## 加权不放回抽样。每张卡的权重由 _weight 决定，绝不给零权重卡机会。
-## 当 R7-A（律令精选）或 R7-B（双生共鸣）激活时，按目标组出现率增幅进行高精度整数重加权。
+## 当 R7-A（律令精选）、R7-B（双生共鸣）或心锚信物激活时，按目标组出现率增幅进行高精度整数重加权。
 static func _draw(pool: Array[BoonData], rng: RandomNumberGenerator, count: int,
-		manager: BoonManager, epic_weight_multiplier: int = 1) -> Array[BoonData]:
+		manager: BoonManager, epic_weight_multiplier: int = 1, extra_rare_epic_bonus: float = 0.0) -> Array[BoonData]:
 	var picked: Array[BoonData] = []
 	if count <= 0:
 		return picked
-	var rare_epic_bonus := 0.0
+	var rare_epic_bonus := maxf(0.0, extra_rare_epic_bonus)
 	var dual_leg_bonus := 0.0
 	if manager != null and manager.has_method("mirror_rarity_bonuses"):
 		var mirror_bonus: Dictionary = manager.mirror_rarity_bonuses()
-		rare_epic_bonus = maxf(0.0, float(mirror_bonus.get("rare_epic", 0.0)))
+		rare_epic_bonus += maxf(0.0, float(mirror_bonus.get("rare_epic", 0.0)))
 		dual_leg_bonus = maxf(0.0, float(mirror_bonus.get("dual_legendary", 0.0)))
 	var remaining := pool.duplicate()
 	while picked.size() < count and not remaining.is_empty():
@@ -154,14 +154,19 @@ static func _draw(pool: Array[BoonData], rng: RandomNumberGenerator, count: int,
 
 static func _effective_weights(pool: Array[BoonData], manager: BoonManager,
 		epic_weight_multiplier: int, rare_epic_bonus: float, dual_leg_bonus: float) -> Array[int]:
-	var base_weights: Array[int] = []
-	base_weights.resize(pool.size())
+	var weights: Array[int] = []
+	weights.resize(pool.size())
 	for i in pool.size():
-		base_weights[i] = _weight(pool[i], manager, epic_weight_multiplier)
-	if rare_epic_bonus <= 0.0 and dual_leg_bonus <= 0.0:
-		return base_weights
-	var target_bonus := rare_epic_bonus if rare_epic_bonus > 0.0 else dual_leg_bonus
-	var boost_rare_epic := rare_epic_bonus > 0.0
+		weights[i] = _weight(pool[i], manager, epic_weight_multiplier)
+	if rare_epic_bonus > 0.0:
+		weights = _reweight_group(pool, weights, true, rare_epic_bonus)
+	if dual_leg_bonus > 0.0:
+		weights = _reweight_group(pool, weights, false, dual_leg_bonus)
+	return weights
+
+
+static func _reweight_group(pool: Array[BoonData], base_weights: Array[int],
+		boost_rare_epic: bool, target_bonus: float) -> Array[int]:
 	var target_sum := 0
 	var other_sum := 0
 	for i in pool.size():
@@ -184,9 +189,9 @@ static func _effective_weights(pool: Array[BoonData], manager: BoonManager,
 		var is_target := (card.rarity == BoonData.Rarity.RARE or card.rarity == BoonData.Rarity.EPIC) if boost_rare_epic \
 			else (card.rarity == BoonData.Rarity.DUAL or card.rarity == BoonData.Rarity.LEGENDARY)
 		if is_target:
-			scaled[i] = maxi(1, int(round(float(base_weights[i]) * 1000.0 * scale)))
+			scaled[i] = maxi(1, int(round(float(base_weights[i]) * 100.0 * scale)))
 		else:
-			scaled[i] = maxi(1, base_weights[i] * 1000)
+			scaled[i] = maxi(1, base_weights[i] * 100)
 	return scaled
 
 
@@ -266,7 +271,7 @@ static func has_unowned_pride(owned_ids: Array = []) -> bool:
 
 ## Exclusive neutral Pride edict pool (Hermes-equivalent) for PRIDE doors and Shop slot 1.
 ## Never mixes with the four core sins; rolls Common / Rare / Epic deterministically via rng.
-static func pick_pride(rng: RandomNumberGenerator, owned_ids: Array = [], count: int = 3, previous_ids: Array = [], rare_epic_bonus: float = 0.0) -> Array[BoonData]:
+static func pick_pride(rng: RandomNumberGenerator, owned_ids: Array = [], count: int = 3, previous_ids: Array = [], rare_epic_bonus: float = 0.0, min_rarity: int = BoonData.Rarity.COMMON) -> Array[BoonData]:
 	var result: Array[BoonData] = []
 	if count <= 0:
 		return result
@@ -286,7 +291,7 @@ static func pick_pride(rng: RandomNumberGenerator, owned_ids: Array = [], count:
 	if selected_base.size() < count and not repeats.is_empty():
 		selected_base.append_array(_draw_uniform(repeats, rng, count - selected_base.size()))
 	for base_card in selected_base:
-		var rolled_rarity := PrideEffect.roll_rarity(rng, rare_epic_bonus)
+		var rolled_rarity := PrideEffect.roll_rarity(rng, rare_epic_bonus, min_rarity)
 		result.append(PrideEffect.with_rarity(base_card, rolled_rarity))
 	return result
 

@@ -26,6 +26,7 @@ const REJECT_EMBER := Color("d9324b")
 
 @export var altar_mode := false
 @export var interact_radius := INTERACT_DISTANCE
+@export var free_entry := false
 
 var consumed := false
 var _age := 0.0
@@ -43,13 +44,22 @@ var _fissure_mat: StandardMaterial3D
 var _last_hp_ok := true
 
 
-static func can_player_enter(player: Node) -> bool:
+static func can_player_enter(player: Node, ignore_hp_cost := false) -> bool:
 	if player == null or not is_instance_valid(player):
 		return false
 	var h: Health = player.get("health") as Health
 	if h == null or h.is_dead():
 		return false
+	if ignore_hp_cost:
+		return true
 	return h.health > MIN_REQUIRED_HP
+
+
+func set_free_entry(enabled: bool) -> void:
+	if free_entry == enabled:
+		return
+	free_entry = enabled
+	_refresh_labels(true if free_entry else _last_hp_ok)
 
 
 static func build_crystal_spire_mesh(radius: float, height: float, sides := 6, tip_ratio := 0.34) -> ArrayMesh:
@@ -147,7 +157,7 @@ func can_enter(player: Node) -> bool:
 		return false
 	if altar_mode:
 		return player != null and is_instance_valid(player)
-	return can_player_enter(player)
+	return can_player_enter(player, free_entry)
 
 
 func is_in_range(player: Node3D) -> bool:
@@ -162,7 +172,7 @@ func refresh_for_player(player: Node) -> void:
 	if altar_mode:
 		_refresh_labels(true)
 		return
-	var ok := can_player_enter(player)
+	var ok := can_player_enter(player, free_entry)
 	if ok != _last_hp_ok:
 		_last_hp_ok = ok
 		_refresh_labels(ok)
@@ -173,13 +183,15 @@ func prompt_text_for(player: Node) -> String:
 		return "裂隙已归寂" if not altar_mode else "契约已立 · 请穿过归返单门"
 	if altar_mode:
 		return "按 F 开启潜意识裂隙 · 3 选 1 混沌契约"
-	if can_player_enter(player):
+	if free_entry and can_player_enter(player, true):
+		return "按 F 免费踏入潜意识裂隙（静默沙漏庇护）"
+	if can_player_enter(player, false):
 		return "按 F 消耗 20 真血踏入潜意识裂隙"
 	return "%s（当前生命需 > 20）" % REJECT_MESSAGE
 
 
-## Enforces the hard >20 true-HP safety gate. Deducts fixed 20 true HP (leaving >= 1 HP)
-## bypassing shields, absorbers, and damage-taken multipliers.
+## Enforces the hard >20 true-HP safety gate unless `free_entry` (Silent Hourglass) is active.
+## Deducts fixed 20 true HP (leaving >= 1 HP) bypassing shields, absorbers, and damage-taken multipliers.
 func try_enter(player: Node) -> Dictionary:
 	if consumed:
 		return {"ok": false, "reason": "consumed", "message": ""}
@@ -194,6 +206,19 @@ func try_enter(player: Node) -> Dictionary:
 	if h == null or h.is_dead():
 		return {"ok": false, "reason": "dead", "message": REJECT_MESSAGE}
 	var hp_before := h.health
+	if free_entry:
+		consumed = true
+		_refresh_labels(true)
+		entered.emit(self, 0.0)
+		return {
+			"ok": true,
+			"reason": "",
+			"message": "",
+			"hp_before": hp_before,
+			"hp_after": h.health,
+			"dealt": 0.0,
+			"free_entry": true,
+		}
 	if hp_before <= MIN_REQUIRED_HP:
 		_last_hp_ok = false
 		_refresh_labels(false)
@@ -470,7 +495,7 @@ func _refresh_labels(hp_ok: bool) -> void:
 		_status_label.modulate = Color("8c8794")
 	elif hp_ok:
 		_title_label.modulate = Color("ebe4f7")
-		_status_label.text = "按 F 消耗 20 真血踏入裂隙"
+		_status_label.text = "按 F 免费踏入裂隙 · 静默沙漏庇护" if free_entry else "按 F 消耗 20 真血踏入裂隙"
 		_status_label.modulate = GOLD_GLINT
 	else:
 		_title_label.modulate = REJECT_GLINT
