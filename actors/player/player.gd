@@ -49,6 +49,8 @@ var _current_sink := 0.0
 var _was_panicked := false
 var equipped_weapon_id: String = WeaponCatalog.DEFAULT_WEAPON_ID
 var equipped_weapon_level: int = WeaponCatalog.MIN_LEVEL
+var equipped_aspect_id: String = ""
+var equipped_aspect_rank: int = WeaponAspectCatalog.MIN_RANK
 var active_hammers: Array[String] = []
 var equipped_weapon_multipliers: Dictionary = {}
 var _base_weapon_data: WeaponData
@@ -132,6 +134,11 @@ func _ready() -> void:
 	melee.hit_landed.connect(_on_melee_hit_landed)
 	Events.blade_parried.connect(_on_blade_parried)
 	dash.dashing.connect(_on_dash)
+	if is_instance_valid(shield) and shield.has_signal("activated"):
+		shield.activated.connect(func():
+			if is_instance_valid(weapon):
+				weapon.notify_ability_switched()
+		)
 	health.died.connect(_on_died)
 	health.damaged.connect(_on_hurt)
 	boons = BoonManager.new()
@@ -161,10 +168,14 @@ func _ready() -> void:
 	focus.bind(self)
 	var initial_weapon_id := WeaponCatalog.DEFAULT_WEAPON_ID
 	var initial_weapon_level := WeaponCatalog.MIN_LEVEL
+	var initial_aspect_id := ""
+	var initial_aspect_rank := -1
 	if MetaProgression != null and WeaponCatalog.is_valid(MetaProgression.equipped_weapon):
 		initial_weapon_id = MetaProgression.equipped_weapon
 		initial_weapon_level = maxi(MetaProgression.get_weapon_level(initial_weapon_id), WeaponCatalog.MIN_LEVEL)
-	equip_weapon(initial_weapon_id, initial_weapon_level)
+		initial_aspect_id = MetaProgression.get_equipped_aspect(initial_weapon_id)
+		initial_aspect_rank = MetaProgression.get_aspect_rank(initial_aspect_id)
+	equip_weapon(initial_weapon_id, initial_weapon_level, initial_aspect_id, initial_aspect_rank)
 	if not combat_enabled:
 		weapon.trigger_enabled = false
 		weapon.hide()
@@ -178,7 +189,7 @@ func _ready() -> void:
 
 ## Dynamically equips a weapon from WeaponCatalog and injects its level multipliers.
 ## Keeps weapon visibility and trigger gating governed by `combat_enabled`.
-func equip_weapon(weapon_id: String, weapon_level: int = -1) -> bool:
+func equip_weapon(weapon_id: String, weapon_level: int = -1, aspect_id: String = "", aspect_rank: int = -1) -> bool:
 	if not WeaponCatalog.is_valid(weapon_id) or not is_instance_valid(weapon):
 		return false
 	var resolved_level := weapon_level
@@ -189,6 +200,21 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1) -> bool:
 			resolved_level = WeaponCatalog.MIN_LEVEL
 	resolved_level = clampi(resolved_level, WeaponCatalog.MIN_LEVEL, WeaponCatalog.MAX_LEVEL)
 
+	var resolved_aspect := aspect_id
+	if not WeaponAspectCatalog.belongs_to_weapon(weapon_id, resolved_aspect):
+		if MetaProgression != null:
+			resolved_aspect = MetaProgression.get_equipped_aspect(weapon_id)
+		if not WeaponAspectCatalog.belongs_to_weapon(weapon_id, resolved_aspect):
+			resolved_aspect = WeaponAspectCatalog.default_aspect_for_weapon(weapon_id)
+	var resolved_aspect_rank := aspect_rank
+	if resolved_aspect_rank < WeaponAspectCatalog.MIN_RANK:
+		if MetaProgression != null and MetaProgression.is_aspect_unlocked(resolved_aspect):
+			resolved_aspect_rank = MetaProgression.get_aspect_rank(resolved_aspect)
+		else:
+			resolved_aspect_rank = WeaponAspectCatalog.MIN_RANK
+	resolved_aspect_rank = WeaponAspectCatalog.MIN_RANK if WeaponAspectCatalog.is_original(resolved_aspect) \
+		else clampi(resolved_aspect_rank, WeaponAspectCatalog.MIN_RANK, WeaponAspectCatalog.MAX_RANK)
+
 	var spec := WeaponCatalog.get_spec(weapon_id)
 	if spec == null:
 		return false
@@ -196,7 +222,8 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1) -> bool:
 	var current_matches_id := weapon.data != null and weapon.data.weapon_id == weapon_id and is_instance_valid(weapon._view)
 	var same_weapon := _weapon_initialized and equipped_weapon_id == weapon_id and current_matches_id
 	var initial_default_view := not _weapon_initialized and weapon_id == WeaponCatalog.DEFAULT_WEAPON_ID and current_matches_id
-	if same_weapon and equipped_weapon_level == resolved_level:
+	if same_weapon and equipped_weapon_level == resolved_level \
+			and equipped_aspect_id == resolved_aspect and equipped_aspect_rank == resolved_aspect_rank:
 		return true
 
 	var swapped_view := false
@@ -236,11 +263,15 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1) -> bool:
 	var level_changed := not _weapon_initialized or equipped_weapon_level != resolved_level
 	equipped_weapon_id = weapon_id
 	equipped_weapon_level = resolved_level
+	equipped_aspect_id = resolved_aspect
+	equipped_aspect_rank = resolved_aspect_rank
 	equipped_weapon_multipliers = mults.duplicate()
 	_weapon_initialized = true
 
 	weapon.set_meta(&"weapon_id", weapon_id)
 	weapon.set_meta(&"weapon_level", resolved_level)
+	weapon.set_meta(&"aspect_id", resolved_aspect)
+	weapon.set_meta(&"aspect_rank", resolved_aspect_rank)
 	weapon.set_meta(&"weapon_level_multipliers", equipped_weapon_multipliers.duplicate())
 	weapon.weapon_level = WeaponCatalog.MIN_LEVEL
 	var runtime_specials: Dictionary = {}
@@ -255,6 +286,7 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1) -> bool:
 		weapon.ammo_changed.emit(weapon.ammo, weapon.reserve)
 	_sync_weapon_hammers()
 	_sync_weapon_boon_accent()
+	weapon.set_aspect(resolved_aspect, resolved_aspect_rank)
 	return true
 
 

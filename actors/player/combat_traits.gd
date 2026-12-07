@@ -122,6 +122,8 @@ func try_activate_c_slot() -> bool:
 		return false
 	if boons != null and boons.has_pulse_boon():
 		return boons.try_cast_pulse()
+	if weapon != null and weapon.has_method("try_aspect_pulse_cast") and weapon.try_aspect_pulse_cast():
+		return true
 	return try_throw_reload_charge()
 
 

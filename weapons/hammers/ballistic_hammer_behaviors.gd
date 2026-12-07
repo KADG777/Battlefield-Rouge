@@ -493,7 +493,9 @@ func _on_fire_before(ctx: Dictionary) -> void:
 
 	# --- Rifle H1 Resonant 3-Round Burst ---
 	if has(RIFLE_RESONANT_BURST):
-		if not _firing_burst_followup:
+		if _firing_burst_followup:
+			ctx["burst_followup"] = true
+		else:
 			_burst_shot_index = 1
 			_burst_remaining = mini(2, maxi(weapon.ammo - 1, 0))
 			_burst_timer = BURST_INTERVAL

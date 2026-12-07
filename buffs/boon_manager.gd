@@ -7,6 +7,7 @@ signal loadout_changed(cards: Array[BoonData])
 signal replacement_requested(previous: BoonData, replacement: BoonData)
 signal event_dispatched(event: StringName, context: Dictionary)
 signal pulse_casted(card: BoonData, context: Dictionary)
+signal pulse_landed(position: Vector3)
 signal boon_upgraded(card: BoonData, from_level: int, to_level: int)
 signal pride_reward_granted(card_id: String, payload: Dictionary)
 signal rift_changed
@@ -713,6 +714,14 @@ func refund_pulse_cooldown(fraction: float) -> void:
 	var reduction := pulse_cooldown_duration * clampf(fraction, 0.0, 1.0)
 	pulse_cooldown_remaining = maxf(0.0, pulse_cooldown_remaining - reduction)
 
+func reduce_pulse_cooldown(seconds: float) -> void:
+	if pulse_cooldown_remaining <= 0.0 or seconds <= 0.0:
+		return
+	pulse_cooldown_remaining = maxf(0.0, pulse_cooldown_remaining - seconds)
+
+func notify_pulse_landed(position: Vector3) -> void:
+	pulse_landed.emit(position)
+
 func try_cast_pulse(origin := Vector3.ZERO, direction := Vector3.ZERO) -> bool:
 	if not can_cast_pulse():
 		return false
@@ -1240,6 +1249,17 @@ func clear_status(enemy: Node, source: StringName) -> void:
 		var entry: Dictionary = _statuses[enemy.get_instance_id()]
 		entry.sources.erase(source)
 		_refresh_status(entry)
+
+func status_remaining(enemy: Node, source: StringName) -> float:
+	if not is_instance_valid(enemy):
+		return 0.0
+	var id := enemy.get_instance_id()
+	if not _statuses.has(id):
+		return 0.0
+	var sources: Dictionary = _statuses[id].sources
+	if not sources.has(source):
+		return 0.0
+	return maxf(float(sources[source].left), 0.0)
 
 func _refresh_status(entry: Dictionary) -> void:
 	var enemy = entry.node.get_ref()

@@ -140,7 +140,7 @@ func _on_phase_damage(_context: Dictionary) -> void:
 ## The shell turns the titan inward: damage is cut unless it is true damage or
 ## the blade, which cracks the amber outright.
 func _before_damage(context: Dictionary) -> void:
-	if not hibernating or context.get("true_damage",false):
+	if not hibernating or context.get("true_damage",false) or context.get("ignore_crystal_shield",false):
 		return
 	if context.get("kind",&"") == &"blade":
 		break_shell()

@@ -187,6 +187,9 @@ var levels: Dictionary = {}
 var unlocked_weapons: Array[String] = [WeaponCatalog.DEFAULT_WEAPON_ID]
 var equipped_weapon: String = WeaponCatalog.DEFAULT_WEAPON_ID
 var weapon_levels: Dictionary = {WeaponCatalog.DEFAULT_WEAPON_ID: WeaponCatalog.MIN_LEVEL}
+var unlocked_aspects: Array[String] = []
+var equipped_aspects: Dictionary = {}
+var aspect_ranks: Dictionary = {}
 var unlocked_keepsakes: Array[String] = [KeepsakeCatalog.DEFAULT_KEEPSAKE_ID]
 var equipped_keepsake: String = KeepsakeCatalog.DEFAULT_KEEPSAKE_ID
 var keepsake_clears: Dictionary = {}
@@ -248,6 +251,11 @@ func _reset_weapon_defaults() -> void:
 	unlocked_weapons = [WeaponCatalog.DEFAULT_WEAPON_ID]
 	equipped_weapon = WeaponCatalog.DEFAULT_WEAPON_ID
 	weapon_levels = {WeaponCatalog.DEFAULT_WEAPON_ID: WeaponCatalog.MIN_LEVEL}
+	unlocked_aspects = WeaponAspectCatalog.default_unlocked_ids()
+	equipped_aspects = WeaponAspectCatalog.default_equipped_map()
+	aspect_ranks = {}
+	for aspect_id in unlocked_aspects:
+		aspect_ranks[aspect_id] = WeaponAspectCatalog.MIN_RANK
 
 func _reset_keepsake_defaults() -> void:
 	unlocked_keepsakes = [KeepsakeCatalog.DEFAULT_KEEPSAKE_ID]
@@ -507,6 +515,9 @@ func _snapshot_weapon_tx() -> Dictionary:
 		"unlocked_weapons": unlocked_weapons.duplicate(),
 		"equipped_weapon": equipped_weapon,
 		"weapon_levels": weapon_levels.duplicate(),
+		"unlocked_aspects": unlocked_aspects.duplicate(),
+		"equipped_aspects": equipped_aspects.duplicate(),
+		"aspect_ranks": aspect_ranks.duplicate(),
 	}
 
 func _restore_weapon_tx(snap: Dictionary) -> void:
@@ -515,6 +526,9 @@ func _restore_weapon_tx(snap: Dictionary) -> void:
 	unlocked_weapons.assign(snap.unlocked_weapons)
 	equipped_weapon = str(snap.equipped_weapon)
 	weapon_levels = (snap.weapon_levels as Dictionary).duplicate()
+	unlocked_aspects.assign(snap.unlocked_aspects)
+	equipped_aspects = (snap.equipped_aspects as Dictionary).duplicate()
+	aspect_ranks = (snap.aspect_ranks as Dictionary).duplicate()
 
 func unlock_weapon(id: String) -> bool:
 	last_error = unlock_weapon_blocker(id)
@@ -552,6 +566,125 @@ func equip_weapon(id: String) -> bool:
 		return true
 	var old := _snapshot_weapon_tx()
 	equipped_weapon = id
+	if not save():
+		_restore_weapon_tx(old)
+		return false
+	changed.emit()
+	return true
+
+func is_aspect_unlocked(aspect_id: String) -> bool:
+	if not WeaponAspectCatalog.is_valid(aspect_id):
+		return false
+	if WeaponAspectCatalog.is_original(aspect_id):
+		return true
+	return unlocked_aspects.has(aspect_id)
+
+func get_equipped_aspect(weapon_id: String = "") -> String:
+	var target_weapon := equipped_weapon if weapon_id.is_empty() else weapon_id
+	if not WeaponCatalog.is_valid(target_weapon):
+		return ""
+	var chosen := str(equipped_aspects.get(target_weapon, ""))
+	if WeaponAspectCatalog.belongs_to_weapon(target_weapon, chosen) and is_aspect_unlocked(chosen):
+		return chosen
+	return WeaponAspectCatalog.default_aspect_for_weapon(target_weapon)
+
+func get_aspect_rank(aspect_id: String) -> int:
+	if not WeaponAspectCatalog.is_valid(aspect_id):
+		return 0
+	if WeaponAspectCatalog.is_original(aspect_id):
+		return WeaponAspectCatalog.MIN_RANK
+	if not is_aspect_unlocked(aspect_id):
+		return 0
+	return clampi(int(aspect_ranks.get(aspect_id, WeaponAspectCatalog.MIN_RANK)), WeaponAspectCatalog.MIN_RANK, WeaponAspectCatalog.MAX_RANK)
+
+func unlock_aspect_blocker(aspect_id: String) -> String:
+	if _read_only:
+		return "存档处于只读保护，暂不能消耗货币"
+	var spec := WeaponAspectCatalog.get_spec(aspect_id)
+	if spec == null:
+		return "未知武器形态"
+	if not is_weapon_unlocked(spec.weapon_id):
+		return "请先解锁对应武器"
+	if is_aspect_unlocked(aspect_id):
+		return "该形态已解锁"
+	if reality_anchors < spec.unlock_anchor_cost:
+		return "现实锚点不足"
+	return ""
+
+func upgrade_aspect_blocker(aspect_id: String) -> String:
+	if _read_only:
+		return "存档处于只读保护，暂不能消耗货币"
+	var spec := WeaponAspectCatalog.get_spec(aspect_id)
+	if spec == null:
+		return "未知武器形态"
+	if spec.is_original():
+		return "原初形态无需升阶"
+	if not is_weapon_unlocked(spec.weapon_id):
+		return "请先解锁对应武器"
+	if not is_aspect_unlocked(aspect_id):
+		return "形态未解锁"
+	var current_rank := get_aspect_rank(aspect_id)
+	if current_rank >= WeaponAspectCatalog.MAX_RANK:
+		return "已达最高等阶"
+	var cost := WeaponAspectCatalog.upgrade_cost(aspect_id, current_rank)
+	if cost < 0:
+		return "已达最高等阶"
+	if reality_anchors < cost:
+		return "现实锚点不足"
+	return ""
+
+func equip_aspect_blocker(weapon_id: String, aspect_id: String) -> String:
+	if _read_only:
+		return "存档处于只读保护，暂不能切换形态"
+	if not WeaponCatalog.is_valid(weapon_id):
+		return "未知武器"
+	if not WeaponAspectCatalog.belongs_to_weapon(weapon_id, aspect_id):
+		return "形态与武器不匹配"
+	if not is_weapon_unlocked(weapon_id):
+		return "武器未解锁"
+	if not is_aspect_unlocked(aspect_id):
+		return "形态未解锁"
+	return ""
+
+func unlock_aspect(aspect_id: String) -> bool:
+	last_error = unlock_aspect_blocker(aspect_id)
+	if not last_error.is_empty():
+		return false
+	var cost := WeaponAspectCatalog.unlock_cost(aspect_id)
+	var old := _snapshot_weapon_tx()
+	reality_anchors -= cost
+	if not unlocked_aspects.has(aspect_id):
+		unlocked_aspects.append(aspect_id)
+	aspect_ranks[aspect_id] = WeaponAspectCatalog.MIN_RANK
+	if not save():
+		_restore_weapon_tx(old)
+		return false
+	changed.emit()
+	return true
+
+func upgrade_aspect(aspect_id: String) -> bool:
+	last_error = upgrade_aspect_blocker(aspect_id)
+	if not last_error.is_empty():
+		return false
+	var current_rank := get_aspect_rank(aspect_id)
+	var cost := WeaponAspectCatalog.upgrade_cost(aspect_id, current_rank)
+	var old := _snapshot_weapon_tx()
+	reality_anchors -= cost
+	aspect_ranks[aspect_id] = current_rank + 1
+	if not save():
+		_restore_weapon_tx(old)
+		return false
+	changed.emit()
+	return true
+
+func equip_aspect(weapon_id: String, aspect_id: String) -> bool:
+	last_error = equip_aspect_blocker(weapon_id, aspect_id)
+	if not last_error.is_empty():
+		return false
+	if get_equipped_aspect(weapon_id) == aspect_id:
+		return true
+	var old := _snapshot_weapon_tx()
+	equipped_aspects[weapon_id] = aspect_id
 	if not save():
 		_restore_weapon_tx(old)
 		return false
@@ -619,6 +752,11 @@ func has_profile() -> bool:
 	for id in weapon_levels:
 		if int(weapon_levels[id]) > WeaponCatalog.MIN_LEVEL:
 			return true
+	if unlocked_aspects.size() > WeaponAspectCatalog.default_unlocked_ids().size():
+		return true
+	for aid in aspect_ranks:
+		if int(aspect_ranks[aid]) > WeaponAspectCatalog.MIN_RANK:
+			return true
 	if EdictCatalog.total_heat(selected_heat_ranks) > 0 or not heat_bounties.is_empty():
 		return true
 	return false
@@ -635,6 +773,9 @@ func has_affordable_upgrade() -> bool:
 func has_affordable_weapon_action() -> bool:
 	for id in WeaponCatalog.IDS:
 		if unlock_weapon_blocker(id).is_empty() or upgrade_weapon_blocker(id).is_empty():
+			return true
+	for spec in WeaponAspectCatalog.all():
+		if unlock_aspect_blocker(spec.id).is_empty() or upgrade_aspect_blocker(spec.id).is_empty():
 			return true
 	return false
 
@@ -1287,7 +1428,8 @@ func apply_to_player(player: Player) -> void:
 	if player.boons != null and player.boons.has_method("set_mirror_bonuses"):
 		player.boons.set_mirror_bonuses(mirror_runtime_bonuses())
 	player.health.lethal_guard = _prevent_death.bind(player)
-	player.equip_weapon(equipped_weapon, get_weapon_level(equipped_weapon))
+	var eq_aspect := get_equipped_aspect(equipped_weapon)
+	player.equip_weapon(equipped_weapon, get_weapon_level(equipped_weapon), eq_aspect, get_aspect_rank(eq_aspect))
 
 func _prevent_death(_context: Dictionary,player: Player) -> float:
 	if defiance_remaining() > 0 and not active_run_id.is_empty():
@@ -1376,6 +1518,9 @@ func _payload() -> Dictionary:
 		"unlocked_weapons": unlocked_weapons.duplicate(),
 		"equipped_weapon": equipped_weapon,
 		"weapon_levels": weapon_levels.duplicate(),
+		"unlocked_aspects": unlocked_aspects.duplicate(),
+		"equipped_aspects": equipped_aspects.duplicate(),
+		"aspect_ranks": aspect_ranks.duplicate(),
 		"unlocked_keepsakes": unlocked_keepsakes.duplicate(),
 		"equipped_keepsake": equipped_keepsake,
 		"keepsake_clears": keepsake_clears.duplicate(),
@@ -1425,6 +1570,28 @@ func _restore(payload: Dictionary) -> void:
 	weapon_levels = {}
 	for id in unlocked_weapons:
 		weapon_levels[id] = int(raw_weapon_levels.get(id, WeaponCatalog.MIN_LEVEL))
+	var restored_aspects: Array[String] = WeaponAspectCatalog.default_unlocked_ids()
+	if payload.has("unlocked_aspects"):
+		for item in payload.unlocked_aspects:
+			var aid := str(item)
+			if WeaponAspectCatalog.is_valid(aid) and not restored_aspects.has(aid):
+				restored_aspects.append(aid)
+	unlocked_aspects = restored_aspects
+	var raw_equipped_aspects: Dictionary = payload.get("equipped_aspects", {})
+	equipped_aspects = {}
+	for wid in WeaponCatalog.IDS:
+		var chosen := str(raw_equipped_aspects.get(wid, ""))
+		if WeaponAspectCatalog.belongs_to_weapon(wid, chosen) and unlocked_aspects.has(chosen):
+			equipped_aspects[wid] = chosen
+		else:
+			equipped_aspects[wid] = WeaponAspectCatalog.default_aspect_for_weapon(wid)
+	var raw_aspect_ranks: Dictionary = payload.get("aspect_ranks", {})
+	aspect_ranks = {}
+	for aid in unlocked_aspects:
+		if WeaponAspectCatalog.is_original(aid):
+			aspect_ranks[aid] = WeaponAspectCatalog.MIN_RANK
+		else:
+			aspect_ranks[aid] = clampi(int(raw_aspect_ranks.get(aid, WeaponAspectCatalog.MIN_RANK)), WeaponAspectCatalog.MIN_RANK, WeaponAspectCatalog.MAX_RANK)
 	if payload.has("unlocked_keepsakes"):
 		var restored_ks: Array[String] = []
 		for id in payload.unlocked_keepsakes:
@@ -1662,6 +1829,42 @@ func _read_payload(path: String) -> Dictionary:
 			if not id is String or not WeaponCatalog.is_valid(id) or not effective_unlocked.has(id):
 				return {}
 			if not _valid_integer(raw_levels[id], WeaponCatalog.MIN_LEVEL, WeaponCatalog.MAX_LEVEL):
+				return {}
+	var effective_unlocked_aspects := {}
+	for def_aid in WeaponAspectCatalog.default_unlocked_ids():
+		effective_unlocked_aspects[def_aid] = true
+	if data.has("unlocked_aspects"):
+		var raw_ua: Variant = data.get("unlocked_aspects")
+		if not raw_ua is Array or raw_ua.size() > WeaponAspectCatalog.all_ids().size():
+			return {}
+		var seen_ua := {}
+		for item in raw_ua:
+			if not item is String or not WeaponAspectCatalog.is_valid(item) or seen_ua.has(item):
+				return {}
+			var owner_wid := WeaponAspectCatalog.weapon_of(item)
+			if not WeaponAspectCatalog.is_original(item) and not effective_unlocked.has(owner_wid):
+				return {}
+			seen_ua[item] = true
+			effective_unlocked_aspects[item] = true
+	if data.has("equipped_aspects"):
+		var raw_ea: Variant = data.get("equipped_aspects")
+		if not raw_ea is Dictionary or raw_ea.size() > WeaponCatalog.IDS.size():
+			return {}
+		for wid in raw_ea:
+			if not wid is String or not WeaponCatalog.is_valid(wid):
+				return {}
+			var aid_v: Variant = (raw_ea as Dictionary)[wid]
+			if not aid_v is String or not WeaponAspectCatalog.belongs_to_weapon(wid, aid_v) or not effective_unlocked_aspects.has(aid_v):
+				return {}
+	if data.has("aspect_ranks"):
+		var raw_ar: Variant = data.get("aspect_ranks")
+		if not raw_ar is Dictionary or raw_ar.size() > WeaponAspectCatalog.all_ids().size():
+			return {}
+		for aid in raw_ar:
+			if not aid is String or not WeaponAspectCatalog.is_valid(aid) or not effective_unlocked_aspects.has(aid):
+				return {}
+			var max_r := WeaponAspectCatalog.MIN_RANK if WeaponAspectCatalog.is_original(aid) else WeaponAspectCatalog.MAX_RANK
+			if not _valid_integer((raw_ar as Dictionary)[aid], WeaponAspectCatalog.MIN_RANK, max_r):
 				return {}
 	var effective_unlocked_ks := {KeepsakeCatalog.DEFAULT_KEEPSAKE_ID: true}
 	if data.has("unlocked_keepsakes"):

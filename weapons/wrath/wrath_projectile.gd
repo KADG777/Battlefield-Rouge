@@ -13,6 +13,7 @@ const _HAMMER_SNAPSHOT_KEYS := [
 	"finale_six", "rail_hammer", "resonant_third", "blade_synergy_shield",
 	"double_barrel", "double_barrel_shield_mul", "is_rail_slug",
 	"ammo_cost", "was_ads",
+	"duelist_crit", "duelist_multiplier", "ember_round", "fan_hammer", "split_eye_locked",
 ]
 
 static func launch(owner_manager: BoonManager, shot: Dictionary) -> WrathProjectile:
@@ -75,6 +76,7 @@ func _physics_process(delta: float) -> void:
 			manager.dispatch(&"hit_before", ctx)
 			if is_instance_valid(weapon):
 				weapon._hammer(&"hit_before", ctx)
+				weapon._aspect(&"hit_before", ctx)
 			var hp := box.health.health
 			var dealt := 0.0 if ctx.cancelled else box.apply_hit_at(maxf(ctx.damage, 0.0), source, hit.position, direction, true, ctx)
 			ctx.dealt = minf(dealt, hp)
@@ -82,6 +84,7 @@ func _physics_process(delta: float) -> void:
 			manager.dispatch(&"hit_after", ctx)
 			if is_instance_valid(weapon):
 				weapon._hammer(&"hit_after", ctx)
+				weapon._aspect(&"hit_after", ctx)
 			if dealt > 0.0:
 				weapon.hit_landed.emit(box.body_part == Hitbox.BodyPart.HEAD, ctx.killed)
 			impacted.emit(box, hit.position)

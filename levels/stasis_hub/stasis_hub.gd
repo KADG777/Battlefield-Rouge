@@ -28,6 +28,8 @@ var _forge_crown: CrownModel
 var _forge_light: OmniLight3D
 var _armory_display: Node3D
 var _armory_weapon_id := ""
+var _armory_aspect_id := ""
+var _armory_aspect_rank := 1
 var _armory_light: OmniLight3D
 var _cabinet_parts: Dictionary = {}
 var _cabinet_state_sig := ""
@@ -284,7 +286,15 @@ func _refresh_armory_display() -> void:
 	var equipped := MetaProgression.equipped_weapon
 	if not WeaponCatalog.is_valid(equipped):
 		equipped = WeaponCatalog.DEFAULT_WEAPON_ID
+	var eq_aspect := MetaProgression.get_equipped_aspect(equipped)
+	var eq_rank := MetaProgression.get_aspect_rank(eq_aspect)
 	if _armory_weapon_id == equipped and _armory_display.get_child_count() > 0:
+		if _armory_aspect_id != eq_aspect or _armory_aspect_rank != eq_rank:
+			var existing := _armory_display.get_child(0) as Node3D
+			if existing != null:
+				WeaponAspectVisuals.apply_to_view(existing, equipped, eq_aspect, eq_rank)
+			_armory_aspect_id = eq_aspect
+			_armory_aspect_rank = eq_rank
 		return
 	for child in _armory_display.get_children():
 		_armory_display.remove_child(child)
@@ -296,7 +306,10 @@ func _refresh_armory_display() -> void:
 			var model := scene.instantiate() as Node3D
 			if model != null:
 				_armory_display.add_child(model)
+				WeaponAspectVisuals.apply_to_view(model, equipped, eq_aspect, eq_rank)
 	_armory_weapon_id = equipped
+	_armory_aspect_id = eq_aspect
+	_armory_aspect_rank = eq_rank
 
 
 func _build_keepsake_cabinet() -> void:

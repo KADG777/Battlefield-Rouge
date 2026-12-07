@@ -82,6 +82,10 @@ var boon_hook: Callable
 var active_hammers: Array[String] = []
 var hammer_hook: Callable
 var ballistic_hammers: BallisticHammerBehaviors
+## Runtime M5-2 Weapon Aspect controller (orthogonal to Lv1-5 and M3 hammers).
+var equipped_aspect_id: String = ""
+var equipped_aspect_rank: int = WeaponAspectCatalog.MIN_RANK
+var aspect_behaviors: WeaponAspectBehaviors
 
 var _state: ActionState = ActionState.IDLE
 var _cooldown := 0.0
@@ -98,6 +102,7 @@ var _fan_shots_fired := 0
 var _fan_spread := 0.0
 var _overheat_left := 0.0
 var _trigger_held_override := false
+var _auto_repeat_shot := false
 var _beam_origin := Vector3.ZERO
 var _beam_end := Vector3.ZERO
 var _beam_hitting := false
@@ -175,6 +180,11 @@ func _ready() -> void:
 	_muzzle = _view.get_node_or_null("Muzzle") as Node3D
 	_flash = _view.get_node_or_null("Muzzle/Flash") as Node3D
 	ensure_ballistic_hammers()
+	ensure_aspect_behaviors()
+	if equipped_aspect_id.is_empty():
+		set_aspect(WeaponAspectCatalog.default_aspect_for_weapon(data.weapon_id), WeaponAspectCatalog.MIN_RANK)
+	else:
+		set_aspect(equipped_aspect_id, equipped_aspect_rank)
 	ammo_changed.emit(ammo, reserve)
 	if stats != null:
 		stats.changed.connect(func(): ammo_changed.emit(ammo, reserve))
@@ -299,6 +309,47 @@ func try_vent_blast() -> bool:
 	return _ensure_energy_hammers().try_vent_blast()
 
 
+func ensure_aspect_behaviors() -> WeaponAspectBehaviors:
+	if not is_instance_valid(aspect_behaviors):
+		aspect_behaviors = WeaponAspectBehaviors.new()
+		aspect_behaviors.name = "WeaponAspectBehaviors"
+		add_child(aspect_behaviors)
+		aspect_behaviors.bind(self)
+	return aspect_behaviors
+
+
+func set_aspect(aspect_id: String, rank: int = WeaponAspectCatalog.MIN_RANK) -> void:
+	var wid := data.weapon_id if data != null else WeaponCatalog.DEFAULT_WEAPON_ID
+	var resolved_id := aspect_id
+	if not WeaponAspectCatalog.belongs_to_weapon(wid, resolved_id):
+		resolved_id = WeaponAspectCatalog.default_aspect_for_weapon(wid)
+	var resolved_rank := WeaponAspectCatalog.MIN_RANK if WeaponAspectCatalog.is_original(resolved_id) \
+		else clampi(rank, WeaponAspectCatalog.MIN_RANK, WeaponAspectCatalog.MAX_RANK)
+	equipped_aspect_id = resolved_id
+	equipped_aspect_rank = resolved_rank
+	set_meta(&"aspect_id", equipped_aspect_id)
+	set_meta(&"aspect_rank", equipped_aspect_rank)
+	var controller := ensure_aspect_behaviors()
+	controller.set_aspect(equipped_aspect_id, equipped_aspect_rank)
+	if is_instance_valid(_view):
+		WeaponAspectVisuals.apply_to_view(_view, wid, equipped_aspect_id, equipped_aspect_rank)
+
+
+func get_aspect_state() -> Dictionary:
+	return aspect_behaviors.get_state_snapshot() if is_instance_valid(aspect_behaviors) else {}
+
+
+func notify_ability_switched() -> void:
+	if is_instance_valid(aspect_behaviors):
+		aspect_behaviors.notify_ability_switched()
+
+
+func try_aspect_pulse_cast(origin: Vector3 = Vector3.ZERO, direction: Vector3 = Vector3.ZERO) -> bool:
+	if is_instance_valid(aspect_behaviors):
+		return aspect_behaviors.try_standalone_pulse_cast(origin, direction)
+	return false
+
+
 func get_level_multipliers() -> Dictionary:
 	if data == null:
 		return {}
@@ -418,6 +469,8 @@ func _base_spread_degrees() -> float:
 func _process(delta: float) -> void:
 	if get_tree().paused or data == null:
 		return
+	if is_instance_valid(aspect_behaviors):
+		aspect_behaviors.step_aspect(delta)
 	if _energy_hammers != null:
 		_energy_hammers.step_frame(delta)
 	if is_fan_hammering():
@@ -560,7 +613,9 @@ func _process(delta: float) -> void:
 	var trigger := fire_held if data.fire_mode == WeaponData.FireMode.AUTO \
 		else (captured and Input.is_action_just_pressed("fire"))
 	if trigger and trigger_enabled:
+		_auto_repeat_shot = data.fire_mode == WeaponData.FireMode.AUTO and not (captured and Input.is_action_just_pressed("fire"))
 		try_fire()
+		_auto_repeat_shot = false
 
 
 ## ADS / hip position, plus whatever the shot spring is still doing on top.
@@ -576,6 +631,8 @@ func _apply_view_pose(delta: float) -> void:
 ## Quick blade attacks keep the pistol in hand and only make room to the right.
 func set_melee_active(active: bool) -> void:
 	_melee_active = active
+	if active:
+		notify_ability_switched()
 
 
 ## Death/teardown cancels active states without granting ammo or snap signals.
@@ -629,6 +686,11 @@ func _hammer(event: StringName, context: Dictionary) -> void:
 		hammer_hook.call(event, context)
 
 
+func _aspect(event: StringName, context: Dictionary) -> void:
+	if is_instance_valid(aspect_behaviors):
+		aspect_behaviors.on_event(event, context)
+
+
 func try_fire() -> bool:
 	if get_tree().paused or data == null or camera == null or not trigger_enabled \
 			or _cooldown > COOLDOWN_EPSILON or is_reloading() or is_fan_hammering() \
@@ -649,9 +711,11 @@ func try_fire() -> bool:
 		"damage_multiplier": 1.0,
 		"proc_depth": 0,
 		"tag": &"gun",
+		"manual_tap": not _auto_repeat_shot,
 	}
 	_boon(&"shoot_before", _shot_context)
 	_hammer(&"fire_before", _shot_context)
+	_aspect(&"fire_before", _shot_context)
 	var ammo_cost := maxi(int(_shot_context.get("ammo_cost", 1)), 0)
 	ammo = maxi(ammo - ammo_cost, 0)
 	var cd_override := float(_shot_context.get("cooldown_override", -1.0))
@@ -692,6 +756,7 @@ func try_fire() -> bool:
 	fired.emit()
 	_boon(&"shoot_fired", _shot_context)
 	_hammer(&"fire_after", _shot_context)
+	_aspect(&"fire_after", _shot_context)
 	if _energy_hammers != null:
 		_energy_hammers.on_gatling_shot_fired()
 	Events.gunshot.emit(global_position)
@@ -747,11 +812,12 @@ func _fire_fan_shot() -> void:
 	}
 	_boon(&"shoot_before", _shot_context)
 	_hammer(&"fan_shot_before", _shot_context)
+	_aspect(&"fan_shot_before", _shot_context)
 	ammo -= 1
 	var cd_override := float(_shot_context.get("cooldown_override", -1.0))
 	var interval := cd_override if cd_override > 0.0 else maxf(data.fan_fire_interval / _effective_fire_rate(), 0.01)
 	_cooldown = (_cooldown + interval) if _fan_shots_fired > 0 else interval
-	var spread := spread_degrees()
+	var spread := float(_shot_context.get("spread_override", spread_degrees()))
 	_detail_left = 3
 	_tracers_left = data.max_tracers
 	if not _shot_context.get("cancel_primary", false):
@@ -836,6 +902,7 @@ func _finish_reload() -> void:
 	var reload_done_ctx := {"source": shooter, "weapon": self, "empty": _reload_empty, "ammo": ammo}
 	_boon(&"reload_finished", reload_done_ctx)
 	_hammer(&"reload_finished", reload_done_ctx)
+	_aspect(&"reload_finished", reload_done_ctx)
 	ammo_changed.emit(ammo, reserve)
 
 
@@ -979,11 +1046,27 @@ func _step_beam(delta: float) -> void:
 				if dealt > 0.0 and (fx_tick or ctx.killed):
 					hit_landed.emit(hitbox.body_part == Hitbox.BodyPart.HEAD, ctx.killed)
 		elif fx_tick:
-			Impact.spawn(effects_parent, hit.position, hit.normal, false, false)
+			if is_instance_valid(collider) and (collider as Object).has_meta(&"prism_refractor_tower"):
+				CRYSTAL_IMPACT.spawn_deflect(effects_parent, hit.position, hit.normal)
+			else:
+				Impact.spawn(effects_parent, hit.position, hit.normal, false, false)
 
 	_update_beam_visual()
 	if _energy_hammers != null and not active_hammers.is_empty():
 		_energy_hammers.on_beam_tick(delta, ray_origin, dir, hit, ramp_scale, primary_beam_damage, fx_tick)
+	_aspect(&"beam_tick", {
+		"weapon": self,
+		"source": shooter,
+		"delta": delta,
+		"origin": _beam_origin,
+		"end": _beam_end,
+		"direction": dir,
+		"hitting": _beam_hitting,
+		"collider": _beam_hit_collider,
+		"heat": beam_heat,
+		"ramp_scale": ramp_scale,
+		"fx_tick": fx_tick,
+	})
 	if hammer_hook.is_valid() and not active_hammers.is_empty():
 		_hammer(&"beam_tick", {
 			"weapon": self,
@@ -1189,12 +1272,14 @@ func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 				"damage_scaled": true, "shot_flags": _shot_context}
 			_boon(&"hit_before", ctx)
 			_hammer(&"hit_before", ctx)
+			_aspect(&"hit_before", ctx)
 			var hp_before := hitbox.health.health
 			var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), shooter, hit.position, direction, true, ctx)
 			ctx.dealt = minf(dealt, hp_before)
 			ctx.killed = hitbox.health.is_dead()
 			_boon(&"hit_after", ctx)
 			_hammer(&"hit_after", ctx)
+			_aspect(&"hit_after", ctx)
 			if not ctx.cancelled:
 				if hitbox.surface_blocked:
 					CRYSTAL_IMPACT.spawn_deflect(effects_parent, hit.position, hit.normal)

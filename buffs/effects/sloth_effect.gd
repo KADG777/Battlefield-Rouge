@@ -93,6 +93,7 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 		&"pulse_cast":
 			if manager.has(PULSE):
 				ctx["handled"] = true
+				ctx["deferred_landing"] = true
 				ctx["cooldown"] = parameter(PULSE, "cooldown", 9.0)
 				ctx["vfx_node"] = _launch_pulse_orb(ctx.get("origin", manager.player.global_position + Vector3.UP), ctx.get("direction", -manager.player.global_basis.z))
 		&"pulse_unequipped":
@@ -312,15 +313,22 @@ func _tick_pulse_orbs(delta: float) -> void:
 		var next_pos: Vector3 = prev_pos + (orb.direction as Vector3) * step
 		var impact := Vector3.ZERO
 		var hit_found := false
-		var query := PhysicsRayQueryParameters3D.create(prev_pos, next_pos, CollisionLayers.WORLD | CollisionLayers.HITBOXES)
-		query.collide_with_areas = true
-		query.exclude = [manager.player.get_rid()]
-		var hit := space.intersect_ray(query)
-		if not hit.is_empty():
+		var exclude: Array[RID] = [manager.player.get_rid()]
+		for _attempt in 4:
+			var query := PhysicsRayQueryParameters3D.create(prev_pos, next_pos, CollisionLayers.WORLD | CollisionLayers.HITBOXES)
+			query.collide_with_areas = true
+			query.exclude = exclude
+			var hit := space.intersect_ray(query)
+			if hit.is_empty():
+				break
 			var collider: Object = hit.get("collider")
-			if not (collider is Hitbox and collider.get_parent() == manager.player):
-				impact = hit.position
-				hit_found = true
+			if (collider is Hitbox and collider.get_parent() == manager.player) \
+					or (is_instance_valid(collider) and collider.has_meta(&"prism_refractor_tower")):
+				exclude.append(hit.rid)
+				continue
+			impact = hit.position
+			hit_found = true
+			break
 		if not hit_found:
 			for enemy: Node3D in manager.enemies():
 				if _alive(enemy) and (enemy.global_position + Vector3.UP).distance_to(next_pos) <= 0.95:
@@ -345,6 +353,7 @@ func _tick_pulse_orbs(delta: float) -> void:
 
 func _open_pulse_field(impact: Vector3) -> void:
 	var center := _ground_point(impact)
+	manager.notify_pulse_landed(center)
 	var radius := parameter(PULSE, "field_radius", 4.5)
 	var duration := parameter(PULSE, "field_duration", 4.5)
 	var field_node := _build_amber_field_vfx(center, radius)

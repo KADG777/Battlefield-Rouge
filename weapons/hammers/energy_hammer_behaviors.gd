@@ -664,6 +664,23 @@ func _pierce_mega_beam_segment(origin: Vector3, direction: Vector3, max_dist: fl
 		result.end = hit.position
 		var collider: Object = hit.collider
 		if not (collider is Hitbox):
+			if is_instance_valid(collider) and (collider as Object).has_meta(&"prism_refractor_tower"):
+				weapon._aspect(&"beam_tick", {
+					"weapon": weapon,
+					"source": weapon.shooter,
+					"delta": PULSE_BURST_EQUIV_SECONDS,
+					"origin": origin,
+					"end": hit.position,
+					"direction": direction,
+					"hitting": true,
+					"collider": collider,
+					"heat": 1.0,
+					"ramp_scale": PULSE_FULL_SCALE_FLOOR,
+					"fx_tick": true,
+					"pulse_burst": true,
+				})
+				CRYSTAL_IMPACT.spawn_deflect(effects_parent, hit.position, hit.normal)
+				break
 			result.hit_world = true
 			result.normal = hit.normal
 			CRYSTAL_IMPACT.spawn_deflect(effects_parent, hit.position, hit.normal)
@@ -678,12 +695,28 @@ func _pierce_mega_beam_segment(origin: Vector3, direction: Vector3, max_dist: fl
 		hit_healths[hid] = true
 		var tag := &"laser_pulse_mirror" if reflected else &"laser_pulse_cannon"
 		var ctx := _make_hit_ctx(hitbox, hit.position, direction, segment_damage, tag, 0, true)
+		ctx["pulse_burst"] = true
 		weapon._boon(&"hit_before", ctx)
 		var hp_before := hitbox.health.health
 		var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), weapon.shooter, hit.position, direction, false, ctx)
 		ctx.dealt = minf(dealt, hp_before)
 		ctx.killed = hitbox.health != null and hitbox.health.is_dead()
 		weapon._boon(&"hit_after", ctx)
+		if not ctx.cancelled:
+			weapon._aspect(&"beam_tick", {
+				"weapon": weapon,
+				"source": weapon.shooter,
+				"delta": PULSE_BURST_EQUIV_SECONDS,
+				"origin": origin,
+				"end": hit.position,
+				"direction": direction,
+				"hitting": true,
+				"collider": hitbox,
+				"heat": 1.0,
+				"ramp_scale": PULSE_FULL_SCALE_FLOOR,
+				"fx_tick": true,
+				"pulse_burst": true,
+			})
 		if not ctx.cancelled and dealt > 0.0:
 			CRYSTAL_IMPACT.spawn(effects_parent, hit.position, hit.normal, hitbox.body_part == Hitbox.BodyPart.HEAD)
 			weapon.hit_landed.emit(hitbox.body_part == Hitbox.BodyPart.HEAD, ctx.killed)

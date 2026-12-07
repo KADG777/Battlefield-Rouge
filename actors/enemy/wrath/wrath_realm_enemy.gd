@@ -334,6 +334,8 @@ func _before_damage(ctx: Dictionary) -> void:
 		return
 	if variant != Variant.ACCUMULATOR or attack_phase in [Attack.RELEASE, Attack.RECOVER]:
 		return
+	if ctx.get("ignore_crystal_shield", false):
+		return
 	# 六片瓷盾只护胸腹：正面打头照样算命中，瞄头是躲开盾牌的正解。
 	# 但打头也会喂它压力——头部伤害照常结算，同时按比例充能。
 	if ctx.get("body_part", Hitbox.BodyPart.BODY) == Hitbox.BodyPart.HEAD:

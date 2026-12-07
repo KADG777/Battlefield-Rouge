@@ -119,7 +119,7 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 		var remainder := clampf(float(damage_absorber.call(dealt)), 0.0, dealt)
 		absorbed = dealt - remainder
 		dealt = remainder
-	if dealt > 0.0 and shield_points > 0.0 and not unbuffered and not ctx.get("true_damage", false):
+	if dealt > 0.0 and shield_points > 0.0 and not unbuffered and not ctx.get("true_damage", false) and not ctx.get("ignore_crystal_shield", false):
 		var shield_mult := maxf(float(ctx.get("shield_multiplier", 1.0)), 1.0)
 		var caught := minf(dealt * shield_mult, shield_points)
 		shield_points -= caught
