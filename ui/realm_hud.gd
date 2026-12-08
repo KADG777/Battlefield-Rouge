@@ -872,6 +872,7 @@ func _process(delta: float) -> void:
 	crosshair.visible = not player.health.is_dead() and not selecting
 	crosshair.show_lines = not player.is_aiming()
 	crosshair.focused = player.is_aiming()
+	crosshair.sync_weapon_thermal(player.weapon)
 	crosshair.queue_redraw()
 
 	damage_indicator.visible = player.realm_effects.warnings_enabled

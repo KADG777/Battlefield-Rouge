@@ -104,3 +104,7 @@ enum SecondaryMode { ADS, FAN_HAMMER, NONE }
 @export var beam_max_damage_scale := 1.0
 @export var beam_ramp_time := 0.0
 @export var beam_tick_interval := 0.1
+@export var beam_overheat_dwell := 0.0
+@export var beam_overheat_cooldown_time := 0.0
+@export var beam_high_heat_shake_degrees := 0.0
+@export var beam_high_heat_sway_degrees := 0.0

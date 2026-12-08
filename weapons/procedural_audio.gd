@@ -33,7 +33,7 @@ const COMMON_KINDS := [
 ]
 const ARSENAL_KINDS := [
 	"gun_pistol", "gun_pistol_fan", "gun_rifle", "gun_shotgun",
-	"gun_gatling", "gun_laser",
+	"gun_gatling", "gun_laser", "laser_overheat_vent",
 ]
 const GUNSHOT_PROFILES := {
 	"enemy_shot": {
@@ -111,6 +111,8 @@ static func _generate_uncached(kind: String) -> AudioStreamWAV:
 	match kind:
 		"gun_laser":
 			return _laser_beam_pulse()
+		"laser_overheat_vent":
+			return _laser_overheat_vent()
 		"hit_kill":
 			return _kill_confirm(false)
 		"hit_kill_head":
@@ -286,6 +288,42 @@ static func _laser_beam_pulse() -> AudioStreamWAV:
 		shimmer_high_lp += (white - shimmer_high_lp) * shimmer_high_alpha
 		var shimmer := (shimmer_low_lp - shimmer_high_lp) * 0.28
 		samples[i] = tanh((hum + harmonics + shimmer) * 1.25) * env
+	return _make_normalised_wav(samples, PEAK_TARGET_DB)
+
+
+## Prism laser thermal vent: high-pressure filtered steam hiss paired with a
+## descending resonant crystal chime sweep (1550 Hz -> 360 Hz, 0.65 s).
+static func _laser_overheat_vent() -> AudioStreamWAV:
+	var duration := 0.65
+	var sample_count := int(duration * SAMPLE_RATE)
+	var samples := PackedFloat32Array()
+	samples.resize(sample_count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20240712 + 37
+	var hiss_low_alpha := _alpha(1800.0)
+	var hiss_high_alpha := _alpha(6500.0)
+	var hiss_low_lp := 0.0
+	var hiss_high_lp := 0.0
+	var chime_phase := 0.0
+	var chime_overtone_phase := 0.0
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		var progress := clampf(t / duration, 0.0, 1.0)
+		var attack := minf(t / 0.008, 1.0)
+		var release := clampf((duration - t) / 0.08, 0.0, 1.0)
+		var white := rng.randf_range(-1.0, 1.0)
+		hiss_low_lp += (white - hiss_low_lp) * hiss_low_alpha
+		hiss_high_lp += (white - hiss_high_lp) * hiss_high_alpha
+		var hiss_band := hiss_low_lp - hiss_high_lp
+		var hiss_env := attack * exp(-t * 4.2) * (0.85 + 0.15 * sin(TAU * 28.0 * t))
+		var hiss := hiss_band * hiss_env * 0.92
+		var freq := lerpf(1550.0, 360.0, pow(progress, 0.72))
+		chime_phase += TAU * freq / SAMPLE_RATE
+		chime_overtone_phase += TAU * (freq * 2.02) / SAMPLE_RATE
+		var chime_env := attack * exp(-t * 5.8)
+		var chime := (sin(chime_phase) * 0.56 + sin(chime_overtone_phase) * 0.24 \
+			+ sin(chime_phase * 2.76) * 0.12) * chime_env
+		samples[i] = tanh((hiss + chime) * 1.35) * release
 	return _make_normalised_wav(samples, PEAK_TARGET_DB)
 
 

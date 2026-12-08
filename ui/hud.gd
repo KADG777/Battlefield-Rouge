@@ -191,6 +191,7 @@ func _process(delta: float) -> void:
 	_crosshair.visible = true
 	_crosshair.show_lines = not _player.is_aiming()
 	_crosshair.focused = _player.is_aiming()
+	_crosshair.sync_weapon_thermal(_player.weapon)
 	_crosshair.queue_redraw()
 	_minimap.visible = not _player.health.is_dead() \
 		and _director.phase != ZoneDirector.Phase.BUFF_SELECT

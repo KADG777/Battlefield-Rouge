@@ -386,6 +386,7 @@ func _process(_delta: float) -> void:
 	crosshair.gap = 2.0 + half_height * tan(deg_to_rad(player.weapon.spread_degrees())) / tan(deg_to_rad(player.view_camera.fov) * 0.5) if settings.dynamic_gap else crosshair.min_gap
 	crosshair.show_lines = not player.is_aiming()
 	crosshair.focused = player.is_aiming()
+	crosshair.sync_weapon_thermal(player.weapon)
 	crosshair.queue_redraw()
 
 
