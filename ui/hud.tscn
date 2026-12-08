@@ -1,4 +1,4 @@
-[gd_scene load_steps=20 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://ui/hud.gd" id="1_hud"]
 [ext_resource type="Script" path="res://ui/crosshair.gd" id="2_crosshair"]
@@ -18,6 +18,7 @@
 [ext_resource type="Script" path="res://ui/phase_banner.gd" id="17_banner"]
 [ext_resource type="Script" path="res://ui/pause_menu.gd" id="18_pause"]
 [ext_resource type="Script" path="res://ui/mind_dust_badge.gd" id="19_mind_dust"]
+[ext_resource type="Script" path="res://ui/ability_status_tray.gd" id="20_ability_tray"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_hurt"]
 shader = ExtResource("14_vignette")
@@ -131,53 +132,52 @@ anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = -252.0
-offset_top = -244.0
+offset_top = -132.0
 offset_right = -32.0
-offset_bottom = -144.0
+offset_bottom = -32.0
 grow_horizontal = 0
 grow_vertical = 0
 mouse_filter = 2
 script = ExtResource("7_weapon_panel")
 
 [node name="AbilityBar" type="HBoxContainer" parent="."]
-anchors_preset = 3
-anchor_left = 1.0
+visible = false
+anchors_preset = 2
 anchor_top = 1.0
-anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -276.0
-offset_top = -126.0
-offset_right = -32.0
-offset_bottom = -32.0
-grow_horizontal = 0
+offset_left = 32.0
+offset_top = -176.0
+offset_right = 372.0
+offset_bottom = -130.0
 grow_vertical = 0
 mouse_filter = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 8
+script = ExtResource("20_ability_tray")
 
 [node name="Shield" type="Control" parent="AbilityBar"]
-custom_minimum_size = Vector2(72, 94)
+visible = false
+custom_minimum_size = Vector2(46, 46)
 layout_mode = 2
 mouse_filter = 2
 script = ExtResource("8_ability_slot")
 mode = 0
-key_text = "G"
 icon = ExtResource("9_shield")
 
 [node name="Melee" type="Control" parent="AbilityBar"]
-custom_minimum_size = Vector2(72, 94)
+visible = false
+custom_minimum_size = Vector2(46, 46)
 layout_mode = 2
 mouse_filter = 2
 script = ExtResource("8_ability_slot")
 mode = 1
-key_text = "V"
 
 [node name="Magazine" type="Control" parent="AbilityBar"]
-custom_minimum_size = Vector2(72, 94)
+visible = false
+custom_minimum_size = Vector2(46, 46)
 layout_mode = 2
 mouse_filter = 2
 script = ExtResource("8_ability_slot")
 mode = 2
-key_text = "C"
 icon = ExtResource("10_danger")
 
 [node name="HitAudio" type="AudioStreamPlayer" parent="."]

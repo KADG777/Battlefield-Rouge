@@ -137,13 +137,13 @@ func _capture_sloth_full() -> Image:
 	await _frames(6)
 	# Non-overlap layout checks across HUD clusters
 	var vr := hud.vitals.get_global_rect()
-	var ar := hud._ability_dock.get_global_rect()
+	var ar := hud.ability_tray.get_global_rect()
 	var wr := hud.weapon_panel.get_global_rect()
 	var br := hud._boss_header.get_global_rect()
 	var md := hud.mind_dust_badge.get_global_rect()
 	var bs := hud._boon_strip.get_global_rect()
 	var ep := edict_overlay._pill.get_global_rect()
-	_check("Sloth bottom HUD non-overlapping (Vitals / AbilityDock / Weapon)", not vr.intersects(ar) and not ar.intersects(wr))
+	_check("Sloth bottom HUD non-overlapping (Vitals / AbilityTray / Weapon)", not vr.intersects(ar) and not ar.intersects(wr))
 	_check("Sloth top-right stack non-overlapping (BoonStrip / MindDust / EdictPill)", not bs.intersects(md) and not md.intersects(ep))
 	_check("Sloth top plaques clear of Boss header", not hud._realm_plaque.get_global_rect().intersects(br) and not br.intersects(bs))
 

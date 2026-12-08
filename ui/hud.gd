@@ -78,6 +78,7 @@ var _reinforcement_banner_shown := false
 @onready var _strike_text: Label = $StrikeText
 @onready var _vitals: Vitals = $Vitals
 @onready var _weapon_panel: WeaponPanel = $WeaponPanel
+@onready var _ability_bar: AbilityStatusTray = $AbilityBar
 @onready var _shield_slot: AbilitySlot = $AbilityBar/Shield
 @onready var _melee_slot: AbilitySlot = $AbilityBar/Melee
 @onready var _magazine_slot: AbilitySlot = $AbilityBar/Magazine
@@ -123,9 +124,7 @@ func _ready() -> void:
 	_player.health.died.connect(_on_player_died)
 	_vitals.setup(_player)
 	_weapon_panel.setup(_player.weapon)
-	_shield_slot.setup(_player)
-	_melee_slot.setup(_player)
-	_magazine_slot.setup(_player)
+	_ability_bar.setup(_player)
 
 	_director = get_tree().get_first_node_in_group("zone_director") as ZoneDirector
 	_objectives.setup(_director)
@@ -196,6 +195,8 @@ func _process(delta: float) -> void:
 	_minimap.visible = not _player.health.is_dead() \
 		and _director.phase != ZoneDirector.Phase.BUFF_SELECT
 	mind_dust_badge.visible = _minimap.visible
+	_ability_bar.chrome_allowed = _minimap.visible
+	_ability_bar.sync_visibility()
 	_banner.set_hidden(_player.health.is_dead() \
 		or _director.phase == ZoneDirector.Phase.BUFF_SELECT)
 
@@ -208,14 +209,7 @@ func _apply_settings() -> void:
 	_crosshair.thickness = settings.crosshair_thickness
 	_crosshair.color = Color(settings.crosshair_color, settings.crosshair_alpha)
 	_player.set_look_sensitivity(_base_sensitivity * settings.mouse_sensitivity, settings.ads_sensitivity)
-	# Push the player's key overrides into the InputMap, then show the ability
-	# keys from whatever is actually bound now.
 	KeyBindings.apply(settings.bindings)
-	_shield_slot.key_text = KeyHint.of("shield")
-	_melee_slot.key_text = KeyHint.of("melee")
-	_magazine_slot.key_text = KeyHint.of("throw_magazine")
-	for slot: AbilitySlot in [_shield_slot, _melee_slot, _magazine_slot]:
-		slot.queue_redraw()
 	_crosshair.queue_redraw()
 	var bus := AudioServer.get_bus_index(MusicDirector.BUS)
 	if bus >= 0:

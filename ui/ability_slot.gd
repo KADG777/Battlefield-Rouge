@@ -1,25 +1,27 @@
 class_name AbilitySlot
 extends Control
-## One V3 honed matte obsidian carved crystal skill slot.
-## G is the shield (locked / ready / active / cooling),
-## V is melee (current blade, parry rim flash, stored-round faceted pips),
-## C is the dangerous magazine or boon pulse (locked / 0/1 / 1/1 / cooling),
-## SIGNATURE is an optional 4+1 ultimate slot with a dark-sculpted 3D obsidian shard.
+## Compact V3 honed matte obsidian carved crystal status cell (no key labels).
+## Hidden whenever the ability is locked or ready/idle; surfaces only while
+## actively charging/holding stacks/active or cooling down.
 
-enum Mode { SHIELD, MELEE, MAGAZINE, SIGNATURE }
+enum Mode { SHIELD, MELEE, MAGAZINE, RESONANCE }
+enum DisplayState {
+	HIDDEN_LOCKED,
+	HIDDEN_IDLE,
+	ACTIVE_CHARGING,
+	COOLING,
+}
 
-const KEY_AREA := 28.0
-const LOCK_COLOR := Color("767d8a")
-const DOT_RADIUS := 2.6
+const COMPACT_SIZE := Vector2(46.0, 46.0)
+const DOT_RADIUS := 2.0
 
 @export var mode := Mode.SHIELD
-@export var key_text := "G"
-## Shield or magazine silhouette; melee takes its icon from the selected MeleeData.
+## Shield, magazine, or resonance silhouette; melee takes its icon from MeleeData.
 @export var icon: Texture2D
-@export var use_obsidian_shard := false
 @export var sin_kind := CrystalStyle.SinKind.SLOTH
 
 var player: Player
+var display_state := DisplayState.HIDDEN_LOCKED
 var locked := false
 var slot_ready := true
 var active := false
@@ -34,20 +36,22 @@ var count_text := ""
 var current_icon: Texture2D
 var shield_counter_mode := false
 var shield_charge_fraction := 0.0
+var shield_active_fraction := 0.0
 var pulse_mode := false
 var accent_color := HudStyle.ACCENT
-var signature_charge := 1.0
 
 var _pulse := 0.0
 var _slab: ColorRect
 var _well_groove: ColorRect
 var _mini_bar: ColorRect
-var _shard_handle: Dictionary = {}
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if custom_minimum_size == Vector2.ZERO:
+		custom_minimum_size = COMPACT_SIZE
 	_ensure_visuals()
+	visible = should_display()
 
 
 func setup(owner: Player) -> void:
@@ -55,12 +59,16 @@ func setup(owner: Player) -> void:
 	advance(0.0)
 
 
+func should_display() -> bool:
+	return display_state == DisplayState.ACTIVE_CHARGING or display_state == DisplayState.COOLING
+
+
+func has_key_label() -> bool:
+	return false
+
+
 func _process(delta: float) -> void:
 	advance(delta)
-	if not _shard_handle.is_empty():
-		var gem: Node3D = _shard_handle.get("gem")
-		if is_instance_valid(gem):
-			gem.rotate_y(delta * 0.42)
 
 
 func advance(delta: float) -> void:
@@ -73,27 +81,75 @@ func advance(delta: float) -> void:
 				_sync_melee()
 			Mode.MAGAZINE:
 				_sync_magazine()
-			Mode.SIGNATURE:
-				_sync_signature()
-	_sync_visuals()
-	queue_redraw()
+			Mode.RESONANCE:
+				_sync_resonance()
+	display_state = _compute_display_state()
+	var next_visible := should_display()
+	if visible != next_visible:
+		visible = next_visible
+	var parent_node := get_parent()
+	if parent_node is AbilityStatusTray:
+		(parent_node as AbilityStatusTray).sync_visibility()
+	if next_visible:
+		_sync_visuals()
+		queue_redraw()
+
+
+func _compute_display_state() -> DisplayState:
+	match mode:
+		Mode.SHIELD:
+			if locked:
+				return DisplayState.HIDDEN_LOCKED
+			if active:
+				return DisplayState.ACTIVE_CHARGING
+			if cooling:
+				return DisplayState.COOLING
+			return DisplayState.HIDDEN_IDLE
+		Mode.MELEE:
+			if stored_capacity <= 0 and not parry_flash:
+				return DisplayState.HIDDEN_LOCKED
+			if parry_flash or stored_rounds > 0:
+				return DisplayState.ACTIVE_CHARGING
+			return DisplayState.HIDDEN_IDLE
+		Mode.MAGAZINE:
+			if pulse_mode:
+				return DisplayState.COOLING if cooling else DisplayState.HIDDEN_IDLE
+			if locked:
+				return DisplayState.HIDDEN_LOCKED
+			if slot_ready:
+				return DisplayState.ACTIVE_CHARGING
+			return DisplayState.HIDDEN_IDLE
+		Mode.RESONANCE:
+			if locked:
+				return DisplayState.HIDDEN_LOCKED
+			if cooling:
+				return DisplayState.COOLING
+			return DisplayState.HIDDEN_IDLE
+	return DisplayState.HIDDEN_IDLE
 
 
 func _sync_shield() -> void:
 	var shield := player.shield
-	locked = not shield.is_unlocked()
+	locked = shield == null or not shield.is_unlocked()
 	active = not locked and shield.is_active()
-	cooling = not locked and not active and shield.cooldown_remaining > 0.0
+	cooling = not locked and not active and shield.cooldown_remaining > 0.001
 	slot_ready = not locked and not active and not cooling
-	cooldown_seconds = shield.cooldown_remaining
+	cooldown_seconds = shield.cooldown_remaining if not locked else 0.0
 	cooldown_fraction = 0.0
 	if cooling:
-		cooldown_fraction = clampf(shield.cooldown_remaining / shield.cooldown_duration(), 0.0, 1.0)
+		cooldown_fraction = clampf(shield.cooldown_remaining / maxf(shield.cooldown_duration(), 0.01), 0.0, 1.0)
 	current_icon = icon
 	shield_counter_mode = not locked and shield.is_counter_mode()
 	shield_charge_fraction = shield.charge_fraction() if shield_counter_mode and active else 0.0
+	if active and not shield_counter_mode:
+		var dur := maxf(player.stats.get_value(Stats.SHIELD_DURATION), 0.01)
+		shield_active_fraction = clampf(shield.active_remaining / dur, 0.0, 1.0)
+	else:
+		shield_active_fraction = 0.0
 	count_text = "%d/%d" % [floori(shield.absorbed_damage()), roundi(shield.capacity())] \
-		if shield_counter_mode and not cooling else ""
+		if shield_counter_mode and active else ""
+	pulse_mode = false
+	accent_color = CrystalStyle.COUNTER_BRONZE_CORE if shield_counter_mode else CrystalStyle.SHIELD_STEEL_CORE
 	parry_flash = false
 	stored_visible = false
 	stored_capacity = 0
@@ -101,30 +157,38 @@ func _sync_shield() -> void:
 
 
 func _sync_melee() -> void:
-	var melee := player.melee.current()
-	current_icon = melee.icon if melee != null else null
+	var melee := player.melee.current() if player.melee != null else null
+	current_icon = melee.icon if melee != null else icon
 	locked = false
 	slot_ready = true
 	active = false
 	cooling = false
 	cooldown_fraction = 0.0
 	cooldown_seconds = 0.0
-	parry_flash = player.combat_traits.parry_remaining > 0.0
-	stored_capacity = player.combat_traits.capacity()
-	stored_rounds = player.combat_traits.stored_rounds
+	shield_counter_mode = false
+	shield_charge_fraction = 0.0
+	shield_active_fraction = 0.0
+	pulse_mode = false
+	accent_color = CrystalStyle.MUTED_BRONZE_LIGHT
+	parry_flash = player.combat_traits != null and player.combat_traits.parry_remaining > 0.0
+	stored_capacity = player.combat_traits.capacity() if player.combat_traits != null else 0
+	stored_rounds = player.combat_traits.stored_rounds if player.combat_traits != null else 0
 	stored_visible = stored_capacity > 0
 	count_text = ""
 
 
 func _sync_magazine() -> void:
 	var pulse_card: BoonData = player.boons.pulse_card() if player.boons != null else null
+	shield_counter_mode = false
+	shield_charge_fraction = 0.0
+	shield_active_fraction = 0.0
 	if pulse_card != null:
 		pulse_mode = true
 		accent_color = BoonIdentity.accent(pulse_card)
 		current_icon = BoonIdentity.icon(pulse_card)
 		locked = false
 		active = false
-		cooldown_seconds = player.boons.pulse_cooldown_remaining
+		cooldown_seconds = maxf(player.boons.pulse_cooldown_remaining, 0.0)
 		var max_cd := player.boons.pulse_cooldown_duration if player.boons.pulse_cooldown_duration > 0.0 else player.boons.pulse_cooldown_max()
 		cooling = cooldown_seconds > 0.001
 		cooldown_fraction = clampf(cooldown_seconds / maxf(max_cd, 0.1), 0.0, 1.0) if cooling else 0.0
@@ -151,35 +215,48 @@ func _sync_magazine() -> void:
 	stored_rounds = 0
 
 
-func _sync_signature() -> void:
+func _sync_resonance() -> void:
 	var pal := CrystalStyle.sin_data(sin_kind)
 	accent_color = pal["core"]
-	locked = false
-	cooling = cooldown_seconds > 0.001
-	slot_ready = not cooling and signature_charge >= 0.999
+	current_icon = icon
+	var has_res := player.fragments != null and player.fragments.has_shard(PsycheFragments.SLOTH)
+	locked = not has_res
+	active = false
+	cooldown_seconds = maxf(player.fragments.resonance_cooldown, 0.0) if has_res else 0.0
+	cooling = has_res and cooldown_seconds > 0.001
+	cooldown_fraction = clampf(cooldown_seconds / maxf(PsycheFragments.RESONANCE_COOLDOWN, 0.1), 0.0, 1.0) if cooling else 0.0
+	slot_ready = has_res and not cooling and not player.health.is_dead()
+	shield_counter_mode = false
+	shield_charge_fraction = 0.0
+	shield_active_fraction = 0.0
+	pulse_mode = false
+	count_text = ""
 	parry_flash = false
 	stored_visible = false
+	stored_capacity = 0
+	stored_rounds = 0
 
 
 func _ensure_visuals() -> void:
 	if not is_inside_tree():
 		return
-	var is_sig := mode == Mode.SIGNATURE or use_obsidian_shard
+	var box_w := maxf(size.x, COMPACT_SIZE.x)
+	var box_h := maxf(size.y, COMPACT_SIZE.y)
 	if not is_instance_valid(_slab):
 		_slab = CrystalStyle.attach_crystal_slab(self, {
-			"cuts": Vector4(10.0, 4.0, 10.0, 4.0) if is_sig else Vector4(8.0, 3.0, 8.0, 3.0),
-			"bevel_width": 4.8 if is_sig else 4.2,
-			"shadow_pad": 12.0,
+			"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
+			"bevel_width": 3.0,
+			"shadow_pad": 8.0,
 			"accent": accent_color,
 			"crack_seed": 4.1 + float(mode) * 1.7,
-			"inner_groove_alpha": 0.30,
+			"inner_groove_alpha": 0.28,
 		})
 	if not is_instance_valid(_well_groove):
 		_well_groove = CrystalStyle.create_crystal_groove(
 			self,
-			Rect2(7.0, 7.0, maxf(size.x - 14.0, 20.0), maxf(size.y - KEY_AREA - 14.0, 20.0)),
-			Vector4(4.0, 2.0, 4.0, 2.0),
-			2.6,
+			Rect2(4.5, 4.5, maxf(box_w - 9.0, 16.0), maxf(box_h - 9.0, 16.0)),
+			Vector4(3.0, 1.5, 3.0, 1.5),
+			1.8,
 			0.0,
 			0.0,
 			0.0,
@@ -196,9 +273,9 @@ func _ensure_visuals() -> void:
 	if not is_instance_valid(_mini_bar):
 		_mini_bar = CrystalStyle.create_crystal_groove(
 			self,
-			Rect2(9.0, maxf(size.y - KEY_AREA - 13.0, 12.0), maxf(size.x - 18.0, 16.0), 6.0),
-			Vector4(2.0, 1.0, 2.0, 1.0),
-			1.6,
+			Rect2(5.5, maxf(box_h - 7.5, 10.0), maxf(box_w - 11.0, 14.0), 4.0),
+			Vector4(1.5, 1.0, 1.5, 1.0),
+			1.2,
 			1.0,
 			0.0,
 			0.0,
@@ -206,56 +283,41 @@ func _ensure_visuals() -> void:
 			CrystalStyle.MUTED_BRONZE.darkened(0.45),
 			CrystalStyle.MUTED_BRONZE,
 			CrystalStyle.MUTED_SLATE_LIP,
-			3.0,
+			2.0,
 			0.0,
 			0.0,
-			0.06,
+			0.05,
 			true
 		)
 		_mini_bar.visible = false
-	if is_sig and _shard_handle.is_empty():
-		var pal := CrystalStyle.sin_data(sin_kind)
-		var box_h := maxf(size.y - KEY_AREA, 44.0)
-		var shard_sz := minf(size.x, box_h) * 0.72
-		var shard_rect := Rect2((size.x - shard_sz) * 0.5, (box_h - shard_sz) * 0.5 - 2.0, shard_sz, shard_sz)
-		_shard_handle = CrystalStyle.create_3d_obsidian_shard(
-			self, shard_rect, pal["core"], pal["rim"], 6, 8, 2
-		)
-		var cont: Control = _shard_handle.get("container")
-		if is_instance_valid(cont):
-			cont.show_behind_parent = true
 
 
 func _sync_visuals() -> void:
 	_ensure_visuals()
 	if not is_instance_valid(_slab):
 		return
-	var box := Rect2(0.0, 0.0, maxf(size.x, 36.0), maxf(size.y - KEY_AREA, 36.0))
-	var slot_accent := accent_color if (pulse_mode or mode == Mode.SIGNATURE) else CrystalStyle.MUTED_BRONZE
+	var box := Rect2(0.0, 0.0, maxf(size.x, COMPACT_SIZE.x), maxf(size.y, COMPACT_SIZE.y))
+	var slot_accent := accent_color if (pulse_mode or mode == Mode.RESONANCE or mode == Mode.SHIELD) else CrystalStyle.MUTED_BRONZE
 	var hi := 0.0
 	var dim := 0.0
-	if locked:
-		dim = 0.85
-	elif parry_flash:
-		hi = 0.45 + 0.35 * sin(_pulse * 18.0)
-	elif active:
-		hi = 0.42
-	elif slot_ready and (mode == Mode.MAGAZINE or mode == Mode.SIGNATURE):
-		hi = 0.24
+	if parry_flash:
+		hi = 0.40 + 0.25 * sin(_pulse * 18.0)
+	elif active or (mode == Mode.MAGAZINE and not pulse_mode and slot_ready):
+		hi = 0.30
 	elif cooling:
-		dim = 0.42
+		dim = 0.36
 
 	CrystalStyle.sync_slab_rect(_slab, box)
 	CrystalStyle.update_slab_state(_slab, hi, dim, slot_accent)
 
-	var well_rect := box.grow(-7.0)
-	if well_rect.size.x > 8.0 and well_rect.size.y > 8.0:
+	var well_rect := box.grow(-4.5)
+	if well_rect.size.x > 6.0 and well_rect.size.y > 6.0:
 		CrystalStyle.sync_groove(
 			_well_groove,
 			well_rect,
 			0.0,
 			0.0,
-			0.30 if active else (0.14 if slot_ready and not locked else 0.0),
+			0.22 if (active or parry_flash) else 0.08,
 			Color(-1, -1, -1, -1),
 			Color(-1, -1, -1, -1),
 			slot_accent if (active or parry_flash) else CrystalStyle.MUTED_SLATE_LIP,
@@ -269,108 +331,80 @@ func _sync_visuals() -> void:
 		show_mini = true
 		mini_frac = clampf(1.0 - cooldown_fraction, 0.0, 1.0)
 		mini_core = CrystalStyle.SHIELD_STEEL_CORE if mode == Mode.SHIELD else slot_accent
-	elif mode == Mode.SHIELD and shield_counter_mode and active:
+	elif mode == Mode.SHIELD and active and not shield_counter_mode:
 		show_mini = true
-		mini_frac = clampf(shield_charge_fraction, 0.0, 1.0)
-		mini_core = CrystalStyle.COUNTER_BRONZE_CORE
-	elif mode == Mode.SIGNATURE:
-		show_mini = true
-		mini_frac = clampf(signature_charge, 0.0, 1.0)
-		mini_core = slot_accent
+		mini_frac = clampf(shield_active_fraction, 0.0, 1.0)
+		mini_core = CrystalStyle.SHIELD_STEEL_CORE
 
 	_mini_bar.visible = show_mini
 	if show_mini:
-		var bar_rect := Rect2(box.position.x + 9.0, box.end.y - 12.0, maxf(box.size.x - 18.0, 14.0), 5.5)
+		var bar_rect := Rect2(box.position.x + 5.5, box.end.y - 7.5, maxf(box.size.x - 11.0, 12.0), 4.0)
 		CrystalStyle.sync_groove(
-			_mini_bar, bar_rect, mini_frac, mini_frac, 0.16 if active else 0.06,
+			_mini_bar, bar_rect, mini_frac, mini_frac, 0.14 if active else 0.05,
 			mini_core, mini_core.darkened(0.45)
 		)
 
-	if not _shard_handle.is_empty():
-		var cont: Control = _shard_handle.get("container")
-		if is_instance_valid(cont):
-			var shard_sz := minf(box.size.x, box.size.y) * 0.72
-			cont.position = Vector2((box.size.x - shard_sz) * 0.5, (box.size.y - shard_sz) * 0.5 - 2.0)
-			cont.size = Vector2(shard_sz, shard_sz)
-
 
 func _draw() -> void:
+	if not should_display():
+		return
 	_sync_visuals()
-	var box := Rect2(0.0, 0.0, size.x, size.y - KEY_AREA)
-	var slot_accent := accent_color if (pulse_mode or mode == Mode.SIGNATURE) else CrystalStyle.MUTED_BRONZE_LIGHT
+	var box := Rect2(0.0, 0.0, maxf(size.x, COMPACT_SIZE.x), maxf(size.y, COMPACT_SIZE.y))
+	var slot_accent := accent_color if (pulse_mode or mode == Mode.RESONANCE or mode == Mode.SHIELD) else CrystalStyle.MUTED_BRONZE_LIGHT
 
 	if parry_flash:
-		var flash := 0.45 + 0.35 * sin(_pulse * 18.0)
-		HudStyle.draw_glow(self, box, Color(0.84, 0.88, 0.94, flash), 8.0)
+		var flash := 0.42 + 0.30 * sin(_pulse * 18.0)
+		HudStyle.draw_glow(self, box, Color(0.84, 0.88, 0.94, flash), 6.0)
 	elif active:
-		HudStyle.draw_glow(self, box, slot_accent, 8.0)
+		HudStyle.draw_glow(self, box, slot_accent, 6.0)
 
-	# Icon inside recessed obsidian well (skipped if 3D shard occupies center with no icon)
-	var tint := slot_accent.lerp(CrystalStyle.TEXT_PRIMARY, 0.42) if pulse_mode else CrystalStyle.TEXT_PRIMARY
-	if locked:
-		tint = Color(0.48, 0.52, 0.58, 0.50)
-	elif not slot_ready and not active:
-		tint = Color(slot_accent.r, slot_accent.g, slot_accent.b, 0.58) if pulse_mode else Color(0.64, 0.68, 0.74, 0.68)
-	var icon_rect := box.grow(-14.0)
-	if not count_text.is_empty():
-		icon_rect.size.y -= 12.0
+	var tint := slot_accent.lerp(CrystalStyle.TEXT_PRIMARY, 0.45) if (pulse_mode or mode == Mode.RESONANCE) else CrystalStyle.TEXT_PRIMARY
+	if cooling:
+		tint = Color(tint.r, tint.g, tint.b, 0.56)
+	var icon_rect := box.grow(-9.5)
+	if not count_text.is_empty() or stored_visible:
+		icon_rect.position.y -= 2.5
+		icon_rect.size.y = maxf(icon_rect.size.y - 5.0, 14.0)
+	elif _mini_bar != null and _mini_bar.visible:
+		icon_rect.position.y -= 1.5
+		icon_rect.size.y = maxf(icon_rect.size.y - 3.0, 16.0)
 	if current_icon != null:
 		HudStyle.draw_icon(self, current_icon, icon_rect, tint)
 
 	if mode == Mode.SHIELD and shield_counter_mode and active:
-		var center := box.get_center() - Vector2(0.0, 5.0)
-		var radius := minf(box.size.x, box.size.y) * 0.33
-		draw_arc(center, radius, -PI * 0.5, PI * 1.5, 48, Color(CrystalStyle.MUTED_SLATE_LIP, 0.42), 2.5, true)
+		var center := box.get_center() - Vector2(0.0, 3.0)
+		var radius := minf(box.size.x, box.size.y) * 0.34
+		draw_arc(center, radius, -PI * 0.5, PI * 1.5, 36, Color(CrystalStyle.MUTED_SLATE_LIP, 0.38), 2.0, true)
 		if shield_charge_fraction > 0.0:
 			draw_arc(center, radius, -PI * 0.5, -PI * 0.5 + TAU * shield_charge_fraction,
-				48, CrystalStyle.MUTED_BRONZE_LIGHT, 3.0, true)
+				36, CrystalStyle.MUTED_BRONZE_LIGHT, 2.4, true)
 
 	if cooling:
-		_draw_cooldown(box.get_center(), minf(box.size.x, box.size.y) * 0.35)
-	if locked:
-		_draw_lock(box.get_center())
+		_draw_cooldown(box.get_center() - Vector2(0.0, 1.5), minf(box.size.x, box.size.y) * 0.36)
 	if stored_visible:
 		_draw_rounds(box)
 	if not count_text.is_empty():
 		var mono := EditorialStyle.font_mono(700)
 		HudStyle.draw_text_centered(self, mono, box.get_center().x,
-			box.end.y - 6.0, count_text, 13, CrystalStyle.TEXT_PRIMARY if slot_ready or active else CrystalStyle.TEXT_MUTED)
-
-	# Chamfered matte obsidian keycap pill below slot
-	var key_w := clampf(float(key_text.length()) * 11.0 + 18.0, 30.0, size.x - 4.0)
-	var key_rect := Rect2(size.x * 0.5 - key_w * 0.5, size.y - 24.0, key_w, 22.0)
-	var key_pts := CrystalStyle.chamfer_polygon(key_rect, Vector4(4.0, 2.0, 4.0, 2.0))
-	draw_colored_polygon(key_pts, Color(0.022, 0.026, 0.034, 0.94))
-	var key_loop := key_pts.duplicate()
-	key_loop.append(key_pts[0])
-	var rim_col := slot_accent if (active or parry_flash) else CrystalStyle.DIVIDER_SLATE
-	draw_polyline(key_loop, Color(rim_col.r, rim_col.g, rim_col.b, 0.72), 1.1, true)
-	var key_font := EditorialStyle.font_mono(800)
-	var key_color := CrystalStyle.TEXT_PRIMARY if (slot_ready or active) else CrystalStyle.TEXT_SECONDARY
-	HudStyle.draw_text_centered(self, key_font, size.x * 0.5, size.y - 8.0, key_text, 14, key_color)
+			box.end.y - 5.0, count_text, 10, CrystalStyle.TEXT_PRIMARY)
 
 
 func _draw_cooldown(center: Vector2, radius: float) -> void:
 	var points := PackedVector2Array([center])
-	var steps := 40
+	var steps := 32
 	for i in steps + 1:
 		var angle := -PI * 0.5 + TAU * cooldown_fraction * float(i) / float(steps)
 		points.append(center + Vector2(cos(angle), sin(angle)) * radius)
 	draw_colored_polygon(points, Color(0.012, 0.015, 0.022, 0.72))
-	HudStyle.draw_text_centered(self, EditorialStyle.font_mono(800), center.x, center.y + 6.0,
-		"%d" % ceili(cooldown_seconds), 16, CrystalStyle.TEXT_PRIMARY)
-
-
-func _draw_lock(center: Vector2) -> void:
-	draw_rect(Rect2(center.x - 6.5, center.y - 1.0, 13.0, 10.0), LOCK_COLOR)
-	draw_arc(Vector2(center.x, center.y - 1.0), 4.8, PI, TAU, 12, LOCK_COLOR, 1.8, true)
+	HudStyle.draw_text_centered(self, EditorialStyle.font_mono(800), center.x, center.y + 5.0,
+		"%d" % ceili(cooldown_seconds), 14, CrystalStyle.TEXT_PRIMARY)
 
 
 func _draw_rounds(box: Rect2) -> void:
-	var spacing := 7.5
+	var spacing := 6.5
 	var total := float(stored_capacity) * spacing
 	var start := box.get_center().x - total * 0.5 + spacing * 0.5
-	var y := box.end.y - 8.0
+	var y := box.end.y - 7.0
 	for i in stored_capacity:
 		var point := Vector2(start + float(i) * spacing, y)
 		if i < stored_rounds:
@@ -379,4 +413,4 @@ func _draw_rounds(box: Rect2) -> void:
 				CrystalStyle.MUTED_BRONZE_LIGHT, CrystalStyle.TEXT_PRIMARY
 			)
 		else:
-			draw_arc(point, DOT_RADIUS * 0.85, 0.0, TAU, 10, Color(CrystalStyle.DIVIDER_SLATE, 0.65), 1.1, true)
+			draw_arc(point, DOT_RADIUS * 0.85, 0.0, TAU, 10, Color(CrystalStyle.DIVIDER_SLATE, 0.65), 1.0, true)

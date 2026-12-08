@@ -230,16 +230,34 @@ func _run() -> void:
 		and _magazine_slot.current_icon == _magazine_slot.icon and _magazine_slot.icon != _shield_slot.icon)
 
 	print("== layout")
+	var director := scene.get_node("ZoneDirector") as ZoneDirector
+	director.phase = ZoneDirector.Phase.CLEAR_GUARDS
+	var ability_bar := _hud.get_node("AbilityBar") as AbilityStatusTray
+	_player.stats.base[Stats.SKILL_UNLOCKED] = 1.0
+	_player.shield.cooldown_remaining = 3.0
+	_player.stats.base[Stats.PARRY_CAPACITY] = 2.0
+	_player.combat_traits.stored_rounds = 1
+	_player.stats.base[Stats.RELOAD_BLAST_DAMAGE] = 60.0
+	_player.weapon.ammo = 0
+	_player.combat_traits._store_empty_magazine()
+	ability_bar.chrome_allowed = true
+	ability_bar.advance_all(0.0)
+	await get_tree().process_frame
 	var viewport_rect := _hud.get_viewport().get_visible_rect()
 	var vitals_rect := _vitals.get_global_rect()
 	var panel_rect := _panel.get_global_rect()
-	var ability_rect := (_hud.get_node("AbilityBar") as Control).get_global_rect()
+	var ability_rect := ability_bar.get_global_rect()
 	_check("the vitals panel stays on screen", viewport_rect.encloses(vitals_rect))
 	_check("the weapon panel stays on screen", viewport_rect.encloses(panel_rect))
-	_check("the ability row stays on screen", viewport_rect.encloses(ability_rect))
+	_check("the ability tray stays on screen above vitals without overlapping",
+		ability_bar.visible and viewport_rect.encloses(ability_rect)
+		and not vitals_rect.intersects(ability_rect)
+		and ability_rect.end.y <= vitals_rect.position.y)
 	_check("the vitals and weapon panels do not overlap", not vitals_rect.intersects(panel_rect))
-	_check("the weapon panel and ability row do not overlap", not panel_rect.intersects(ability_rect))
-	_check("the ability row has independent G, V and C slots", _hud.get_node("AbilityBar").get_child_count() == 3
+	_check("the weapon panel and ability tray do not overlap", not panel_rect.intersects(ability_rect))
+	_check("the ability tray arranges active shield, melee and magazine micro-cells left-to-right",
+		ability_bar.get_child_count() == 3
+		and _shield_slot.visible and _melee_slot.visible and _magazine_slot.visible
 		and _shield_slot.get_global_rect().end.x < _melee_slot.get_global_rect().position.x
 		and _melee_slot.get_global_rect().end.x < _magazine_slot.get_global_rect().position.x)
 
@@ -304,8 +322,8 @@ func _test_magazine_slot() -> void:
 	_magazine_slot.advance(0.0)
 	_check("C starts locked without the dangerous-magazine buff", _magazine_slot.locked
 		and not _magazine_slot.slot_ready and _magazine_slot.count_text.is_empty())
-	_check("C has its own magazine mode and key", _magazine_slot.mode == AbilitySlot.Mode.MAGAZINE
-		and _magazine_slot.key_text == "C")
+	_check("C uses magazine mode without any key label", _magazine_slot.mode == AbilitySlot.Mode.MAGAZINE
+		and not _magazine_slot.has_key_label() and not ("key_text" in _magazine_slot))
 	_player.stats.apply_buff(BuffPool.ALL[0])
 	_magazine_slot.advance(0.0)
 	_shield_slot.advance(0.0)

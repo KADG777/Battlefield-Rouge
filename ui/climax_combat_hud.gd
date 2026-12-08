@@ -31,10 +31,7 @@ var _boss_bar: RealmBossBar
 var _slot_badges: Array[Label] = []
 var _trait_count_badge: Label
 var _tab_badge: Label
-var _resonance: Label
-var _ability_dock: HBoxContainer
-var _q_slot: AbilitySlot
-var _sig_slot: AbilitySlot
+var ability_tray: AbilityStatusTray
 var combat_visible := false
 var _finished := false
 var _base_sensitivity := 0.0022
@@ -81,70 +78,11 @@ func _ready() -> void:
 
 	BoonHitstop.attach(self, player)
 
-	_ability_dock = HBoxContainer.new()
-	_ability_dock.name = "AbilityDock"
-	_ability_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ability_dock.alignment = BoxContainer.ALIGNMENT_CENTER
-	_ability_dock.add_theme_constant_override("separation", 8)
-	_ability_dock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_ability_dock.offset_left = -208
-	_ability_dock.offset_right = 208
-	_ability_dock.offset_top = -124
-	_ability_dock.offset_bottom = -26
-	combat_root.add_child(_ability_dock)
-
-	var shield_slot := AbilitySlot.new()
-	shield_slot.name = "ShieldSlot"
-	shield_slot.mode = AbilitySlot.Mode.SHIELD
-	shield_slot.key_text = KeyHint.of("shield") if InputMap.has_action("shield") else "G"
-	shield_slot.icon = preload("res://assets/ui/abilities/shield.svg")
-	shield_slot.custom_minimum_size = Vector2(70, 96)
-	_ability_dock.add_child(shield_slot)
-	shield_slot.setup(player)
-
-	var melee_slot := AbilitySlot.new()
-	melee_slot.name = "MeleeSlot"
-	melee_slot.mode = AbilitySlot.Mode.MELEE
-	melee_slot.key_text = KeyHint.of("melee") if InputMap.has_action("melee") else "V"
-	melee_slot.custom_minimum_size = Vector2(70, 96)
-	_ability_dock.add_child(melee_slot)
-	melee_slot.setup(player)
-
-	var pulse_slot := AbilitySlot.new()
-	pulse_slot.name = "PulseSlot"
-	pulse_slot.mode = AbilitySlot.Mode.MAGAZINE
-	pulse_slot.key_text = KeyHint.of("throw_magazine") if InputMap.has_action("throw_magazine") else "C"
-	pulse_slot.icon = preload("res://assets/ui/buffs/firearm_damage.svg")
-	pulse_slot.custom_minimum_size = Vector2(70, 96)
-	_ability_dock.add_child(pulse_slot)
-	pulse_slot.setup(player)
-
-	_q_slot = AbilitySlot.new()
-	_q_slot.name = "ResonanceSlot"
-	_q_slot.mode = AbilitySlot.Mode.SIGNATURE
-	_q_slot.use_obsidian_shard = false
-	_q_slot.sin_kind = CrystalStyle.SinKind.SLOTH
-	_q_slot.key_text = KeyHint.of("psyche_resonance") if InputMap.has_action("psyche_resonance") else "Q"
-	_q_slot.icon = preload("res://assets/ui/boons/sloth.svg")
-	_q_slot.current_icon = _q_slot.icon
-	_q_slot.custom_minimum_size = Vector2(70, 96)
-	_ability_dock.add_child(_q_slot)
-
-	var sep := ColorRect.new()
-	sep.color = Color(CrystalStyle.DIVIDER_SLATE.r, CrystalStyle.DIVIDER_SLATE.g, CrystalStyle.DIVIDER_SLATE.b, 0.55)
-	sep.custom_minimum_size = Vector2(2, 62)
-	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ability_dock.add_child(sep)
-
-	_sig_slot = AbilitySlot.new()
-	_sig_slot.name = "SignatureSlot"
-	_sig_slot.mode = AbilitySlot.Mode.SIGNATURE
-	_sig_slot.use_obsidian_shard = true
-	_sig_slot.sin_kind = CrystalStyle.SinKind.SLOTH
-	_sig_slot.key_text = KeyHint.of("interact") if InputMap.has_action("interact") else "F"
-	_sig_slot.custom_minimum_size = Vector2(86, 98)
-	_ability_dock.add_child(_sig_slot)
+	ability_tray = AbilityStatusTray.create_above_vitals(
+		vitals.offset_left, vitals.offset_top, vitals.offset_right, true
+	)
+	combat_root.add_child(ability_tray)
+	ability_tray.setup(player)
 
 	weapon_panel = EditorialWeaponPanel.new()
 	weapon_panel.name = "EditorialWeaponPanel"
@@ -156,18 +94,6 @@ func _ready() -> void:
 	weapon_panel.offset_bottom = -26
 	combat_root.add_child(weapon_panel)
 	weapon_panel.setup(player.weapon)
-
-	_resonance = CrystalStyle.make_etched_label("", 13, CrystalStyle.MUTED_BRONZE_LIGHT, 700, true, 1)
-	_resonance.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_resonance.offset_left = -240
-	_resonance.offset_right = 240
-	_resonance.offset_top = -164
-	_resonance.offset_bottom = -132
-	_resonance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_resonance.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_resonance.add_theme_stylebox_override("normal",
-		CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_DEEP, CrystalStyle.MUTED_BRONZE, 1, 14, 5, 2))
-	combat_root.add_child(_resonance)
 
 	# Kept hidden for compatibility with callers inspecting `ammo.text`.
 	ammo = Label.new()
@@ -452,26 +378,9 @@ func _process(_delta: float) -> void:
 	if not combat_root.visible:
 		return
 	_update_boss_readout()
-	if player.fragments != null:
-		var cooldown := player.fragments.resonance_cooldown
-		var res_text := "[ %s ] 沉睡共鸣 %s" % [KeyHint.of("psyche_resonance"), "就绪" if cooldown <= 0 else "%.1f s" % cooldown]
-		var bar_text := "温润屏障 %d" % int(roundf(player.fragments.barrier))
-		_resonance.text = "%s   //   %s" % [res_text, bar_text]
-		_resonance.visible = true
-		if is_instance_valid(_q_slot):
-			_q_slot.locked = false
-			_q_slot.cooldown_seconds = maxf(cooldown, 0.0)
-			_q_slot.cooling = cooldown > 0.001
-			_q_slot.cooldown_fraction = clampf(cooldown / 10.0, 0.0, 1.0) if _q_slot.cooling else 0.0
-			_q_slot.slot_ready = not _q_slot.cooling
-			_q_slot.signature_charge = 1.0 - _q_slot.cooldown_fraction
-	else:
-		_resonance.visible = false
-		if is_instance_valid(_q_slot):
-			_q_slot.locked = true
-	if is_instance_valid(_sig_slot):
-		_sig_slot.slot_ready = true
-		_sig_slot.signature_charge = 1.0
+	if is_instance_valid(ability_tray):
+		ability_tray.chrome_allowed = combat_root.visible
+		ability_tray.sync_visibility()
 	ammo.text = "%d / %d\n%s" % [player.weapon.ammo, player.weapon.magazine_capacity(), "晶体重组…" if player.weapon.is_reloading() else "黑晶手枪"]
 	var half_height := get_viewport().get_visible_rect().size.y * 0.5
 	crosshair.gap = 2.0 + half_height * tan(deg_to_rad(player.weapon.spread_degrees())) / tan(deg_to_rad(player.view_camera.fov) * 0.5) if settings.dynamic_gap else crosshair.min_gap
@@ -502,6 +411,8 @@ func finish() -> void:
 	_finished = true
 	set_combat_visible(false)
 	vitals.set_process(false)
+	if is_instance_valid(ability_tray):
+		ability_tray.set_process_all(false)
 	if is_instance_valid(weapon_panel):
 		weapon_panel.set_process(false)
 	if is_instance_valid(pause_menu):

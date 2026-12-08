@@ -46,10 +46,7 @@ var _boon_strip: PanelContainer
 var _slot_badges: Array[Label] = []
 var _trait_count_badge: Label
 var _tab_badge: Label
-var _resonance: Label
-var _ability_dock: HBoxContainer
-var _q_slot: AbilitySlot
-var _sig_slot: AbilitySlot
+var ability_tray: AbilityStatusTray
 var _exit_hint: Label
 var _exit_hint_style_gate: StyleBoxFlat
 var _exit_hint_style_orb: StyleBoxFlat
@@ -455,71 +452,11 @@ func _build_bottom_chrome() -> void:
 	_root.add_child(vitals)
 	vitals.setup(stage.player)
 
-	# Center 4+1 carved obsidian crystal ability dock (G/V/C/Q + Signature shard F)
-	_ability_dock = HBoxContainer.new()
-	_ability_dock.name = "AbilityDock"
-	_ability_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ability_dock.alignment = BoxContainer.ALIGNMENT_CENTER
-	_ability_dock.add_theme_constant_override("separation", 8)
-	_ability_dock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_ability_dock.offset_left = -208
-	_ability_dock.offset_right = 208
-	_ability_dock.offset_top = -124
-	_ability_dock.offset_bottom = -26
-	_root.add_child(_ability_dock)
-
-	var shield_slot := AbilitySlot.new()
-	shield_slot.name = "ShieldSlot"
-	shield_slot.mode = AbilitySlot.Mode.SHIELD
-	shield_slot.key_text = KeyHint.of("shield") if InputMap.has_action("shield") else "G"
-	shield_slot.icon = preload("res://assets/ui/abilities/shield.svg")
-	shield_slot.custom_minimum_size = Vector2(70, 96)
-	_ability_dock.add_child(shield_slot)
-	shield_slot.setup(stage.player)
-
-	var melee_slot := AbilitySlot.new()
-	melee_slot.name = "MeleeSlot"
-	melee_slot.mode = AbilitySlot.Mode.MELEE
-	melee_slot.key_text = KeyHint.of("melee") if InputMap.has_action("melee") else "V"
-	melee_slot.custom_minimum_size = Vector2(70, 96)
-	_ability_dock.add_child(melee_slot)
-	melee_slot.setup(stage.player)
-
-	var pulse_slot := AbilitySlot.new()
-	pulse_slot.name = "PulseSlot"
-	pulse_slot.mode = AbilitySlot.Mode.MAGAZINE
-	pulse_slot.key_text = KeyHint.of("throw_magazine") if InputMap.has_action("throw_magazine") else "C"
-	pulse_slot.icon = preload("res://assets/ui/buffs/firearm_damage.svg")
-	pulse_slot.custom_minimum_size = Vector2(70, 96)
-	_ability_dock.add_child(pulse_slot)
-	pulse_slot.setup(stage.player)
-
-	_q_slot = AbilitySlot.new()
-	_q_slot.name = "ResonanceSlot"
-	_q_slot.mode = AbilitySlot.Mode.SIGNATURE
-	_q_slot.use_obsidian_shard = false
-	_q_slot.sin_kind = CrystalStyle.SinKind.SLOTH
-	_q_slot.key_text = KeyHint.of("psyche_resonance") if InputMap.has_action("psyche_resonance") else "Q"
-	_q_slot.icon = preload("res://assets/ui/boons/sloth.svg")
-	_q_slot.current_icon = _q_slot.icon
-	_q_slot.custom_minimum_size = Vector2(70, 96)
-	_ability_dock.add_child(_q_slot)
-
-	var sep := ColorRect.new()
-	sep.color = Color(CrystalStyle.DIVIDER_SLATE.r, CrystalStyle.DIVIDER_SLATE.g, CrystalStyle.DIVIDER_SLATE.b, 0.55)
-	sep.custom_minimum_size = Vector2(2, 62)
-	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ability_dock.add_child(sep)
-
-	_sig_slot = AbilitySlot.new()
-	_sig_slot.name = "SignatureSlot"
-	_sig_slot.mode = AbilitySlot.Mode.SIGNATURE
-	_sig_slot.use_obsidian_shard = true
-	_sig_slot.sin_kind = stage.realm
-	_sig_slot.key_text = KeyHint.of("interact") if InputMap.has_action("interact") else "F"
-	_sig_slot.custom_minimum_size = Vector2(86, 98)
-	_ability_dock.add_child(_sig_slot)
+	ability_tray = AbilityStatusTray.create_above_vitals(
+		vitals.offset_left, vitals.offset_top, vitals.offset_right, true
+	)
+	_root.add_child(ability_tray)
+	ability_tray.setup(stage.player)
 
 	weapon_panel = EditorialWeaponPanel.new()
 	weapon_panel.name = "EditorialWeaponPanel"
@@ -537,18 +474,6 @@ func _build_bottom_chrome() -> void:
 	_ammo.visible = false
 	_ammo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_ammo)
-
-	_resonance = CrystalStyle.make_etched_label("", 13, CrystalStyle.MUTED_BRONZE_LIGHT, 700, true, 1)
-	_resonance.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_resonance.offset_left = -190
-	_resonance.offset_right = 190
-	_resonance.offset_top = -164
-	_resonance.offset_bottom = -132
-	_resonance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_resonance.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_resonance.add_theme_stylebox_override("normal",
-		CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_DEEP, CrystalStyle.MUTED_BRONZE, 1, 14, 5, 2))
-	_root.add_child(_resonance)
 
 
 func _build_exit_and_death_feedback() -> void:
@@ -909,19 +834,9 @@ func _process(delta: float) -> void:
 	mind_dust_badge.visible = show_chrome
 	vitals.visible = show_chrome
 	weapon_panel.visible = show_chrome
-	if is_instance_valid(_ability_dock):
-		_ability_dock.visible = show_chrome
-	if is_instance_valid(_q_slot):
-		var has_res := player.fragments.has_shard(PsycheFragments.SLOTH)
-		_q_slot.locked = not has_res
-		_q_slot.cooldown_seconds = maxf(player.fragments.resonance_cooldown, 0.0) if has_res else 0.0
-		_q_slot.cooling = has_res and _q_slot.cooldown_seconds > 0.001
-		_q_slot.cooldown_fraction = clampf(_q_slot.cooldown_seconds / 10.0, 0.0, 1.0) if _q_slot.cooling else 0.0
-		_q_slot.slot_ready = has_res and not _q_slot.cooling
-		_q_slot.signature_charge = 1.0 - _q_slot.cooldown_fraction if has_res else 0.0
-	if is_instance_valid(_sig_slot):
-		_sig_slot.slot_ready = true
-		_sig_slot.signature_charge = 1.0
+	if is_instance_valid(ability_tray):
+		ability_tray.chrome_allowed = show_chrome
+		ability_tray.sync_visibility()
 	if is_instance_valid(_rift_curse_bar):
 		_rift_curse_bar.visible = show_chrome and not _rift_curse_labels.is_empty()
 		var top_y := 112.0 if is_instance_valid(_boss_bar) and _boss_bar.visible else 24.0
@@ -939,8 +854,6 @@ func _process(delta: float) -> void:
 		_rift_reject_banner.visible = _rift_reject_left > 0.0 and not stage.fallen and not selecting
 	_update_exit_and_death_feedback()
 
-	_resonance.visible = show_chrome and player.fragments.has_shard(PsycheFragments.SLOTH)
-	_resonance.text = "[ %s ]  沉睡共鸣  ·  %s" % [KeyHint.of("psyche_resonance"), "就绪" if player.fragments.resonance_cooldown <= 0 else "%.1f s" % player.fragments.resonance_cooldown]
 	_objective.text = stage.objective_text()
 	if not stage.boss_room and stage.total_waves() > 1 and not stage.fallen \
 		and not stage.transitioning and not stage.exit_ready and not stage.cleared and not stage.awaiting_deep_kiln():

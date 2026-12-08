@@ -106,7 +106,6 @@ func _ready() -> void:
 	player.set_physics_process(false)
 	var mag_slot := AbilitySlot.new()
 	mag_slot.mode = AbilitySlot.Mode.MAGAZINE
-	mag_slot.key_text = KeyHint.of("throw_magazine")
 	add_child(mag_slot)
 	mag_slot.setup(player)
 	await get_tree().process_frame
@@ -180,16 +179,18 @@ func _ready() -> void:
 	boons.clear()
 	boons.equip(SLOTH_PULSE)
 	mag_slot.advance(0.016)
-	_check("HUD C-key switches to Sloth PULSE icon and color",
+	_check("HUD C-key switches to Sloth PULSE icon and color (idle hidden, no key label)",
 		mag_slot.pulse_mode and mag_slot.slot_ready and not mag_slot.locked
+		and not mag_slot.visible and not mag_slot.has_key_label()
 		and mag_slot.accent_color == BoonIdentity.accent(SLOTH_PULSE)
 		and mag_slot.current_icon == BoonIdentity.icon(SLOTH_PULSE))
 	var sloth_minion := _spawn_enemy(Vector3(0.0, 0.0, -5.0), 400.0)
 	var sloth_boss := _spawn_enemy(Vector3(1.5, 0.0, -5.5), 1000.0, 0.0, true)
 	var cast_ok := boons.try_cast_pulse(Vector3(0.0, 1.4, -0.8), Vector3(0.0, -0.05, -1.0))
 	mag_slot.advance(0.016)
-	_check("Sloth PULSE casts, enters cooldown, and HUD enters cooling state",
-		cast_ok and boons.pulse_cooldown_remaining > 8.0 and mag_slot.cooling and mag_slot.cooldown_fraction > 0.8)
+	_check("Sloth PULSE casts, enters cooldown, and HUD micro-cell surfaces in cooling state",
+		cast_ok and boons.pulse_cooldown_remaining > 8.0 and mag_slot.cooling
+		and mag_slot.visible and mag_slot.cooldown_fraction > 0.8)
 	await _step(30)
 	var sloth_eff := boons.effect_for(SLOTH_PULSE.script_hook) as SlothEffect
 	_check("Sloth amber orb deploys 4.5m field VFX and attaches clocks to group",
