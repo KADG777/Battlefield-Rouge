@@ -178,10 +178,26 @@ func _sync_melee() -> void:
 
 
 func _sync_magazine() -> void:
-	var pulse_card: BoonData = player.boons.pulse_card() if player.boons != null else null
 	shield_counter_mode = false
 	shield_charge_fraction = 0.0
 	shield_active_fraction = 0.0
+	parry_flash = false
+	stored_visible = false
+	stored_capacity = 0
+	stored_rounds = 0
+	if player.boons != null and player.boons.is_pulse_locked():
+		pulse_mode = false
+		accent_color = HudStyle.ACCENT
+		current_icon = icon
+		locked = true
+		active = false
+		cooling = false
+		cooldown_seconds = 0.0
+		cooldown_fraction = 0.0
+		slot_ready = false
+		count_text = ""
+		return
+	var pulse_card: BoonData = player.boons.pulse_card() if player.boons != null else null
 	if pulse_card != null:
 		pulse_mode = true
 		accent_color = BoonIdentity.accent(pulse_card)
@@ -194,10 +210,23 @@ func _sync_magazine() -> void:
 		cooldown_fraction = clampf(cooldown_seconds / maxf(max_cd, 0.1), 0.0, 1.0) if cooling else 0.0
 		slot_ready = not cooling and not player.health.is_dead()
 		count_text = ""
-		parry_flash = false
-		stored_visible = false
-		stored_capacity = 0
-		stored_rounds = 0
+		return
+	var aspect_beh: WeaponAspectBehaviors = player.weapon.aspect_behaviors \
+		if (player.weapon != null and is_instance_valid(player.weapon.aspect_behaviors)) else null
+	if aspect_beh != null and aspect_beh.aspect_id == "laser_refractor":
+		pulse_mode = true
+		accent_color = CrystalStyle.sin_accent(CrystalStyle.SinKind.SORROW)
+		current_icon = icon
+		locked = false
+		active = false
+		cooldown_seconds = maxf(aspect_beh.standalone_pulse_cooldown, 0.0)
+		var cd_scale := clampf(player.stats.get_value(Stats.PULSE_COOLDOWN_SCALE), 0.25, 2.0) \
+			if player.stats != null else 1.0
+		var max_cd := maxf(0.1, WeaponAspectBehaviors.TOWER_STANDALONE_COOLDOWN * cd_scale)
+		cooling = cooldown_seconds > 0.001
+		cooldown_fraction = clampf(cooldown_seconds / max_cd, 0.0, 1.0) if cooling else 0.0
+		slot_ready = not cooling and not player.health.is_dead()
+		count_text = ""
 		return
 	pulse_mode = false
 	accent_color = HudStyle.ACCENT
@@ -209,10 +238,6 @@ func _sync_magazine() -> void:
 	cooling = false
 	cooldown_fraction = 0.0
 	cooldown_seconds = 0.0
-	parry_flash = false
-	stored_visible = false
-	stored_capacity = 0
-	stored_rounds = 0
 
 
 func _sync_resonance() -> void:

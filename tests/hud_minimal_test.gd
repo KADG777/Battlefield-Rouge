@@ -194,6 +194,44 @@ func _test_realm_hud_minimal_state_machine() -> void:
 		pulse_slot.display_state == AbilitySlot.DisplayState.ACTIVE_CHARGING
 		and pulse_slot.visible and tray.visible and pulse_slot.count_text == "1/1")
 
+	# 5b. Rift curse "stagnant_pulse" locks C-slot -> even stored dangerous magazine hides as HIDDEN_LOCKED
+	player.boons.rift.active_rift_curses.append({"curse_id": "stagnant_pulse", "rooms_left": 2})
+	tray.advance_all(0.0)
+	_check("Stagnant pulse curse locks C-slot and hides stored dangerous magazine",
+		player.boons.is_pulse_locked() and not player.combat_traits.try_activate_c_slot()
+		and pulse_slot.locked and pulse_slot.display_state == AbilitySlot.DisplayState.HIDDEN_LOCKED
+		and not pulse_slot.visible and not tray.visible)
+	player.boons.rift.active_rift_curses.clear()
+	tray.advance_all(0.0)
+	_check("Clearing stagnant pulse restores charged dangerous magazine visibility",
+		not player.boons.is_pulse_locked()
+		and pulse_slot.display_state == AbilitySlot.DisplayState.ACTIVE_CHARGING
+		and pulse_slot.visible and tray.visible)
+
+	# 5c. Standalone weapon-aspect C pulse (laser_refractor Prism Tower) without PULSE boon
+	var saved_weapon_data := player.weapon.data
+	var laser_spec := WeaponCatalog.get_spec("laser")
+	if laser_spec != null and not laser_spec.data_path.is_empty():
+		player.weapon.data = (load(laser_spec.data_path) as WeaponData).duplicate(true)
+	player.stats.base[Stats.RELOAD_BLAST_DAMAGE] = 0.0
+	player.weapon.set_aspect("laser_refractor", 1)
+	player.weapon.trigger_enabled = true
+	tray.advance_all(0.0)
+	_check("Idle standalone laser_refractor C pulse stays hidden (HIDDEN_IDLE)",
+		not pulse_slot.locked and pulse_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
+		and not pulse_slot.visible and not tray.visible)
+	var refractor_cast := player.combat_traits.try_activate_c_slot()
+	tray.advance_all(0.0)
+	_check("Cooling standalone laser_refractor C pulse surfaces micro-cell",
+		refractor_cast and pulse_slot.display_state == AbilitySlot.DisplayState.COOLING
+		and pulse_slot.cooling and pulse_slot.visible and tray.visible
+		and pulse_slot.cooldown_seconds > 7.0 and pulse_slot.cooldown_fraction > 0.8)
+	player.weapon.data = saved_weapon_data
+	player.weapon.set_aspect("", 1)
+	player.stats.base[Stats.RELOAD_BLAST_DAMAGE] = 60.0
+	player.weapon.ammo = 0
+	player.combat_traits._store_empty_magazine()
+
 	# 6. Geometry & zero key-label checks when tray is visible
 	player.shield.cooldown_remaining = 3.2
 	player.combat_traits.stored_rounds = 1
