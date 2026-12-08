@@ -298,10 +298,10 @@ static func _attach_crystal_ridges(
 			rail_x = 0.017
 			rail_z = -0.055
 		"rifle":
-			rail_len = 0.20
-			rail_y = 0.068
-			rail_x = 0.024
-			rail_z = -0.115
+			rail_len = 0.22
+			rail_y = 0.052
+			rail_x = 0.028
+			rail_z = -0.125
 		"shotgun":
 			rail_len = 0.24
 			rail_y = 0.054
