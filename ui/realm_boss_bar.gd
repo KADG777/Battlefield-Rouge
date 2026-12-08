@@ -1,12 +1,12 @@
 class_name RealmBossBar
 extends Control
-## Architectural ruler boss health bar (Scheme B):
-## Ivory paper track framed in sharp carbon ink, realm accent fill, crimson/ink cut trail,
-## optional shield hairline and crisp quarter ticks.
+## V3 Honed Matte Obsidian continuous crystal boss health bar.
+## Zero-segment matte antique bronze fill with dark oxblood melt trail,
+## subtle slanted wedge cut, 7% satin cover seal, and optional steel-blue shield groove.
 
 const SHAKE_TIME := 0.12
 const SHAKE_PIXELS := 4.0
-const TRACK_COLOR := Color("f6f4eef5")
+const TRACK_COLOR := Color(0.016, 0.019, 0.026, 0.97)
 
 var trail := HealthTrail.new()
 var shake_offset := 0.0
@@ -16,13 +16,22 @@ var max_value: float:
 	get: return _health.max_health if is_instance_valid(_health) else 1.0
 
 var _health: Health
-var _fill_color: Color
+var _fill_color: Color = CrystalStyle.BOSS_BRONZE_CORE
 var _shake_left := 0.0
+
+var _hp_groove: ColorRect
+var _shield_groove: ColorRect
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ensure_visuals()
 
 
 func setup(health: Health, accent: Color) -> void:
 	_health = health
-	_fill_color = accent
+	# Subtle mineral tint blended into restrained antique bronze (never neon)
+	_fill_color = CrystalStyle.BOSS_BRONZE_CORE.lerp(accent, 0.22)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = is_instance_valid(_health) and not _health.is_dead()
 	set_process(visible)
@@ -32,6 +41,7 @@ func setup(health: Health, accent: Color) -> void:
 			_health.damaged.connect(_on_damaged)
 		if not _health.died.is_connected(_on_died):
 			_health.died.connect(_on_died)
+		_sync_visuals()
 
 
 func _on_damaged(_amount: float, _part: Hitbox.BodyPart, _source: Node) -> void:
@@ -60,39 +70,85 @@ func _advance(delta: float) -> void:
 	trail.advance(_health.health, delta)
 	var fraction := _shake_left / SHAKE_TIME
 	shake_offset = SHAKE_PIXELS * fraction * cos(TAU * 2.0 * (1.0 - fraction))
+	_sync_visuals()
 	queue_redraw()
 
 
-func _draw() -> void:
-	if not is_instance_valid(_health):
+func _ensure_visuals() -> void:
+	if not is_inside_tree():
+		return
+	if not is_instance_valid(_hp_groove):
+		_hp_groove = CrystalStyle.create_crystal_groove(
+			self,
+			Rect2(Vector2.ZERO, Vector2(maxf(size.x, 80.0), maxf(size.y, 16.0))),
+			Vector4(5.0, 2.0, 5.0, 2.0),
+			3.4,
+			1.0,
+			1.0,
+			1.0,
+			CrystalStyle.BOSS_BRONZE_CORE,
+			CrystalStyle.BOSS_BRONZE_EDGE,
+			CrystalStyle.BOSS_TRAIL_OXBLOOD,
+			CrystalStyle.MUTED_SLATE_LIP,
+			9.0,
+			0.06,
+			0.0,
+			0.07,
+			true
+		)
+	if not is_instance_valid(_shield_groove):
+		_shield_groove = CrystalStyle.create_crystal_groove(
+			self,
+			Rect2(0.0, -7.0, maxf(size.x, 80.0), 6.0),
+			Vector4(3.0, 1.5, 3.0, 1.5),
+			1.8,
+			1.0,
+			0.0,
+			0.0,
+			CrystalStyle.SHIELD_STEEL_CORE,
+			CrystalStyle.SHIELD_STEEL_EDGE,
+			CrystalStyle.SHIELD_STEEL_CORE,
+			CrystalStyle.MUTED_SLATE_LIP,
+			5.0,
+			0.15,
+			0.0,
+			0.06,
+			true
+		)
+		_shield_groove.visible = false
+
+
+func _sync_visuals() -> void:
+	_ensure_visuals()
+	if not is_instance_valid(_hp_groove) or not is_instance_valid(_health):
 		return
 	var origin := Vector2(shake_offset, 0.0)
-	var max_health := maxf(max_value, 1.0)
-	var inner_origin := origin + Vector2(2.0, 2.0)
-	var inner_size := Vector2(maxf(size.x - 4.0, 1.0), maxf(size.y - 4.0, 1.0))
-	var current_width := inner_size.x * clampf(trail.current / max_health, 0.0, 1.0)
-	var delayed_width := inner_size.x * clampf(trail.delayed / max_health, 0.0, 1.0)
-
-	# Hard offset shadow + ivory ruler track
-	draw_rect(Rect2(origin + Vector2(4.0, 4.0), size), Color(EditorialStyle.INK, 0.78))
-	draw_rect(Rect2(origin, size), TRACK_COLOR)
-	# Realm accent fill
-	if current_width > 0.0:
-		draw_rect(Rect2(inner_origin, Vector2(current_width, inner_size.y)), _fill_color)
-	# Delayed damage cut in sharp carbon ink for unmistakable readability on ivory
-	if delayed_width > current_width:
-		draw_rect(Rect2(inner_origin + Vector2(current_width, 0.0),
-			Vector2(delayed_width - current_width, inner_size.y)),
-			Color(EditorialStyle.INK, 0.42))
-	# Optional boss shield strip along top edge
-	if _health.shield_points > 0.0:
+	var max_h := maxf(max_value, 1.0)
+	var cur_frac := clampf(trail.current / max_h, 0.0, 1.0)
+	var del_frac := clampf(trail.delayed / max_h, 0.0, 1.0)
+	var edge_col := _fill_color.darkened(0.48)
+	CrystalStyle.sync_groove(
+		_hp_groove,
+		Rect2(origin, Vector2(maxf(size.x, 40.0), maxf(size.y, 14.0))),
+		cur_frac,
+		maxf(del_frac, cur_frac),
+		0.08 if _shake_left > 0.0 else 0.04,
+		_fill_color,
+		edge_col
+	)
+	var has_shield := _health.shield_points > 0.0
+	_shield_groove.visible = has_shield
+	if has_shield:
 		var max_sh := maxf(_health.max_shield, _health.shield_points)
-		var sh_w := inner_size.x * clampf(_health.shield_points / maxf(max_sh, 1.0), 0.0, 1.0)
-		draw_rect(Rect2(inner_origin, Vector2(sh_w, 3.0)), EditorialStyle.SHIELD)
-	# Crisp quarter divisions
-	for q in range(1, 4):
-		var tx := inner_origin.x + inner_size.x * (float(q) * 0.25)
-		draw_line(Vector2(tx, inner_origin.y), Vector2(tx, inner_origin.y + inner_size.y),
-			Color(EditorialStyle.INK, 0.28), 1.0)
-	# Sharp outer ink border
-	draw_rect(Rect2(origin, size), EditorialStyle.INK, false, 2.0)
+		var sh_frac := clampf(_health.shield_points / maxf(max_sh, 1.0), 0.0, 1.0)
+		CrystalStyle.sync_groove(
+			_shield_groove,
+			Rect2(origin + Vector2(0.0, -7.0), Vector2(maxf(size.x, 40.0), 6.0)),
+			sh_frac,
+			sh_frac,
+			0.22
+		)
+
+
+func _draw() -> void:
+	_sync_visuals()

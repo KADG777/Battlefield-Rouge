@@ -10,23 +10,23 @@ extends Control
 
 ## Map radius in metres. Enemies farther than this are not drawn.
 const RANGE_METERS := 28.0
-const DISC_COLOR := Color(0.02, 0.04, 0.06, 0.62)
-const RIM_COLOR := Color(0.78, 0.86, 0.92, 0.5)
-const RIM_WIDTH := 2.0
-const GEOMETRY_COLOR := Color(0.85, 0.89, 0.93, 0.8)
-const PLAYER_COLOR := Color(0.96, 0.98, 1.0)
+const DISC_COLOR := Color(0.024, 0.028, 0.036, 0.86)
+const RIM_COLOR := Color(0.42, 0.47, 0.56, 0.78)
+const RIM_WIDTH := 3.0
+const GEOMETRY_COLOR := Color(0.50, 0.54, 0.62, 0.76)
+const PLAYER_COLOR := Color("ebe8e0")
 const ENEMY_RADIUS := 4.0
-const ENEMY_COLOR := Color(0.95, 0.2, 0.15)
+const ENEMY_COLOR := Color("b84448")
 ## Retreating minions stay on the map, just fainter.
 const ENEMY_FLEE_ALPHA := 0.4
 const BOSS_RADIUS := 9.0
-const BOSS_COLOR := Color(0.75, 0.08, 0.1)
+const BOSS_COLOR := Color("9e353a")
 const MARKER_RADIUS := 5.0
 const PEDESTAL_RADIUS := 4.5
 const PULSE_TIME := 1.2
-const PULSE_COLOR := Color(1.0, 0.2, 0.15)
+const PULSE_COLOR := Color("c4474b")
 const VIEW_CONE_RADIUS := 0.55
-const VIEW_CONE_ALPHA := 0.12
+const VIEW_CONE_ALPHA := 0.10
 ## A box this large on both XZ sides is floor, not cover.
 const MAX_FOOTPRINT := 60.0
 const CIRCLE_SEGMENTS := 32
@@ -159,10 +159,18 @@ func _draw() -> void:
 		return
 	var centre := size * 0.5
 	var radius := minf(size.x, size.y) * 0.5
-	draw_circle(centre, radius, DISC_COLOR)
-	_draw_geometry(centre, radius)
-	draw_arc(centre, radius - RIM_WIDTH * 0.5, 0.0, TAU, 64, RIM_COLOR, RIM_WIDTH, true)
-	_draw_view_cone(centre, radius)
+	# Grounded drop shadow + outer honed obsidian bezel + recessed concave radar well
+	draw_circle(centre + Vector2(3.0, 4.5), radius, Color(0.008, 0.010, 0.016, 0.52))
+	draw_circle(centre, radius, Color(0.045, 0.052, 0.064, 0.94))
+	draw_circle(centre, radius - 4.0, DISC_COLOR)
+	# Subtle carved range ring inside obsidian well
+	draw_arc(centre, (radius - 4.0) * 0.52, 0.0, TAU, 48, Color(0.32, 0.36, 0.44, 0.22), 1.0, true)
+	_draw_geometry(centre, radius - 3.0)
+	# Directional cold-slate TL bezel catchlight + dark BR turn + inner concave groove lip
+	draw_arc(centre, radius - RIM_WIDTH * 0.5, 0.0, TAU, 64, Color(0.012, 0.015, 0.022, 0.92), RIM_WIDTH, true)
+	draw_arc(centre, radius - 1.2, PI * 0.72, PI * 1.78, 40, RIM_COLOR, 1.4, true)
+	draw_arc(centre, radius - 4.2, -PI * 0.22, PI * 0.78, 40, Color(0.42, 0.47, 0.56, 0.42), 1.0, true)
+	_draw_view_cone(centre, radius - 4.0)
 	# Enemies first: the boss and the objectives always stay on top of a crowd.
 	_draw_enemies(centre)
 	_draw_objectives()

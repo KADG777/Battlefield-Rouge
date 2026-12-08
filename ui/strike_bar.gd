@@ -8,10 +8,10 @@ extends Control
 
 const BAR_SIZE := Vector2(420.0, 16.0)
 const BAR_OFFSET_Y := 110.0
-const COLOR_BACK := Color(0, 0, 0, 0.6)
-const COLOR_ZONE := Color(1.0, 0.8, 0.2, 0.55)
-const COLOR_PERFECT := Color(1.0, 0.8, 0.2)
-const COLOR_NORMAL := Color(0.75, 0.78, 0.85)
+const COLOR_BACK := Color(0.016, 0.019, 0.026, 0.95)
+const COLOR_ZONE := Color(0.72, 0.64, 0.51, 0.55)
+const COLOR_PERFECT := Color("b8a482")
+const COLOR_NORMAL := Color("9b9fa8")
 
 var _point: CapturePoint
 var _stats: Stats
@@ -38,15 +38,16 @@ func _draw() -> void:
 		return
 	var center := size * 0.5 + Vector2(0.0, BAR_OFFSET_Y)
 	var bar := Rect2(center - BAR_SIZE * 0.5, BAR_SIZE)
-	draw_rect(bar.grow(2.0), COLOR_BACK)
-	# The bar spans half a period either side of a hit moment; the gold zone
+	CrystalStyle.draw_matte_slab_2d(self, bar.grow(5.0), CrystalStyle.DIVIDER_SLATE, Vector4(6.0, 3.0, 6.0, 3.0))
+	draw_rect(bar, COLOR_BACK)
+	# The bar spans half a period either side of a hit moment; the bronze zone
 	# is the configured window around the middle.
 	var half_period := CapturePoint.BEAT_PERIOD * 0.5
 	var window_scale := _stats.get_value(Stats.CLOCK_WINDOW) if _stats != null else 1.0
 	var zone_half := BAR_SIZE.x * 0.5 * clampf(_point.config.perfect_window_ms * window_scale / 1000.0 / half_period, 0.0, 1.0)
-	draw_rect(Rect2(center.x - zone_half, bar.position.y, zone_half * 2.0, BAR_SIZE.y), Color(_theme_color(), COLOR_ZONE.a))
+	draw_rect(Rect2(center.x - zone_half, bar.position.y + 1.0, zone_half * 2.0, BAR_SIZE.y - 2.0), Color(_theme_color(), COLOR_ZONE.a))
 	var x := center.x + BAR_SIZE.x * 0.5 * (CapturePoint.beat_offset(_point.beat_time()) / half_period)
-	draw_line(Vector2(x, bar.position.y - 4.0), Vector2(x, bar.end.y + 4.0), Color.WHITE, 4.0)
+	draw_line(Vector2(x, bar.position.y - 4.0), Vector2(x, bar.end.y + 4.0), CrystalStyle.TEXT_PRIMARY, 3.5, true)
 
 
 func _active() -> bool:

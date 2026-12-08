@@ -1,14 +1,15 @@
 class_name HudStyle
-## Shared architectural HUD drawing helpers and palette (Scheme B: Architectural Editorial).
-## Preserves legacy constant names for backward compatibility with older HUD components & tests.
+## Shared HUD drawing helpers and palette (V3 Honed Matte Obsidian Carved Crystal).
+## Preserves legacy constant names and method signatures for backward compatibility
+## with existing HUD components and tests.
 
-const ACCENT := Color("d49b35")
-const WARNING := Color("d94141")
-const TEXT := Color("f6f4ee")
-const MUTED := Color("9ea3ad")
-const PANEL_FILL := Color("111317f0")
-const PANEL_LINE := Color("111317")
-const DARK := Color("111317")
+const ACCENT := Color("b8a482")
+const WARNING := Color("c4474b")
+const TEXT := Color("e5e2da")
+const MUTED := Color("8d939e")
+const PANEL_FILL := Color(0.036, 0.041, 0.052, 0.91)
+const PANEL_LINE := Color("4c5361")
+const DARK := Color(0.016, 0.019, 0.026, 0.96)
 
 
 static func bevel_points(rect: Rect2, cut: float) -> PackedVector2Array:
@@ -24,16 +25,20 @@ static func bevel_points(rect: Rect2, cut: float) -> PackedVector2Array:
 	])
 
 
-static func draw_panel(ci: CanvasItem, rect: Rect2, border: Color, _cut := 0.0,
+static func draw_panel(ci: CanvasItem, rect: Rect2, border: Color, cut := 8.0,
 		fill := PANEL_FILL) -> void:
-	# Hard offset architectural shadow + sharp solid plaque
-	ci.draw_rect(Rect2(rect.position + Vector2(4.0, 4.0), rect.size), Color(EditorialStyle.INK, 0.82))
-	ci.draw_rect(rect, fill)
-	ci.draw_rect(rect, border, false, 2.0)
+	var c := cut if cut > 0.5 else 8.0
+	var cuts := Vector4(c, maxf(c * 0.4, 2.0), c, maxf(c * 0.4, 2.0))
+	CrystalStyle.draw_matte_slab_2d(ci, rect, border, cuts, fill)
 
 
-static func draw_glow(ci: CanvasItem, rect: Rect2, color: Color, _cut := 0.0) -> void:
-	ci.draw_rect(rect.grow(1.5), Color(color, 0.45), false, 2.0)
+static func draw_glow(ci: CanvasItem, rect: Rect2, color: Color, cut := 8.0) -> void:
+	var c := cut if cut > 0.5 else 8.0
+	var cuts := Vector4(c, maxf(c * 0.4, 2.0), c, maxf(c * 0.4, 2.0))
+	var pts := CrystalStyle.chamfer_polygon(rect.grow(1.5), cuts)
+	var loop := pts.duplicate()
+	loop.append(pts[0])
+	ci.draw_polyline(loop, Color(color.r, color.g, color.b, 0.32), 1.6, true)
 
 
 ## Largest rect with `texture`'s aspect ratio that fits inside `rect`.
@@ -57,5 +62,5 @@ static func draw_icon(ci: CanvasItem, texture: Texture2D, rect: Rect2, color: Co
 static func draw_text_centered(ci: CanvasItem, font: Font, center_x: float, baseline_y: float,
 		text: String, font_size: int, color: Color) -> void:
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-	ci.draw_string(font, Vector2(center_x - width * 0.5, baseline_y), text,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	CrystalStyle.draw_engraved_text(ci, font, Vector2(center_x - width * 0.5, baseline_y),
+		text, font_size, color)

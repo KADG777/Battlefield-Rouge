@@ -1,6 +1,7 @@
 class_name BuffBar
 extends Control
 ## Current boon slots/traits and any restored legacy fixture buffs. Read-only.
+## Styled in V3 honed matte obsidian carved crystal tiles.
 
 const ICON_SIZE := 56.0
 const GAP := 10.0
@@ -9,6 +10,7 @@ var entries: Array[Dictionary] = []
 
 
 func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	refresh()
 
 
@@ -73,22 +75,30 @@ func _buff_key(buff: Buff) -> String:
 
 
 func _draw() -> void:
-	var font := ThemeDB.fallback_font
+	var font := EditorialStyle.font_mono(700)
 	for i in entries.size():
 		var entry: Dictionary = entries[i]
 		var box := icon_rect(i)
 		var accent: Color = entry["accent"]
-		var points := HudStyle.bevel_points(box, 8.0)
-		draw_colored_polygon(points, Color(0.015, 0.035, 0.05, 0.9))
-		var outline := points.duplicate()
-		outline.append(points[0])
-		draw_polyline(outline, accent, 2.0, true)
-		HudStyle.draw_icon(self, icon_at(i), box.grow(-8.0), Color.WHITE)
+		var muted_accent := accent.lerp(CrystalStyle.MUTED_SLATE_LIP, 0.30)
+
+		CrystalStyle.draw_matte_slab_2d(
+			self, box, muted_accent, Vector4(7.0, 3.0, 7.0, 3.0), CrystalStyle.OBSIDIAN_DEEP
+		)
+		# Restrained left mineral hairline inlay
+		draw_rect(Rect2(box.position.x + 4.0, box.position.y + 8.0, 2.0, box.size.y - 16.0),
+			Color(muted_accent.r, muted_accent.g, muted_accent.b, 0.85))
+		HudStyle.draw_icon(self, icon_at(i), box.grow(-10.0), CrystalStyle.TEXT_PRIMARY)
 
 		var text := count_label(i)
-		var text_width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-		var badge := Rect2(box.end.x - text_width - 10.0, box.end.y - 22.0, text_width + 8.0, 18.0)
-		draw_rect(badge, Color(0.0, 0.005, 0.01, 0.92))
-		draw_rect(badge, Color(accent, 0.8), false, 1.0)
-		draw_string(font, Vector2(badge.position.x + 4.0, badge.position.y + 14.0), text,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 16, HudStyle.TEXT)
+		var text_width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		var badge := Rect2(box.end.x - text_width - 10.0, box.end.y - 20.0, text_width + 8.0, 17.0)
+		var b_pts := CrystalStyle.chamfer_polygon(badge, Vector4(3.0, 1.5, 3.0, 1.5))
+		draw_colored_polygon(b_pts, CrystalStyle.BED_DARK)
+		var b_loop := b_pts.duplicate()
+		b_loop.append(b_pts[0])
+		draw_polyline(b_loop, Color(muted_accent.r, muted_accent.g, muted_accent.b, 0.72), 1.0, true)
+		CrystalStyle.draw_engraved_text(
+			self, font, Vector2(badge.position.x + 4.0, badge.position.y + 13.0),
+			text, 12, CrystalStyle.TEXT_PRIMARY
+		)

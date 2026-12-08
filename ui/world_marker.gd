@@ -158,7 +158,12 @@ func _draw() -> void:
 	var text_y := 47.0
 	if (offscreen and direction.y > 0.5) or (not offscreen and kind != Kind.PEDESTAL):
 		text_y = -70.0
-	draw_rect(Rect2(center + Vector2(-text_size.x * 0.5 - 6.0, text_y),
-		Vector2(text_size.x + 12.0, 28.0)), Color(0.0, 0.0, 0.0, 0.85))
+	var dist_rect := Rect2(center + Vector2(-text_size.x * 0.5 - 8.0, text_y),
+		Vector2(text_size.x + 16.0, 28.0))
+	var dist_pts := CrystalStyle.chamfer_polygon(dist_rect, Vector4(4.0, 2.0, 4.0, 2.0))
+	draw_colored_polygon(dist_pts, Color(0.024, 0.028, 0.036, 0.90))
+	var dist_loop := dist_pts.duplicate()
+	dist_loop.append(dist_pts[0])
+	draw_polyline(dist_loop, Color(CrystalStyle.DIVIDER_SLATE.r, CrystalStyle.DIVIDER_SLATE.g, CrystalStyle.DIVIDER_SLATE.b, 0.72), 1.1, true)
 	HudStyle.draw_text_centered(self, font, center.x, center.y + text_y + 22.0, distance_text, 22,
 		Color(HudStyle.TEXT, maxf(opacity, 0.75)))

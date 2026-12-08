@@ -47,6 +47,9 @@ var _slot_badges: Array[Label] = []
 var _trait_count_badge: Label
 var _tab_badge: Label
 var _resonance: Label
+var _ability_dock: HBoxContainer
+var _q_slot: AbilitySlot
+var _sig_slot: AbilitySlot
 var _exit_hint: Label
 var _exit_hint_style_gate: StyleBoxFlat
 var _exit_hint_style_orb: StyleBoxFlat
@@ -74,6 +77,7 @@ var combat_feedback: CombatFeedbackLayer
 
 func _ready() -> void:
 	layer = 10
+	CrystalStyle.ensure_back_buffer_copy(self, 0)
 	_root = Control.new()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -201,34 +205,46 @@ func _ready() -> void:
 
 
 func _build_top_left_plaque() -> void:
-	var accent := EditorialStyle.realm_accent(stage.realm)
+	var accent := CrystalStyle.sin_accent(stage.realm)
+	var rim := CrystalStyle.sin_rim(stage.realm)
 	_realm_plaque = HBoxContainer.new()
 	_realm_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_realm_plaque.add_theme_constant_override("separation", 0)
 	_realm_plaque.position = Vector2(28, 24)
 	_root.add_child(_realm_plaque)
 
-	var idx_box := PanelContainer.new()
-	idx_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	idx_box.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.INK, 2, Vector2(4, 4), Color(EditorialStyle.INK, 0.75), 14, 10))
-	_realm_plaque.add_child(idx_box)
-	var idx_label := EditorialStyle.make_label("%02d" % (stage.realm + 1), 22, EditorialStyle.PAPER, 800, true)
-	idx_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	idx_box.add_child(idx_label)
-
-	var info_box := PanelContainer.new()
-	info_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var info_style := EditorialStyle.plaque(EditorialStyle.PAPER, EditorialStyle.INK, 2, Vector2(4, 4), Color(EditorialStyle.INK, 0.75), 16, 8)
-	info_style.border_width_left = 0
-	info_style.border_width_right = 5
-	info_box.add_theme_stylebox_override("panel", info_style)
-	_realm_plaque.add_child(info_box)
+	var slab_box := PanelContainer.new()
+	slab_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	CrystalStyle.attach_crystal_slab(slab_box, {
+		"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
+		"bevel_width": 5.0,
+		"shadow_pad": 14.0,
+		"accent": accent,
+		"accent_inlay_width": 2.5,
+		"crack_seed": 2.3 + float(stage.realm) * 1.4,
+		"inner_groove_alpha": 0.34,
+		"pad_left": 16.0,
+		"pad_right": 18.0,
+		"pad_top": 10.0,
+		"pad_bottom": 10.0,
+	})
+	_realm_plaque.add_child(slab_box)
 
 	var info_row := HBoxContainer.new()
 	info_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_row.add_theme_constant_override("separation", 12)
-	info_box.add_child(info_row)
+	slab_box.add_child(info_row)
+
+	var idx_label := CrystalStyle.make_etched_label("%02d" % (stage.realm + 1), 22, rim, 800, true)
+	idx_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	info_row.add_child(idx_label)
+
+	var vrule := ColorRect.new()
+	vrule.color = CrystalStyle.DIVIDER_SLATE
+	vrule.custom_minimum_size = Vector2(1, 32)
+	vrule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vrule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_row.add_child(vrule)
 
 	var text_col := VBoxContainer.new()
 	text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -236,70 +252,76 @@ func _build_top_left_plaque() -> void:
 	info_row.add_child(text_col)
 
 	var realm_caption := "%s  /  %s  ·  %s" % [EditorialStyle.realm_en(stage.realm), RealmStage.TITLES[stage.realm], stage.room_badge_text()]
-	_realm_caption = EditorialStyle.make_label(realm_caption, 12, EditorialStyle.SLATE, 700, true, 1)
+	_realm_caption = CrystalStyle.make_etched_label(realm_caption, 11, CrystalStyle.TEXT_SECONDARY, 700, true, 1)
 	text_col.add_child(_realm_caption)
 
-	_objective = EditorialStyle.make_label("", 18, EditorialStyle.INK, 700)
+	_objective = CrystalStyle.make_etched_label("", 17, CrystalStyle.TEXT_PRIMARY, 700)
 	text_col.add_child(_objective)
-
-	var accent_strip := ColorRect.new()
-	accent_strip.color = accent
-	accent_strip.custom_minimum_size = Vector2(5, 0)
-	accent_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info_row.add_child(accent_strip)
 
 
 func _build_boss_ruler() -> void:
-	var accent := EditorialStyle.realm_accent(stage.realm)
+	var accent := CrystalStyle.sin_accent(stage.realm)
 	_boss_header = PanelContainer.new()
 	_boss_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boss_header.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_boss_header.offset_left = -260
-	_boss_header.offset_right = 260
+	_boss_header.offset_left = -310
+	_boss_header.offset_right = 310
 	_boss_header.offset_top = 20
-	_boss_header.offset_bottom = 56
-	_boss_header.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.INK, 2, Vector2(4, 4), Color(EditorialStyle.INK, 0.78), 14, 5))
+	_boss_header.offset_bottom = 106
+	CrystalStyle.attach_crystal_slab(_boss_header, {
+		"cuts": Vector4(12.0, 12.0, 6.0, 6.0),
+		"bevel_width": 5.0,
+		"shadow_pad": 16.0,
+		"accent": CrystalStyle.BOSS_BRONZE_CORE,
+		"crack_seed": 7.3,
+		"inner_groove_alpha": 0.34,
+		"pad_left": 18.0,
+		"pad_right": 18.0,
+		"pad_top": 10.0,
+		"pad_bottom": 12.0,
+	})
 	_root.add_child(_boss_header)
+
+	var boss_col := VBoxContainer.new()
+	boss_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_col.add_theme_constant_override("separation", 12)
+	_boss_header.add_child(boss_col)
 
 	var header_row := HBoxContainer.new()
 	header_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header_row.add_theme_constant_override("separation", 10)
-	_boss_header.add_child(header_row)
+	boss_col.add_child(header_row)
 
 	var accent_tag := ColorRect.new()
 	accent_tag.color = accent
-	accent_tag.custom_minimum_size = Vector2(5, 18)
+	accent_tag.custom_minimum_size = Vector2(4, 16)
 	accent_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	accent_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header_row.add_child(accent_tag)
 
-	_boss_name = EditorialStyle.make_label(EditorialStyle.BOSS_NAMES[stage.realm], 18, EditorialStyle.PAPER, 800, false, 3)
+	_boss_name = CrystalStyle.make_etched_label(EditorialStyle.BOSS_NAMES[stage.realm], 17, CrystalStyle.TEXT_PRIMARY, 800, false, 3)
 	_boss_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_boss_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header_row.add_child(_boss_name)
 
-	_boss_state = EditorialStyle.make_label("", 12, EditorialStyle.WARNING, 700, true, 1)
+	_boss_state = CrystalStyle.make_etched_label("", 11, CrystalStyle.TEXT_PRIMARY, 700, true, 1)
 	_boss_state.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_boss_state.hide()
 	header_row.add_child(_boss_state)
 
-	_boss_hp = EditorialStyle.make_label("", 15, EditorialStyle.PAPER, 700, true, 1)
+	_boss_hp = CrystalStyle.make_etched_label("", 14, CrystalStyle.TEXT_PRIMARY, 700, true, 1)
 	_boss_hp.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header_row.add_child(_boss_hp)
 
-	_boss_code = EditorialStyle.make_label("BOSS // %02d" % (stage.realm + 1), 12, EditorialStyle.ASH, 700, true, 2)
+	_boss_code = CrystalStyle.make_etched_label("BOSS // %02d" % (stage.realm + 1), 11, CrystalStyle.TEXT_SECONDARY, 700, true, 2)
 	_boss_code.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header_row.add_child(_boss_code)
 
 	_boss_bar = RealmBossBar.new()
 	_boss_bar.name = "BossBar"
-	_root.add_child(_boss_bar)
-	_boss_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_boss_bar.offset_left = -260
-	_boss_bar.offset_right = 260
-	_boss_bar.offset_top = 56
-	_boss_bar.offset_bottom = 74
+	_boss_bar.custom_minimum_size = Vector2(0, 22)
+	_boss_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	boss_col.add_child(_boss_bar)
 	_boss_bar.setup(stage.boss.health if is_instance_valid(stage.boss) else null, accent)
 
 	_sync_boss_header_visibility()
@@ -327,23 +349,23 @@ func _update_boss_readout() -> void:
 		if stage.boss is FearOculus and (stage.boss as FearOculus).phase == 2:
 			if _boss_state.text != "破绽":
 				_boss_state.text = "破绽"
-				_boss_state.add_theme_color_override("font_color", EditorialStyle.PAPER)
+				_boss_state.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 				_boss_state.add_theme_stylebox_override("normal",
-					EditorialStyle.plaque(EditorialStyle.WARNING, EditorialStyle.WARNING, 0, Vector2.ZERO, Color.TRANSPARENT, 7, 2))
+					CrystalStyle.make_flat_stylebox(Color("3b181b"), CrystalStyle.HP_CRIMSON_CORE, 1, 7, 2))
 			_boss_state.show()
 		elif h.shield_points > 0.0:
 			if _boss_state.text != "护盾":
 				_boss_state.text = "护盾"
-				_boss_state.add_theme_color_override("font_color", EditorialStyle.PAPER)
+				_boss_state.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 				_boss_state.add_theme_stylebox_override("normal",
-					EditorialStyle.plaque(EditorialStyle.SHIELD, EditorialStyle.SHIELD, 0, Vector2.ZERO, Color.TRANSPARENT, 7, 2))
+					CrystalStyle.make_flat_stylebox(Color("162738"), CrystalStyle.SHIELD_STEEL_CORE, 1, 7, 2))
 			_boss_state.show()
 		elif int(stage.boss.get("boss_phase")) >= 2:
 			if _boss_state.text != "二阶段":
 				_boss_state.text = "二阶段"
-				_boss_state.add_theme_color_override("font_color", EditorialStyle.PAPER)
+				_boss_state.add_theme_color_override("font_color", CrystalStyle.MUTED_BRONZE_LIGHT)
 				_boss_state.add_theme_stylebox_override("normal",
-					EditorialStyle.plaque(EditorialStyle.GOLD, EditorialStyle.GOLD, 0, Vector2.ZERO, Color.TRANSPARENT, 7, 2))
+					CrystalStyle.make_flat_stylebox(Color("261e12"), CrystalStyle.BOSS_BRONZE_CORE, 1, 7, 2))
 			_boss_state.show()
 		else:
 			_boss_state.text = ""
@@ -359,12 +381,22 @@ func _build_top_right_slots() -> void:
 	_boon_strip = PanelContainer.new()
 	_boon_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boon_strip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_boon_strip.offset_left = -246
+	_boon_strip.offset_left = -268
 	_boon_strip.offset_right = -28
 	_boon_strip.offset_top = 24
-	_boon_strip.offset_bottom = 64
-	_boon_strip.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.INK, 2, Vector2(-4, 4), Color(EditorialStyle.PAPER, 0.85), 8, 6))
+	_boon_strip.offset_bottom = 66
+	CrystalStyle.attach_crystal_slab(_boon_strip, {
+		"cuts": Vector4(4.0, 10.0, 4.0, 10.0),
+		"bevel_width": 4.4,
+		"shadow_pad": 12.0,
+		"accent": CrystalStyle.MUTED_BRONZE,
+		"crack_seed": 5.9,
+		"inner_groove_alpha": 0.28,
+		"pad_left": 10.0,
+		"pad_right": 10.0,
+		"pad_top": 7.0,
+		"pad_bottom": 7.0,
+	})
 	_root.add_child(_boon_strip)
 
 	var row := HBoxContainer.new()
@@ -375,24 +407,24 @@ func _build_top_right_slots() -> void:
 
 	_slot_badges.clear()
 	for i in 4:
-		var badge := EditorialStyle.make_label(SLOT_SHORT[i], 13, EditorialStyle.SLATE, 700)
+		var badge := CrystalStyle.make_etched_label(SLOT_SHORT[i], 12, CrystalStyle.TEXT_MUTED, 700)
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		badge.custom_minimum_size = Vector2(28, 26)
 		badge.add_theme_stylebox_override("normal",
-			EditorialStyle.plaque(EditorialStyle.INK_TRACK, EditorialStyle.INK_TRACK, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0))
+			CrystalStyle.make_flat_stylebox(CrystalStyle.BED_DARK, CrystalStyle.MUTED_SLATE_LIP, 1, 0, 0, 2))
 		row.add_child(badge)
 		_slot_badges.append(badge)
 
-	_trait_count_badge = EditorialStyle.make_label("", 12, EditorialStyle.GOLD_BRIGHT, 700, true)
+	_trait_count_badge = CrystalStyle.make_etched_label("", 12, CrystalStyle.MUTED_BRONZE_LIGHT, 700, true)
 	_trait_count_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_trait_count_badge.hide()
 	row.add_child(_trait_count_badge)
 
-	_tab_badge = EditorialStyle.make_label(KeyHint.of("inspect_build"), 12, EditorialStyle.PAPER, 700, true, 1)
+	_tab_badge = CrystalStyle.make_etched_label(KeyHint.of("inspect_build"), 11, CrystalStyle.TEXT_PRIMARY, 700, true, 1)
 	_tab_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_tab_badge.add_theme_stylebox_override("normal",
-		EditorialStyle.plaque(EditorialStyle.INK_SOFT, Color(EditorialStyle.PAPER, 0.35), 1, Vector2.ZERO, Color.TRANSPARENT, 8, 3))
+		CrystalStyle.make_flat_stylebox(Color(0.022, 0.026, 0.034, 0.94), CrystalStyle.DIVIDER_SLATE, 1, 8, 3, 2))
 	row.add_child(_tab_badge)
 
 	# Kept hidden for compatibility with any caller reading `_boons.text`.
@@ -414,21 +446,87 @@ func _build_top_right_slots() -> void:
 
 func _build_bottom_chrome() -> void:
 	vitals = Vitals.new()
-	vitals.size = Vector2(360, 88)
+	vitals.size = Vector2(384, 98)
 	vitals.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	vitals.offset_left = 28
-	vitals.offset_top = -114
-	vitals.offset_right = 388
+	vitals.offset_top = -124
+	vitals.offset_right = 412
 	vitals.offset_bottom = -26
 	_root.add_child(vitals)
 	vitals.setup(stage.player)
 
+	# Center 4+1 carved obsidian crystal ability dock (G/V/C/Q + Signature shard F)
+	_ability_dock = HBoxContainer.new()
+	_ability_dock.name = "AbilityDock"
+	_ability_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ability_dock.alignment = BoxContainer.ALIGNMENT_CENTER
+	_ability_dock.add_theme_constant_override("separation", 8)
+	_ability_dock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_ability_dock.offset_left = -208
+	_ability_dock.offset_right = 208
+	_ability_dock.offset_top = -124
+	_ability_dock.offset_bottom = -26
+	_root.add_child(_ability_dock)
+
+	var shield_slot := AbilitySlot.new()
+	shield_slot.name = "ShieldSlot"
+	shield_slot.mode = AbilitySlot.Mode.SHIELD
+	shield_slot.key_text = KeyHint.of("shield") if InputMap.has_action("shield") else "G"
+	shield_slot.icon = preload("res://assets/ui/abilities/shield.svg")
+	shield_slot.custom_minimum_size = Vector2(70, 96)
+	_ability_dock.add_child(shield_slot)
+	shield_slot.setup(stage.player)
+
+	var melee_slot := AbilitySlot.new()
+	melee_slot.name = "MeleeSlot"
+	melee_slot.mode = AbilitySlot.Mode.MELEE
+	melee_slot.key_text = KeyHint.of("melee") if InputMap.has_action("melee") else "V"
+	melee_slot.custom_minimum_size = Vector2(70, 96)
+	_ability_dock.add_child(melee_slot)
+	melee_slot.setup(stage.player)
+
+	var pulse_slot := AbilitySlot.new()
+	pulse_slot.name = "PulseSlot"
+	pulse_slot.mode = AbilitySlot.Mode.MAGAZINE
+	pulse_slot.key_text = KeyHint.of("throw_magazine") if InputMap.has_action("throw_magazine") else "C"
+	pulse_slot.icon = preload("res://assets/ui/buffs/firearm_damage.svg")
+	pulse_slot.custom_minimum_size = Vector2(70, 96)
+	_ability_dock.add_child(pulse_slot)
+	pulse_slot.setup(stage.player)
+
+	_q_slot = AbilitySlot.new()
+	_q_slot.name = "ResonanceSlot"
+	_q_slot.mode = AbilitySlot.Mode.SIGNATURE
+	_q_slot.use_obsidian_shard = false
+	_q_slot.sin_kind = CrystalStyle.SinKind.SLOTH
+	_q_slot.key_text = KeyHint.of("psyche_resonance") if InputMap.has_action("psyche_resonance") else "Q"
+	_q_slot.icon = preload("res://assets/ui/boons/sloth.svg")
+	_q_slot.current_icon = _q_slot.icon
+	_q_slot.custom_minimum_size = Vector2(70, 96)
+	_ability_dock.add_child(_q_slot)
+
+	var sep := ColorRect.new()
+	sep.color = Color(CrystalStyle.DIVIDER_SLATE.r, CrystalStyle.DIVIDER_SLATE.g, CrystalStyle.DIVIDER_SLATE.b, 0.55)
+	sep.custom_minimum_size = Vector2(2, 62)
+	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ability_dock.add_child(sep)
+
+	_sig_slot = AbilitySlot.new()
+	_sig_slot.name = "SignatureSlot"
+	_sig_slot.mode = AbilitySlot.Mode.SIGNATURE
+	_sig_slot.use_obsidian_shard = true
+	_sig_slot.sin_kind = stage.realm
+	_sig_slot.key_text = KeyHint.of("interact") if InputMap.has_action("interact") else "F"
+	_sig_slot.custom_minimum_size = Vector2(86, 98)
+	_ability_dock.add_child(_sig_slot)
+
 	weapon_panel = EditorialWeaponPanel.new()
 	weapon_panel.name = "EditorialWeaponPanel"
-	weapon_panel.size = Vector2(280, 88)
+	weapon_panel.size = Vector2(308, 98)
 	weapon_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	weapon_panel.offset_left = -308
-	weapon_panel.offset_top = -114
+	weapon_panel.offset_left = -336
+	weapon_panel.offset_top = -124
 	weapon_panel.offset_right = -28
 	weapon_panel.offset_bottom = -26
 	_root.add_child(weapon_panel)
@@ -440,21 +538,21 @@ func _build_bottom_chrome() -> void:
 	_ammo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_ammo)
 
-	_resonance = EditorialStyle.make_label("", 15, EditorialStyle.GOLD_BRIGHT, 700, true, 1)
+	_resonance = CrystalStyle.make_etched_label("", 13, CrystalStyle.MUTED_BRONZE_LIGHT, 700, true, 1)
 	_resonance.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_resonance.offset_left = -190
 	_resonance.offset_right = 190
-	_resonance.offset_top = -64
-	_resonance.offset_bottom = -26
+	_resonance.offset_top = -164
+	_resonance.offset_bottom = -132
 	_resonance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_resonance.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_resonance.add_theme_stylebox_override("normal",
-		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.GOLD, 2, Vector2(3, 3), Color(EditorialStyle.INK, 0.75), 14, 6))
+		CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_DEEP, CrystalStyle.MUTED_BRONZE, 1, 14, 5, 2))
 	_root.add_child(_resonance)
 
 
 func _build_exit_and_death_feedback() -> void:
-	_fall_notice = EditorialStyle.make_label("", 18, EditorialStyle.PAPER, 700, false, 1)
+	_fall_notice = CrystalStyle.make_etched_label("", 17, CrystalStyle.TEXT_PRIMARY, 700, false, 1)
 	_fall_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_fall_notice.offset_left = -260
 	_fall_notice.offset_right = 260
@@ -462,34 +560,33 @@ func _build_exit_and_death_feedback() -> void:
 	_fall_notice.offset_bottom = 156
 	_fall_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_fall_notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var fall_style := EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.WARNING, 2, Vector2(4, 4), Color(EditorialStyle.INK, 0.8), 16, 8)
-	fall_style.border_width_left = 6
+	var fall_style := CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_DEEP, CrystalStyle.HP_CRIMSON_CORE, 1, 16, 8, 2)
+	fall_style.border_width_left = 4
 	_fall_notice.add_theme_stylebox_override("normal", fall_style)
 	_root.add_child(_fall_notice)
 	_fall_notice.hide()
 
-	_wave_notice = EditorialStyle.make_label("", 18, EditorialStyle.PAPER, 700, false, 1)
+	_wave_notice = CrystalStyle.make_etched_label("", 17, CrystalStyle.TEXT_PRIMARY, 700, false, 1)
 	_wave_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_wave_notice.offset_left = -220
 	_wave_notice.offset_right = 220
-	_wave_notice.offset_top = 96
-	_wave_notice.offset_bottom = 136
+	_wave_notice.offset_top = 112
+	_wave_notice.offset_bottom = 152
 	_wave_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_wave_notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var wave_style := EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.realm_accent(stage.realm), 2, Vector2(4, 4), Color(EditorialStyle.INK, 0.8), 16, 8)
-	wave_style.border_width_left = 6
+	var wave_style := CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_DEEP, CrystalStyle.sin_accent(stage.realm), 1, 16, 8, 2)
+	wave_style.border_width_left = 4
 	_wave_notice.add_theme_stylebox_override("normal", wave_style)
 	_root.add_child(_wave_notice)
 	_wave_notice.hide()
 
-	_exit_hint_style_gate = EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.INK, 2, Vector2(4, 4), Color(EditorialStyle.PAPER, 0.85), 18, 10)
-	_exit_hint_style_gate.border_width_left = 5
-	_exit_hint_style_gate.border_color = EditorialStyle.GOLD
+	_exit_hint_style_gate = CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_DEEP, CrystalStyle.MUTED_BRONZE, 1, 18, 10, 2)
+	_exit_hint_style_gate.border_width_left = 4
 
-	_exit_hint_style_orb = EditorialStyle.plaque(EditorialStyle.PAPER, EditorialStyle.INK, 2, Vector2(5, 5), Color(EditorialStyle.INK, 0.88), 22, 12)
-	_exit_hint_style_orb.border_width_top = 5
+	_exit_hint_style_orb = CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_CARD, CrystalStyle.MUTED_BRONZE_LIGHT, 1, 22, 12, 2)
+	_exit_hint_style_orb.border_width_top = 3
 
-	_exit_hint = EditorialStyle.make_label("", 22, EditorialStyle.PAPER, 700, false, 1)
+	_exit_hint = CrystalStyle.make_etched_label("", 20, CrystalStyle.TEXT_PRIMARY, 700, false, 1)
 	_exit_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_exit_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_exit_hint.size = Vector2(320, 68)
@@ -498,7 +595,7 @@ func _build_exit_and_death_feedback() -> void:
 	_exit_hint.hide()
 
 	_death_backdrop = ColorRect.new()
-	_death_backdrop.color = Color(0.05, 0.06, 0.08, 0.72)
+	_death_backdrop.color = Color(0.02, 0.025, 0.035, 0.78)
 	_death_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_death_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_death_backdrop)
@@ -510,9 +607,11 @@ func _build_exit_and_death_feedback() -> void:
 	_death_panel.offset_right = 270
 	_death_panel.offset_top = -150
 	_death_panel.offset_bottom = 150
-	var death_style := EditorialStyle.plaque(EditorialStyle.PAPER, EditorialStyle.INK, 2, Vector2(8, 8), Color(EditorialStyle.INK, 0.92), 36, 32)
-	death_style.border_width_top = 6
-	death_style.border_color = EditorialStyle.WARNING
+	var death_style := CrystalStyle.make_flat_stylebox(
+		CrystalStyle.OBSIDIAN_CARD, CrystalStyle.DIVIDER_SLATE, 2, 36, 32, 3
+	)
+	death_style.border_width_top = 4
+	death_style.border_color = CrystalStyle.HP_CRIMSON_CORE
 	_death_panel.add_theme_stylebox_override("panel", death_style)
 
 	var column := VBoxContainer.new()
@@ -520,15 +619,15 @@ func _build_exit_and_death_feedback() -> void:
 	column.add_theme_constant_override("separation", 24)
 	_death_panel.add_child(column)
 
-	_death_reason = EditorialStyle.make_label("", 28, EditorialStyle.INK, 800, false, 2)
+	_death_reason = CrystalStyle.make_etched_label("", 28, CrystalStyle.TEXT_PRIMARY, 800, false, 2)
 	_death_reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_death_reason)
 
 	var retry_button := Button.new()
 	retry_button.text = "重新挑战  ·  R"
-	retry_button.custom_minimum_size = Vector2(280, 56)
+	retry_button.custom_minimum_size = Vector2(280, 54)
 	retry_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	EditorialStyle.style_button(retry_button, true, true, 22)
+	CrystalStyle.style_button(retry_button, true, CrystalStyle.HP_CRIMSON_CORE, 20)
 	retry_button.pressed.connect(stage.retry)
 	column.add_child(retry_button)
 
@@ -536,7 +635,7 @@ func _build_exit_and_death_feedback() -> void:
 	_hub_button.text = "返回静滞之门"
 	_hub_button.custom_minimum_size = Vector2(280, 48)
 	_hub_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	EditorialStyle.style_button(_hub_button, false, true, 18)
+	CrystalStyle.style_button(_hub_button, false, CrystalStyle.MUTED_BRONZE, 17)
 	_hub_button.pressed.connect(stage.request_hub)
 	column.add_child(_hub_button)
 	MetaProgression.changed.connect(_refresh_hub_exit)
@@ -553,14 +652,19 @@ func _build_panic_banner() -> void:
 	_panic_banner.offset_right = PANIC_BANNER_HALF_WIDTH
 	_panic_banner.offset_top = -176
 	_panic_banner.offset_bottom = -104
-	var panic_accent := Color(0.96, 0.18, 0.58)
-	var panic_style := EditorialStyle.plaque(
-		Color(0.07, 0.02, 0.09, 0.92), panic_accent, 2,
-		Vector2(4, 4), Color(0.02, 0.0, 0.04, 0.85), 16, 8
-	)
-	panic_style.border_width_left = 5
-	panic_style.border_width_right = 5
-	_panic_banner.add_theme_stylebox_override("panel", panic_style)
+	var panic_accent := CrystalStyle.sin_accent(CrystalStyle.SinKind.FEAR).lerp(Color("b84478"), 0.45)
+	CrystalStyle.attach_crystal_slab(_panic_banner, {
+		"cuts": Vector4(10.0, 4.0, 10.0, 4.0),
+		"bevel_width": 4.6,
+		"shadow_pad": 14.0,
+		"accent": panic_accent,
+		"accent_inlay_width": 2.5,
+		"inner_groove_alpha": 0.32,
+		"pad_left": 18.0,
+		"pad_right": 18.0,
+		"pad_top": 10.0,
+		"pad_bottom": 10.0,
+	})
 
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -568,11 +672,11 @@ func _build_panic_banner() -> void:
 	column.add_theme_constant_override("separation", 4)
 	_panic_banner.add_child(column)
 
-	_panic_title = EditorialStyle.make_label("陷入恐慌  ·  方向反转", 17, Color(1.0, 0.68, 0.86), 800, false, 1)
+	_panic_title = CrystalStyle.make_etched_label("陷入恐慌  ·  方向反转", 17, Color("e69ec4"), 800, false, 1)
 	_panic_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_panic_title)
 
-	_panic_detail = EditorialStyle.make_label("W/S 互换  ·  A/D 互换  ·  0.0 s", 13, EditorialStyle.PAPER, 700, false, 1)
+	_panic_detail = CrystalStyle.make_etched_label("W/S 互换  ·  A/D 互换  ·  0.0 s", 13, CrystalStyle.TEXT_PRIMARY, 700, false, 1)
 	_panic_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_panic_detail)
 
@@ -655,7 +759,7 @@ func _update_exit_and_death_feedback() -> void:
 		_exit_hint.position = Vector2(viewport_size.x * 0.5 - 160.0, viewport_size.y * 0.72)
 		_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_gate)
 		_exit_hint.add_theme_font_size_override("font_size", 20)
-		_exit_hint.add_theme_color_override("font_color", EditorialStyle.PAPER)
+		_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 		_exit_hint.text = "[ %s ]  冲刺脱离漩涡" % KeyHint.of("dash")
 		return
 	if rift_near and is_instance_valid(stage.rift_portal):
@@ -677,7 +781,7 @@ func _update_exit_and_death_feedback() -> void:
 			_exit_hint.position = Vector2(viewport_size.x * 0.5 - 270.0, viewport_size.y * 0.72)
 			_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_orb if affordable else _exit_hint_style_gate)
 			_exit_hint.add_theme_font_size_override("font_size", 21)
-			_exit_hint.add_theme_color_override("font_color", EditorialStyle.INK if affordable else Color("fca5a5"))
+			_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY if affordable else Color("d9787c"))
 			if affordable:
 				var reroll_suffix := "  ·  [ R ] 重抽货架(余%d)" % stage.rerolls_remaining if stage.can_reroll_shop() else ""
 				_exit_hint.text = "[ %s ]  购买 · %s  (◆ %d 思绪尘)%s\n%s" % [KeyHint.of("interact"), pedestal.title, pedestal.price, reroll_suffix, pedestal.summary]
@@ -698,7 +802,7 @@ func _update_exit_and_death_feedback() -> void:
 			_exit_hint.position = Vector2(viewport_size.x * 0.5 - 230.0, viewport_size.y * 0.72)
 			_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_orb)
 			_exit_hint.add_theme_font_size_override("font_size", 24)
-			_exit_hint.add_theme_color_override("font_color", EditorialStyle.INK)
+			_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 			if current < max_health:
 				_exit_hint.text = "[ %s ]  静息恢复生命  (%d → %d)" % [KeyHint.of("interact"), current, max_health]
 			else:
@@ -720,7 +824,7 @@ func _update_exit_and_death_feedback() -> void:
 		_exit_hint.position = Vector2(viewport_size.x * 0.5 - 230.0, viewport_size.y * 0.72)
 		_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_orb)
 		_exit_hint.add_theme_font_size_override("font_size", 24)
-		_exit_hint.add_theme_color_override("font_color", EditorialStyle.INK)
+		_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 		var orb_distance := stage.player.global_position.distance_to(orb.global_position)
 		var orb_name := "心智天赋"
 		var orb_action := "取回心智天赋"
@@ -756,7 +860,7 @@ func _update_exit_and_death_feedback() -> void:
 	_exit_hint.size = Vector2(340, 66)
 	_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_gate)
 	_exit_hint.add_theme_font_size_override("font_size", 20)
-	_exit_hint.add_theme_color_override("font_color", EditorialStyle.PAPER)
+	_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 	_exit_hint.position = Vector2(clampf(location.x - 170, 24, viewport_size.x - 364), clampf(location.y - 72, 96, viewport_size.y - 180))
 	var distance := stage.player.global_position.distance_to(door_pos)
 	var default_name := "首领门扉" if stage.rest_room else "下一关门扉"
@@ -782,7 +886,7 @@ func _update_exit_and_death_feedback() -> void:
 
 
 func _label(text_value: String, font_size: int) -> Label:
-	var label := EditorialStyle.make_label(text_value, font_size, EditorialStyle.PAPER, 600)
+	var label := CrystalStyle.make_etched_label(text_value, font_size, CrystalStyle.TEXT_PRIMARY, 600)
 	_root.add_child(label)
 	return label
 
@@ -805,9 +909,22 @@ func _process(delta: float) -> void:
 	mind_dust_badge.visible = show_chrome
 	vitals.visible = show_chrome
 	weapon_panel.visible = show_chrome
+	if is_instance_valid(_ability_dock):
+		_ability_dock.visible = show_chrome
+	if is_instance_valid(_q_slot):
+		var has_res := player.fragments.has_shard(PsycheFragments.SLOTH)
+		_q_slot.locked = not has_res
+		_q_slot.cooldown_seconds = maxf(player.fragments.resonance_cooldown, 0.0) if has_res else 0.0
+		_q_slot.cooling = has_res and _q_slot.cooldown_seconds > 0.001
+		_q_slot.cooldown_fraction = clampf(_q_slot.cooldown_seconds / 10.0, 0.0, 1.0) if _q_slot.cooling else 0.0
+		_q_slot.slot_ready = has_res and not _q_slot.cooling
+		_q_slot.signature_charge = 1.0 - _q_slot.cooldown_fraction if has_res else 0.0
+	if is_instance_valid(_sig_slot):
+		_sig_slot.slot_ready = true
+		_sig_slot.signature_charge = 1.0
 	if is_instance_valid(_rift_curse_bar):
 		_rift_curse_bar.visible = show_chrome and not _rift_curse_labels.is_empty()
-		var top_y := 86.0 if is_instance_valid(_boss_bar) and _boss_bar.visible else 24.0
+		var top_y := 112.0 if is_instance_valid(_boss_bar) and _boss_bar.visible else 24.0
 		_rift_curse_bar.offset_top = top_y
 		_rift_curse_bar.offset_bottom = top_y + 120.0
 
@@ -1016,18 +1133,17 @@ func _refresh_boons() -> void:
 		if card != null:
 			var lv := stage.player.boons.get_boon_level(card.id)
 			badge.text = "%s%d" % [SLOT_SHORT[i], lv] if lv > 1 else SLOT_SHORT[i]
-			var accent := EditorialStyle.GOLD_BRIGHT if card.rarity == BoonData.Rarity.DUAL else EditorialStyle.realm_accent(card.sin)
-			var text_col := EditorialStyle.INK if card.sin == PsycheFragments.SLOTH or card.rarity == BoonData.Rarity.DUAL else EditorialStyle.PAPER
-			var border_col := Color("4ade80") if lv > 1 else accent
-			var border_w := 2 if lv > 1 else 0
-			badge.add_theme_color_override("font_color", text_col)
+			var accent := CrystalStyle.MUTED_BRONZE_LIGHT if card.rarity == BoonData.Rarity.DUAL else CrystalStyle.sin_accent(card.sin)
+			var bg_col := accent.darkened(0.68)
+			var border_col := CrystalStyle.MUTED_BRONZE_LIGHT if lv > 1 else accent
+			badge.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 			badge.add_theme_stylebox_override("normal",
-				EditorialStyle.plaque(accent, border_col, border_w, Vector2.ZERO, Color.TRANSPARENT, 2 if lv > 1 else 0, 0))
+				CrystalStyle.make_flat_stylebox(bg_col, border_col, 2 if lv > 1 else 1, 2 if lv > 1 else 0, 0, 2))
 		else:
 			badge.text = SLOT_SHORT[i]
-			badge.add_theme_color_override("font_color", EditorialStyle.SLATE)
+			badge.add_theme_color_override("font_color", CrystalStyle.TEXT_MUTED)
 			badge.add_theme_stylebox_override("normal",
-				EditorialStyle.plaque(EditorialStyle.INK_TRACK, EditorialStyle.INK_TRACK, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0))
+				CrystalStyle.make_flat_stylebox(CrystalStyle.BED_DARK, CrystalStyle.MUTED_SLATE_LIP, 1, 0, 0, 2))
 
 	var trait_count := stage.player.boons.traits.size()
 	_trait_count_badge.visible = trait_count > 0
@@ -1036,9 +1152,9 @@ func _refresh_boons() -> void:
 
 
 func _build_rift_hud() -> void:
-	_exit_hint_style_rift = EditorialStyle.plaque(Color("141318"), Color("a584db"), 1, Vector2(4, 4), Color(0.02, 0.02, 0.03, 0.85), 18, 10)
+	_exit_hint_style_rift = CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_DEEP, CrystalStyle.sin_accent(CrystalStyle.SinKind.FEAR), 1, 18, 10, 2)
 	_exit_hint_style_rift.border_width_left = 4
-	_exit_hint_style_rift_reject = EditorialStyle.plaque(Color("1c1215"), Color("c84b61"), 1, Vector2(4, 4), Color(0.02, 0.01, 0.01, 0.85), 18, 10)
+	_exit_hint_style_rift_reject = CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_DEEP, CrystalStyle.HP_CRIMSON_CORE, 1, 18, 10, 2)
 	_exit_hint_style_rift_reject.border_width_left = 4
 
 	_rift_curse_bar = VBoxContainer.new()
@@ -1062,11 +1178,19 @@ func _build_rift_hud() -> void:
 	_rift_transform_banner.offset_right = 310
 	_rift_transform_banner.offset_top = 116
 	_rift_transform_banner.offset_bottom = 172
-	var trans_style := EditorialStyle.plaque(Color("141318"), Color("d6b874"), 1, Vector2(4, 4), Color(0.02, 0.02, 0.03, 0.88), 18, 10)
-	trans_style.border_width_left = 4
-	trans_style.border_width_right = 4
-	_rift_transform_banner.add_theme_stylebox_override("panel", trans_style)
-	_rift_transform_label = EditorialStyle.make_label("", 16, Color("ecd79e"), 800, false, 1)
+	CrystalStyle.attach_crystal_slab(_rift_transform_banner, {
+		"cuts": Vector4(10.0, 4.0, 10.0, 4.0),
+		"bevel_width": 4.4,
+		"shadow_pad": 12.0,
+		"accent": CrystalStyle.MUTED_BRONZE_LIGHT,
+		"accent_inlay_width": 2.5,
+		"inner_groove_alpha": 0.30,
+		"pad_left": 18.0,
+		"pad_right": 18.0,
+		"pad_top": 10.0,
+		"pad_bottom": 10.0,
+	})
+	_rift_transform_label = CrystalStyle.make_etched_label("", 15, CrystalStyle.MUTED_BRONZE_LIGHT, 800, false, 1)
 	_rift_transform_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_rift_transform_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_rift_transform_banner.add_child(_rift_transform_label)
@@ -1079,13 +1203,21 @@ func _build_rift_hud() -> void:
 	_rift_reject_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_rift_reject_banner.offset_left = -260
 	_rift_reject_banner.offset_right = 260
-	_rift_reject_banner.offset_top = 84
-	_rift_reject_banner.offset_bottom = 136
-	var reject_style := EditorialStyle.plaque(Color("1c1215"), Color("c84b61"), 1, Vector2(4, 4), Color(0.02, 0.01, 0.01, 0.88), 16, 10)
-	reject_style.border_width_left = 4
-	reject_style.border_width_right = 4
-	_rift_reject_banner.add_theme_stylebox_override("panel", reject_style)
-	_rift_reject_label = EditorialStyle.make_label("", 16, Color("f2c4ce"), 800, false, 1)
+	_rift_reject_banner.offset_top = 112
+	_rift_reject_banner.offset_bottom = 164
+	CrystalStyle.attach_crystal_slab(_rift_reject_banner, {
+		"cuts": Vector4(10.0, 4.0, 10.0, 4.0),
+		"bevel_width": 4.4,
+		"shadow_pad": 12.0,
+		"accent": CrystalStyle.HP_CRIMSON_CORE,
+		"accent_inlay_width": 2.5,
+		"inner_groove_alpha": 0.30,
+		"pad_left": 16.0,
+		"pad_right": 16.0,
+		"pad_top": 10.0,
+		"pad_bottom": 10.0,
+	})
+	_rift_reject_label = CrystalStyle.make_etched_label("", 15, Color("d9787c"), 800, false, 1)
 	_rift_reject_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_rift_reject_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_rift_reject_banner.add_child(_rift_reject_label)
@@ -1108,10 +1240,19 @@ func _refresh_rift_curses() -> void:
 		var pill := PanelContainer.new()
 		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		var pill_style := EditorialStyle.plaque(Color("141318"), Color("a584db"), 1, Vector2(3, 3), Color(0.02, 0.02, 0.03, 0.85), 14, 5)
-		pill_style.border_width_left = 4
-		pill.add_theme_stylebox_override("panel", pill_style)
-		var lbl := EditorialStyle.make_label(RiftManager.format_curse_hud_line(entry), 14, Color("ebe6f5"), 800, false, 1)
+		CrystalStyle.attach_crystal_slab(pill, {
+			"cuts": Vector4(8.0, 3.0, 8.0, 3.0),
+			"bevel_width": 3.8,
+			"shadow_pad": 10.0,
+			"accent": CrystalStyle.sin_accent(CrystalStyle.SinKind.FEAR),
+			"accent_inlay_width": 2.0,
+			"inner_groove_alpha": 0.24,
+			"pad_left": 14.0,
+			"pad_right": 14.0,
+			"pad_top": 5.0,
+			"pad_bottom": 5.0,
+		})
+		var lbl := CrystalStyle.make_etched_label(RiftManager.format_curse_hud_line(entry), 13, Color("d8cce8"), 800, false, 1)
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		pill.add_child(lbl)
 		_rift_curse_bar.add_child(pill)

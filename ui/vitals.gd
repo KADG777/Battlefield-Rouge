@@ -1,15 +1,14 @@
 class_name Vitals
 extends Control
-## Bottom-left architectural vitals plaque (Scheme B):
-## Carbon-ink numeric block + ivory-paper ruler card with crisp black health bar,
-## crimson chip-damage trail, shield hairline and dual horizontal SHIFT dash bars.
+## Bottom-left V3 honed matte obsidian crystal vitals slab:
+## Engraved numeric HP compartment + recessed concave grooves for continuous
+## unsegmented HP (matte crimson + ash melt trail), steel-blue shield, and
+## continuous SHIFT dash energy channels.
 
 const SEGMENTS := 12
 const LOW_FRACTION := 0.3
 const INK_BLOCK_WIDTH := 96.0
-## Health bar rect on the ivory paper half. Shield sits at y - 16 above it.
 const BAR_RECT := Rect2(114.0, 26.0, 214.0, 18.0)
-## Horizontal dash bars below the health bar; completely clear of the shield strip.
 const DASH_CELL := Vector2(68.0, 6.0)
 const DASH_GAP := 8.0
 const DASH_ORIGIN := Vector2(114.0, 60.0)
@@ -29,6 +28,16 @@ var dash_recharge_fraction := 0.0
 
 var _trail := HealthTrail.new()
 var _pulse := 0.0
+
+var _slab: ColorRect
+var _shield_groove: ColorRect
+var _hp_groove: ColorRect
+var _dash_grooves: Array[ColorRect] = []
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ensure_visuals()
 
 
 func setup(owner: Player) -> void:
@@ -74,97 +83,215 @@ func advance(delta: float) -> void:
 	dash_charges = player.dash_charges()
 	dash_max_charges = player.dash_max_charges()
 	dash_recharge_fraction = player.dash_recharge_fraction()
+	_sync_visuals()
 	queue_redraw()
 
 
+func _ensure_visuals() -> void:
+	if not is_inside_tree():
+		return
+	if not is_instance_valid(_slab):
+		_slab = CrystalStyle.attach_crystal_slab(self, {
+			"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
+			"bevel_width": 5.0,
+			"shadow_pad": 16.0,
+			"accent": CrystalStyle.HP_CRIMSON_CORE,
+			"crack_seed": 2.9,
+			"inner_groove_alpha": 0.34,
+		})
+	if not is_instance_valid(_shield_groove):
+		_shield_groove = CrystalStyle.create_crystal_groove(
+			self,
+			Rect2(114.0, 14.0, 214.0, 10.0),
+			Vector4(4.0, 2.0, 4.0, 2.0),
+			2.4,
+			1.0,
+			0.0,
+			0.0,
+			CrystalStyle.SHIELD_STEEL_CORE,
+			CrystalStyle.SHIELD_STEEL_EDGE,
+			CrystalStyle.SHIELD_STEEL_CORE,
+			CrystalStyle.MUTED_SLATE_LIP,
+			5.5,
+			0.0,
+			0.0,
+			0.06,
+			true
+		)
+		_shield_groove.visible = false
+	if not is_instance_valid(_hp_groove):
+		_hp_groove = CrystalStyle.create_crystal_groove(
+			self,
+			BAR_RECT,
+			Vector4(5.0, 2.0, 5.0, 2.0),
+			3.2,
+			1.0,
+			1.0,
+			1.0,
+			CrystalStyle.HP_CRIMSON_CORE,
+			CrystalStyle.HP_CRIMSON_EDGE,
+			CrystalStyle.HP_TRAIL_ASH,
+			CrystalStyle.MUTED_SLATE_LIP,
+			8.0,
+			0.0,
+			0.0,
+			0.07,
+			true
+		)
+
+
+func _ensure_dash_grooves(count: int) -> void:
+	if not is_inside_tree():
+		return
+	var target := maxi(count, 0)
+	while _dash_grooves.size() < target:
+		var g := CrystalStyle.create_crystal_groove(
+			self,
+			Rect2(DASH_ORIGIN, Vector2(68.0, 9.0)),
+			Vector4(3.0, 1.5, 3.0, 1.5),
+			2.1,
+			1.0,
+			1.0,
+			1.0,
+			CrystalStyle.DASH_READY_CORE,
+			CrystalStyle.DASH_READY_EDGE,
+			CrystalStyle.DASH_CHARGING_CORE,
+			CrystalStyle.MUTED_SLATE_LIP,
+			4.5,
+			0.0,
+			0.0,
+			0.06,
+			true
+		)
+		_dash_grooves.append(g)
+	for i in _dash_grooves.size():
+		if is_instance_valid(_dash_grooves[i]):
+			_dash_grooves[i].visible = i < target
+
+
+func _layout_metrics() -> Dictionary:
+	var w := maxf(size.x, 220.0)
+	var h := maxf(size.y, 72.0)
+	var left_w := clampf(w * 0.27, 84.0, 108.0)
+	var right_x := left_w + 14.0
+	var right_w := maxf(w - right_x - 16.0, 48.0)
+	var hp_h := clampf(h * 0.23, 18.0, 24.0)
+	var hp_y := clampf(h * 0.30, 24.0, 34.0)
+	var shield_h := clampf(h * 0.11, 8.0, 11.0)
+	var shield_y := maxf(hp_y - shield_h - 6.0, 10.0)
+	var dash_h := clampf(h * 0.11, 8.0, 11.0)
+	var dash_y := minf(hp_y + hp_h + 12.0, h - dash_h - 11.0)
+	return {
+		"left_w": left_w,
+		"right_x": right_x,
+		"right_w": right_w,
+		"hp_rect": Rect2(right_x, hp_y, right_w, hp_h),
+		"shield_rect": Rect2(right_x, shield_y, right_w, shield_h),
+		"dash_y": dash_y,
+		"dash_h": dash_h,
+	}
+
+
+func _sync_visuals() -> void:
+	_ensure_visuals()
+	if not is_instance_valid(_slab):
+		return
+	var m := _layout_metrics()
+	var warn_pulse := (0.5 + 0.5 * sin(_pulse * 9.0)) if warning else 0.0
+	CrystalStyle.sync_slab_rect(_slab, Rect2(Vector2.ZERO, size))
+	CrystalStyle.update_slab_state(
+		_slab,
+		warn_pulse * 0.32 if warning else 0.0,
+		0.0,
+		CrystalStyle.HP_CRIMSON_CORE if warning else CrystalStyle.MUTED_BRONZE,
+		Color(0.56, 0.28, 0.30, 1.0) if warning else Color(0.40, 0.45, 0.53, 1.0)
+	)
+
+	var hp_frac := clampf(displayed_health / maxf(max_health, 1.0), 0.0, 1.0)
+	var trail_frac := clampf(delayed_health / maxf(max_health, 1.0), 0.0, 1.0)
+	CrystalStyle.sync_groove(
+		_hp_groove,
+		m["hp_rect"],
+		hp_frac,
+		maxf(trail_frac, hp_frac),
+		warn_pulse * 0.35 if warning else 0.0
+	)
+
+	_shield_groove.visible = shield_visible
+	if shield_visible:
+		var sh_core := CrystalStyle.COUNTER_BRONZE_CORE if shield_counter_mode else CrystalStyle.SHIELD_STEEL_CORE
+		var sh_edge := CrystalStyle.COUNTER_BRONZE_EDGE if shield_counter_mode else CrystalStyle.SHIELD_STEEL_EDGE
+		var sh_frac := clampf(shield_fraction, 0.0, 1.0)
+		CrystalStyle.sync_groove(
+			_shield_groove,
+			m["shield_rect"],
+			sh_frac,
+			sh_frac,
+			0.18,
+			sh_core,
+			sh_edge
+		)
+
+	var dash_count := maxi(dash_max_charges, 0)
+	_ensure_dash_grooves(dash_count)
+	if dash_count > 0:
+		var label_w := 44.0
+		var start_x: float = m["right_x"] + label_w
+		var avail_w := maxf(float(m["right_w"]) - label_w, 32.0)
+		var gap := 6.0
+		var cell_w := maxf((avail_w - gap * float(dash_count - 1)) / float(dash_count), 12.0)
+		var dash_y: float = m["dash_y"]
+		var dash_h: float = m["dash_h"]
+		for i in dash_count:
+			var fill := 1.0 if i < dash_charges else (
+				clampf(dash_recharge_fraction, 0.0, 1.0) if i == dash_charges else 0.0)
+			var is_ready := i < dash_charges
+			var d_rect := Rect2(start_x + float(i) * (cell_w + gap), dash_y, cell_w, dash_h)
+			CrystalStyle.sync_groove(
+				_dash_grooves[i],
+				d_rect,
+				fill,
+				fill,
+				0.10 if is_ready else 0.0,
+				CrystalStyle.DASH_READY_CORE if is_ready else CrystalStyle.DASH_CHARGING_CORE,
+				CrystalStyle.DASH_READY_EDGE if is_ready else CrystalStyle.DASH_CHARGING_EDGE
+			)
+
+
 func _draw() -> void:
-	var rect := Rect2(Vector2.ZERO, size)
-	var ink_w := minf(INK_BLOCK_WIDTH, size.x * 0.30)
-	var shadow_col := Color(EditorialStyle.WARNING, 0.85) if warning else Color(EditorialStyle.INK, 0.82)
+	_sync_visuals()
+	var m := _layout_metrics()
+	var left_w: float = m["left_w"]
+	var right_x: float = m["right_x"]
 
-	# Hard architectural offset shadow
-	draw_rect(Rect2(Vector2(5.0, 5.0), size), shadow_col)
-	# Ivory paper card body
-	draw_rect(rect, EditorialStyle.PAPER)
-	# Left carbon-ink numeric block (pulses crimson on low health)
-	var left_bg := EditorialStyle.INK
+	# Carved vertical V-groove separating left numeric recess from right energy grooves
+	CrystalStyle.draw_vertical_v_divider(self, left_w + 4.0, 12.0, size.y - 12.0)
+
+	# Left low-HP warning hairline inlay inside obsidian plateau
 	if warning:
-		var blink := 0.5 + 0.5 * sin(_pulse * 10.0)
-		left_bg = EditorialStyle.INK.lerp(EditorialStyle.WARNING, 0.32 + 0.38 * blink)
-	draw_rect(Rect2(Vector2.ZERO, Vector2(ink_w, size.y)), left_bg)
+		var blink := 0.45 + 0.55 * sin(_pulse * 9.0)
+		draw_rect(Rect2(7.0, 14.0, 2.5, size.y - 28.0),
+			Color(CrystalStyle.HP_CRIMSON_CORE.r, CrystalStyle.HP_CRIMSON_CORE.g, CrystalStyle.HP_CRIMSON_CORE.b, 0.55 + 0.35 * blink))
 
-	# Crisp numeric readout inside carbon block
+	# Crisp laser-etched numeric HP readout
 	var mono_heavy := EditorialStyle.font_mono(800)
 	var mono_sub := EditorialStyle.font_mono(600, 1)
-	var num_str := str(health_number)
-	var num_col := EditorialStyle.PAPER
-	draw_string(mono_heavy, Vector2(14.0, size.y * 0.56), num_str,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 34, num_col)
-	draw_string(mono_sub, Vector2(15.0, size.y - 14.0),
-		"HP / %d" % int(roundf(max_health)),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 11, EditorialStyle.ASH)
+	var num_col := Color("d96b6f") if warning else CrystalStyle.TEXT_PRIMARY
+	CrystalStyle.draw_engraved_text(
+		self, mono_heavy, Vector2(16.0, size.y * 0.56),
+		str(health_number), 32, num_col, CrystalStyle.TEXT_SHADOW, CrystalStyle.TEXT_ETCH_HI,
+		HORIZONTAL_ALIGNMENT_LEFT, -1.0, true
+	)
+	CrystalStyle.draw_engraved_text(
+		self, mono_sub, Vector2(17.0, size.y - 14.0),
+		"HP / %d" % int(roundf(max_health)), 11, CrystalStyle.TEXT_SECONDARY
+	)
 
-	# Dynamic bar layout scaled cleanly to control width
-	var right_x := ink_w + 18.0
-	var right_w := maxf(size.x - right_x - 16.0, 40.0)
-	var bar := Rect2(right_x, 26.0, right_w, 16.0)
-
-	# Shield strip above health bar
-	if shield_visible:
-		var strip := Rect2(bar.position.x, bar.position.y - 11.0, bar.size.x, 5.0)
-		var shield_color := PlayerShield.ACCENT if shield_counter_mode else EditorialStyle.SHIELD
-		draw_rect(strip, EditorialStyle.PAPER_TRACK)
-		draw_rect(Rect2(strip.position, Vector2(strip.size.x * clampf(shield_fraction, 0.0, 1.0), strip.size.y)),
-			shield_color)
-
-	# Main health ruler: light stone track + sharp ink fill + crisp crimson damage cut
-	draw_rect(bar, EditorialStyle.PAPER_TRACK)
-	var health_w := bar.size.x * clampf(displayed_health / max_health, 0.0, 1.0)
-	var delayed_w := bar.size.x * clampf(delayed_health / max_health, 0.0, 1.0)
-	var fill_color := EditorialStyle.WARNING if warning else EditorialStyle.INK
-	if health_w > 0.0:
-		draw_rect(Rect2(bar.position, Vector2(health_w, bar.size.y)), fill_color)
-	if delayed_w > health_w:
-		draw_rect(Rect2(Vector2(bar.position.x + health_w, bar.position.y),
-			Vector2(delayed_w - health_w, bar.size.y)), EditorialStyle.WARNING)
-
-	# Subtle quarter ticks on the ruler for precision editorial feel
-	for q in range(1, 4):
-		var tx := bar.position.x + bar.size.x * (float(q) * 0.25)
-		draw_line(Vector2(tx, bar.position.y), Vector2(tx, bar.position.y + 4.0),
-			Color(EditorialStyle.PAPER, 0.45), 1.0)
-
-	# Horizontal dash charge bars + SHIFT tag
-	_draw_dash_pips(right_x, right_w)
-
-	# Outer sharp architectural ink border (turns crimson on warning)
-	var border_col := EditorialStyle.WARNING if warning else EditorialStyle.INK
-	draw_rect(rect, border_col, false, 2.0)
-
-
-func _draw_dash_pips(right_x: float, right_w: float) -> void:
-	var count := maxi(dash_max_charges, 0)
-	if count <= 0:
-		return
-	var shift_label_w := 56.0
-	var avail_w := maxf(right_w - shift_label_w, 40.0)
-	var gap := 7.0
-	var cell_w := (avail_w - gap * float(count - 1)) / float(count)
-	var y := size.y - 24.0
-	var h := 6.0
-	for i in count:
-		var cell := Rect2(right_x + float(i) * (cell_w + gap), y, cell_w, h)
-		draw_rect(cell, EditorialStyle.PAPER_TRACK)
-		var fill := 0.0
-		if i < dash_charges:
-			fill = 1.0
-		elif i == dash_charges:
-			fill = clampf(dash_recharge_fraction, 0.0, 1.0)
-		if fill > 0.0:
-			var col := EditorialStyle.INK if fill >= 1.0 else EditorialStyle.GOLD
-			draw_rect(Rect2(cell.position, Vector2(cell.size.x * fill, cell.size.y)), col)
-	var tag_font := EditorialStyle.font_mono(700, 1)
-	var tag := (KeyHint.of("dash") if InputMap.has_action("dash") else "SHIFT").to_upper()
-	var tag_w := tag_font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	draw_string(tag_font, Vector2(right_x + right_w - tag_w, y + h + 1.0),
-		tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, EditorialStyle.SLATE)
+	# Etched SHIFT caption aligned cleanly left of dash grooves
+	if dash_max_charges > 0:
+		var dash_y: float = m["dash_y"]
+		var dash_h: float = m["dash_h"]
+		CrystalStyle.draw_engraved_text(
+			self, mono_sub, Vector2(right_x, dash_y + dash_h - 0.5),
+			"SHIFT", 10, CrystalStyle.TEXT_MUTED
+		)

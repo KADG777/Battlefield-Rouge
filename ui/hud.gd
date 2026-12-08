@@ -98,6 +98,7 @@ var _reinforcement_banner_shown := false
 
 
 func _ready() -> void:
+	CrystalStyle.ensure_back_buffer_copy(self, 0)
 	_player = get_tree().get_first_node_in_group("player") as Player
 	_base_sensitivity = _player.mouse_sensitivity
 	settings = GameSettings.new()
@@ -392,9 +393,19 @@ func _refresh_rift_strip() -> void:
 		var pill := PanelContainer.new()
 		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		pill.add_theme_stylebox_override("panel",
-			EditorialStyle.plaque(Color("1c0f2e"), Color("b07af5"), 2, Vector2(2, 2), Color(0.03, 0.01, 0.06, 0.8), 12, 4))
-		var lbl := EditorialStyle.make_label(RiftManager.format_curse_hud_line(entry), 13, Color("f0e2ff"), 700)
+		CrystalStyle.attach_crystal_slab(pill, {
+			"cuts": Vector4(8.0, 3.0, 8.0, 3.0),
+			"bevel_width": 3.8,
+			"shadow_pad": 10.0,
+			"accent": CrystalStyle.sin_accent(CrystalStyle.SinKind.FEAR),
+			"accent_inlay_width": 2.0,
+			"inner_groove_alpha": 0.24,
+			"pad_left": 14.0,
+			"pad_right": 14.0,
+			"pad_top": 5.0,
+			"pad_bottom": 5.0,
+		})
+		var lbl := CrystalStyle.make_etched_label(RiftManager.format_curse_hud_line(entry), 13, Color("d8cce8"), 700)
 		pill.add_child(lbl)
 		_rift_strip.add_child(pill)
 	_rift_strip.show()

@@ -844,8 +844,8 @@ func _build_thermostat_overlay() -> void:
 
 	var anchor := Control.new()
 	anchor.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	anchor.offset_top = -126
-	anchor.offset_bottom = -82
+	anchor.offset_top = -214
+	anchor.offset_bottom = -170
 	anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_thermostat_layer.add_child(anchor)
 
@@ -857,11 +857,14 @@ func _build_thermostat_overlay() -> void:
 	_thermostat_panel = PanelContainer.new()
 	_thermostat_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.051, 0.063, 0.086, 0.88)
-	box.border_color = Color("2a3242")
+	box.bg_color = Color(0.036, 0.041, 0.052, 0.91)
+	box.border_color = Color("4c5361")
 	box.set_border_width_all(1)
 	box.border_width_top = 2
-	box.set_corner_radius_all(4)
+	box.set_corner_radius_all(2)
+	box.shadow_color = Color(0.01, 0.012, 0.018, 0.55)
+	box.shadow_size = 4
+	box.shadow_offset = Vector2(2.0, 3.0)
 	box.content_margin_left = 12
 	box.content_margin_right = 12
 	box.content_margin_top = 6

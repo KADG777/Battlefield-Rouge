@@ -32,6 +32,9 @@ var _slot_badges: Array[Label] = []
 var _trait_count_badge: Label
 var _tab_badge: Label
 var _resonance: Label
+var _ability_dock: HBoxContainer
+var _q_slot: AbilitySlot
+var _sig_slot: AbilitySlot
 var combat_visible := false
 var _finished := false
 var _base_sensitivity := 0.0022
@@ -45,6 +48,7 @@ func setup(value: Player, boss_target: Enemy = null) -> void:
 func _ready() -> void:
 	layer = 20
 	process_mode = Node.PROCESS_MODE_PAUSABLE
+	CrystalStyle.ensure_back_buffer_copy(self, 0)
 	combat_root = Control.new()
 	combat_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	combat_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -65,11 +69,11 @@ func _ready() -> void:
 	combat_root.add_child(crosshair)
 
 	vitals = Vitals.new()
-	vitals.size = Vector2(360, 88)
+	vitals.size = Vector2(384, 98)
 	vitals.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	vitals.offset_left = 28
-	vitals.offset_top = -114
-	vitals.offset_right = 388
+	vitals.offset_top = -124
+	vitals.offset_right = 412
 	vitals.offset_bottom = -26
 	vitals.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	combat_root.add_child(vitals)
@@ -77,27 +81,92 @@ func _ready() -> void:
 
 	BoonHitstop.attach(self, player)
 
+	_ability_dock = HBoxContainer.new()
+	_ability_dock.name = "AbilityDock"
+	_ability_dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ability_dock.alignment = BoxContainer.ALIGNMENT_CENTER
+	_ability_dock.add_theme_constant_override("separation", 8)
+	_ability_dock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_ability_dock.offset_left = -208
+	_ability_dock.offset_right = 208
+	_ability_dock.offset_top = -124
+	_ability_dock.offset_bottom = -26
+	combat_root.add_child(_ability_dock)
+
+	var shield_slot := AbilitySlot.new()
+	shield_slot.name = "ShieldSlot"
+	shield_slot.mode = AbilitySlot.Mode.SHIELD
+	shield_slot.key_text = KeyHint.of("shield") if InputMap.has_action("shield") else "G"
+	shield_slot.icon = preload("res://assets/ui/abilities/shield.svg")
+	shield_slot.custom_minimum_size = Vector2(70, 96)
+	_ability_dock.add_child(shield_slot)
+	shield_slot.setup(player)
+
+	var melee_slot := AbilitySlot.new()
+	melee_slot.name = "MeleeSlot"
+	melee_slot.mode = AbilitySlot.Mode.MELEE
+	melee_slot.key_text = KeyHint.of("melee") if InputMap.has_action("melee") else "V"
+	melee_slot.custom_minimum_size = Vector2(70, 96)
+	_ability_dock.add_child(melee_slot)
+	melee_slot.setup(player)
+
+	var pulse_slot := AbilitySlot.new()
+	pulse_slot.name = "PulseSlot"
+	pulse_slot.mode = AbilitySlot.Mode.MAGAZINE
+	pulse_slot.key_text = KeyHint.of("throw_magazine") if InputMap.has_action("throw_magazine") else "C"
+	pulse_slot.icon = preload("res://assets/ui/buffs/firearm_damage.svg")
+	pulse_slot.custom_minimum_size = Vector2(70, 96)
+	_ability_dock.add_child(pulse_slot)
+	pulse_slot.setup(player)
+
+	_q_slot = AbilitySlot.new()
+	_q_slot.name = "ResonanceSlot"
+	_q_slot.mode = AbilitySlot.Mode.SIGNATURE
+	_q_slot.use_obsidian_shard = false
+	_q_slot.sin_kind = CrystalStyle.SinKind.SLOTH
+	_q_slot.key_text = KeyHint.of("psyche_resonance") if InputMap.has_action("psyche_resonance") else "Q"
+	_q_slot.icon = preload("res://assets/ui/boons/sloth.svg")
+	_q_slot.current_icon = _q_slot.icon
+	_q_slot.custom_minimum_size = Vector2(70, 96)
+	_ability_dock.add_child(_q_slot)
+
+	var sep := ColorRect.new()
+	sep.color = Color(CrystalStyle.DIVIDER_SLATE.r, CrystalStyle.DIVIDER_SLATE.g, CrystalStyle.DIVIDER_SLATE.b, 0.55)
+	sep.custom_minimum_size = Vector2(2, 62)
+	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ability_dock.add_child(sep)
+
+	_sig_slot = AbilitySlot.new()
+	_sig_slot.name = "SignatureSlot"
+	_sig_slot.mode = AbilitySlot.Mode.SIGNATURE
+	_sig_slot.use_obsidian_shard = true
+	_sig_slot.sin_kind = CrystalStyle.SinKind.SLOTH
+	_sig_slot.key_text = KeyHint.of("interact") if InputMap.has_action("interact") else "F"
+	_sig_slot.custom_minimum_size = Vector2(86, 98)
+	_ability_dock.add_child(_sig_slot)
+
 	weapon_panel = EditorialWeaponPanel.new()
 	weapon_panel.name = "EditorialWeaponPanel"
-	weapon_panel.size = Vector2(280, 88)
+	weapon_panel.size = Vector2(308, 98)
 	weapon_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	weapon_panel.offset_left = -308
-	weapon_panel.offset_top = -114
+	weapon_panel.offset_left = -336
+	weapon_panel.offset_top = -124
 	weapon_panel.offset_right = -28
 	weapon_panel.offset_bottom = -26
 	combat_root.add_child(weapon_panel)
 	weapon_panel.setup(player.weapon)
 
-	_resonance = EditorialStyle.make_label("", 15, EditorialStyle.GOLD_BRIGHT, 700, true, 1)
+	_resonance = CrystalStyle.make_etched_label("", 13, CrystalStyle.MUTED_BRONZE_LIGHT, 700, true, 1)
 	_resonance.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_resonance.offset_left = -240
 	_resonance.offset_right = 240
-	_resonance.offset_top = -64
-	_resonance.offset_bottom = -26
+	_resonance.offset_top = -164
+	_resonance.offset_bottom = -132
 	_resonance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_resonance.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_resonance.add_theme_stylebox_override("normal",
-		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.GOLD, 2, Vector2(3, 3), Color(EditorialStyle.INK, 0.78), 14, 6))
+		CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_DEEP, CrystalStyle.MUTED_BRONZE, 1, 14, 5, 2))
 	combat_root.add_child(_resonance)
 
 	# Kept hidden for compatibility with callers inspecting `ammo.text`.
@@ -136,97 +205,111 @@ func _ready() -> void:
 
 
 func _build_top_left_plaque() -> void:
-	var plaque := HBoxContainer.new()
+	var plaque := PanelContainer.new()
 	plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plaque.add_theme_constant_override("separation", 0)
 	plaque.position = Vector2(28, 24)
+	CrystalStyle.attach_crystal_slab(plaque, {
+		"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
+		"bevel_width": 5.0,
+		"shadow_pad": 14.0,
+		"accent": CrystalStyle.MUTED_BRONZE,
+		"accent_inlay_width": 2.5,
+		"crack_seed": 4.9,
+		"inner_groove_alpha": 0.34,
+		"pad_left": 16.0,
+		"pad_right": 18.0,
+		"pad_top": 10.0,
+		"pad_bottom": 10.0,
+	})
 	combat_root.add_child(plaque)
-
-	var idx_box := PanelContainer.new()
-	idx_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	idx_box.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.INK, 2, Vector2(4, 4), Color(EditorialStyle.INK, 0.78), 14, 10))
-	plaque.add_child(idx_box)
-	idx_box.add_child(EditorialStyle.make_label("05", 22, EditorialStyle.GOLD_BRIGHT, 800, true))
-
-	var info_box := PanelContainer.new()
-	info_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var info_style := EditorialStyle.plaque(EditorialStyle.PAPER, EditorialStyle.INK, 2, Vector2(4, 4), Color(EditorialStyle.INK, 0.78), 16, 8)
-	info_style.border_width_left = 0
-	info_style.border_width_right = 5
-	info_box.add_theme_stylebox_override("panel", info_style)
-	plaque.add_child(info_box)
 
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 12)
-	info_box.add_child(row)
+	plaque.add_child(row)
+
+	var idx_lbl := CrystalStyle.make_etched_label("05", 22, CrystalStyle.MUTED_BRONZE_LIGHT, 800, true)
+	idx_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(idx_lbl)
+
+	var vrule := ColorRect.new()
+	vrule.color = CrystalStyle.DIVIDER_SLATE
+	vrule.custom_minimum_size = Vector2(1, 32)
+	vrule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vrule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(vrule)
 
 	var col := VBoxContainer.new()
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_theme_constant_override("separation", 2)
 	row.add_child(col)
-	col.add_child(EditorialStyle.make_label("CLIMAX  /  心智终局", 12, EditorialStyle.SLATE, 700, true, 1))
-	col.add_child(EditorialStyle.make_label("减速破盾 · 破绽暴击 · 撞墙", 16, EditorialStyle.INK, 700))
-
-	var strip := ColorRect.new()
-	strip.color = EditorialStyle.GOLD
-	strip.custom_minimum_size = Vector2(5, 0)
-	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(strip)
+	col.add_child(CrystalStyle.make_etched_label("CLIMAX  /  心智终局", 11, CrystalStyle.TEXT_SECONDARY, 700, true, 1))
+	col.add_child(CrystalStyle.make_etched_label("减速破盾 · 破绽暴击 · 撞墙", 16, CrystalStyle.TEXT_PRIMARY, 700))
 
 
 func _build_boss_ruler() -> void:
 	_boss_header = PanelContainer.new()
 	_boss_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boss_header.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_boss_header.offset_left = -260
-	_boss_header.offset_right = 260
+	_boss_header.offset_left = -310
+	_boss_header.offset_right = 310
 	_boss_header.offset_top = 20
-	_boss_header.offset_bottom = 56
-	_boss_header.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.INK, 2, Vector2(4, 4), Color(EditorialStyle.INK, 0.78), 14, 5))
+	_boss_header.offset_bottom = 106
+	CrystalStyle.attach_crystal_slab(_boss_header, {
+		"cuts": Vector4(12.0, 12.0, 6.0, 6.0),
+		"bevel_width": 5.0,
+		"shadow_pad": 16.0,
+		"accent": CrystalStyle.BOSS_BRONZE_CORE,
+		"crack_seed": 7.3,
+		"inner_groove_alpha": 0.34,
+		"pad_left": 18.0,
+		"pad_right": 18.0,
+		"pad_top": 10.0,
+		"pad_bottom": 12.0,
+	})
 	combat_root.add_child(_boss_header)
+
+	var boss_col := VBoxContainer.new()
+	boss_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_col.add_theme_constant_override("separation", 12)
+	_boss_header.add_child(boss_col)
 
 	var header_row := HBoxContainer.new()
 	header_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header_row.add_theme_constant_override("separation", 10)
-	_boss_header.add_child(header_row)
+	boss_col.add_child(header_row)
 
 	var accent_tag := ColorRect.new()
-	accent_tag.color = EditorialStyle.GOLD
-	accent_tag.custom_minimum_size = Vector2(5, 18)
+	accent_tag.color = CrystalStyle.MUTED_BRONZE
+	accent_tag.custom_minimum_size = Vector2(4, 16)
 	accent_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	accent_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header_row.add_child(accent_tag)
 
-	_boss_name = EditorialStyle.make_label("完美替身", 18, EditorialStyle.PAPER, 800, false, 3)
+	_boss_name = CrystalStyle.make_etched_label("完美替身", 17, CrystalStyle.TEXT_PRIMARY, 800, false, 3)
 	_boss_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_boss_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header_row.add_child(_boss_name)
 
-	_boss_state = EditorialStyle.make_label("", 12, EditorialStyle.PAPER, 800, false, 1)
+	_boss_state = CrystalStyle.make_etched_label("", 11, CrystalStyle.TEXT_PRIMARY, 800, false, 1)
 	_boss_state.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_boss_state.hide()
 	header_row.add_child(_boss_state)
 
-	_boss_hp = EditorialStyle.make_label("", 15, EditorialStyle.PAPER, 700, true, 1)
+	_boss_hp = CrystalStyle.make_etched_label("", 14, CrystalStyle.TEXT_PRIMARY, 700, true, 1)
 	_boss_hp.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header_row.add_child(_boss_hp)
 
-	var code := EditorialStyle.make_label("FINAL // 05", 12, EditorialStyle.ASH, 700, true, 2)
+	var code := CrystalStyle.make_etched_label("FINAL // 05", 11, CrystalStyle.TEXT_SECONDARY, 700, true, 2)
 	code.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header_row.add_child(code)
 
 	_boss_bar = RealmBossBar.new()
 	_boss_bar.name = "BossBar"
-	combat_root.add_child(_boss_bar)
-	_boss_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_boss_bar.offset_left = -260
-	_boss_bar.offset_right = 260
-	_boss_bar.offset_top = 56
-	_boss_bar.offset_bottom = 74
-	_boss_bar.setup(boss.health if is_instance_valid(boss) else null, EditorialStyle.GOLD)
+	_boss_bar.custom_minimum_size = Vector2(0, 22)
+	_boss_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	boss_col.add_child(_boss_bar)
+	_boss_bar.setup(boss.health if is_instance_valid(boss) else null, CrystalStyle.BOSS_BRONZE_CORE)
 
 	_boss_header.visible = _boss_bar.visible
 	_boss_bar.visibility_changed.connect(func() -> void: _boss_header.visible = _boss_bar.visible)
@@ -237,12 +320,22 @@ func _build_top_right_slots() -> void:
 	var strip := PanelContainer.new()
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	strip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	strip.offset_left = -246
+	strip.offset_left = -268
 	strip.offset_right = -28
 	strip.offset_top = 24
-	strip.offset_bottom = 64
-	strip.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.INK, 2, Vector2(-4, 4), Color(EditorialStyle.PAPER, 0.85), 8, 6))
+	strip.offset_bottom = 66
+	CrystalStyle.attach_crystal_slab(strip, {
+		"cuts": Vector4(4.0, 10.0, 4.0, 10.0),
+		"bevel_width": 4.4,
+		"shadow_pad": 12.0,
+		"accent": CrystalStyle.MUTED_BRONZE,
+		"crack_seed": 5.9,
+		"inner_groove_alpha": 0.28,
+		"pad_left": 10.0,
+		"pad_right": 10.0,
+		"pad_top": 7.0,
+		"pad_bottom": 7.0,
+	})
 	combat_root.add_child(strip)
 
 	var row := HBoxContainer.new()
@@ -253,24 +346,24 @@ func _build_top_right_slots() -> void:
 
 	_slot_badges.clear()
 	for i in 4:
-		var badge := EditorialStyle.make_label(SLOT_SHORT[i], 13, EditorialStyle.SLATE, 700)
+		var badge := CrystalStyle.make_etched_label(SLOT_SHORT[i], 12, CrystalStyle.TEXT_MUTED, 700)
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		badge.custom_minimum_size = Vector2(28, 26)
 		badge.add_theme_stylebox_override("normal",
-			EditorialStyle.plaque(EditorialStyle.INK_TRACK, EditorialStyle.INK_TRACK, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0))
+			CrystalStyle.make_flat_stylebox(CrystalStyle.BED_DARK, CrystalStyle.MUTED_SLATE_LIP, 1, 0, 0, 2))
 		row.add_child(badge)
 		_slot_badges.append(badge)
 
-	_trait_count_badge = EditorialStyle.make_label("", 12, EditorialStyle.GOLD_BRIGHT, 700, true)
+	_trait_count_badge = CrystalStyle.make_etched_label("", 12, CrystalStyle.MUTED_BRONZE_LIGHT, 700, true)
 	_trait_count_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_trait_count_badge.hide()
 	row.add_child(_trait_count_badge)
 
-	_tab_badge = EditorialStyle.make_label(KeyHint.of("inspect_build"), 12, EditorialStyle.PAPER, 700, true, 1)
+	_tab_badge = CrystalStyle.make_etched_label(KeyHint.of("inspect_build"), 11, CrystalStyle.TEXT_PRIMARY, 700, true, 1)
 	_tab_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_tab_badge.add_theme_stylebox_override("normal",
-		EditorialStyle.plaque(EditorialStyle.INK_SOFT, Color(EditorialStyle.PAPER, 0.35), 1, Vector2.ZERO, Color.TRANSPARENT, 8, 3))
+		CrystalStyle.make_flat_stylebox(Color(0.022, 0.026, 0.034, 0.94), CrystalStyle.DIVIDER_SLATE, 1, 8, 3, 2))
 	row.add_child(_tab_badge)
 
 	mind_dust_badge = MindDustBadge.new()
@@ -292,15 +385,14 @@ func _refresh_boons() -> void:
 		var slot_index := BoonData.CORE_SLOTS[i]
 		var card: BoonData = player.boons.slots[slot_index].data if slot_index < player.boons.slots.size() else null
 		if card != null:
-			var accent := EditorialStyle.GOLD_BRIGHT if card.rarity == BoonData.Rarity.DUAL else EditorialStyle.realm_accent(card.sin)
-			var text_col := EditorialStyle.INK if card.sin == PsycheFragments.SLOTH or card.rarity == BoonData.Rarity.DUAL else EditorialStyle.PAPER
-			badge.add_theme_color_override("font_color", text_col)
+			var accent := CrystalStyle.MUTED_BRONZE_LIGHT if card.rarity == BoonData.Rarity.DUAL else CrystalStyle.sin_accent(card.sin)
+			badge.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 			badge.add_theme_stylebox_override("normal",
-				EditorialStyle.plaque(accent, accent, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0))
+				CrystalStyle.make_flat_stylebox(accent.darkened(0.68), accent, 1, 0, 0, 2))
 		else:
-			badge.add_theme_color_override("font_color", EditorialStyle.SLATE)
+			badge.add_theme_color_override("font_color", CrystalStyle.TEXT_MUTED)
 			badge.add_theme_stylebox_override("normal",
-				EditorialStyle.plaque(EditorialStyle.INK_TRACK, EditorialStyle.INK_TRACK, 0, Vector2.ZERO, Color.TRANSPARENT, 0, 0))
+				CrystalStyle.make_flat_stylebox(CrystalStyle.BED_DARK, CrystalStyle.MUTED_SLATE_LIP, 1, 0, 0, 2))
 	var trait_count := player.boons.traits.size()
 	_trait_count_badge.visible = trait_count > 0
 	if trait_count > 0:
@@ -326,16 +418,16 @@ func _update_boss_readout() -> void:
 			FlawlessDoppelganger.Phase.GUARD:
 				if _boss_state.text != "护盾":
 					_boss_state.text = "护盾"
-					_boss_state.add_theme_color_override("font_color", EditorialStyle.PAPER)
+					_boss_state.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 					_boss_state.add_theme_stylebox_override("normal",
-						EditorialStyle.plaque(EditorialStyle.SHIELD, EditorialStyle.SHIELD, 0, Vector2.ZERO, Color.TRANSPARENT, 7, 2))
+						CrystalStyle.make_flat_stylebox(Color("162738"), CrystalStyle.SHIELD_STEEL_CORE, 1, 7, 2))
 				_boss_state.show()
 			FlawlessDoppelganger.Phase.EXPOSED:
 				if _boss_state.text != "破绽":
 					_boss_state.text = "破绽"
-					_boss_state.add_theme_color_override("font_color", EditorialStyle.PAPER)
+					_boss_state.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 					_boss_state.add_theme_stylebox_override("normal",
-						EditorialStyle.plaque(EditorialStyle.WARNING, EditorialStyle.WARNING, 0, Vector2.ZERO, Color.TRANSPARENT, 7, 2))
+						CrystalStyle.make_flat_stylebox(Color("3b181b"), CrystalStyle.HP_CRIMSON_CORE, 1, 7, 2))
 				_boss_state.show()
 			_:
 				_boss_state.text = ""
@@ -366,8 +458,20 @@ func _process(_delta: float) -> void:
 		var bar_text := "温润屏障 %d" % int(roundf(player.fragments.barrier))
 		_resonance.text = "%s   //   %s" % [res_text, bar_text]
 		_resonance.visible = true
+		if is_instance_valid(_q_slot):
+			_q_slot.locked = false
+			_q_slot.cooldown_seconds = maxf(cooldown, 0.0)
+			_q_slot.cooling = cooldown > 0.001
+			_q_slot.cooldown_fraction = clampf(cooldown / 10.0, 0.0, 1.0) if _q_slot.cooling else 0.0
+			_q_slot.slot_ready = not _q_slot.cooling
+			_q_slot.signature_charge = 1.0 - _q_slot.cooldown_fraction
 	else:
 		_resonance.visible = false
+		if is_instance_valid(_q_slot):
+			_q_slot.locked = true
+	if is_instance_valid(_sig_slot):
+		_sig_slot.slot_ready = true
+		_sig_slot.signature_charge = 1.0
 	ammo.text = "%d / %d\n%s" % [player.weapon.ammo, player.weapon.magazine_capacity(), "晶体重组…" if player.weapon.is_reloading() else "黑晶手枪"]
 	var half_height := get_viewport().get_visible_rect().size.y * 0.5
 	crosshair.gap = 2.0 + half_height * tan(deg_to_rad(player.weapon.spread_degrees())) / tan(deg_to_rad(player.view_camera.fov) * 0.5) if settings.dynamic_gap else crosshair.min_gap

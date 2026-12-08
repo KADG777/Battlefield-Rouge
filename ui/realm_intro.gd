@@ -48,10 +48,12 @@ const INTRO := [
 ]
 
 var _previous_mouse := Input.MOUSE_MODE_VISIBLE
+var _slab: ColorRect
 var _title: Label
 var _body: VBoxContainer
 var _note: Label
 var _top_bar: ColorRect
+var _button: Button
 
 
 func _ready() -> void:
@@ -69,15 +71,19 @@ func setup(realm_id: int) -> void:
 	var data: Dictionary = INTRO[clampi(realm_id, 0, INTRO.size() - 1)]
 	var accent := _accent(realm_id)
 	_top_bar.color = accent
+	if is_instance_valid(_slab):
+		CrystalStyle.update_slab_state(_slab, 0.0, 0.0, accent)
+	if is_instance_valid(_button):
+		CrystalStyle.style_button(_button, true, accent, 20)
 	_title.text = data["title"]
-	_title.add_theme_color_override("font_color", EditorialStyle.INK)
+	_title.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 	for line: String in data["lines"]:
-		var row := EditorialStyle.make_label("▪   " + line, 24, Color("242830"), 600)
+		var row := CrystalStyle.make_etched_label("▪   " + line, 22, CrystalStyle.TEXT_PRIMARY, 500)
 		row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.custom_minimum_size = Vector2(PANEL_SIZE.x - 110, 0)
 		_body.add_child(row)
 	_note.text = data["note"]
-	_note.add_theme_color_override("font_color", accent)
+	_note.add_theme_color_override("font_color", accent.lerp(CrystalStyle.TEXT_PRIMARY, 0.35))
 
 
 func _build() -> void:
@@ -97,8 +103,18 @@ func _build() -> void:
 	panel.offset_top = -PANEL_SIZE.y * 0.5
 	panel.offset_right = PANEL_SIZE.x * 0.5
 	panel.offset_bottom = PANEL_SIZE.y * 0.5
-	panel.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.PAPER, EditorialStyle.INK, 2, Vector2(8, 8), Color(EditorialStyle.INK, 0.90), 0, 0))
+	_slab = CrystalStyle.attach_crystal_slab(panel, {
+		"cuts": Vector4(14.0, 5.0, 14.0, 5.0),
+		"bevel_width": 5.5,
+		"shadow_pad": 20.0,
+		"accent": CrystalStyle.MUTED_BRONZE,
+		"use_card_depth": true,
+		"inner_groove_alpha": 0.38,
+		"pad_left": 0.0,
+		"pad_right": 0.0,
+		"pad_top": 0.0,
+		"pad_bottom": 0.0,
+	})
 	add_child(panel)
 
 	var shell := VBoxContainer.new()
@@ -106,8 +122,8 @@ func _build() -> void:
 	panel.add_child(shell)
 
 	_top_bar = ColorRect.new()
-	_top_bar.color = EditorialStyle.GOLD
-	_top_bar.custom_minimum_size.y = 7
+	_top_bar.color = CrystalStyle.MUTED_BRONZE
+	_top_bar.custom_minimum_size.y = 4
 	_top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shell.add_child(_top_bar)
 
@@ -123,12 +139,12 @@ func _build() -> void:
 	column.add_theme_constant_override("separation", 16)
 	margin.add_child(column)
 
-	column.add_child(EditorialStyle.make_label("REALM MECHANIC   //   领域机制", 12, EditorialStyle.SLATE, 700, true, 2))
+	column.add_child(CrystalStyle.make_etched_label("REALM MECHANIC   //   领域机制", 12, CrystalStyle.TEXT_SECONDARY, 700, true, 2))
 
-	_title = EditorialStyle.make_label("", 40, EditorialStyle.INK, 800, false, 2)
+	_title = CrystalStyle.make_etched_label("", 38, CrystalStyle.TEXT_PRIMARY, 800, false, 2)
 	column.add_child(_title)
 
-	column.add_child(EditorialStyle.make_rule(EditorialStyle.INK, 2))
+	column.add_child(EditorialStyle.make_rule(CrystalStyle.DIVIDER_SLATE, 1))
 
 	_body = VBoxContainer.new()
 	_body.add_theme_constant_override("separation", 12)
@@ -138,17 +154,17 @@ func _build() -> void:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(spacer)
 
-	_note = EditorialStyle.make_label("", 20, EditorialStyle.GOLD, 700)
+	_note = CrystalStyle.make_etched_label("", 19, CrystalStyle.MUTED_BRONZE_LIGHT, 700)
 	column.add_child(_note)
 
-	var button := Button.new()
-	button.text = "知道了  →"
-	button.custom_minimum_size = Vector2(210, 52)
-	button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	EditorialStyle.style_button(button, true, true, 21)
-	button.pressed.connect(_dismiss)
-	column.add_child(button)
-	button.grab_focus()
+	_button = Button.new()
+	_button.text = "知道了  →"
+	_button.custom_minimum_size = Vector2(210, 50)
+	_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	CrystalStyle.style_button(_button, true, CrystalStyle.MUTED_BRONZE, 20)
+	_button.pressed.connect(_dismiss)
+	column.add_child(_button)
+	_button.grab_focus()
 
 
 func _dismiss() -> void:
@@ -165,4 +181,4 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _accent(realm_id: int) -> Color:
-	return EditorialStyle.realm_accent(realm_id)
+	return CrystalStyle.sin_accent(realm_id)

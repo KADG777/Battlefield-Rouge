@@ -16,11 +16,11 @@ const QUEUE_MIN_HOLD := 1.2
 const POP_SCALE := 1.15
 const TITLE_OUTLINE := 8
 const SUBTITLE_OUTLINE := 8
-const TITLE_WHITE := Color(0.94, 0.97, 1.0)
-const TITLE_GOLD := Color(1.0, 0.82, 0.25)
-const TITLE_RED := Color(1.0, 0.32, 0.27)
-const TITLE_GREEN := Color(0.42, 0.95, 0.55)
-const SUBTITLE_COLOR := Color(0.97, 0.98, 1.0)
+const TITLE_WHITE := Color("e5e2da")
+const TITLE_GOLD := Color("b8a482")
+const TITLE_RED := Color("c4474b")
+const TITLE_GREEN := Color("6b9c7e")
+const SUBTITLE_COLOR := Color("9b9fa8")
 
 var _title: Label
 var _subtitle: Label
@@ -117,6 +117,16 @@ func _process(delta: float) -> void:
 			_start(String(next["title"]), String(next["subtitle"]), color)
 
 
+func _draw() -> void:
+	if not _active or _hidden or size.x < 120.0:
+		return
+	var mid_x := size.x * 0.5
+	var rule_half := minf(size.x * 0.24, 210.0)
+	var rule_y := size.y * 0.5 + 14.0
+	var accent := title_color() if _title != null else CrystalStyle.MUTED_BRONZE
+	CrystalStyle.draw_carved_v_divider(self, mid_x - rule_half, mid_x + rule_half, rule_y, accent, 3.2)
+
+
 func _start(title: String, subtitle: String, color: Color) -> void:
 	_title.text = title
 	_title.add_theme_color_override("font_color", color)
@@ -126,14 +136,16 @@ func _start(title: String, subtitle: String, color: Color) -> void:
 	modulate.a = 0.0
 	scale = Vector2.ONE * POP_SCALE
 	visible = not _hidden
+	queue_redraw()
 
 
 func _make_label(font_size: int, outline: int) -> Label:
 	var label := Label.new()
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_override("font", EditorialStyle.font_sans(800, 2))
 	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.add_theme_color_override("font_outline_color", Color(0.01, 0.012, 0.018, 0.94))
 	label.add_theme_constant_override("outline_size", outline)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label

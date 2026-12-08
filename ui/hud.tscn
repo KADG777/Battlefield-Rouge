@@ -231,7 +231,7 @@ offset_right = 262.0
 offset_bottom = 36.0
 mouse_filter = 2
 theme_override_font_sizes/font_size = 20
-theme_override_colors/font_color = Color(0.65, 0.76, 0.8, 1)
+theme_override_colors/font_color = Color(0.608, 0.624, 0.659, 1)
 
 [node name="Objective" type="Label" parent="Top"]
 offset_left = 64.0
@@ -240,6 +240,7 @@ offset_right = 262.0
 offset_bottom = 86.0
 mouse_filter = 2
 theme_override_font_sizes/font_size = 26
+theme_override_colors/font_color = Color(0.898, 0.886, 0.855, 1)
 
 [node name="Detail" type="Label" parent="Top"]
 offset_left = 18.0
@@ -248,7 +249,7 @@ offset_right = 262.0
 offset_bottom = 170.0
 mouse_filter = 2
 theme_override_font_sizes/font_size = 15
-theme_override_colors/font_color = Color(0.62, 0.78, 0.82, 0.9)
+theme_override_colors/font_color = Color(0.722, 0.643, 0.51, 0.95)
 autowrap_mode = 3
 
 [node name="BossHealth" type="Control" parent="."]
