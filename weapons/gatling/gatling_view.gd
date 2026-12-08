@@ -9,11 +9,11 @@ const MUZZLE_LIGHT_ENERGY := 2.8
 const MUZZLE_LIGHT_TIME := 0.04
 const FIRE_KICK_TIME := 0.06
 const BARREL_KICK_Z := 0.010
-const BARREL_AXIS_XY := Vector2(0.0, 0.064)
-const DUST_CENTER := Vector3(0.02, 0.058, -0.34)
-const DUST_RADIUS := Vector3(0.058, 0.058, 0.16)
-const AMMO_PIVOT := Vector3(0.056, 0.012, -0.088)
-const THERMAL_POS := Vector3(0.0, 0.064, -0.34)
+const BARREL_AXIS_XY := Vector2(0.0, 0.0)
+const DUST_CENTER := Vector3(0.0, -0.068, -0.46)
+const DUST_RADIUS := Vector3(0.082, 0.082, 0.22)
+const AMMO_PIVOT := Vector3(0.048, -0.146, -0.130)
+const THERMAL_POS := Vector3(0.0, -0.068, -0.52)
 
 var reassembly_progress := 1.0
 var _pieces: Array[CrystalReassemblyUtil.PieceSpec] = []
@@ -66,6 +66,23 @@ func _ready() -> void:
 		_register_clamp(model, "Barrel_Clamp_Mid", "", Vector3(0.005, 0.0, -0.044), Vector3(0.0, 0.0, -0.38), 1.4)
 		_register_clamp(model, "Barrel_Clamp_Rear", "", Vector3(0.004, 0.0, -0.018), Vector3(0.0, 0.0, 0.30), 2.3)
 		_register_clamp(model, "Cylinder_007", "Cylinder.007", Vector3(0.006, 0.0, -0.058), Vector3(0.0, 0.0, -0.52), 3.1)
+
+		for fin_i in range(1, 7):
+			var fin := model.find_child("Rotor_Fin_%d" % fin_i, true, false) as MeshInstance3D
+			if fin == null:
+				continue
+			var fc := fin.get_aabb().get_center()
+			var frad := Vector2(fc.x, fc.y)
+			frad = frad.normalized() if frad.length_squared() > 0.000001 else Vector2(1.0, 0.0)
+			var fspec := CrystalReassemblyUtil.PieceSpec.new(
+				fin,
+				Vector3(frad.x * 0.036, frad.y * 0.036, -0.036),
+				Vector3(0.0, 0.0, 0.32),
+				0.0020,
+				float(fin_i) * 0.65 + 1.2
+			)
+			_pieces.append(fspec)
+			_barrel_piece_names[fin.name] = true
 
 		_register_named(model, "Rotary_Core_Spindle", Vector3(0.0, 0.0, -0.026), Vector3(0.0, 0.0, -0.95), 0.0016, 3.8)
 
@@ -162,7 +179,7 @@ func _build_thermal_fx() -> void:
 	_thermal_core.mesh = prism
 	_thermal_core.material_override = _thermal_core_mat
 	_thermal_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_thermal_core.position = Vector3(0.0, 0.064, -0.36)
+	_thermal_core.position = Vector3(0.0, -0.068, -0.54)
 	_thermal_core.visible = false
 	_thermal_fx.add_child(_thermal_core)
 

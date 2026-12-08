@@ -48,6 +48,9 @@ const SHOT_VOICE_DUCK_DB := -2.0
 const BEAM_COLOR_COLD := Color(0.32, 0.82, 1.0, 0.85)
 const BEAM_COLOR_HOT := Color(1.0, 0.24, 0.18, 0.95)
 const COOLDOWN_EPSILON := 0.000001
+const BARREL_CLUSTER_NODE := "BarrelCluster"
+const MAX_BARREL_SPIN_RAD_S := 26.0
+const BARREL_SPIN_CURVE_EXP := 1.35
 
 @export var data: WeaponData = preload("res://weapons/obsidian_pistol/obsidian_pistol.tres"):
 	set(value):
@@ -124,6 +127,9 @@ var _muzzle: Node3D
 ## Optional `Muzzle/Flash` node in the view scene, shown for one frame per shot.
 var _flash: Node3D
 var _flash_left := 0.0
+var _barrel_cluster: Node3D
+var _barrel_spin_speed := 0.0
+var _barrel_spin_angle := 0.0
 var _shot_voices: Array[AudioStreamPlayer] = []
 var _next_voice := 0
 ## Reload and dry-fire clicks. Never shares a voice with a gunshot.
@@ -169,8 +175,8 @@ func _ready() -> void:
 		push_error("Weapon requires weapon data")
 		return
 	aiming = aiming and can_ads()
-	_view = data.view_scene.instantiate() if data.view_scene != null else _placeholder_view()
-	add_child(_view)
+	var initial_view: Node3D = data.view_scene.instantiate() if data.view_scene != null else _placeholder_view()
+	add_child(initial_view)
 	ammo = magazine_capacity()
 	reserve = data.reserve_ammo
 	_gunshot = ProceduralAudio.generate(data.gunshot_sound)
@@ -181,9 +187,8 @@ func _ready() -> void:
 	_spring.stiffness = data.view_spring_stiffness
 	_spring.damping = data.view_spring_damping
 	_view_base = data.hip_position
+	bind_view(initial_view)
 	_view.position = _view_base
-	_muzzle = _view.get_node_or_null("Muzzle") as Node3D
-	_flash = _view.get_node_or_null("Muzzle/Flash") as Node3D
 	ensure_ballistic_hammers()
 	ensure_aspect_behaviors()
 	if equipped_aspect_id.is_empty():
@@ -385,6 +390,34 @@ func get_spin_progress() -> float:
 	return spin_progress
 
 
+func get_barrel_spin_speed() -> float:
+	return _barrel_spin_speed
+
+
+func get_barrel_spin_angle() -> float:
+	return _barrel_spin_angle
+
+
+func get_barrel_cluster() -> Node3D:
+	return _barrel_cluster if is_instance_valid(_barrel_cluster) else null
+
+
+func bind_view(new_view: Node3D) -> void:
+	_view = new_view
+	_barrel_spin_speed = 0.0
+	_barrel_spin_angle = 0.0
+	if not is_instance_valid(_view):
+		_muzzle = null
+		_flash = null
+		_barrel_cluster = null
+		return
+	_muzzle = _view.get_node_or_null("Muzzle") as Node3D
+	_flash = _view.get_node_or_null("Muzzle/Flash") as Node3D
+	if _flash != null:
+		_flash.visible = false
+	_barrel_cluster = _view.find_child(BARREL_CLUSTER_NODE, true, false) as Node3D
+
+
 func is_spun_up() -> bool:
 	if _energy_hammers != null and _energy_hammers.has_maglev_spin():
 		return true
@@ -490,6 +523,11 @@ func _base_spread_degrees() -> float:
 func _process(delta: float) -> void:
 	if get_tree().paused or data == null:
 		return
+	_step_combat_process(delta)
+	_step_barrel_spin(delta)
+
+
+func _step_combat_process(delta: float) -> void:
 	if is_instance_valid(aspect_behaviors):
 		aspect_behaviors.step_aspect(delta)
 	if _energy_hammers != null:
@@ -658,6 +696,19 @@ func _apply_view_pose(delta: float) -> void:
 		deg_to_rad(_spring.rotation.z))
 
 
+func _step_barrel_spin(delta: float) -> void:
+	if data == null or data.spin_up_time <= 0.0 or spin_progress <= 0.0001:
+		_barrel_spin_speed = 0.0
+		return
+	var clamped_spin := clampf(spin_progress, 0.0, 1.0)
+	_barrel_spin_speed = MAX_BARREL_SPIN_RAD_S * pow(clamped_spin, BARREL_SPIN_CURVE_EXP)
+	_barrel_spin_angle += _barrel_spin_speed * delta
+	if is_instance_valid(_barrel_cluster):
+		_barrel_cluster.rotation.z = wrapf(_barrel_spin_angle, 0.0, TAU)
+	if is_instance_valid(_view) and _view.has_method("set_barrel_spin"):
+		_view.set_barrel_spin(clamped_spin, _barrel_spin_speed, _barrel_spin_angle)
+
+
 ## Quick blade attacks keep the pistol in hand and only make room to the right.
 func set_melee_active(active: bool) -> void:
 	_melee_active = active
@@ -683,6 +734,7 @@ func deactivate() -> void:
 	overheat_heat = 0.0
 	beam_heat = 0.0
 	beam_overheat_pressure = 0.0
+	_barrel_spin_speed = 0.0
 	_beam_ammo_accum = 0.0
 	_beam_sway_time = 0.0
 	_melee_active = false
