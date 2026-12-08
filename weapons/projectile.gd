@@ -182,7 +182,9 @@ func _next_position(delta: float) -> Vector3:
 
 
 func _collision_mask() -> int:
-	return MASK
+	if reflected or (is_instance_valid(source) and "team" in source and int(source.team) == 0):
+		return MASK
+	return MASK | CollisionLayers.DECOY_HITBOXES
 
 
 func _hit_world(point: Vector3, normal: Vector3) -> void:

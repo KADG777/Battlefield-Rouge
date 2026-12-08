@@ -30,6 +30,7 @@ func _ready() -> void:
 	add_child(health)
 	health.died.connect(_on_died)
 	var hitbox := Hitbox.new()
+	hitbox.default_layer = CollisionLayers.DECOY_HITBOXES
 	var collider := CollisionShape3D.new()
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.35

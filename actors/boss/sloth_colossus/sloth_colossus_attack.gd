@@ -222,7 +222,7 @@ func _update_ray(direction: Vector3) -> void:
 	var from := caster.clock_ray_origin()
 	var end := from+direction*30
 	var hit := get_world_3d().direct_space_state.intersect_ray(
-		PhysicsRayQueryParameters3D.create(from,end,CollisionLayers.WORLD|CollisionLayers.HITBOXES,caster._hitbox_rids))
+		PhysicsRayQueryParameters3D.create(from,end,CollisionLayers.WORLD|CollisionLayers.HITBOXES|CollisionLayers.DECOY_HITBOXES,caster._hitbox_rids))
 	if not hit.is_empty():
 		end = hit.position
 	var axis := (end-from).normalized()
