@@ -290,6 +290,7 @@ static func _attach_crystal_ridges(
 	var rail_y := 0.048
 	var rail_x := 0.022
 	var rail_z := -0.08
+	var pip_y := INF
 	match weapon_id:
 		"obsidian_pistol":
 			rail_len = 0.135
@@ -297,20 +298,21 @@ static func _attach_crystal_ridges(
 			rail_x = 0.017
 			rail_z = -0.055
 		"rifle":
-			rail_len = 0.28
-			rail_y = 0.052
-			rail_x = 0.026
-			rail_z = -0.14
+			rail_len = 0.20
+			rail_y = 0.068
+			rail_x = 0.024
+			rail_z = -0.115
 		"shotgun":
 			rail_len = 0.24
 			rail_y = 0.054
 			rail_x = 0.030
 			rail_z = -0.12
 		"gatling":
-			rail_len = 0.30
-			rail_y = 0.068
-			rail_x = 0.046
-			rail_z = -0.16
+			rail_len = 0.20
+			rail_y = -0.016
+			rail_x = 0.056
+			rail_z = -0.115
+			pip_y = 0.006
 		"laser":
 			rail_len = 0.26
 			rail_y = 0.056
@@ -330,6 +332,7 @@ static func _attach_crystal_ridges(
 
 	# Rank-scaled faceted crystal chevrons along the top spine (1..3 crystal pips)
 	var pip_count := clampi(rank, 1, 3)
+	var resolved_pip_y := pip_y if is_finite(pip_y) else rail_y + 0.007
 	for i in pip_count:
 		var pip := MeshInstance3D.new()
 		var shard := PrismMesh.new()
@@ -337,7 +340,7 @@ static func _attach_crystal_ridges(
 		pip.mesh = shard
 		pip.material_override = core_mat
 		var offset_z := rail_z + rail_len * 0.24 - float(i) * 0.036
-		pip.position = Vector3(0.0, rail_y + 0.007, offset_z)
+		pip.position = Vector3(0.0, resolved_pip_y, offset_z)
 		pip.rotation = Vector3(0.28 if is_pride else -0.32, 0.0, 0.0)
 		holder.add_child(pip)
 
@@ -347,9 +350,9 @@ static func _attach_crystal_ridges(
 static func _attach_thermostat_gauge(view: Node3D) -> void:
 	var gauge := Node3D.new()
 	gauge.name = THERMOSTAT_GAUGE_NAME
-	# Mounted cleanly along top-left receiver sightline of GatlingView
-	gauge.position = Vector3(-0.054, 0.088, -0.145)
-	gauge.rotation = Vector3(0.0, 0.14, 0.28)
+	# Mounted flush along the upper-left chamfer of the low-slung Gatling motor housing
+	gauge.position = Vector3(-0.056, -0.014, -0.120)
+	gauge.rotation = Vector3(0.0, 0.06, 0.72)
 
 	var track_len := 0.165
 	var housing := MeshInstance3D.new()

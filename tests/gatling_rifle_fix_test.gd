@@ -219,6 +219,58 @@ func _run() -> void:
 	_check("rifle keeps LeftGrip active and RightGrip null (standard pistol-grip fallback)",
 		rif_lg != null and rif_rg == null)
 
+	# === 5. Aspect accents & thermostat gauge stay flush on updated Gatling & Rifle frames ===
+	player.equip_weapon("gatling", 1, "gatling_thermostat", 3)
+	await get_tree().process_frame
+	var gat_view := player.weapon._view as Node3D
+	var housing := gat_view.find_child("Rotary_Motor_Housing", true, false) as MeshInstance3D
+	var accent := gat_view.get_node_or_null(WeaponAspectVisuals.ACCENT_NODE_NAME) as Node3D
+	var gauge := gat_view.get_node_or_null(WeaponAspectVisuals.THERMOSTAT_GAUGE_NAME) as Node3D
+	var max_gap_mm := 999.0
+	if housing != null and accent != null and gauge != null:
+		var inv_view := gat_view.global_transform.affine_inverse()
+		var h_xf := inv_view * housing.global_transform
+		var h_local_box := housing.mesh.get_aabb()
+		var h_box := AABB(h_xf * h_local_box.get_endpoint(0), Vector3.ZERO)
+		for k in range(1, 8):
+			h_box = h_box.expand(h_xf * h_local_box.get_endpoint(k))
+		max_gap_mm = 0.0
+		for holder in [accent, gauge]:
+			for child in holder.find_children("*", "MeshInstance3D", true, false):
+				var mi := child as MeshInstance3D
+				if mi == null or mi.mesh == null:
+					continue
+				var center := (inv_view * mi.global_transform) * mi.mesh.get_aabb().get_center()
+				var clamped := center.clamp(h_box.position, h_box.end)
+				max_gap_mm = maxf(max_gap_mm, center.distance_to(clamped) * 1000.0)
+	_check("gatling_thermostat aspect ridges and gauge sit flush on low-slung motor housing (< 12mm)",
+		housing != null and accent != null and gauge != null and max_gap_mm < 12.0,
+		"max_gap=%.1fmm" % max_gap_mm)
+
+	player.equip_weapon("rifle", 1, "rifle_metronome", 3)
+	player.weapon.set_process(false)
+	player.weapon.aiming = true
+	player.weapon._view_base = player.weapon.data.ads_position
+	player.weapon._view.position = player.weapon.data.ads_position
+	player.view_camera.fov = player.weapon.data.ads_fov
+	player._pitch = 0.0
+	player._apply_look()
+	body.pose_arms()
+	await get_tree().process_frame
+	var inv_cam_aspect := player.view_camera.global_transform.affine_inverse()
+	var max_y_cam_aspect := -999.0
+	for node in player.weapon._view.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi == null or not mi.visible or mi.mesh == null:
+			continue
+		var xf := inv_cam_aspect * mi.global_transform
+		var box := mi.mesh.get_aabb()
+		for i in range(8):
+			max_y_cam_aspect = maxf(max_y_cam_aspect, (xf * box.get_endpoint(i)).y)
+	_check("rifle with rank-3 aspect accents still clears ADS center crosshair (max_y < -15mm)",
+		max_y_cam_aspect < -0.015,
+		"max_y_in_cam=%.1fmm" % (max_y_cam_aspect * 1000.0))
+
 	player.queue_free()
 	await get_tree().process_frame
 	print("GATLING_RIFLE_FIX_TEST: %d checks, %d failures" % [_checks, _failures])

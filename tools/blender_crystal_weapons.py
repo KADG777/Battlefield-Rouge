@@ -65,6 +65,8 @@ class Weapon:
     right_grip_elbow_pole: tuple | None = None
     # Optional muzzle flash crystal color (r, g, b) emitted into *_view.tscn under Muzzle/Flash.
     muzzle_flash_color: tuple | None = None
+    # Schema version stamped onto root["layout_version"] so legacy .blend files cannot overwrite newer layouts.
+    layout_version: int = 1
 
 
 TOON_KIT = "quaternius/toon-shooter-game-kit/Guns/glTF"
@@ -78,6 +80,7 @@ WEAPONS = {
         left_grip_euler_deg=(6.0, 10.0, 42.0),
         left_grip_tightness=0.52,
         left_grip_elbow_pole=(-0.55, -0.45, 0.05),
+        layout_version=2,
     ),
     "shotgun": Weapon(
         f"{TOON_KIT}/Shotgun.gltf", TOON_LICENSE,
@@ -100,6 +103,7 @@ WEAPONS = {
         right_grip_euler_deg=(-10.0, -4.0, 6.0),
         right_grip_elbow_pole=(0.45, -0.68, 0.22),
         muzzle_flash_color=(1.0, 0.58, 0.14),
+        layout_version=2,
     ),
     "laser": Weapon(
         "ak-rifle_version_2_.blend", "https://opengameart.org/content/akira-laser-rifle-st-001",
@@ -1511,6 +1515,7 @@ def export_weapon(name, spec, source_root, output_root, *, save_blend=False, ble
     weapon_col.objects.link(root)
     root["origin"] = "grip_center"
     root["weapon_name"] = name
+    root["layout_version"] = int(spec.layout_version)
     root["source_url"] = spec.source_url
     root["source_license"] = "CC0-1.0"
     root["source_sha256"] = sha256(source.read_bytes()).hexdigest()
@@ -1598,11 +1603,57 @@ def export_weapon(name, spec, source_root, output_root, *, save_blend=False, ble
     print(json.dumps(summary), flush=True)
 
 
+def validate_blend_layout(name, root, spec, blend_path):
+    """Refuse to overwrite modern weapon assets from stale pre-v2 .blend workfiles."""
+    if spec is None:
+        return
+    raw_version = root.get("layout_version", 1)
+    try:
+        actual_version = int(raw_version)
+    except (TypeError, ValueError):
+        actual_version = 1
+    regen_hint = (
+        f"Regenerate '{blend_path.name}' first with: "
+        f"--source-root <third_party_sources> --weapons {name} --save-blend"
+    )
+    if actual_version < spec.layout_version:
+        raise ValueError(
+            f"Stale .blend layout for '{name}' (found layout_version={actual_version}, "
+            f"expected >= {spec.layout_version}). Refusing to overwrite weapons/{name}/. {regen_hint}"
+        )
+    export_objs, _muzzle, _left_grip, right_grip = collect_weapon_export_objects(root)
+    names = {obj.name for obj in export_objs}
+    if name == "gatling":
+        missing = []
+        if "BarrelCluster" not in names:
+            missing.append("BarrelCluster")
+        if right_grip is None:
+            missing.append("RightGrip")
+        if missing:
+            raise ValueError(
+                f"Incompatible gatling .blend missing required node(s): {', '.join(missing)}. {regen_hint}"
+            )
+    elif name == "rifle":
+        mesh_objs = [o for o in export_objs if o.type == "MESH"]
+        if mesh_objs:
+            inv_root = root.matrix_world.inverted()
+            pts = [inv_root @ (o.matrix_world @ v.co) for o in mesh_objs for v in o.data.vertices]
+            lo, hi = bounds(pts)
+            height_m = hi.z - lo.z
+            length_m = hi.y - lo.y
+            if height_m > 0.220 or length_m > 0.600:
+                raise ValueError(
+                    f"Incompatible rifle .blend bounds ({length_m * 1000:.1f}mm L x {height_m * 1000:.1f}mm H "
+                    f"exceeds v2 compact rifle limit 600mm x 220mm). {regen_hint}"
+                )
+
+
 def export_from_blend(blend_path, output_root, weapon_name=None):
     bpy.ops.wm.open_mainfile(filepath=str(blend_path), load_ui=False, use_scripts=False)
     root = find_weapon_root()
     name = weapon_name or str(root.get("weapon_name", "")).strip() or blend_path.stem
     spec = WEAPONS.get(name)
+    validate_blend_layout(name, root, spec, blend_path)
     summary = export_glb_and_view(
         name,
         root,
