@@ -1,6 +1,6 @@
 class_name ResonancePicker
 extends RewardPicker
-## Paused 3-pick-1 Pom upgrade overlay (Scheme B: Architectural Editorial ivory cards).
+## Paused 3-pick-1 Pom upgrade overlay (V3 Honed Matte Obsidian Carved Crystal).
 ## Displays live Lv.N -> Lv.N+1 before/after diffs computed by BoonManager.preview_upgrade().
 
 signal upgraded(boon: BoonData, from_level: int, to_level: int)
@@ -12,11 +12,12 @@ class SelectionAudio extends AudioStreamPlayer:
 		stop()
 		stream = null
 
-const TEXT := EditorialStyle.PAPER
-const MUTED := EditorialStyle.ASH
-const UPGRADE_GREEN := Color("15803d")
-const UPGRADE_GREEN_BRIGHT := Color("4ade80")
-const UPGRADE_GREEN_BG := Color("ecf8f0")
+const TEXT := CrystalStyle.TEXT_PRIMARY
+const MUTED := CrystalStyle.TEXT_SECONDARY
+const DESC_TEXT := Color("b8bbc2")
+const UPGRADE_SAGE := CrystalStyle.POSITIVE_SAGE
+const UPGRADE_SAGE_LIGHT := Color("8eb89e")
+const UPGRADE_WELL_BG := Color(0.020, 0.035, 0.029, 0.96)
 const IDLE_HINT := "以心智共振推升已有赐福阶位   ·   按 1 / 2 / 3 选择强化"
 
 var manager: BoonManager
@@ -91,7 +92,7 @@ func update_offer(boons: Array[BoonData], charges: int = -1) -> void:
 		_choices.add_child(button)
 		_buttons.append(button)
 	if is_instance_valid(_reroll):
-		_reroll.text = "重抽   /   剩余 %d 次" % _charges
+		_reroll.text = "重抽 [R]   /   剩余 %d 次" % _charges
 		_reroll.disabled = _charges <= 0 or _offered.is_empty()
 		_reroll.visible = _charges > 0 or not _offered.is_empty()
 	_continue.visible = _offered.is_empty()
@@ -109,15 +110,18 @@ func update_offer(boons: Array[BoonData], charges: int = -1) -> void:
 
 
 func _build() -> void:
+	CrystalStyle.ensure_back_buffer_copy(self, 0)
+
 	var dim := ColorRect.new()
-	dim.color = Color(0.055, 0.062, 0.082, 0.84)
+	dim.name = "Backdrop"
+	dim.color = CrystalStyle.MODAL_SCRIM
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 
 	var center := CenterContainer.new()
 	center.name = "Center"
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	EditorialStyle.apply_theme(center)
+	CrystalStyle.apply_theme(center)
 	add_child(center)
 
 	var box := VBoxContainer.new()
@@ -128,15 +132,17 @@ func _build() -> void:
 	var eyebrow_wrap := CenterContainer.new()
 	eyebrow_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(eyebrow_wrap)
-	eyebrow_wrap.add_child(EditorialStyle.make_eyebrow("MIND FREAK   //   心智共振", 14))
+	eyebrow_wrap.add_child(CrystalStyle.make_eyebrow("MIND FREAK   //   心智共振", UPGRADE_SAGE, 13))
 
-	_title = EditorialStyle.make_label("选择心智共振", 38, TEXT, 800, false, 3)
+	_title = CrystalStyle.make_etched_label("选择心智共振", 38, TEXT, 800, false, 3)
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_title)
 
-	_subtitle = EditorialStyle.make_label(IDLE_HINT, 16, MUTED, 500)
+	_subtitle = CrystalStyle.make_etched_label(IDLE_HINT, 15, MUTED, 500)
 	_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_subtitle.add_theme_stylebox_override("normal",
+		CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 18, 7, 2))
 	box.add_child(_subtitle)
 
 	_choices = HBoxContainer.new()
@@ -145,30 +151,46 @@ func _build() -> void:
 	_choices.add_theme_constant_override("separation", 24)
 	box.add_child(_choices)
 
-	_owned = EditorialStyle.make_label("", 16, EditorialStyle.ASH, 600, true, 1)
+	_owned = CrystalStyle.make_etched_label("", 15, MUTED, 600, true, 1)
 	_owned.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_owned.add_theme_stylebox_override("normal",
+		CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 16, 6, 2))
 	box.add_child(_owned)
+
+	var footer_panel := PanelContainer.new()
+	footer_panel.name = "ActionBar"
+	footer_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	CrystalStyle.attach_crystal_groove(footer_panel, {
+		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
+		"wall_width": 2.6,
+		"lip_accent": CrystalStyle.MUTED_SLATE_LIP,
+		"pad_x": 20.0,
+		"pad_y": 10.0,
+	})
+	box.add_child(footer_panel)
 
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
-	footer.add_theme_constant_override("separation", 24)
-	box.add_child(footer)
+	footer.add_theme_constant_override("separation", 18)
+	footer_panel.add_child(footer)
 
-	_notice = EditorialStyle.make_label("", 16, MUTED, 600)
+	footer.add_child(CrystalStyle.make_keycap("1-3", UPGRADE_SAGE_LIGHT, 12))
+
+	_notice = CrystalStyle.make_etched_label("", 15, MUTED, 600)
 	footer.add_child(_notice)
 
 	_reroll = Button.new()
 	_reroll.name = "Reroll"
-	_reroll.custom_minimum_size = Vector2(228, 46)
-	EditorialStyle.style_button(_reroll, false, false, 17)
+	_reroll.custom_minimum_size = Vector2(236, 44)
+	CrystalStyle.style_button(_reroll, false, CrystalStyle.MUTED_BRONZE, 16)
 	_reroll.pressed.connect(_request_reroll)
 	footer.add_child(_reroll)
 
 	_continue = Button.new()
 	_continue.name = "Continue"
 	_continue.text = "继续前进"
-	_continue.custom_minimum_size = Vector2(196, 46)
-	EditorialStyle.style_button(_continue, false, false, 17)
+	_continue.custom_minimum_size = Vector2(196, 44)
+	CrystalStyle.style_button(_continue, false, CrystalStyle.COLD_SLATE_RIM, 16)
 	_continue.pressed.connect(_skip_empty)
 	footer.add_child(_continue)
 	_continue.hide()
@@ -179,20 +201,9 @@ func _build() -> void:
 	add_child(_audio)
 
 
-func _card_style(bg: Color, border: Color, shadow_offset: Vector2) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = bg
-	style.border_color = border
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(0)
-	style.shadow_color = Color(EditorialStyle.INK, 0.90)
-	style.shadow_size = 1
-	style.shadow_offset = shadow_offset
-	return style
-
-
 func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
-	var accent := BoonPresentation.paper_accent(data)
+	var accent := BoonPresentation.crystal_accent(data)
+	var rim := BoonPresentation.crystal_rim(data)
 	var from_lv := int(preview.get("from_lv", 1))
 	var to_lv := int(preview.get("to_lv", from_lv + 1))
 	var from_mul := float(preview.get("from_multiplier", 1.0))
@@ -206,14 +217,21 @@ func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
 	button.custom_minimum_size = Vector2(clampf((viewport.x - 160.0) / 3.0, 310.0, 404.0), card_height)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
-	button.add_theme_stylebox_override("normal",
-		_card_style(EditorialStyle.PAPER, EditorialStyle.INK, Vector2(6, 6)))
-	button.add_theme_stylebox_override("hover",
-		_card_style(Color("ffffff"), UPGRADE_GREEN, Vector2(8, 8)))
-	button.add_theme_stylebox_override("focus",
-		_card_style(Color("ffffff"), EditorialStyle.GOLD, Vector2(8, 8)))
-	button.add_theme_stylebox_override("pressed",
-		_card_style(EditorialStyle.PAPER_SOFT, EditorialStyle.INK, Vector2(2, 2)))
+	var empty := StyleBoxEmpty.new()
+	for state in ["normal", "hover", "focus", "pressed", "disabled"]:
+		button.add_theme_stylebox_override(state, empty)
+
+	var slab := CrystalStyle.attach_crystal_card(button, accent, {
+		"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
+		"bevel_width": 5.0,
+		"shadow_pad": 14.0,
+		"crack_seed": 4.1 + float(index) * 2.1,
+		"accent_inlay_width": 2.5,
+		"inner_groove_alpha": 0.36,
+		"pad_x": 0.0,
+		"pad_y": 0.0,
+	})
+	CrystalStyle.bind_slab_hover(button, slab, 0.0, 0.42)
 
 	button.pressed.connect(_choose.bind(data))
 	button.button_down.connect(func(): button.scale = Vector2.ONE * 0.98)
@@ -223,6 +241,7 @@ func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_theme_constant_override("separation", 8)
 	button.add_child(content)
+	button.move_child(content, 0)
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	content.offset_left = 0
 	content.offset_right = 0
@@ -230,8 +249,8 @@ func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
 	content.offset_bottom = 0
 
 	var top_bar := ColorRect.new()
-	top_bar.color = accent
-	top_bar.custom_minimum_size.y = 6
+	top_bar.color = Color(rim, 0.80)
+	top_bar.custom_minimum_size.y = 3
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(top_bar)
 
@@ -240,27 +259,31 @@ func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
 	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body_margin.add_theme_constant_override("margin_left", 22)
 	body_margin.add_theme_constant_override("margin_right", 22)
-	body_margin.add_theme_constant_override("margin_top", 10)
-	body_margin.add_theme_constant_override("margin_bottom", 6)
+	body_margin.add_theme_constant_override("margin_top", 12)
+	body_margin.add_theme_constant_override("margin_bottom", 8)
 	content.add_child(body_margin)
 
 	var body := VBoxContainer.new()
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	body.add_theme_constant_override("separation", 8)
+	body.add_theme_constant_override("separation", 10)
 	body_margin.add_child(body)
 
 	var header_row := HBoxContainer.new()
 	header_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_row.add_theme_constant_override("separation", 8)
 	body.add_child(header_row)
-	var identity := EditorialStyle.make_label(BoonPresentation.identity(data), 15, accent, 800, false, 1)
+	var identity := CrystalStyle.make_etched_label(BoonPresentation.identity(data), 14, rim, 800, false, 1)
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_row.add_child(identity)
 
-	var level_badge := EditorialStyle.make_label("Lv.%d → Lv.%d" % [from_lv, to_lv], 15, UPGRADE_GREEN, 800, true, 1)
+	var level_badge := CrystalStyle.make_etched_label("Lv.%d → Lv.%d" % [from_lv, to_lv], 13, UPGRADE_SAGE_LIGHT, 800, true, 1)
 	level_badge.name = "LevelBadge"
-	level_badge.add_theme_stylebox_override("normal",
-		EditorialStyle.plaque(UPGRADE_GREEN_BG, UPGRADE_GREEN, 1, Vector2.ZERO, Color.TRANSPARENT, 8, 3))
+	var lv_box := CrystalStyle.make_recessed_stylebox(UPGRADE_SAGE, 8, 3, 2)
+	lv_box.bg_color = UPGRADE_WELL_BG
+	level_badge.add_theme_stylebox_override("normal", lv_box)
 	header_row.add_child(level_badge)
+
+	header_row.add_child(CrystalStyle.make_keycap("%d" % (index + 1), rim, 12))
 
 	var title_row := HBoxContainer.new()
 	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -269,8 +292,13 @@ func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
 
 	var icon_frame := PanelContainer.new()
 	icon_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon_frame.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.INK, accent, 2, Vector2(2, 2), Color(EditorialStyle.INK, 0.25), 8, 8))
+	CrystalStyle.attach_crystal_groove(icon_frame, {
+		"cuts": Vector4(5.0, 2.0, 5.0, 2.0),
+		"wall_width": 2.8,
+		"lip_accent": rim,
+		"pad_x": 8.0,
+		"pad_y": 8.0,
+	})
 	title_row.add_child(icon_frame)
 	var icon := TextureRect.new()
 	icon.texture = BoonPresentation.icon(data)
@@ -283,22 +311,22 @@ func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
 	var title_col := VBoxContainer.new()
 	title_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_col.add_theme_constant_override("separation", 2)
+	title_col.add_theme_constant_override("separation", 4)
 	title_row.add_child(title_col)
 
-	var title := EditorialStyle.make_label(data.name, 23, EditorialStyle.INK, 800, false, 1)
+	var title := CrystalStyle.make_etched_label(data.name, 22, TEXT, 800, false, 1)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title_col.add_child(title)
 
-	var slot_badge := EditorialStyle.make_label(("◆  " if data.core else "◇  ") + BoonPresentation.SLOT_NAMES[data.slot] + ("核心槽" if data.core else "特性"), 14, accent, 700)
+	var slot_badge := CrystalStyle.make_etched_label(("◆  " if data.core else "◇  ") + BoonPresentation.SLOT_NAMES[data.slot] + ("核心槽" if data.core else "特性"), 13, rim, 700)
 	title_col.add_child(slot_badge)
 
-	# Green before -> after numerical comparison plaque
+	# Recessed obsidian sage comparison well
 	var diff_panel := PanelContainer.new()
 	diff_panel.name = "DiffPanel"
 	diff_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var diff_style := EditorialStyle.plaque(UPGRADE_GREEN_BG, UPGRADE_GREEN, 1, Vector2.ZERO, Color.TRANSPARENT, 12, 10)
-	diff_style.border_width_left = 4
+	var diff_style := CrystalStyle.make_recessed_stylebox(UPGRADE_SAGE, 12, 10, 2)
+	diff_style.bg_color = UPGRADE_WELL_BG
 	diff_panel.add_theme_stylebox_override("panel", diff_style)
 	body.add_child(diff_panel)
 
@@ -307,12 +335,12 @@ func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
 	diff_box.add_theme_constant_override("separation", 6)
 	diff_panel.add_child(diff_box)
 
-	var mult_line := EditorialStyle.make_label(
+	var mult_line := CrystalStyle.make_etched_label(
 		"共振系数   ×%.2f  →  ×%.2f" % [from_mul, to_mul],
-		13, UPGRADE_GREEN, 800, true, 1
+		13, UPGRADE_SAGE_LIGHT, 800, true, 1
 	)
 	diff_box.add_child(mult_line)
-	diff_box.add_child(EditorialStyle.make_rule(Color(UPGRADE_GREEN, 0.25), 1))
+	diff_box.add_child(CrystalStyle.make_divider(UPGRADE_SAGE, 1))
 
 	var shown_count := mini(diffs.size(), 4)
 	for d_idx in shown_count:
@@ -322,24 +350,24 @@ func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
 		diff_row.add_theme_constant_override("separation", 6)
 		diff_box.add_child(diff_row)
 
-		var attr_label := EditorialStyle.make_label(String(item.get("label", item.get("key", ""))), 14, EditorialStyle.INK, 700)
+		var attr_label := CrystalStyle.make_etched_label(String(item.get("label", item.get("key", ""))), 14, TEXT, 700)
 		attr_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		diff_row.add_child(attr_label)
 
-		var from_label := EditorialStyle.make_label(String(item.get("from_text", "")), 14, EditorialStyle.SLATE, 600, true)
+		var from_label := CrystalStyle.make_etched_label(String(item.get("from_text", "")), 14, CrystalStyle.TEXT_MUTED, 600, true)
 		diff_row.add_child(from_label)
 
-		var arrow := EditorialStyle.make_label("→", 14, UPGRADE_GREEN, 800, true)
+		var arrow := CrystalStyle.make_etched_label("→", 14, UPGRADE_SAGE_LIGHT, 800, true)
 		diff_row.add_child(arrow)
 
-		var to_label := EditorialStyle.make_label(String(item.get("to_text", "")), 16, UPGRADE_GREEN, 800, true)
+		var to_label := CrystalStyle.make_etched_label(String(item.get("to_text", "")), 15, UPGRADE_SAGE_LIGHT, 800, true)
 		diff_row.add_child(to_label)
 
 	if diffs.size() > 4:
-		var more_label := EditorialStyle.make_label("+ 其余 %d 项数值同步提升" % (diffs.size() - 4), 13, UPGRADE_GREEN, 700)
+		var more_label := CrystalStyle.make_etched_label("+ 其余 %d 项数值同步提升" % (diffs.size() - 4), 12, UPGRADE_SAGE_LIGHT, 700)
 		diff_box.add_child(more_label)
 
-	var description := EditorialStyle.make_label(data.description, 14, Color("3c414d"), 500)
+	var description := CrystalStyle.make_etched_label(data.description, 14, DESC_TEXT, 500)
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	description.add_theme_constant_override("line_spacing", 3)
 	description.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -347,13 +375,14 @@ func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
 
 	var cta_text := ("[ %d ]   双倍共振  Lv.%d → Lv.%d (+%d)  →" % [index + 1, from_lv, to_lv, to_lv - from_lv]) \
 		if level_delta > 1 else ("[ %d ]   共振强化  Lv.%d → Lv.%d  →" % [index + 1, from_lv, to_lv])
-	var cta := EditorialStyle.make_label(cta_text, 15, UPGRADE_GREEN_BRIGHT, 800, false, 1)
+	var cta := CrystalStyle.make_etched_label(cta_text, 15, UPGRADE_SAGE_LIGHT, 800, false, 1)
 	cta.name = "CTA"
 	cta.custom_minimum_size.y = 44
 	cta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cta.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	cta.add_theme_stylebox_override("normal",
-		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.INK, 0, Vector2.ZERO, Color.TRANSPARENT, 14, 10))
+	var cta_box := CrystalStyle.make_recessed_stylebox(UPGRADE_SAGE, 14, 10, 2)
+	cta_box.bg_color = UPGRADE_WELL_BG
+	cta.add_theme_stylebox_override("normal", cta_box)
 	content.add_child(cta)
 	return button
 

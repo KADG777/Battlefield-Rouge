@@ -64,6 +64,20 @@ const MUTED_BRONZE_LIGHT := Color("b8a482")
 const MUTED_SLATE_LIP := Color("424957")
 const COLD_SLATE_RIM := Color("667185")
 
+const PRIDE_CORE := Color("9fa6b3")
+const PRIDE_RIM := Color("cdd3de")
+const PRIDE_DEEP := Color("191c24")
+const RIFT_CORE := Color("765a9c")
+const RIFT_RIM := Color("a896c2")
+const DUAL_BRONZE_CORE := Color("a88954")
+const DUAL_BRONZE_RIM := Color("d1bc93")
+const WARNING_CRIMSON := Color("b84448")
+const POSITIVE_SAGE := Color("5a8a6e")
+const MODAL_SCRIM := Color(0.012, 0.015, 0.021, 0.78)
+const OBSIDIAN_SURFACE := Color(0.044, 0.050, 0.063, 0.94)
+const OBSIDIAN_ELEVATED := Color(0.066, 0.075, 0.094, 0.96)
+const GROOVE_FILL := Color(0.018, 0.022, 0.030, 0.96)
+
 const OBSIDIAN_DEEP := Color(0.034, 0.039, 0.049, 0.91)
 const OBSIDIAN_CARD := Color(0.037, 0.042, 0.053, 0.93)
 const OBSIDIAN_BEVEL := Color(0.095, 0.106, 0.128, 0.78)
@@ -107,9 +121,23 @@ const THERMAL_HOT_EDGE := Color("591f22")
 const CROSSHAIR_CORE := Color("ebe8e0")
 const CROSSHAIR_ACCENT := Color("8e7a58")
 
+static var _theme_cache: Theme
+
 
 static func is_headless() -> bool:
 	return DisplayServer.get_name() == "headless"
+
+
+static func font_sans(weight := 500, spacing := 0) -> Font:
+	return EditorialStyle.font_sans(weight, spacing)
+
+
+static func font_mono(weight := 700, spacing := 0) -> Font:
+	return EditorialStyle.font_mono(weight, spacing)
+
+
+static func font_serif(weight := 500, spacing := 0) -> Font:
+	return EditorialStyle.font_serif(weight, spacing)
 
 
 static func sin_data(kind: int) -> Dictionary:
@@ -122,6 +150,30 @@ static func sin_accent(kind: int) -> Color:
 
 static func sin_rim(kind: int) -> Color:
 	return sin_data(kind)["rim"]
+
+
+static func sin_deep(kind: int) -> Color:
+	return sin_data(kind)["deep"]
+
+
+static func boon_accent(sin_kind: int, is_dual := false) -> Color:
+	if is_dual:
+		return DUAL_BRONZE_CORE
+	if sin_kind == 4:
+		return PRIDE_CORE
+	if sin_kind == 5:
+		return RIFT_CORE
+	return sin_accent(sin_kind)
+
+
+static func boon_rim(sin_kind: int, is_dual := false) -> Color:
+	if is_dual:
+		return DUAL_BRONZE_RIM
+	if sin_kind == 4:
+		return PRIDE_RIM
+	if sin_kind == 5:
+		return RIFT_RIM
+	return sin_rim(sin_kind)
 
 
 ## Unified V3 Honed Matte Obsidian Carved Crystal design tokens.
@@ -228,6 +280,8 @@ static func create_crystal_slab(
 	bg.size = rect.size + Vector2(shadow_pad * 2.0, shadow_pad * 2.0)
 	bg.color = Color.WHITE
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.set_meta(&"shadow_pad", shadow_pad)
+	bg.set_meta(&"pad_offset", Vector2.ZERO)
 	bg.material = make_slab_material(
 		rect.size,
 		cuts,
@@ -282,6 +336,9 @@ static func attach_crystal_slab(owner: Control, opts: Dictionary = {}) -> ColorR
 	bg.set_meta(&"shadow_pad", shadow_pad)
 
 	if owner is PanelContainer:
+		var old_host := owner.get_node_or_null("_CrystalSlabHost")
+		if is_instance_valid(old_host):
+			old_host.free()
 		var empty := StyleBoxEmpty.new()
 		empty.content_margin_left = pad_left
 		empty.content_margin_right = pad_right
@@ -300,6 +357,9 @@ static func attach_crystal_slab(owner: Control, opts: Dictionary = {}) -> ColorR
 		host.add_child(bg)
 		bg.set_meta(&"pad_offset", Vector2(pad_left, pad_top))
 	else:
+		var old_bg := owner.get_node_or_null("_CrystalSlabRect")
+		if is_instance_valid(old_bg):
+			old_bg.free()
 		bg.show_behind_parent = true
 		owner.clip_contents = false
 		owner.add_child(bg)
@@ -311,6 +371,11 @@ static func attach_crystal_slab(owner: Control, opts: Dictionary = {}) -> ColorR
 			return
 		sync_slab_rect(bg, Rect2(Vector2.ZERO, owner.size))
 
+	if owner.has_meta(&"_crystal_slab_sync_cb"):
+		var prev_cb: Variant = owner.get_meta(&"_crystal_slab_sync_cb")
+		if prev_cb is Callable and owner.resized.is_connected(prev_cb):
+			owner.resized.disconnect(prev_cb)
+	owner.set_meta(&"_crystal_slab_sync_cb", sync_fn)
 	owner.resized.connect(sync_fn)
 	sync_fn.call()
 	return bg
@@ -491,12 +556,14 @@ static func make_flat_stylebox(
 	return box
 
 
-## Style an in-combat button in restrained honed matte obsidian (never ivory paper).
+## Style an in-combat or modal button in restrained honed matte obsidian (never ivory paper).
 static func style_button(button: Button, primary := false, accent := MUTED_BRONZE, font_size := 18) -> void:
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var border_normal := accent.lerp(COLD_SLATE_RIM, 0.35) if primary else MUTED_SLATE_LIP
 	var bg_normal := Color(0.055, 0.062, 0.078, 0.94) if primary else Color(0.032, 0.037, 0.048, 0.92)
 	var bg_hover := Color(0.088, 0.098, 0.122, 0.96).lerp(accent, 0.12 if primary else 0.05)
 	var bg_pressed := Color(0.024, 0.028, 0.036, 0.96)
+	var bg_disabled := Color(0.024, 0.027, 0.034, 0.72)
 
 	var normal := make_flat_stylebox(bg_normal, border_normal, 2 if primary else 1, 18, 10, 2)
 	if primary:
@@ -507,17 +574,213 @@ static func style_button(button: Button, primary := false, accent := MUTED_BRONZ
 	var pressed := make_flat_stylebox(bg_pressed, accent, 2, 18, 10, 2)
 	if primary:
 		pressed.border_width_left = 4
+	var disabled := make_flat_stylebox(bg_disabled, Color(MUTED_SLATE_LIP, 0.45), 1, 18, 10, 2)
 
 	button.add_theme_stylebox_override("normal", normal)
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("focus", hover)
 	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("disabled", disabled)
 	button.add_theme_color_override("font_color", TEXT_PRIMARY)
 	button.add_theme_color_override("font_hover_color", Color("f4f1ea"))
 	button.add_theme_color_override("font_focus_color", Color("f4f1ea"))
 	button.add_theme_color_override("font_pressed_color", TEXT_SECONDARY)
+	button.add_theme_color_override("font_disabled_color", TEXT_MUTED)
 	button.add_theme_font_override("font", EditorialStyle.font_sans(700))
 	button.add_theme_font_size_override("font_size", font_size)
+
+
+## Style a navigation/filter tab button in V3 honed matte obsidian.
+static func style_tab(button: Button, accent := MUTED_BRONZE, font_size := 17) -> void:
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var normal := make_flat_stylebox(GROOVE_FILL, Color(MUTED_SLATE_LIP, 0.7), 1, 16, 8, 2)
+	normal.shadow_size = 0
+	var hover := make_flat_stylebox(OBSIDIAN_SURFACE, COLD_SLATE_RIM, 1, 16, 8, 2)
+	hover.shadow_size = 0
+	var pressed := make_flat_stylebox(OBSIDIAN_ELEVATED, accent.lerp(COLD_SLATE_RIM, 0.25), 1, 16, 8, 2)
+	pressed.border_width_bottom = 3
+	pressed.border_color = accent
+	pressed.shadow_size = 2
+	var hover_pressed := make_flat_stylebox(OBSIDIAN_ELEVATED.lerp(accent, 0.08), accent.lerp(TEXT_PRIMARY, 0.2), 1, 16, 8, 2)
+	hover_pressed.border_width_bottom = 3
+	hover_pressed.shadow_size = 2
+	var focus_box := make_flat_stylebox(OBSIDIAN_SURFACE, accent, 2, 16, 8, 2)
+	focus_box.shadow_size = 0
+
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("hover_pressed", hover_pressed)
+	button.add_theme_stylebox_override("focus", focus_box)
+	button.add_theme_color_override("font_color", TEXT_SECONDARY)
+	button.add_theme_color_override("font_hover_color", TEXT_PRIMARY)
+	button.add_theme_color_override("font_pressed_color", Color("f4f1ea"))
+	button.add_theme_color_override("font_hover_pressed_color", Color("f4f1ea"))
+	button.add_theme_color_override("font_focus_color", TEXT_PRIMARY)
+	button.add_theme_font_override("font", EditorialStyle.font_sans(700, 1))
+	button.add_theme_font_size_override("font_size", font_size)
+
+
+## Recessed concave matte obsidian StyleBoxFlat for attribute slots, chip tags and info wells.
+static func make_recessed_stylebox(
+		accent := Color.TRANSPARENT,
+		pad_x := 10,
+		pad_y := 6,
+		corner_r := 2) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = GROOVE_FILL
+	box.border_color = accent if accent.a > 0.05 else Color(MUTED_SLATE_LIP, 0.72)
+	box.set_border_width_all(1)
+	if accent.a > 0.05:
+		box.border_width_left = 3
+	box.set_corner_radius_all(corner_r)
+	box.content_margin_left = pad_x
+	box.content_margin_right = pad_x
+	box.content_margin_top = pad_y
+	box.content_margin_bottom = pad_y
+	box.shadow_size = 0
+	return box
+
+
+## Attach a self-syncing recessed crystal groove shader backdrop to a PanelContainer or Control.
+static func attach_crystal_groove(owner: Control, opts: Dictionary = {}) -> ColorRect:
+	var cuts: Vector4 = opts.get("cuts", Vector4(5.0, 2.0, 5.0, 2.0))
+	var wall_width: float = float(opts.get("wall_width", 3.2))
+	var bar_mode: float = float(opts.get("bar_mode", 0.0))
+	var fill_frac: float = float(opts.get("fill_frac", 0.0))
+	var trail_frac: float = float(opts.get("trail_frac", 0.0))
+	var fill_core: Color = opts.get("fill_core", MUTED_BRONZE)
+	var fill_edge: Color = opts.get("fill_edge", Color("4a3d27"))
+	var trail_col: Color = opts.get("trail_col", MUTED_BRONZE_LIGHT)
+	var lip_accent: Color = opts.get("lip_accent", MUTED_SLATE_LIP)
+	var tip_skew: float = float(opts.get("tip_skew", 6.0))
+	var active_glow: float = float(opts.get("active_glow", 0.0))
+	var notch_count: float = float(opts.get("notch_count", 0.0))
+	var cover_glass: float = float(opts.get("cover_glass", 0.06))
+	var pad_x: float = float(opts.get("pad_x", 12.0))
+	var pad_y: float = float(opts.get("pad_y", 8.0))
+	var pad_left: float = float(opts.get("pad_left", pad_x))
+	var pad_right: float = float(opts.get("pad_right", pad_x))
+	var pad_top: float = float(opts.get("pad_top", pad_y))
+	var pad_bottom: float = float(opts.get("pad_bottom", pad_y))
+
+	var initial_sz := Vector2(maxf(owner.size.x, 16.0), maxf(owner.size.y, 16.0))
+	var mat := make_groove_material(
+		initial_sz, cuts, wall_width, bar_mode, fill_frac, trail_frac,
+		fill_core, fill_edge, trail_col, lip_accent, tip_skew,
+		active_glow, notch_count, cover_glass
+	)
+	var g := ColorRect.new()
+	g.name = "_CrystalGrooveRect"
+	g.color = Color.WHITE
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	g.material = mat
+
+	if owner is PanelContainer:
+		var old_host := owner.get_node_or_null("_CrystalGrooveHost")
+		if is_instance_valid(old_host):
+			old_host.free()
+		var empty := StyleBoxEmpty.new()
+		empty.content_margin_left = pad_left
+		empty.content_margin_right = pad_right
+		empty.content_margin_top = pad_top
+		empty.content_margin_bottom = pad_bottom
+		owner.add_theme_stylebox_override("panel", empty)
+		owner.clip_contents = false
+
+		var host := Control.new()
+		host.name = "_CrystalGrooveHost"
+		host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		host.clip_contents = false
+		host.custom_minimum_size = Vector2.ZERO
+		owner.add_child(host)
+		owner.move_child(host, 0)
+		host.add_child(g)
+		g.set_meta(&"pad_offset", Vector2(pad_left, pad_top))
+	else:
+		var old_g := owner.get_node_or_null("_CrystalGrooveRect")
+		if is_instance_valid(old_g):
+			old_g.free()
+		g.show_behind_parent = true
+		owner.clip_contents = false
+		owner.add_child(g)
+		owner.move_child(g, 0)
+		g.set_meta(&"pad_offset", Vector2.ZERO)
+
+	var sync_fn := func() -> void:
+		if not is_instance_valid(owner) or not is_instance_valid(g):
+			return
+		var pad := 2.0
+		var po: Vector2 = g.get_meta(&"pad_offset", Vector2.ZERO)
+		var sz := Vector2(maxf(owner.size.x, 8.0), maxf(owner.size.y, 8.0))
+		g.position = -po - Vector2(pad, pad)
+		g.size = sz + Vector2(pad * 2.0, pad * 2.0)
+		var m := g.material as ShaderMaterial
+		if m != null:
+			m.set_shader_parameter("panel_size", sz)
+
+	if owner.has_meta(&"_crystal_groove_sync_cb"):
+		var prev_cb: Variant = owner.get_meta(&"_crystal_groove_sync_cb")
+		if prev_cb is Callable and owner.resized.is_connected(prev_cb):
+			owner.resized.disconnect(prev_cb)
+	owner.set_meta(&"_crystal_groove_sync_cb", sync_fn)
+	owner.resized.connect(sync_fn)
+	sync_fn.call()
+	return g
+
+
+## Attach a V3 honed matte obsidian carved card slab with card-depth defaults and subtle hover hook.
+static func attach_crystal_card(
+		owner: Control,
+		accent := MUTED_BRONZE,
+		opts: Dictionary = {}) -> ColorRect:
+	var merged := {
+		"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
+		"bevel_width": 5.0,
+		"shadow_pad": 14.0,
+		"accent": accent,
+		"use_card_depth": true,
+		"accent_inlay_width": 2.5,
+		"inner_groove_alpha": 0.36,
+		"pad_x": 20.0,
+		"pad_y": 18.0,
+	}
+	for k in opts:
+		merged[k] = opts[k]
+	return attach_crystal_slab(owner, merged)
+
+
+## Bind hover/focus bevel lift onto a slab attached to an interactive Control or Button.
+static func bind_slab_hover(
+		control: Control,
+		slab: ColorRect,
+		base_boost := 0.0,
+		hover_boost := 0.38) -> void:
+	if not is_instance_valid(control) or not is_instance_valid(slab):
+		return
+	var set_hi := func(active: bool) -> void:
+		if is_instance_valid(slab):
+			update_slab_state(slab, hover_boost if active else base_boost)
+	control.mouse_entered.connect(func(): set_hi.call(true))
+	control.mouse_exited.connect(func(): set_hi.call(control.has_focus()))
+	control.focus_entered.connect(func(): set_hi.call(true))
+	control.focus_exited.connect(func(): set_hi.call(false))
+
+
+static func style_label(
+		lbl: Label,
+		size_px := 16,
+		color: Color = TEXT_PRIMARY,
+		weight := 500,
+		mono := false,
+		spacing := 0) -> Label:
+	lbl.add_theme_font_override("font", EditorialStyle.font_mono(weight, spacing) if mono else EditorialStyle.font_sans(weight, spacing))
+	lbl.add_theme_font_size_override("font_size", size_px)
+	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_color_override("font_shadow_color", TEXT_SHADOW)
+	lbl.add_theme_constant_override("shadow_offset_x", 1)
+	lbl.add_theme_constant_override("shadow_offset_y", 2)
+	return lbl
 
 
 static func make_etched_label(
@@ -530,13 +793,169 @@ static func make_etched_label(
 	var lbl := Label.new()
 	lbl.text = text
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lbl.add_theme_font_override("font", EditorialStyle.font_mono(weight, spacing) if mono else EditorialStyle.font_sans(weight, spacing))
-	lbl.add_theme_font_size_override("font_size", size_px)
-	lbl.add_theme_color_override("font_color", color)
-	lbl.add_theme_color_override("font_shadow_color", TEXT_SHADOW)
-	lbl.add_theme_constant_override("shadow_offset_x", 1)
-	lbl.add_theme_constant_override("shadow_offset_y", 2)
+	return style_label(lbl, size_px, color, weight, mono, spacing)
+
+
+static func make_eyebrow(text: String, accent := MUTED_BRONZE, font_size := 13) -> Label:
+	var lbl := make_etched_label(text, font_size, accent.lerp(TEXT_PRIMARY, 0.42), 700, true, 2)
+	lbl.add_theme_stylebox_override("normal", make_recessed_stylebox(accent, 11, 4, 2))
 	return lbl
+
+
+static func make_keycap(text: String, accent := COLD_SLATE_RIM, font_size := 13) -> Label:
+	var lbl := make_etched_label(text, font_size, TEXT_PRIMARY, 700, true, 1)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var box := make_recessed_stylebox(Color.TRANSPARENT, 8, 3, 2)
+	box.border_color = Color(accent, 0.72)
+	lbl.add_theme_stylebox_override("normal", box)
+	return lbl
+
+
+static func make_divider(color := DIVIDER_SLATE, thickness := 1) -> ColorRect:
+	var rule := ColorRect.new()
+	rule.color = Color(color.r, color.g, color.b, minf(color.a, 0.55))
+	rule.custom_minimum_size.y = thickness
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return rule
+
+
+## Complete V3 honed matte obsidian Godot Theme for all out-of-combat & modal UI trees.
+static func build_theme() -> Theme:
+	if _theme_cache != null:
+		return _theme_cache
+	var theme := Theme.new()
+	theme.default_font = EditorialStyle.font_sans(500)
+	theme.default_font_size = 18
+
+	# PanelContainer default: dark matte obsidian slab with cold-slate bevel border
+	var panel_box := make_flat_stylebox(OBSIDIAN_CARD, MUTED_SLATE_LIP, 1, 20, 18, 2)
+	panel_box.border_width_top = 2
+	panel_box.border_color = COLD_SLATE_RIM
+	theme.set_stylebox("panel", "PanelContainer", panel_box)
+
+	# Label defaults
+	theme.set_color("font_color", "Label", TEXT_PRIMARY)
+	theme.set_color("font_shadow_color", "Label", TEXT_SHADOW)
+	theme.set_constant("shadow_offset_x", "Label", 1)
+	theme.set_constant("shadow_offset_y", "Label", 2)
+
+	# Button default: matte obsidian slab with muted bronze hover/focus
+	var btn_norm := make_flat_stylebox(Color(0.042, 0.048, 0.062, 0.94), MUTED_SLATE_LIP, 1, 16, 10, 2)
+	var btn_hov := make_flat_stylebox(Color(0.078, 0.088, 0.110, 0.96), MUTED_BRONZE_LIGHT, 2, 16, 10, 2)
+	var btn_prs := make_flat_stylebox(GROOVE_FILL, MUTED_BRONZE, 2, 16, 10, 2)
+	var btn_dis := make_flat_stylebox(Color(0.024, 0.027, 0.034, 0.72), Color(MUTED_SLATE_LIP, 0.45), 1, 16, 10, 2)
+	theme.set_font("font", "Button", EditorialStyle.font_sans(700, 1))
+	theme.set_stylebox("normal", "Button", btn_norm)
+	theme.set_stylebox("hover", "Button", btn_hov)
+	theme.set_stylebox("pressed", "Button", btn_prs)
+	theme.set_stylebox("focus", "Button", btn_hov)
+	theme.set_stylebox("disabled", "Button", btn_dis)
+	theme.set_color("font_color", "Button", TEXT_PRIMARY)
+	theme.set_color("font_hover_color", "Button", Color("f4f1ea"))
+	theme.set_color("font_pressed_color", "Button", TEXT_SECONDARY)
+	theme.set_color("font_focus_color", "Button", Color("f4f1ea"))
+	theme.set_color("font_disabled_color", "Button", TEXT_MUTED)
+
+	# OptionButton & PopupMenu
+	var opt_norm := make_recessed_stylebox(Color.TRANSPARENT, 12, 6, 2)
+	var opt_hov := make_flat_stylebox(OBSIDIAN_SURFACE, COLD_SLATE_RIM, 1, 12, 6, 2)
+	opt_hov.shadow_size = 0
+	var opt_foc := make_flat_stylebox(OBSIDIAN_SURFACE, MUTED_BRONZE, 2, 12, 6, 2)
+	opt_foc.shadow_size = 0
+	theme.set_font("font", "OptionButton", EditorialStyle.font_sans(600))
+	theme.set_stylebox("normal", "OptionButton", opt_norm)
+	theme.set_stylebox("hover", "OptionButton", opt_hov)
+	theme.set_stylebox("pressed", "OptionButton", opt_foc)
+	theme.set_stylebox("focus", "OptionButton", opt_foc)
+	theme.set_color("font_color", "OptionButton", TEXT_PRIMARY)
+	theme.set_color("font_hover_color", "OptionButton", Color("f4f1ea"))
+	theme.set_color("font_pressed_color", "OptionButton", TEXT_PRIMARY)
+	theme.set_color("font_focus_color", "OptionButton", Color("f4f1ea"))
+
+	var pop_panel := make_flat_stylebox(OBSIDIAN_CARD, COLD_SLATE_RIM, 1, 6, 6, 2)
+	var pop_hov := make_flat_stylebox(OBSIDIAN_ELEVATED, MUTED_BRONZE, 1, 8, 6, 2)
+	pop_hov.shadow_size = 0
+	theme.set_stylebox("panel", "PopupMenu", pop_panel)
+	theme.set_stylebox("hover", "PopupMenu", pop_hov)
+	theme.set_color("font_color", "PopupMenu", TEXT_PRIMARY)
+	theme.set_color("font_hover_color", "PopupMenu", Color("f4f1ea"))
+
+	# CheckButton
+	var chk_empty := StyleBoxEmpty.new()
+	chk_empty.content_margin_left = 6
+	chk_empty.content_margin_right = 6
+	chk_empty.content_margin_top = 4
+	chk_empty.content_margin_bottom = 4
+	var chk_hov := make_flat_stylebox(Color(0.08, 0.09, 0.11, 0.5), Color.TRANSPARENT, 0, 6, 4, 2)
+	chk_hov.shadow_size = 0
+	var chk_foc := make_flat_stylebox(Color.TRANSPARENT, MUTED_BRONZE, 1, 6, 4, 2)
+	chk_foc.shadow_size = 0
+	theme.set_font("font", "CheckButton", EditorialStyle.font_sans(600))
+	theme.set_stylebox("normal", "CheckButton", chk_empty)
+	theme.set_stylebox("hover", "CheckButton", chk_hov)
+	theme.set_stylebox("pressed", "CheckButton", chk_empty)
+	theme.set_stylebox("focus", "CheckButton", chk_foc)
+	theme.set_color("font_color", "CheckButton", TEXT_PRIMARY)
+	theme.set_color("font_hover_color", "CheckButton", Color("f4f1ea"))
+	theme.set_color("font_pressed_color", "CheckButton", TEXT_PRIMARY)
+
+	# HSlider: recessed dark obsidian groove track + muted bronze mineral fill
+	var slider_bg := StyleBoxFlat.new()
+	slider_bg.bg_color = GROOVE_FILL
+	slider_bg.border_color = MUTED_SLATE_LIP
+	slider_bg.set_border_width_all(1)
+	slider_bg.set_corner_radius_all(2)
+	slider_bg.content_margin_top = 4
+	slider_bg.content_margin_bottom = 4
+	var slider_fill := StyleBoxFlat.new()
+	slider_fill.bg_color = MUTED_BRONZE
+	slider_fill.set_corner_radius_all(1)
+	slider_fill.content_margin_top = 4
+	slider_fill.content_margin_bottom = 4
+	var slider_fill_hl := StyleBoxFlat.new()
+	slider_fill_hl.bg_color = MUTED_BRONZE_LIGHT
+	slider_fill_hl.set_corner_radius_all(1)
+	slider_fill_hl.content_margin_top = 4
+	slider_fill_hl.content_margin_bottom = 4
+	theme.set_stylebox("slider", "HSlider", slider_bg)
+	theme.set_stylebox("grabber_area", "HSlider", slider_fill)
+	theme.set_stylebox("grabber_area_highlight", "HSlider", slider_fill_hl)
+
+	# ScrollBars: carved slim stone rail
+	var scroll_bg := StyleBoxFlat.new()
+	scroll_bg.bg_color = Color(0.014, 0.017, 0.024, 0.82)
+	scroll_bg.content_margin_left = 4
+	scroll_bg.content_margin_right = 4
+	scroll_bg.content_margin_top = 4
+	scroll_bg.content_margin_bottom = 4
+	var scroll_grab := StyleBoxFlat.new()
+	scroll_grab.bg_color = MUTED_SLATE_LIP
+	scroll_grab.set_corner_radius_all(2)
+	var scroll_grab_hl := StyleBoxFlat.new()
+	scroll_grab_hl.bg_color = MUTED_BRONZE
+	scroll_grab_hl.set_corner_radius_all(2)
+	for sb_type in ["VScrollBar", "HScrollBar"]:
+		theme.set_stylebox("scroll", sb_type, scroll_bg)
+		theme.set_stylebox("grabber", sb_type, scroll_grab)
+		theme.set_stylebox("grabber_highlight", sb_type, scroll_grab_hl)
+		theme.set_stylebox("grabber_pressed", sb_type, scroll_grab_hl)
+
+	# ProgressBar default: recessed bed + muted bronze mineral bar
+	var prog_bg := make_recessed_stylebox(Color.TRANSPARENT, 0, 0, 2)
+	var prog_fill := StyleBoxFlat.new()
+	prog_fill.bg_color = MUTED_BRONZE
+	prog_fill.set_corner_radius_all(1)
+	theme.set_stylebox("background", "ProgressBar", prog_bg)
+	theme.set_stylebox("fill", "ProgressBar", prog_fill)
+
+	_theme_cache = theme
+	return theme
+
+
+static func apply_theme(control: Control) -> void:
+	if control != null:
+		control.theme = build_theme()
 
 
 static func chamfer_polygon(rect: Rect2, cuts: Vector4) -> PackedVector2Array:

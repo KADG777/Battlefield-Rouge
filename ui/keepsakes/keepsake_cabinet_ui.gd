@@ -306,7 +306,7 @@ func _sharp_box(bg: Color, border: Color, border_w := 1, pad_x := 10, pad_y := 8
 func _style_button(btn: Button, bg: Color, hover_bg: Color, border: Color, hover_border: Color,
 		text_col: Color, font_size := 14, pad_x := 14, pad_y := 8) -> void:
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.add_theme_font_override("font", EditorialStyle.font_mono(700))
+	btn.add_theme_font_override("font", CrystalStyle.font_mono(700))
 	btn.add_theme_font_size_override("font_size", font_size)
 	btn.add_theme_color_override("font_color", text_col)
 	btn.add_theme_color_override("font_hover_color", TEXT_BRIGHT)
@@ -347,6 +347,7 @@ func _build_ui() -> void:
 	var center := CenterContainer.new()
 	center.name = "Center"
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	CrystalStyle.apply_theme(center)
 	add_child(center)
 
 	var frame := PanelContainer.new()
@@ -371,14 +372,14 @@ func _build_ui() -> void:
 
 	_header_title = Label.new()
 	_header_title.text = "心锚陈列柜  //  MIND ANCHOR KEEPSAKES"
-	_header_title.add_theme_font_override("font", EditorialStyle.font_serif(700))
+	_header_title.add_theme_font_override("font", CrystalStyle.font_serif(700))
 	_header_title.add_theme_font_size_override("font_size", 22)
 	_header_title.add_theme_color_override("font_color", TEXT_BRIGHT)
 	title_col.add_child(_header_title)
 
 	_mode_badge = Label.new()
 	_mode_badge.text = "静滞圣殿陈列柜 · 携带信物通关 12 房升 2★ / 28 房升 3★"
-	_mode_badge.add_theme_font_override("font", EditorialStyle.font_sans(500))
+	_mode_badge.add_theme_font_override("font", CrystalStyle.font_sans(500))
 	_mode_badge.add_theme_font_size_override("font_size", 12)
 	_mode_badge.add_theme_color_override("font_color", GOLD_BRIGHT)
 	title_col.add_child(_mode_badge)
@@ -388,7 +389,7 @@ func _build_ui() -> void:
 	header.add_child(pill_panel)
 	_equipped_pill = Label.new()
 	_equipped_pill.text = "当前装备：铂金冠印 ★☆☆"
-	_equipped_pill.add_theme_font_override("font", EditorialStyle.font_mono(700))
+	_equipped_pill.add_theme_font_override("font", CrystalStyle.font_mono(700))
 	_equipped_pill.add_theme_font_size_override("font_size", 12)
 	_equipped_pill.add_theme_color_override("font_color", GOLD_BRIGHT)
 	pill_panel.add_child(_equipped_pill)
@@ -458,25 +459,25 @@ func _build_ui() -> void:
 	id_row.add_child(id_text)
 
 	_detail_category = Label.new()
-	_detail_category.add_theme_font_override("font", EditorialStyle.font_mono(700))
+	_detail_category.add_theme_font_override("font", CrystalStyle.font_mono(700))
 	_detail_category.add_theme_font_size_override("font_size", 11)
 	_detail_category.add_theme_color_override("font_color", GOLD_BRIGHT)
 	id_text.add_child(_detail_category)
 
 	_detail_name = Label.new()
-	_detail_name.add_theme_font_override("font", EditorialStyle.font_serif(700))
+	_detail_name.add_theme_font_override("font", CrystalStyle.font_serif(700))
 	_detail_name.add_theme_font_size_override("font_size", 22)
 	_detail_name.add_theme_color_override("font_color", TEXT_BRIGHT)
 	id_text.add_child(_detail_name)
 
 	_detail_en_name = Label.new()
-	_detail_en_name.add_theme_font_override("font", EditorialStyle.font_mono(500))
+	_detail_en_name.add_theme_font_override("font", CrystalStyle.font_mono(500))
 	_detail_en_name.add_theme_font_size_override("font_size", 10)
 	_detail_en_name.add_theme_color_override("font_color", TEXT_MUTED)
 	id_text.add_child(_detail_en_name)
 
 	_detail_stars = Label.new()
-	_detail_stars.add_theme_font_override("font", EditorialStyle.font_mono(700))
+	_detail_stars.add_theme_font_override("font", CrystalStyle.font_mono(700))
 	_detail_stars.add_theme_font_size_override("font_size", 16)
 	_detail_stars.add_theme_color_override("font_color", GOLD_BRIGHT)
 	id_text.add_child(_detail_stars)
@@ -490,7 +491,7 @@ func _build_ui() -> void:
 	prog_box.add_child(prog_v)
 
 	_detail_progress_text = Label.new()
-	_detail_progress_text.add_theme_font_override("font", EditorialStyle.font_mono(700))
+	_detail_progress_text.add_theme_font_override("font", CrystalStyle.font_mono(700))
 	_detail_progress_text.add_theme_font_size_override("font_size", 12)
 	_detail_progress_text.add_theme_color_override("font_color", TEXT_BRIGHT)
 	prog_v.add_child(_detail_progress_text)
@@ -504,7 +505,7 @@ func _build_ui() -> void:
 	insp_v.add_child(eff_box)
 	_detail_effect = Label.new()
 	_detail_effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail_effect.add_theme_font_override("font", EditorialStyle.font_sans(500))
+	_detail_effect.add_theme_font_override("font", CrystalStyle.font_sans(500))
 	_detail_effect.add_theme_font_size_override("font_size", 13)
 	_detail_effect.add_theme_color_override("font_color", TEXT_BRIGHT)
 	eff_box.add_child(_detail_effect)
@@ -519,7 +520,7 @@ func _build_ui() -> void:
 		tiers_v.add_child(tp)
 		var tl := Label.new()
 		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		tl.add_theme_font_override("font", EditorialStyle.font_sans(500))
+		tl.add_theme_font_override("font", CrystalStyle.font_sans(500))
 		tl.add_theme_font_size_override("font_size", 11)
 		tl.add_theme_color_override("font_color", TEXT_BODY)
 		tp.add_child(tl)
@@ -532,7 +533,7 @@ func _build_ui() -> void:
 	insp_v.add_child(_detail_unlock_panel)
 	_detail_unlock_label = Label.new()
 	_detail_unlock_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail_unlock_label.add_theme_font_override("font", EditorialStyle.font_sans(500))
+	_detail_unlock_label.add_theme_font_override("font", CrystalStyle.font_sans(500))
 	_detail_unlock_label.add_theme_font_size_override("font_size", 12)
 	_detail_unlock_label.add_theme_color_override("font_color", TEXT_BODY)
 	_detail_unlock_panel.add_child(_detail_unlock_label)
@@ -551,7 +552,7 @@ func _build_ui() -> void:
 
 	_status_banner = Label.new()
 	_status_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status_banner.add_theme_font_override("font", EditorialStyle.font_sans(500))
+	_status_banner.add_theme_font_override("font", CrystalStyle.font_sans(500))
 	_status_banner.add_theme_font_size_override("font_size", 12)
 	_status_banner.add_theme_color_override("font_color", TEXT_MUTED)
 	_status_banner.text = "点击左侧陈列龛查看详述并切换心锚信物"
@@ -589,7 +590,7 @@ func _build_slot_card(id: String) -> PanelContainer:
 	var name_lbl := Label.new()
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_lbl.text = KeepsakeCatalog.display_name(id)
-	name_lbl.add_theme_font_override("font", EditorialStyle.font_serif(700))
+	name_lbl.add_theme_font_override("font", CrystalStyle.font_serif(700))
 	name_lbl.add_theme_font_size_override("font_size", 14)
 	name_lbl.add_theme_color_override("font_color", TEXT_BRIGHT)
 	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -598,7 +599,7 @@ func _build_slot_card(id: String) -> PanelContainer:
 	var en_lbl := Label.new()
 	en_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	en_lbl.text = KeepsakeCatalog.english_name(id)
-	en_lbl.add_theme_font_override("font", EditorialStyle.font_mono(500))
+	en_lbl.add_theme_font_override("font", CrystalStyle.font_mono(500))
 	en_lbl.add_theme_font_size_override("font_size", 9)
 	en_lbl.add_theme_color_override("font_color", TEXT_MUTED)
 	en_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -611,7 +612,7 @@ func _build_slot_card(id: String) -> PanelContainer:
 	v.add_child(stars_row)
 
 	var stars_lbl := Label.new()
-	stars_lbl.add_theme_font_override("font", EditorialStyle.font_mono(700))
+	stars_lbl.add_theme_font_override("font", CrystalStyle.font_mono(700))
 	stars_lbl.add_theme_font_size_override("font_size", 12)
 	stars_lbl.add_theme_color_override("font_color", GOLD_BRIGHT)
 	stars_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -619,7 +620,7 @@ func _build_slot_card(id: String) -> PanelContainer:
 	_slot_stars[id] = stars_lbl
 
 	var prog_lbl := Label.new()
-	prog_lbl.add_theme_font_override("font", EditorialStyle.font_mono(500))
+	prog_lbl.add_theme_font_override("font", CrystalStyle.font_mono(500))
 	prog_lbl.add_theme_font_size_override("font_size", 10)
 	prog_lbl.add_theme_color_override("font_color", TEXT_BODY)
 	prog_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -633,7 +634,7 @@ func _build_slot_card(id: String) -> PanelContainer:
 
 	var badge := Label.new()
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge.add_theme_font_override("font", EditorialStyle.font_mono(700))
+	badge.add_theme_font_override("font", CrystalStyle.font_mono(700))
 	badge.add_theme_font_size_override("font_size", 10)
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(badge)

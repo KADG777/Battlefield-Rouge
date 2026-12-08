@@ -1,7 +1,7 @@
 class_name PauseMenu
 extends Control
 ## Esc menu with the look, crosshair and key-binding settings on two tabs.
-## Styled in Scheme B (Architectural Editorial ivory settings plaque).
+## Styled in V3 Honed Matte Obsidian Carved Crystal (CrystalStyle).
 
 signal return_to_title_requested
 signal opened
@@ -39,13 +39,15 @@ var _title_exit: Button
 var _exit_note: Label
 var _resume: Button
 var _esc_hint: Label
+var _build_strip: PanelContainer
+var _build_strip_label: Label
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	EditorialStyle.apply_theme(self)
+	CrystalStyle.apply_theme(self)
 	visible = false
 	_build()
 	_refresh()
@@ -187,41 +189,57 @@ func _bind_button_at(pos: Vector2) -> String:
 
 func _build() -> void:
 	var dim := ColorRect.new()
-	dim.color = Color(0.055, 0.062, 0.082, 0.76)
+	dim.color = CrystalStyle.MODAL_SCRIM
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
+	CrystalStyle.ensure_back_buffer_copy(self, 1)
 
 	var panel := PanelContainer.new()
 	panel.anchor_left = 0.5
 	panel.anchor_top = 0.5
 	panel.anchor_right = 0.5
 	panel.anchor_bottom = 0.5
-	panel.offset_left = -460.0
+	panel.offset_left = -470.0
 	panel.offset_top = -465.0
-	panel.offset_right = 460.0
+	panel.offset_right = 470.0
 	panel.offset_bottom = 465.0
-	var style := EditorialStyle.plaque(EditorialStyle.PAPER, EditorialStyle.INK, 2, Vector2(8, 8), Color(EditorialStyle.INK, 0.92), 0, 0)
-	panel.add_theme_stylebox_override("panel", style)
 	add_child(panel)
+	CrystalStyle.attach_crystal_slab(panel, {
+		"cuts": Vector4(16.0, 5.0, 16.0, 5.0),
+		"bevel_width": 5.2,
+		"shadow_pad": 18.0,
+		"accent": CrystalStyle.MUTED_BRONZE,
+		"use_card_depth": true,
+		"accent_inlay_width": 3.0,
+		"inner_groove_alpha": 0.36,
+		"pad_x": 0.0,
+		"pad_y": 0.0,
+	})
 
 	var shell := VBoxContainer.new()
 	shell.add_theme_constant_override("separation", 0)
 	panel.add_child(shell)
 
-	# Architectural carbon header bar
+	# Carved obsidian recessed header bar
 	var header_bar := PanelContainer.new()
-	header_bar.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.INK, 0, Vector2.ZERO, Color.TRANSPARENT, 28, 16))
+	var header_style := CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 28, 16, 2)
+	header_style.bg_color = Color(0.022, 0.026, 0.036, 0.96)
+	header_style.border_width_left = 0
+	header_style.border_width_right = 0
+	header_style.border_width_top = 0
+	header_style.border_width_bottom = 1
+	header_style.border_color = Color(CrystalStyle.MUTED_BRONZE, 0.55)
+	header_bar.add_theme_stylebox_override("panel", header_style)
 	shell.add_child(header_bar)
 
 	var head_row := HBoxContainer.new()
+	head_row.add_theme_constant_override("separation", 12)
 	header_bar.add_child(head_row)
-	var title_lbl := EditorialStyle.make_label("暂停  //  SYSTEM", 26, EditorialStyle.PAPER, 800, false, 2)
+	var title_lbl := CrystalStyle.make_etched_label("暂停  //  SYSTEM", 25, CrystalStyle.TEXT_PRIMARY, 800, false, 2)
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head_row.add_child(title_lbl)
-	_esc_hint = EditorialStyle.make_label("", 14, EditorialStyle.GOLD_BRIGHT, 700, true, 1)
-	_esc_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_esc_hint = CrystalStyle.make_keycap("", CrystalStyle.MUTED_BRONZE, 13)
 	head_row.add_child(_esc_hint)
 
 	var margin := MarginContainer.new()
@@ -229,15 +247,24 @@ func _build() -> void:
 	for side in ["left", "right"]:
 		margin.add_theme_constant_override("margin_" + side, 28)
 	for side in ["top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 18)
+		margin.add_theme_constant_override("margin_" + side, 16)
 	shell.add_child(margin)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 10)
 	margin.add_child(box)
 
-	var subtitle := _text("设置改动立即生效，关闭时保存", 16, EditorialStyle.SLATE)
+	var subtitle := _text("设置改动立即生效，关闭时保存", 14, CrystalStyle.TEXT_SECONDARY)
 	box.add_child(subtitle)
+
+	_build_strip = PanelContainer.new()
+	_build_strip.add_theme_stylebox_override("panel",
+		CrystalStyle.make_recessed_stylebox(CrystalStyle.COLD_SLATE_RIM, 14, 7, 2))
+	_build_strip_label = CrystalStyle.make_etched_label("", 13, CrystalStyle.TEXT_SECONDARY, 600, true, 0)
+	_build_strip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_build_strip.add_child(_build_strip_label)
+	_build_strip.visible = false
+	box.add_child(_build_strip)
 
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 10)
@@ -247,8 +274,8 @@ func _build() -> void:
 		tab.text = row[0]
 		tab.toggle_mode = true
 		tab.button_group = group
-		tab.custom_minimum_size = Vector2(180.0, 42.0)
-		EditorialStyle.style_tab(tab, true, 19)
+		tab.custom_minimum_size = Vector2(180.0, 40.0)
+		CrystalStyle.style_tab(tab, CrystalStyle.MUTED_BRONZE, 18)
 		var is_bindings: bool = row[1]
 		tab.button_pressed = not is_bindings
 		tab.toggled.connect(_on_tab.bind(is_bindings))
@@ -258,38 +285,38 @@ func _build() -> void:
 		else:
 			_tab_settings = tab
 	box.add_child(tabs)
-	box.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 2))
+	box.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
 
 	_settings_box = VBoxContainer.new()
 	_settings_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_settings_box.add_theme_constant_override("separation", 10)
+	_settings_box.add_theme_constant_override("separation", 9)
 	box.add_child(_settings_box)
 	_build_settings(_settings_box)
 
 	_bindings_box = VBoxContainer.new()
 	_bindings_box.visible = false
 	_bindings_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_bindings_box.add_theme_constant_override("separation", 10)
+	_bindings_box.add_theme_constant_override("separation", 9)
 	box.add_child(_bindings_box)
 	_build_bindings(_bindings_box)
 
-	box.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
+	box.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
 
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override("separation", 14)
-	_title_exit = _button("返回标题画面", 180.0, false)
+	_title_exit = _button("返回标题画面", 180.0, false, CrystalStyle.WARNING_CRIMSON)
 	_title_exit.pressed.connect(_return_to_title)
 	buttons.add_child(_title_exit)
-	_exit_note = _text("", 14, EditorialStyle.SLATE)
+	_exit_note = _text("", 13, CrystalStyle.TEXT_SECONDARY)
 	_exit_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_exit_note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_exit_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	buttons.add_child(_exit_note)
-	var reset := _button("恢复默认", 180.0, false)
+	var reset := _button("恢复默认", 168.0, false, CrystalStyle.COLD_SLATE_RIM)
 	reset.pressed.connect(_on_reset)
 	buttons.add_child(reset)
-	_resume = _button("", 180.0, true)
+	_resume = _button("", 168.0, true, CrystalStyle.MUTED_BRONZE)
 	_resume.pressed.connect(close)
 	buttons.add_child(_resume)
 	box.add_child(buttons)
@@ -308,10 +335,10 @@ func _build_settings(parent: VBoxContainer) -> void:
 
 	var style_row := HBoxContainer.new()
 	style_row.add_theme_constant_override("separation", 12)
-	var style_label := _text("准星样式", 19, EditorialStyle.INK)
+	var style_label := _text("准星样式", 18, CrystalStyle.TEXT_PRIMARY)
 	style_label.custom_minimum_size.x = 170.0
 	_style = OptionButton.new()
-	_style.custom_minimum_size = Vector2(260.0, 40.0)
+	_style.custom_minimum_size = Vector2(260.0, 38.0)
 	for name in GameSettings.STYLE_NAMES:
 		_style.add_item(name)
 	_style.item_selected.connect(func(index: int) -> void:
@@ -324,12 +351,12 @@ func _build_settings(parent: VBoxContainer) -> void:
 
 	var color_row := HBoxContainer.new()
 	color_row.add_theme_constant_override("separation", 10)
-	var color_label := _text("准星颜色", 19, EditorialStyle.INK)
+	var color_label := _text("准星颜色", 18, CrystalStyle.TEXT_PRIMARY)
 	color_label.custom_minimum_size.x = 170.0
 	color_row.add_child(color_label)
 	for i in GameSettings.COLOR_PRESETS.size():
 		var button := Button.new()
-		button.custom_minimum_size = Vector2(42.0, 34.0)
+		button.custom_minimum_size = Vector2(42.0, 32.0)
 		button.tooltip_text = GameSettings.COLOR_NAMES[i]
 		button.pressed.connect(_on_color.bind(i))
 		color_row.add_child(button)
@@ -338,8 +365,8 @@ func _build_settings(parent: VBoxContainer) -> void:
 
 	_dynamic = CheckButton.new()
 	_dynamic.text = "动态准星（随扩散张开）"
-	_dynamic.add_theme_font_size_override("font_size", 18)
-	_dynamic.add_theme_color_override("font_color", EditorialStyle.INK)
+	_dynamic.add_theme_font_size_override("font_size", 17)
+	_dynamic.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 	_dynamic.toggled.connect(func(on: bool) -> void:
 		if not _updating:
 			_settings.dynamic_gap = on
@@ -348,8 +375,8 @@ func _build_settings(parent: VBoxContainer) -> void:
 
 	_reduced_motion = CheckButton.new()
 	_reduced_motion.text = "减少标题与开场动态效果"
-	_reduced_motion.add_theme_font_size_override("font_size", 18)
-	_reduced_motion.add_theme_color_override("font_color", EditorialStyle.INK)
+	_reduced_motion.add_theme_font_size_override("font_size", 17)
+	_reduced_motion.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 	_reduced_motion.toggled.connect(func(on: bool) -> void:
 		if not _updating:
 			_settings.reduced_motion = on
@@ -358,14 +385,19 @@ func _build_settings(parent: VBoxContainer) -> void:
 
 	var preview_row := HBoxContainer.new()
 	preview_row.add_theme_constant_override("separation", 16)
-	var preview_lbl := _text("准星预览", 19, EditorialStyle.SLATE)
+	var preview_lbl := _text("准星预览", 18, CrystalStyle.TEXT_SECONDARY)
 	preview_lbl.custom_minimum_size.x = 170.0
 	preview_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	preview_row.add_child(preview_lbl)
 
 	var preview_box := PanelContainer.new()
-	preview_box.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(Color("242830"), EditorialStyle.INK, 2, Vector2(3, 3), Color(EditorialStyle.INK, 0.25), 0, 0))
+	CrystalStyle.attach_crystal_groove(preview_box, {
+		"cuts": Vector4(6.0, 3.0, 6.0, 3.0),
+		"wall_width": 3.0,
+		"lip_accent": CrystalStyle.COLD_SLATE_RIM,
+		"pad_x": 0.0,
+		"pad_y": 0.0,
+	})
 	var holder := Control.new()
 	holder.custom_minimum_size = Vector2(180.0, 136.0)
 	_preview = Crosshair.new()
@@ -378,13 +410,13 @@ func _build_settings(parent: VBoxContainer) -> void:
 
 
 func _build_bindings(parent: VBoxContainer) -> void:
-	var hint := _text("点击后按下新按键或鼠标键 · Esc 取消 · 与其它动作冲突时自动互换", 16, EditorialStyle.SLATE)
+	var hint := _text("点击后按下新按键或鼠标键 · Esc 取消 · 与其它动作冲突时自动互换", 15, CrystalStyle.TEXT_SECONDARY)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(hint)
-	_status = _text("", 17, EditorialStyle.GOLD)
+	_status = _text("", 15, CrystalStyle.MUTED_BRONZE_LIGHT)
 	parent.add_child(_status)
 	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 24)
+	columns.add_theme_constant_override("separation", 20)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parent.add_child(columns)
 	var grid: Array[VBoxContainer] = [VBoxContainer.new(), VBoxContainer.new()]
@@ -394,18 +426,23 @@ func _build_bindings(parent: VBoxContainer) -> void:
 		columns.add_child(column)
 	for i in KeyBindings.REBINDABLE.size():
 		var row: Array = KeyBindings.REBINDABLE[i]
+		var slot := PanelContainer.new()
+		slot.add_theme_stylebox_override("panel",
+			CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 12, 4, 2))
 		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 12)
-		var label := _text(row[1], 19, EditorialStyle.INK)
+		line.add_theme_constant_override("separation", 10)
+		var label := _text(row[1], 17, CrystalStyle.TEXT_PRIMARY)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		var button := Button.new()
-		button.custom_minimum_size = Vector2(170.0, 38.0)
-		EditorialStyle.style_button(button, false, true, 17)
+		button.custom_minimum_size = Vector2(164.0, 36.0)
+		_style_bind_button(button, false)
 		var action: String = row[0]
 		button.pressed.connect(_on_bind_pressed.bind(action))
 		line.add_child(label)
 		line.add_child(button)
-		grid[0 if i < 8 else 1].add_child(line)
+		slot.add_child(line)
+		grid[0 if i < 8 else 1].add_child(slot)
 		_bind_buttons[action] = button
 
 
@@ -417,22 +454,28 @@ func _on_tab(on: bool, bindings: bool) -> void:
 
 
 func _text(text: String, font_size: int, color: Color) -> Label:
-	return EditorialStyle.make_label(text, font_size, color, 600)
+	return CrystalStyle.make_etched_label(text, font_size, color, 600)
 
 
-func _button(text: String, width: float, primary := false) -> Button:
+func _button(text: String, width: float, primary := false, accent := CrystalStyle.MUTED_BRONZE) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(width, 46.0)
-	EditorialStyle.style_button(button, primary, true, 18)
+	button.custom_minimum_size = Vector2(width, 44.0)
+	CrystalStyle.style_button(button, primary, accent, 17)
 	return button
+
+
+func _style_bind_button(button: Button, capturing: bool) -> void:
+	var accent := CrystalStyle.MUTED_BRONZE if capturing else CrystalStyle.COLD_SLATE_RIM
+	CrystalStyle.style_button(button, capturing, accent, 15)
+	button.add_theme_font_override("font", CrystalStyle.font_mono(700))
 
 
 func _slider(parent: VBoxContainer, key: String, text: String, min_value: float,
 		max_value: float, step: float, field: String) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	var label := _text(text, 19, EditorialStyle.INK)
+	var label := _text(text, 18, CrystalStyle.TEXT_PRIMARY)
 	label.custom_minimum_size.x = 170.0
 	var slider := HSlider.new()
 	slider.min_value = min_value
@@ -441,9 +484,11 @@ func _slider(parent: VBoxContainer, key: String, text: String, min_value: float,
 	slider.custom_minimum_size.x = 240.0
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var value := EditorialStyle.make_label("", 17, EditorialStyle.INK, 700, true)
-	value.custom_minimum_size.x = 68.0
+	var value := CrystalStyle.make_etched_label("", 15, CrystalStyle.MUTED_BRONZE_LIGHT, 700, true)
+	value.custom_minimum_size.x = 76.0
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value.add_theme_stylebox_override("normal",
+		CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 8, 3, 2))
 	row.add_child(label)
 	row.add_child(slider)
 	row.add_child(value)
@@ -477,7 +522,7 @@ func _on_reset() -> void:
 	_settings.reset_defaults()
 	_apply_music_volume()
 	KeyBindings.apply(_settings.bindings)
-	_set_status("", EditorialStyle.GOLD)
+	_set_status("", CrystalStyle.MUTED_BRONZE_LIGHT)
 	_refresh()
 
 
@@ -492,26 +537,28 @@ func _on_bind_pressed(action: String) -> void:
 	if not _awaiting_action.is_empty():
 		_end_capture()
 	_awaiting_action = action
-	(_bind_buttons[action] as Button).text = "按下按键…"
-	_set_status("", EditorialStyle.GOLD)
+	var btn := _bind_buttons[action] as Button
+	btn.text = "按下按键…"
+	_style_bind_button(btn, true)
+	_set_status("", CrystalStyle.MUTED_BRONZE_LIGHT)
 
 
 func _capture_binding(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		_end_capture()
-		_set_status("已取消", EditorialStyle.SLATE)
+		_set_status("已取消", CrystalStyle.TEXT_SECONDARY)
 		return
 	if not KeyBindings.can_bind(event):
-		_set_status("该按键被保留（Esc / F3 / 滚轮），请换一个", EditorialStyle.WARNING)
+		_set_status("该按键被保留（Esc / F3 / 滚轮），请换一个", CrystalStyle.WARNING_CRIMSON)
 		return
 	var action := _awaiting_action
 	var swapped := KeyBindings.assign(_settings.bindings, action, event)
 	_end_capture()
 	KeyBindings.apply(_settings.bindings)
 	if not swapped.is_empty():
-		_set_status("已与「%s」互换" % _label_of(swapped), EditorialStyle.GOLD)
+		_set_status("已与「%s」互换" % _label_of(swapped), CrystalStyle.MUTED_BRONZE_LIGHT)
 	else:
-		_set_status("", EditorialStyle.GOLD)
+		_set_status("", CrystalStyle.MUTED_BRONZE_LIGHT)
 	_settings.changed.emit()
 	_refresh_bindings()
 
@@ -525,7 +572,9 @@ func _refresh_bindings() -> void:
 	if _bind_buttons.is_empty():
 		return
 	for action: String in _bind_buttons:
-		(_bind_buttons[action] as Button).text = KeyHint.of(action)
+		var btn := _bind_buttons[action] as Button
+		btn.text = KeyHint.of(action)
+		_style_bind_button(btn, action == _awaiting_action)
 
 
 func _set_status(text: String, color: Color) -> void:
@@ -556,7 +605,32 @@ func _refresh() -> void:
 	_update_colors()
 	_update_preview()
 	_refresh_bindings()
+	_refresh_build_summary()
 	_updating = false
+
+
+func _refresh_build_summary() -> void:
+	if _build_strip == null or _build_strip_label == null:
+		return
+	if not is_instance_valid(_player):
+		_build_strip.visible = false
+		return
+	var parts: Array[String] = []
+	if _player.health != null:
+		parts.append("HP %d/%d" % [roundi(_player.health.health), roundi(_player.health.max_health)])
+	if _player.weapon != null and _player.weapon.data != null:
+		var w_name: String = str(_player.weapon.data.get("display_name"))
+		if w_name.is_empty():
+			w_name = _player.weapon.data.resource_name
+		if not w_name.is_empty():
+			parts.append("武装 " + w_name)
+	var boon_count: int = _player.boons.all_equipped().size() if _player.boons != null else RunState.boons.size()
+	var buff_count: int = RunState.buffs.size()
+	parts.append("恩赐 %d · 强化 %d" % [boon_count, buff_count])
+	if RunDirector.active:
+		parts.append("第 %d 层" % (RunDirector.floor_index + 1))
+	_build_strip_label.text = "当前构筑  //  " + "  ·  ".join(parts)
+	_build_strip.visible = not parts.is_empty()
 
 
 func _format(key: String, value: float) -> String:
@@ -570,14 +644,16 @@ func _update_colors() -> void:
 		var chosen: bool = _settings.crosshair_color == GameSettings.COLOR_PRESETS[i]
 		var style := StyleBoxFlat.new()
 		style.bg_color = GameSettings.COLOR_PRESETS[i]
-		style.border_color = EditorialStyle.INK if chosen else Color(EditorialStyle.INK, 0.35)
+		style.border_color = CrystalStyle.TEXT_PRIMARY if chosen else CrystalStyle.MUTED_SLATE_LIP
 		style.set_border_width_all(3 if chosen else 1)
-		style.set_corner_radius_all(0)
+		style.set_corner_radius_all(2)
 		_colors[i].add_theme_stylebox_override("normal", style)
 		var hover := style.duplicate() as StyleBoxFlat
-		hover.border_color = EditorialStyle.GOLD
+		hover.border_color = CrystalStyle.MUTED_BRONZE_LIGHT
 		hover.set_border_width_all(3)
 		_colors[i].add_theme_stylebox_override("hover", hover)
+		_colors[i].add_theme_stylebox_override("focus", hover)
+		_colors[i].add_theme_stylebox_override("pressed", hover)
 
 
 func _update_preview() -> void:

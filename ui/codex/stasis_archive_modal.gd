@@ -27,14 +27,15 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	EditorialStyle.apply_theme(self)
+	CrystalStyle.apply_theme(self)
 	hide()
 
 	var background := ColorRect.new()
-	background.color = EditorialStyle.PAPER
+	background.color = Color(0.018, 0.022, 0.030, 0.98)
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(background)
+	CrystalStyle.ensure_back_buffer_copy(self, 1)
 
 	var shell := VBoxContainer.new()
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -42,19 +43,30 @@ func _ready() -> void:
 	add_child(shell)
 
 	var header := PanelContainer.new()
-	header.add_theme_stylebox_override("panel", EditorialStyle.plaque(
-		EditorialStyle.INK, EditorialStyle.INK, 0, Vector2.ZERO, Color.TRANSPARENT, 28, 16))
+	var header_box := CrystalStyle.make_flat_stylebox(
+		CrystalStyle.OBSIDIAN_SURFACE, CrystalStyle.COLD_SLATE_RIM, 0, 28, 16, 0)
+	header_box.border_width_bottom = 2
+	header_box.shadow_size = 6
+	header.add_theme_stylebox_override("panel", header_box)
 	shell.add_child(header)
 
 	var heading := HBoxContainer.new()
+	heading.add_theme_constant_override("separation", 16)
 	header.add_child(heading)
-	var title := EditorialStyle.make_label("静滞档案", 28, EditorialStyle.PAPER, 800, false, 2)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_child(title)
+	var title_col := VBoxContainer.new()
+	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_col.add_theme_constant_override("separation", 4)
+	heading.add_child(title_col)
+	var eyebrow := CrystalStyle.make_eyebrow("STASIS ARCHIVES   //   静滞档案", CrystalStyle.MUTED_BRONZE, 11)
+	eyebrow.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	title_col.add_child(eyebrow)
+	var title := CrystalStyle.make_etched_label("静滞档案", 28, CrystalStyle.TEXT_PRIMARY, 800, false, 2)
+	title_col.add_child(title)
 	var back := Button.new()
 	back.text = "返回  ·  ESC"
 	back.custom_minimum_size = Vector2(180, 44)
-	EditorialStyle.style_button(back, false, false, 17)
+	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	CrystalStyle.style_button(back, false, CrystalStyle.MUTED_BRONZE, 17)
 	back.pressed.connect(close)
 	heading.add_child(back)
 
@@ -62,6 +74,7 @@ func _ready() -> void:
 	margin.add_theme_constant_override("margin_left", 24)
 	margin.add_theme_constant_override("margin_right", 24)
 	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 10)
 	shell.add_child(margin)
 
 	var tab_row := HBoxContainer.new()
@@ -75,14 +88,14 @@ func _ready() -> void:
 		tab.custom_minimum_size = Vector2(180, 42)
 		tab.toggle_mode = true
 		tab.button_group = group
-		EditorialStyle.style_tab(tab, true, 18)
+		CrystalStyle.style_tab(tab, CrystalStyle.MUTED_BRONZE, 18)
 		tab.pressed.connect(_show_page.bind(index))
 		tab_row.add_child(tab)
 		_tabs.append(tab)
 	_tabs[0].focus_neighbor_right = _tabs[0].get_path_to(_tabs[1])
 	_tabs[1].focus_neighbor_left = _tabs[1].get_path_to(_tabs[0])
 
-	shell.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 2))
+	shell.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
 	_diary = LoreDiary.new()
 	_diary.setup(_archive)
 	shell.add_child(_diary)

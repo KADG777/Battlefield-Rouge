@@ -1,6 +1,6 @@
 class_name BuildInspector
 extends Control
-## Read-only player inspection (Scheme B: Architectural Editorial).
+## Read-only player inspection (V3 Honed Matte Obsidian Carved Crystal).
 ## Owns only the pause acquired by this panel.
 
 var player: Player
@@ -28,7 +28,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	EditorialStyle.apply_theme(self)
+	CrystalStyle.apply_theme(self)
 	hide()
 
 	_background = ColorRect.new()
@@ -37,6 +37,7 @@ func _ready() -> void:
 	material_value.shader = preload("res://ui/codex/inspection_blur.gdshader")
 	_background.material = material_value
 	add_child(_background)
+	CrystalStyle.ensure_back_buffer_copy(self, 1)
 
 	var panel := PanelContainer.new()
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -44,18 +45,30 @@ func _ready() -> void:
 	panel.anchor_right = 0.945
 	panel.anchor_top = 0.06
 	panel.anchor_bottom = 0.94
-	var style := EditorialStyle.plaque(EditorialStyle.PAPER, EditorialStyle.INK, 2, Vector2(8, 8), Color(EditorialStyle.INK, 0.92), 0, 0)
-	panel.add_theme_stylebox_override("panel", style)
+	CrystalStyle.attach_crystal_slab(panel, {
+		"cuts": Vector4(16.0, 6.0, 16.0, 6.0),
+		"bevel_width": 5.5,
+		"shadow_pad": 18.0,
+		"accent": CrystalStyle.MUTED_BRONZE,
+		"use_card_depth": false,
+		"accent_inlay_width": 0.0,
+		"inner_groove_alpha": 0.34,
+		"pad_x": 0.0,
+		"pad_y": 0.0,
+	})
 	add_child(panel)
 
 	var shell := VBoxContainer.new()
 	shell.add_theme_constant_override("separation", 0)
 	panel.add_child(shell)
 
-	# Carbon architectural top header bar
+	# Carved obsidian top header band
 	var header := PanelContainer.new()
-	header.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.INK, 0, Vector2.ZERO, Color.TRANSPARENT, 30, 16))
+	var header_box := CrystalStyle.make_flat_stylebox(
+		Color(0.026, 0.030, 0.040, 0.92), CrystalStyle.MUTED_SLATE_LIP, 0, 30, 16, 0)
+	header_box.border_width_bottom = 1
+	header_box.shadow_size = 0
+	header.add_theme_stylebox_override("panel", header_box)
 	shell.add_child(header)
 
 	tabs = HBoxContainer.new()
@@ -64,21 +77,23 @@ func _ready() -> void:
 
 	var title_col := VBoxContainer.new()
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_col.add_theme_constant_override("separation", 2)
+	title_col.add_theme_constant_override("separation", 4)
 	tabs.add_child(title_col)
-	title_col.add_child(EditorialStyle.make_label("MIND FREAK   //   PSYCHE MATRIX", 11, EditorialStyle.GOLD_BRIGHT, 700, true, 2))
-	var title := EditorialStyle.make_label("心智矩阵", 30, EditorialStyle.PAPER, 800, false, 4)
+	var eyebrow := CrystalStyle.make_eyebrow("MIND FREAK   //   PSYCHE MATRIX", CrystalStyle.MUTED_BRONZE, 11)
+	eyebrow.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	title_col.add_child(eyebrow)
+	var title := CrystalStyle.make_etched_label("心智矩阵", 30, CrystalStyle.TEXT_PRIMARY, 800, false, 4)
 	title_col.add_child(title)
 
 	_close_button = Button.new()
 	_close_button.text = "返回  ·  %s / ESC" % KeyHint.of("inspect_build")
 	_close_button.custom_minimum_size = Vector2(210, 44)
 	_close_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	EditorialStyle.style_button(_close_button, false, false, 16)
+	CrystalStyle.style_button(_close_button, false, CrystalStyle.MUTED_BRONZE, 16)
 	_close_button.pressed.connect(close)
 	tabs.add_child(_close_button)
 
-	# Body container on ivory paper
+	# Body container on honed matte obsidian slab
 	var margin := MarginContainer.new()
 	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	margin.add_theme_constant_override("margin_left", 28)
@@ -99,14 +114,14 @@ func _ready() -> void:
 		button.text = ["01  当前构筑", "02  赐福图鉴", "03  心象日记"][index]
 		button.custom_minimum_size = Vector2(180, 42)
 		button.toggle_mode = true
-		EditorialStyle.style_tab(button, true, 18)
+		CrystalStyle.style_tab(button, CrystalStyle.MUTED_BRONZE, 18)
 		button.pressed.connect(show_page.bind(index))
 		page_row.add_child(button)
 		_page_buttons.append(button)
 
-	column.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 2))
+	column.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
 
-	_save_hint = EditorialStyle.make_label("", 15, EditorialStyle.WARNING, 700)
+	_save_hint = CrystalStyle.make_etched_label("", 15, CrystalStyle.WARNING_CRIMSON, 700)
 	column.add_child(_save_hint)
 
 	_pages = VBoxContainer.new()
@@ -288,9 +303,9 @@ func refresh() -> void:
 		child.queue_free()
 
 	_build_hammer_section()
-	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
+	content.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
 
-	content.add_child(label("核心动作槽位  //  CORE SLOTS", 15, EditorialStyle.SLATE))
+	content.add_child(label("核心动作槽位  //  CORE SLOTS", 15, CrystalStyle.TEXT_SECONDARY))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 18)
@@ -301,31 +316,24 @@ func refresh() -> void:
 		var card: BoonData = slot.data if slot != null else null
 		var frame := PanelContainer.new()
 		frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var accent := BoonPresentation.paper_accent(card) if card != null else EditorialStyle.PAPER_DIM
-		var card_style := EditorialStyle.plaque(Color("ffffff") if card != null else EditorialStyle.PAPER_SOFT, EditorialStyle.INK, 2, Vector2(4, 4), Color(EditorialStyle.INK, 0.18), 0, 0)
-		frame.add_theme_stylebox_override("panel", card_style)
+		if card != null:
+			var accent := CrystalStyle.boon_accent(card.sin, card.rarity == BoonData.Rarity.DUAL)
+			CrystalStyle.attach_crystal_card(frame, accent, {
+				"cuts": Vector4(10.0, 4.0, 10.0, 4.0),
+				"bevel_width": 4.5,
+				"shadow_pad": 8.0,
+				"accent_inlay_width": 3.0,
+				"pad_x": 16.0,
+				"pad_y": 12.0,
+			})
+		else:
+			frame.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 16, 12, 2))
 		grid.add_child(frame)
-
-		var hbox := HBoxContainer.new()
-		hbox.add_theme_constant_override("separation", 0)
-		frame.add_child(hbox)
-		var stripe := ColorRect.new()
-		stripe.color = accent
-		stripe.custom_minimum_size.x = 6
-		hbox.add_child(stripe)
-
-		var inner := MarginContainer.new()
-		inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		inner.add_theme_constant_override("margin_left", 16)
-		inner.add_theme_constant_override("margin_right", 16)
-		inner.add_theme_constant_override("margin_top", 12)
-		inner.add_theme_constant_override("margin_bottom", 12)
-		hbox.add_child(inner)
 
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", 4)
-		inner.add_child(box)
-		box.add_child(EditorialStyle.make_label(BoonIdentity.SLOT_NAMES[slot_index], 14, EditorialStyle.SLATE, 700, true, 1))
+		frame.add_child(box)
+		box.add_child(CrystalStyle.make_etched_label(BoonIdentity.SLOT_NAMES[slot_index], 14, CrystalStyle.TEXT_SECONDARY if card != null else CrystalStyle.TEXT_MUTED, 700, true, 1))
 		add_card(box, card, false, player.boons)
 
 	var pride_edicts: Array[BoonData] = []
@@ -336,10 +344,10 @@ func refresh() -> void:
 		else:
 			sin_traits.append(card)
 
-	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
-	content.add_child(label("皇冠律令  //  PRIDE EDICTS  ·  %d  （中立 · 不占核心槽）" % pride_edicts.size(), 22, EditorialStyle.PRIDE_INK_ACCENT))
+	content.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
+	content.add_child(label("皇冠律令  //  PRIDE EDICTS  ·  %d  （中立 · 不占核心槽）" % pride_edicts.size(), 22, CrystalStyle.PRIDE_RIM))
 	if pride_edicts.is_empty():
-		content.add_child(label("尚未获得皇冠中立律令", 17, EditorialStyle.SLATE))
+		content.add_child(label("尚未获得皇冠中立律令", 17, CrystalStyle.TEXT_MUTED))
 	else:
 		var pride_grid := GridContainer.new()
 		pride_grid.columns = 2
@@ -349,36 +357,28 @@ func refresh() -> void:
 		for card in pride_edicts:
 			var p_panel := PanelContainer.new()
 			p_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			p_panel.add_theme_stylebox_override("panel",
-				EditorialStyle.plaque(Color("f8f7f3"), EditorialStyle.PRIDE_GOLD_TINT, 2, Vector2(3, 3), Color(EditorialStyle.PRIDE_PLATINUM, 0.75), 0, 0))
+			CrystalStyle.attach_crystal_card(p_panel, CrystalStyle.PRIDE_CORE, {
+				"cuts": Vector4(8.0, 3.0, 8.0, 3.0),
+				"bevel_width": 4.2,
+				"shadow_pad": 6.0,
+				"accent_inlay_width": 3.0,
+				"pad_x": 14.0,
+				"pad_y": 10.0,
+			})
 			pride_grid.add_child(p_panel)
-			var p_hbox := HBoxContainer.new()
-			p_hbox.add_theme_constant_override("separation", 0)
-			p_panel.add_child(p_hbox)
-			var p_stripe := ColorRect.new()
-			p_stripe.color = EditorialStyle.PRIDE_PLATINUM
-			p_stripe.custom_minimum_size.x = 6
-			p_hbox.add_child(p_stripe)
-			var p_margin := MarginContainer.new()
-			p_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			p_margin.add_theme_constant_override("margin_left", 14)
-			p_margin.add_theme_constant_override("margin_right", 14)
-			p_margin.add_theme_constant_override("margin_top", 10)
-			p_margin.add_theme_constant_override("margin_bottom", 10)
-			p_hbox.add_child(p_margin)
 			var p_box := VBoxContainer.new()
 			p_box.add_theme_constant_override("separation", 4)
-			p_margin.add_child(p_box)
-			p_box.add_child(EditorialStyle.make_label("皇冠律令  ·  %s" % BoonIdentity.RARITIES[card.rarity], 13, EditorialStyle.PRIDE_INK_ACCENT, 700, true, 1))
+			p_panel.add_child(p_box)
+			p_box.add_child(CrystalStyle.make_etched_label("皇冠律令  ·  %s" % BoonIdentity.RARITIES[card.rarity], 13, CrystalStyle.PRIDE_RIM, 700, true, 1))
 			add_card(p_box, card, true, player.boons)
 
 	var rift_mgr: RiftManager = player.boons.rift if player.boons != null else null
 	var active_curses: Array[Dictionary] = rift_mgr.active_rift_curses if rift_mgr != null else []
 	var done_blessings: Array[Dictionary] = rift_mgr.completed_rift_blessings if rift_mgr != null else []
-	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
-	content.add_child(label("潜意识裂隙  //  SUBCONSCIOUS RIFT  ·  在途 %d / 已蜕变 %d" % [active_curses.size(), done_blessings.size()], 22, Color("6c35b8")))
+	content.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
+	content.add_child(label("潜意识裂隙  //  SUBCONSCIOUS RIFT  ·  在途 %d / 已蜕变 %d" % [active_curses.size(), done_blessings.size()], 22, CrystalStyle.RIFT_RIM))
 	if active_curses.is_empty() and done_blessings.is_empty():
-		content.add_child(label("尚未签订潜意识裂隙契约", 17, EditorialStyle.SLATE))
+		content.add_child(label("尚未签订潜意识裂隙契约", 17, CrystalStyle.TEXT_MUTED))
 	else:
 		var rift_grid := GridContainer.new()
 		rift_grid.columns = 2
@@ -393,23 +393,30 @@ func refresh() -> void:
 			var c_spec := RiftManager.curse_spec(c_id)
 			var panel := PanelContainer.new()
 			panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			panel.add_theme_stylebox_override("panel",
-				EditorialStyle.plaque(Color("f7eff3"), Color("c73a58"), 2, Vector2(3, 3), Color(Color("c73a58"), 0.25), 14, 10))
+			var curse_box := CrystalStyle.make_recessed_stylebox(CrystalStyle.WARNING_CRIMSON, 14, 10, 2)
+			curse_box.bg_color = Color(0.052, 0.026, 0.032, 0.94)
+			panel.add_theme_stylebox_override("panel", curse_box)
 			rift_grid.add_child(panel)
 			var box := VBoxContainer.new()
 			box.add_theme_constant_override("separation", 4)
 			panel.add_child(box)
-			box.add_child(EditorialStyle.make_label("在途诅咒  ·  剩余 %d 场战斗" % rooms, 12, Color("b32645"), 800, true, 1))
-			box.add_child(EditorialStyle.make_label("%s %s（%s）" % [String(c_spec.get("icon", "⚡")), String(c_spec.get("name", c_id)), String(c_spec.get("short", ""))], 16, EditorialStyle.INK, 800))
-			box.add_child(EditorialStyle.make_label("归零蜕变 → %s（%s）" % [RiftManager.format_blessing_short(b_id, tier), RiftManager.tier_name(tier)], 13, Color("6c35b8"), 700))
+			box.add_child(CrystalStyle.make_etched_label("在途诅咒  ·  剩余 %d 场战斗" % rooms, 12, CrystalStyle.WARNING_CRIMSON.lerp(CrystalStyle.TEXT_PRIMARY, 0.24), 800, true, 1))
+			box.add_child(CrystalStyle.make_etched_label("%s %s（%s）" % [String(c_spec.get("icon", "⚡")), String(c_spec.get("name", c_id)), String(c_spec.get("short", ""))], 16, CrystalStyle.TEXT_PRIMARY, 800))
+			box.add_child(CrystalStyle.make_etched_label("归零蜕变 → %s（%s）" % [RiftManager.format_blessing_short(b_id, tier), RiftManager.tier_name(tier)], 13, CrystalStyle.RIFT_RIM, 700))
 		for entry in done_blessings:
 			var b_id := String(entry.get("blessing_id", ""))
 			var tier := int(entry.get("tier", RiftManager.TIER_COMMON))
 			var b_spec := RiftManager.blessing_spec(b_id)
 			var panel := PanelContainer.new()
 			panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			panel.add_theme_stylebox_override("panel",
-				EditorialStyle.plaque(Color("f3effa"), Color("7a42cc"), 2, Vector2(3, 3), Color(Color("7a42cc"), 0.25), 14, 10))
+			CrystalStyle.attach_crystal_card(panel, CrystalStyle.RIFT_CORE, {
+				"cuts": Vector4(8.0, 3.0, 8.0, 3.0),
+				"bevel_width": 4.2,
+				"shadow_pad": 6.0,
+				"accent_inlay_width": 2.5,
+				"pad_x": 14.0,
+				"pad_y": 10.0,
+			})
 			rift_grid.add_child(panel)
 			var box := VBoxContainer.new()
 			box.add_theme_constant_override("separation", 4)
@@ -417,14 +424,14 @@ func refresh() -> void:
 			var header_txt := "永久裂隙赐福  ·  %s" % RiftManager.tier_name(tier)
 			if b_id == "immortal_echo" and rift_mgr != null:
 				header_txt += "  ·  剩余免死 %d 次" % rift_mgr.extra_defiance_charges
-			box.add_child(EditorialStyle.make_label(header_txt, 12, Color("6c35b8"), 800, true, 1))
-			box.add_child(EditorialStyle.make_label("%s %s" % [String(b_spec.get("icon", "✦")), String(b_spec.get("name", b_id))], 16, EditorialStyle.INK, 800))
-			box.add_child(EditorialStyle.make_label(RiftManager.format_blessing_description(b_id, tier), 13, EditorialStyle.SLATE, 600))
+			box.add_child(CrystalStyle.make_etched_label(header_txt, 12, CrystalStyle.RIFT_RIM, 800, true, 1))
+			box.add_child(CrystalStyle.make_etched_label("%s %s" % [String(b_spec.get("icon", "✦")), String(b_spec.get("name", b_id))], 16, CrystalStyle.TEXT_PRIMARY, 800))
+			box.add_child(CrystalStyle.make_etched_label(RiftManager.format_blessing_description(b_id, tier), 13, CrystalStyle.TEXT_SECONDARY, 600))
 
-	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
-	content.add_child(label("次级特质  ·  %d" % sin_traits.size(), 22, EditorialStyle.INK))
+	content.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
+	content.add_child(label("次级特质  ·  %d" % sin_traits.size(), 22, CrystalStyle.TEXT_PRIMARY))
 	if sin_traits.is_empty():
-		content.add_child(label("尚未获得次级特质", 17, EditorialStyle.SLATE))
+		content.add_child(label("尚未获得次级特质", 17, CrystalStyle.TEXT_MUTED))
 	else:
 		var trait_grid := GridContainer.new()
 		trait_grid.columns = 2
@@ -434,16 +441,20 @@ func refresh() -> void:
 		for card in sin_traits:
 			var t_panel := PanelContainer.new()
 			t_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			t_panel.add_theme_stylebox_override("panel",
-				EditorialStyle.plaque(EditorialStyle.PAPER_SOFT, EditorialStyle.INK, 1, Vector2(2, 2), Color(EditorialStyle.INK, 0.14), 14, 10))
+			var t_accent := CrystalStyle.boon_accent(card.sin, card.rarity == BoonData.Rarity.DUAL)
+			var t_box_style := CrystalStyle.make_flat_stylebox(
+				CrystalStyle.OBSIDIAN_CARD, t_accent.lerp(CrystalStyle.MUTED_SLATE_LIP, 0.45), 1, 14, 10, 2)
+			t_box_style.border_width_left = 3
+			t_box_style.shadow_size = 3
+			t_panel.add_theme_stylebox_override("panel", t_box_style)
 			trait_grid.add_child(t_panel)
 			var t_box := VBoxContainer.new()
 			t_box.add_theme_constant_override("separation", 4)
 			t_panel.add_child(t_box)
 			add_card(t_box, card, true, player.boons)
 
-	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
-	content.add_child(label("心魔碎片  //  FRAGMENTS", 22, EditorialStyle.INK))
+	content.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
+	content.add_child(label("心魔碎片  //  FRAGMENTS", 22, CrystalStyle.TEXT_PRIMARY))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	content.add_child(row)
@@ -451,8 +462,17 @@ func refresh() -> void:
 		var owned_shard := player.fragments.has_shard(i)
 		var shard_card := PanelContainer.new()
 		shard_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		shard_card.add_theme_stylebox_override("panel",
-			EditorialStyle.plaque(EditorialStyle.INK if owned_shard else EditorialStyle.PAPER_SOFT, EditorialStyle.INK, 2 if owned_shard else 1, Vector2(3, 3) if owned_shard else Vector2.ZERO, Color(EditorialStyle.realm_accent(i), 0.7), 12, 10))
+		if owned_shard:
+			CrystalStyle.attach_crystal_card(shard_card, CrystalStyle.sin_accent(i), {
+				"cuts": Vector4(8.0, 3.0, 8.0, 3.0),
+				"bevel_width": 4.0,
+				"shadow_pad": 6.0,
+				"accent_inlay_width": 2.5,
+				"pad_x": 12.0,
+				"pad_y": 10.0,
+			})
+		else:
+			shard_card.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 12, 10, 2))
 		row.add_child(shard_card)
 
 		var item := HBoxContainer.new()
@@ -466,48 +486,52 @@ func refresh() -> void:
 		icon.custom_minimum_size = Vector2(28, 28)
 		icon.modulate = Color.WHITE if owned_shard else Color(0.45, 0.45, 0.48)
 		item.add_child(icon)
-		var caption := EditorialStyle.make_label(
+		var caption := CrystalStyle.make_etched_label(
 			["沉睡", "警醒", "锋芒", "温润"][i] + (" · 已收集" if owned_shard else " · 未收集"),
-			17, EditorialStyle.PAPER if owned_shard else EditorialStyle.SLATE, 700)
+			17, CrystalStyle.sin_rim(i) if owned_shard else CrystalStyle.TEXT_MUTED, 700)
 		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		item.add_child(caption)
 
 	var s: Dictionary = _snapshot.stats
-	content.add_child(EditorialStyle.make_rule(EditorialStyle.PAPER_DIM, 1))
-	content.add_child(label("当前属性  //  PARAMETERS", 22, EditorialStyle.INK))
+	content.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
+	content.add_child(label("当前属性  //  PARAMETERS", 22, CrystalStyle.TEXT_PRIMARY))
 	var stat_panel := PanelContainer.new()
-	stat_panel.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.INK, EditorialStyle.INK, 0, Vector2(4, 4), Color(EditorialStyle.GOLD, 0.75), 20, 14))
+	CrystalStyle.attach_crystal_groove(stat_panel, {
+		"cuts": Vector4(8.0, 3.0, 8.0, 3.0),
+		"wall_width": 3.2,
+		"lip_accent": CrystalStyle.COLD_SLATE_RIM,
+		"pad_x": 20.0,
+		"pad_y": 14.0,
+	})
 	content.add_child(stat_panel)
-	stat_panel.add_child(EditorialStyle.make_label(
+	stat_panel.add_child(CrystalStyle.make_etched_label(
 		"生命上限 %.0f     |     基础移速 %.2f m/s     |     暴击率 %.0f%%\n冲刺 %d / %d     |     充能速率 ×%.2f     |     普通刀击退 %.2f" % [s.max_health, s.move_speed, s.crit_chance * 100, s.dash_charges, s.dash_capacity, s.dash_recharge, s.impact],
-		18, EditorialStyle.PAPER, 600, true))
+		18, CrystalStyle.TEXT_PRIMARY, 600, true))
 
 
-static func label(value: String, font_size: int, color := EditorialStyle.INK) -> Label:
-	var result := EditorialStyle.make_label(value, font_size, color, 700 if font_size >= 20 else 500)
+static func label(value: String, font_size: int, color := CrystalStyle.TEXT_PRIMARY) -> Label:
+	var result := CrystalStyle.make_etched_label(value, font_size, color, 700 if font_size >= 20 else 500)
 	result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return result
 
 
 static func add_card(parent: Control, card: BoonData, trait_card := false, manager: BoonManager = null) -> void:
 	if card == null:
-		parent.add_child(EditorialStyle.make_label("空槽 · 未赋能", 20, EditorialStyle.SLATE, 600))
+		parent.add_child(CrystalStyle.make_etched_label("空槽 · 未赋能", 20, CrystalStyle.TEXT_MUTED, 600))
 		return
-	var accent := BoonPresentation.paper_accent(card)
+	var rim := CrystalStyle.boon_rim(card.sin, card.rarity == BoonData.Rarity.DUAL)
 	var lv := manager.get_boon_level(card.id) if manager != null else 1
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 8)
 	parent.add_child(header)
-	var title_lbl := EditorialStyle.make_label(card.name + (" ×1" if trait_card else ""), 22, accent, 800)
+	var title_lbl := CrystalStyle.make_etched_label(card.name + (" ×1" if trait_card else ""), 22, rim, 800)
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title_lbl)
 	if lv > 1:
-		var lv_badge := EditorialStyle.make_label("Lv.%d" % lv, 14, Color("15803d"), 800, true, 1)
-		lv_badge.add_theme_stylebox_override("normal",
-			EditorialStyle.plaque(Color("ecf8f0"), Color("15803d"), 1, Vector2.ZERO, Color.TRANSPARENT, 7, 2))
+		var lv_badge := CrystalStyle.make_etched_label("Lv.%d" % lv, 14, CrystalStyle.POSITIVE_SAGE.lerp(CrystalStyle.TEXT_PRIMARY, 0.35), 800, true, 1)
+		lv_badge.add_theme_stylebox_override("normal", CrystalStyle.make_recessed_stylebox(CrystalStyle.POSITIVE_SAGE, 7, 2, 2))
 		header.add_child(lv_badge)
-	var desc := EditorialStyle.make_label(card.description, 16, Color("2b2f38"), 500)
+	var desc := CrystalStyle.make_etched_label(card.description, 16, CrystalStyle.TEXT_PRIMARY, 500)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(desc)
 	var active_mods: Dictionary = manager.scaled_stat_modifiers(card, lv) if manager != null else card.stat_modifiers
@@ -521,7 +545,8 @@ static func add_card(parent: Control, card: BoonData, trait_card := false, manag
 			var names := {"max_health": "生命上限", "move_speed": "移速", "damage": "枪伤", "melee_damage": "刀伤", "fire_rate": "射速", "primary_fire_rate": "主武器射速", "reload_speed": "重组速度", "crit_chance": "暴击率", "dash_recharge": "冲刺充能", "dash_charges": "冲刺上限", "pulse_cooldown_scale": "脉冲冷却", "recoil_scale": "后坐力", "damage_taken": "受到伤害", "melee_speed": "挥刃速度", "melee_range": "刀击距离", "melee_arc": "横扫弧度", "crit_multiplier": "暴击伤害", "magazine_size": "弹匣容量", "clock_progress": "敲钟进度", "clock_window": "完美窗口", "projectile_speed": "弹道速度", "armor": "护甲"}
 			parts.append("%s  +%.2f / ×%.2f" % [names.get(key_str, "能力增幅"), modifier.get("add", 0), modifier.get("mul", 1)])
 		if not parts.is_empty():
-			var mod_lbl := EditorialStyle.make_label(" · ".join(parts), 14, Color("15803d") if lv > 1 else EditorialStyle.SLATE, 600, true)
+			var mod_color := CrystalStyle.POSITIVE_SAGE.lerp(CrystalStyle.TEXT_PRIMARY, 0.30) if lv > 1 else CrystalStyle.TEXT_SECONDARY
+			var mod_lbl := CrystalStyle.make_etched_label(" · ".join(parts), 14, mod_color, 600, true)
 			mod_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			parent.add_child(mod_lbl)
 
@@ -539,7 +564,7 @@ func _build_hammer_section() -> void:
 			w_name,
 		],
 		20,
-		Color("8f5416")
+		CrystalStyle.MUTED_BRONZE_LIGHT
 	)
 	content.add_child(section_title)
 
@@ -557,32 +582,22 @@ func _build_hammer_section() -> void:
 		var frame := PanelContainer.new()
 		frame.name = "HammerSlot_%d" % slot_idx
 		frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var bg := Color("141821") if h_spec != null else EditorialStyle.PAPER_SOFT
-		var border := Color("c98936") if h_spec != null else EditorialStyle.PAPER_DIM
-		var frame_style := EditorialStyle.plaque(bg, border, 2, Vector2(4, 4), Color(EditorialStyle.INK, 0.24), 0, 0)
-		frame.add_theme_stylebox_override("panel", frame_style)
+		if h_spec != null:
+			CrystalStyle.attach_crystal_card(frame, CrystalStyle.MUTED_BRONZE, {
+				"cuts": Vector4(10.0, 4.0, 10.0, 4.0),
+				"bevel_width": 4.5,
+				"shadow_pad": 8.0,
+				"accent_inlay_width": 3.0,
+				"pad_x": 14.0,
+				"pad_y": 10.0,
+			})
+		else:
+			frame.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 14, 10, 2))
 		hammer_grid.add_child(frame)
-
-		var hbox := HBoxContainer.new()
-		hbox.add_theme_constant_override("separation", 0)
-		frame.add_child(hbox)
-
-		var rail := ColorRect.new()
-		rail.color = Color("e89b4c") if h_spec != null else EditorialStyle.PAPER_DIM
-		rail.custom_minimum_size.x = 6
-		hbox.add_child(rail)
-
-		var inner := MarginContainer.new()
-		inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		inner.add_theme_constant_override("margin_left", 14)
-		inner.add_theme_constant_override("margin_right", 14)
-		inner.add_theme_constant_override("margin_top", 10)
-		inner.add_theme_constant_override("margin_bottom", 10)
-		hbox.add_child(inner)
 
 		var vbox := VBoxContainer.new()
 		vbox.add_theme_constant_override("separation", 5)
-		inner.add_child(vbox)
+		frame.add_child(vbox)
 
 		if h_spec != null:
 			var top := HBoxContainer.new()
@@ -596,10 +611,10 @@ func _build_hammer_section() -> void:
 			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			top.add_child(icon)
 
-			top.add_child(EditorialStyle.make_label(
+			top.add_child(CrystalStyle.make_etched_label(
 				"%s  %s" % [h_spec.slot_code, h_spec.display_name],
 				17,
-				EditorialStyle.PAPER,
+				CrystalStyle.TEXT_PRIMARY,
 				800
 			))
 
@@ -609,26 +624,26 @@ func _build_hammer_section() -> void:
 
 			var badge := PanelContainer.new()
 			badge.add_theme_stylebox_override("panel",
-				EditorialStyle.plaque(Color("241b11"), Color("e89b4c"), 1, Vector2.ZERO, Color.TRANSPARENT, 8, 2))
-			badge.add_child(EditorialStyle.make_label(h_spec.badge, 12, Color("f6ce8e"), 700))
+				CrystalStyle.make_recessed_stylebox(CrystalStyle.MUTED_BRONZE, 8, 2, 2))
+			badge.add_child(CrystalStyle.make_etched_label(h_spec.badge, 12, CrystalStyle.MUTED_BRONZE_LIGHT, 700))
 			top.add_child(badge)
 
-			var desc := EditorialStyle.make_label(h_spec.description, 13, Color("d5d9e2"), 500)
+			var desc := CrystalStyle.make_etched_label(h_spec.description, 13, CrystalStyle.TEXT_SECONDARY, 500)
 			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			vbox.add_child(desc)
 
 			if not h_spec.exclusive_with.is_empty():
 				var partner := WeaponHammerCatalog.get_spec(h_spec.exclusive_with)
 				var partner_txt := ("%s %s" % [partner.slot_code, partner.display_name]) if partner != null else h_spec.exclusive_with
-				vbox.add_child(EditorialStyle.make_label(
+				vbox.add_child(CrystalStyle.make_etched_label(
 					"互斥锁死 · 已屏蔽「%s」" % partner_txt,
 					12,
-					Color("f0b4a2"),
+					CrystalStyle.WARNING_CRIMSON.lerp(CrystalStyle.TEXT_PRIMARY, 0.25),
 					700
 				))
 		else:
-			vbox.add_child(EditorialStyle.make_label("重铸槽 %d  //  EMPTY FORGE SOCKET" % (slot_idx + 1), 13, EditorialStyle.SLATE, 700, true, 1))
-			vbox.add_child(EditorialStyle.make_label("未装配认知重铸锤 · 通过重铸锤门扉或商店（220 尘）获取", 14, EditorialStyle.SLATE, 500))
+			vbox.add_child(CrystalStyle.make_etched_label("重铸槽 %d  //  EMPTY FORGE SOCKET" % (slot_idx + 1), 13, CrystalStyle.TEXT_MUTED, 700, true, 1))
+			vbox.add_child(CrystalStyle.make_etched_label("未装配认知重铸锤 · 通过重铸锤门扉或商店（220 尘）获取", 14, CrystalStyle.TEXT_MUTED, 500))
 
 
 func show_page(index: int) -> void:

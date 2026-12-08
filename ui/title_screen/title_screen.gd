@@ -9,6 +9,7 @@ const TAGLINE := "在停摆的那一刻，醒来。"
 const RECONCILED_TAGLINE := "不再完美，但终于完整。"
 const REALM_NAMES := ["怠惰", "恐惧", "愤怒", "悲伤"]
 const CROWN_HOVER := 0.14
+const PIP_UNLIT := Color("282e3a")
 
 @onready var _gallery: Node3D = $Gallery
 @onready var _body: ProtagonistBody = $Gallery/Portrait/Body
@@ -24,11 +25,13 @@ var _menu: VBoxContainer
 var _options: VBoxContainer
 var _tagline: Label
 var _summary: Label
+var _summary_well: PanelContainer
 var _error: Label
 var _primary: Button
 var _buttons: Dictionary
 var _pips: Array[ColorRect] = []
 var _pip_row: HBoxContainer
+var _pip_tray: PanelContainer
 var _pause_menu: PauseMenu
 var _confirmation: ConfirmationDialog
 var _confirm_action: Action
@@ -37,7 +40,7 @@ var _modal_focus: Button
 
 
 func _ready() -> void:
-	EditorialStyle.apply_theme(self)
+	CrystalStyle.apply_theme(self)
 	_build_gallery()
 	_build_menu()
 	_camera_rest = _camera.position
@@ -76,9 +79,11 @@ func refresh_from_store(store: MetaProgressionStore) -> void:
 	_crown_light.light_energy = minf(_crown.emission_strength * 0.065, 0.65)
 	_tagline.text = RECONCILED_TAGLINE if reconciled else TAGLINE
 	_pip_row.visible = crowned
+	if is_instance_valid(_pip_tray):
+		_pip_tray.visible = crowned
 	for index in _pips.size():
 		var lit := crowned and (reconciled or defeated.has(index))
-		_pips[index].color = BodyReassembly.COLORS[index] if lit else Color("c4c2bc")
+		_pips[index].color = BodyReassembly.COLORS[index] if lit else PIP_UNLIT
 	_update_pose()
 
 	var has_profile := store.has_profile()
@@ -99,7 +104,10 @@ func refresh_from_store(store: MetaProgressionStore) -> void:
 		_primary_action = Action.START
 		_primary.text = "开始游戏"
 		_summary.text = ""
-	_summary.visible = not _summary.text.is_empty()
+	var has_summary := not _summary.text.is_empty()
+	_summary.visible = has_summary
+	if is_instance_valid(_summary_well):
+		_summary_well.visible = has_summary
 	_link_focus()
 
 
@@ -138,7 +146,7 @@ func bust_state() -> Dictionary:
 		"fracture_level": _body.fracture_level,
 		"kintsugi": is_instance_valid(_flow),
 		"tagline": _tagline.text,
-		"lit_realms": _pips.filter(func(pip: ColorRect): return pip.color != Color("c4c2bc")).size(),
+		"lit_realms": _pips.filter(func(pip: ColorRect): return pip.color != PIP_UNLIT).size(),
 	}
 
 
@@ -198,15 +206,15 @@ func _build_gallery() -> void:
 	var world: WorldEnvironment = $Gallery/WorldEnvironment
 	var environment := world.environment.duplicate() as Environment
 	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color("f9f9f7")
+	environment.background_color = Color("0c0e14")
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("f0edeb")
-	environment.ambient_light_energy = 0.52
+	environment.ambient_light_color = Color("5a6478")
+	environment.ambient_light_energy = 0.58
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.glow_enabled = true
-	environment.glow_intensity = 0.32
+	environment.glow_intensity = 0.28
 	world.environment = environment
-	var stone := CrownModel.material(Color.WHITE, 0.0, 0.96)
+	var stone := CrownModel.material(Color("171b25"), 0.08, 0.88)
 	_stone(Vector3(0, -0.1, 3), Vector3(18, 0.2, 18), stone)
 	for index in 7:
 		var x := -2.65 + index * 0.62
@@ -223,8 +231,13 @@ func _stone(center: Vector3, dimensions: Vector3, material: Material) -> void:
 
 func _build_menu() -> void:
 	var gradient := Gradient.new()
-	gradient.offsets = PackedFloat32Array([0.0, 0.405, 0.52, 1.0])
-	gradient.colors = PackedColorArray([Color("fbfaf7"), Color("fbfaf7"), Color("fbfaf700"), Color("fbfaf700")])
+	gradient.offsets = PackedFloat32Array([0.0, 0.36, 0.60, 1.0])
+	gradient.colors = PackedColorArray([
+		Color(0.012, 0.015, 0.022, 0.90),
+		Color(0.012, 0.015, 0.022, 0.62),
+		Color(0.012, 0.015, 0.022, 0.0),
+		Color(0.012, 0.015, 0.022, 0.0),
+	])
 	var wash := GradientTexture2D.new()
 	wash.gradient = gradient
 	wash.width = 1024
@@ -236,46 +249,112 @@ func _build_menu() -> void:
 	add_child(scrim)
 	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+	CrystalStyle.ensure_back_buffer_copy(self, get_child_count())
+
+	var slab_panel := PanelContainer.new()
+	slab_panel.anchor_left = 0.050
+	slab_panel.anchor_right = 0.415
+	slab_panel.anchor_top = 0.125
+	slab_panel.anchor_bottom = 0.125
+	slab_panel.grow_vertical = Control.GROW_DIRECTION_END
+	add_child(slab_panel)
+	CrystalStyle.attach_crystal_slab(slab_panel, {
+		"cuts": Vector4(16.0, 5.0, 16.0, 5.0),
+		"bevel_width": 5.2,
+		"shadow_pad": 18.0,
+		"accent": CrystalStyle.MUTED_BRONZE,
+		"use_card_depth": true,
+		"accent_inlay_width": 3.0,
+		"inner_groove_alpha": 0.36,
+		"pad_left": 34.0,
+		"pad_right": 34.0,
+		"pad_top": 30.0,
+		"pad_bottom": 26.0,
+	})
+
 	_menu = VBoxContainer.new()
-	_menu.add_theme_constant_override("separation", 17)
-	add_child(_menu)
-	_menu.anchor_left = 0.066
-	_menu.anchor_right = 0.395
-	_menu.anchor_top = 0.174
-	_menu.add_child(EditorialStyle.make_label("THRESHOLD // 静滞之门", 23, Color("786340"), 700, true))
-	var heading := EditorialStyle.make_label("MIND FREAK", 82, EditorialStyle.INK, 900)
+	_menu.add_theme_constant_override("separation", 16)
+	slab_panel.add_child(_menu)
+
+	var eyebrow_row := HBoxContainer.new()
+	eyebrow_row.add_child(CrystalStyle.make_eyebrow("THRESHOLD // 静滞之门", CrystalStyle.MUTED_BRONZE, 13))
+	_menu.add_child(eyebrow_row)
+
+	var heading := CrystalStyle.make_etched_label("MIND FREAK", 72, CrystalStyle.TEXT_PRIMARY, 900, false, 4)
 	_menu.add_child(heading)
-	_tagline = EditorialStyle.make_label("", 28, EditorialStyle.INK_MUTED, 500)
+
+	_tagline = CrystalStyle.make_etched_label("", 24, CrystalStyle.MUTED_BRONZE_LIGHT, 500, false, 1)
 	_menu.add_child(_tagline)
-	_menu.add_child(EditorialStyle.make_rule(Color("b4aa9a")))
+	_menu.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
+
 	_options = VBoxContainer.new()
 	_options.add_theme_constant_override("separation", 8)
 	_menu.add_child(_options)
+
 	_primary = _button("Primary", "", _request_primary, true)
-	_summary = EditorialStyle.make_label("", 20, EditorialStyle.INK_MUTED, 500)
-	_options.add_child(_summary)
+
+	_summary_well = PanelContainer.new()
+	_summary_well.add_theme_stylebox_override("panel",
+		CrystalStyle.make_recessed_stylebox(CrystalStyle.MUTED_BRONZE, 14, 8, 2))
+	_summary = CrystalStyle.make_etched_label("", 16, CrystalStyle.TEXT_SECONDARY, 600, true, 0)
+	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_summary_well.add_child(_summary)
+	_options.add_child(_summary_well)
+
 	_button("Abandon", "返回静滞之门", _confirm.bind(Action.ABANDON))
 	_button("Reset", "新游戏", _confirm.bind(Action.RESET))
 	_button("Settings", "设置与按键", func(): _pause_menu.try_open())
 	_button("Quit", "退出游戏", func(): get_tree().quit())
-	_error = EditorialStyle.make_label("", 20, Color("8a3131"), 600)
+
+	_error = CrystalStyle.make_etched_label("", 17, CrystalStyle.WARNING_CRIMSON, 600)
+	_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_error.add_theme_stylebox_override("normal",
+		CrystalStyle.make_recessed_stylebox(CrystalStyle.WARNING_CRIMSON, 12, 8, 2))
 	_error.hide()
 	_menu.add_child(_error)
 
+	_menu.add_child(CrystalStyle.make_divider(CrystalStyle.MUTED_SLATE_LIP, 1))
+	var hints := HBoxContainer.new()
+	hints.add_theme_constant_override("separation", 10)
+	hints.add_child(CrystalStyle.make_keycap("↑↓", CrystalStyle.COLD_SLATE_RIM, 12))
+	hints.add_child(CrystalStyle.make_etched_label("选择", 13, CrystalStyle.TEXT_MUTED, 600))
+	hints.add_child(CrystalStyle.make_keycap("ENTER", CrystalStyle.MUTED_BRONZE, 12))
+	hints.add_child(CrystalStyle.make_etched_label("确认", 13, CrystalStyle.TEXT_MUTED, 600))
+	hints.add_child(CrystalStyle.make_keycap("ESC", CrystalStyle.COLD_SLATE_RIM, 12))
+	hints.add_child(CrystalStyle.make_etched_label("设置", 13, CrystalStyle.TEXT_MUTED, 600))
+	_menu.add_child(hints)
+
+	_pip_tray = PanelContainer.new()
+	_pip_tray.add_theme_stylebox_override("panel",
+		CrystalStyle.make_recessed_stylebox(CrystalStyle.COLD_SLATE_RIM, 18, 10, 2))
+	add_child(_pip_tray)
+	_pip_tray.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_pip_tray.offset_left = -246
+	_pip_tray.offset_right = -44
+	_pip_tray.offset_top = 56
+	_pip_tray.offset_bottom = 98
+
 	_pip_row = HBoxContainer.new()
+	_pip_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_pip_row.add_theme_constant_override("separation", 23)
-	add_child(_pip_row)
-	_pip_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_pip_row.offset_left = -222
-	_pip_row.offset_top = 70
+	_pip_tray.add_child(_pip_row)
 	for realm in REALM_NAMES:
 		var cell := Control.new()
 		cell.custom_minimum_size = Vector2(20, 20)
+		var socket := ColorRect.new()
+		socket.size = Vector2(15, 15)
+		socket.position = Vector2(2.5, 2.5)
+		socket.pivot_offset = socket.size * 0.5
+		socket.rotation = PI / 4
+		socket.color = CrystalStyle.BED_DARK
+		socket.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cell.add_child(socket)
 		var pip := ColorRect.new()
 		pip.size = Vector2(11, 11)
 		pip.position = Vector2(4.5, 4.5)
 		pip.pivot_offset = pip.size * 0.5
 		pip.rotation = PI / 4
+		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.tooltip_text = realm
 		_pip_row.add_child(cell)
 		cell.add_child(pip)
@@ -299,10 +378,13 @@ func _build_menu() -> void:
 			_modal_focus.grab_focus.call_deferred())
 	add_child(_confirmation)
 	_confirmation.theme = theme
+	var dialog_panel := CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_CARD, CrystalStyle.COLD_SLATE_RIM, 2, 24, 20, 2)
+	dialog_panel.border_width_top = 3
+	_confirmation.add_theme_stylebox_override("panel", dialog_panel)
 	_confirmation.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	EditorialStyle.style_label(_confirmation.get_label(), 23, EditorialStyle.PAPER)
-	EditorialStyle.style_button(_confirmation.get_cancel_button(), false, false, 20)
-	EditorialStyle.style_button(_confirmation.get_ok_button(), true, false, 20)
+	CrystalStyle.style_label(_confirmation.get_label(), 20, CrystalStyle.TEXT_PRIMARY, 500)
+	CrystalStyle.style_button(_confirmation.get_cancel_button(), false, CrystalStyle.COLD_SLATE_RIM, 18)
+	CrystalStyle.style_button(_confirmation.get_ok_button(), true, CrystalStyle.WARNING_CRIMSON, 18)
 
 
 func _button(id: String, label: String, callback: Callable, primary := false) -> Button:
@@ -310,13 +392,17 @@ func _button(id: String, label: String, callback: Callable, primary := false) ->
 	button.name = id
 	button.text = label
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.custom_minimum_size.y = 70 if primary else 53
-	EditorialStyle.style_button(button, primary, true, 26 if primary else 23)
+	button.custom_minimum_size.y = 66 if primary else 50
+	var accent := CrystalStyle.MUTED_BRONZE if primary else CrystalStyle.COLD_SLATE_RIM
+	CrystalStyle.style_button(button, primary, accent, 24 if primary else 20)
 	if not primary:
-		var flat := EditorialStyle.button_box(Color.TRANSPARENT, Color("d8d1c5"), 1)
-		flat.border_width_left = 0
+		var flat := CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 16, 10, 2)
+		flat.bg_color = Color(0.024, 0.028, 0.038, 0.82)
+		flat.border_color = Color(CrystalStyle.MUTED_SLATE_LIP, 0.65)
+		flat.border_width_left = 2
 		flat.border_width_right = 0
 		flat.border_width_top = 0
+		flat.border_width_bottom = 1
 		button.add_theme_stylebox_override("normal", flat)
 	button.pressed.connect(callback)
 	_options.add_child(button)

@@ -1,24 +1,32 @@
 class_name BoonPresentation
 extends BoonIdentity
-## Shared authored identity for cards and their corresponding world reward (Scheme B).
+## Shared authored identity for cards and their corresponding world reward (V3 Honed Matte Obsidian).
 
 static func label(text: String, size: int, color: Color, weight := 500, mono := false, spacing := 0) -> Label:
-	return EditorialStyle.make_label(text, size, color, weight, mono, spacing)
+	return CrystalStyle.make_etched_label(text, size, color, weight, mono, spacing)
 
 
 static func panel(background: Color, border: Color, width: int = 2) -> StyleBoxFlat:
-	return EditorialStyle.plaque(background, border, width, Vector2.ZERO, Color.TRANSPARENT, 20, 18)
+	return CrystalStyle.make_flat_stylebox(background, border, width, 20, 18, 2)
 
 
-## High-contrast accent tailored for ivory paper cards.
+## Restrained V3 mineral accent tailored for honed matte obsidian carved crystal cards.
+static func crystal_accent(data: BoonData) -> Color:
+	if data == null:
+		return CrystalStyle.MUTED_BRONZE
+	return CrystalStyle.boon_accent(data.sin, data.rarity == BoonData.Rarity.DUAL)
+
+
+## Restrained V3 mineral rim highlight for card headers, keycaps, and hover cues.
+static func crystal_rim(data: BoonData) -> Color:
+	if data == null:
+		return CrystalStyle.MUTED_BRONZE_LIGHT
+	return CrystalStyle.boon_rim(data.sin, data.rarity == BoonData.Rarity.DUAL)
+
+
+## Kept for caller compatibility (BuildInspector / DualBoonCodex); returns restrained V3 mineral accent.
 static func paper_accent(data: BoonData) -> Color:
-	if data.rarity == BoonData.Rarity.DUAL:
-		return Color("b07a18")
-	if data.sin == BoonData.Sin.PRIDE:
-		return EditorialStyle.PRIDE_INK_ACCENT
-	if data.sin == BoonData.Sin.RIFT:
-		return EditorialStyle.RIFT_ACCENT
-	return EditorialStyle.realm_accent(data.sin)
+	return crystal_accent(data)
 
 
 ## 单行版机制说明，给选卡界面底部那一栏用。

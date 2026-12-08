@@ -223,7 +223,7 @@ func _build() -> void:
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	EditorialStyle.apply_theme(center)
+	CrystalStyle.apply_theme(center)
 	add_child(center)
 
 	var shell := PanelContainer.new()

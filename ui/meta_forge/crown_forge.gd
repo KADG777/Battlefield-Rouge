@@ -107,7 +107,7 @@ func _style_crystal_button(btn: Button, bg: Color, hover_bg: Color, border: Colo
 	btn.add_theme_color_override("font_focus_color", TEXT_BRIGHT)
 	btn.add_theme_color_override("font_pressed_color", AMBER_GOLD)
 	btn.add_theme_color_override("font_disabled_color", Color("545a68"))
-	btn.add_theme_font_override("font", EditorialStyle.font_mono(700))
+	btn.add_theme_font_override("font", CrystalStyle.font_mono(700))
 	btn.add_theme_font_size_override("font_size", font_size)
 
 
@@ -123,7 +123,7 @@ func _build() -> void:
 	margin.add_theme_constant_override("margin_right", 40)
 	margin.add_theme_constant_override("margin_top", 22)
 	margin.add_theme_constant_override("margin_bottom", 18)
-	EditorialStyle.apply_theme(margin)
+	CrystalStyle.apply_theme(margin)
 	add_child(margin)
 
 	var root := VBoxContainer.new()
@@ -142,9 +142,9 @@ func _build() -> void:
 	title_col.add_theme_constant_override("separation", 2)
 	header.add_child(title_col)
 
-	var eye := EditorialStyle.make_label("THE CROWN'S DUAL MIRROR   //   PERFECTION ↔ WHOLENESS", 14, AMBER_GOLD, 700, true, 2)
+	var eye := CrystalStyle.make_etched_label("THE CROWN'S DUAL MIRROR   //   PERFECTION ↔ WHOLENESS", 14, AMBER_GOLD, 700, true, 2)
 	title_col.add_child(eye)
-	var heading := EditorialStyle.make_label("皇冠双态圣镜", 36, TEXT_BRIGHT, 800, false, 4)
+	var heading := CrystalStyle.make_etched_label("皇冠双态圣镜", 36, TEXT_BRIGHT, 800, false, 4)
 	title_col.add_child(heading)
 
 	var wallet_panel := PanelContainer.new()
@@ -155,10 +155,10 @@ func _build() -> void:
 	var wallet_col := VBoxContainer.new()
 	wallet_col.add_theme_constant_override("separation", 3)
 	wallet_panel.add_child(wallet_col)
-	_wallet = EditorialStyle.make_label("意志碎屑 0   //   现实锚点 0", 22, TEXT_BRIGHT, 800, true, 1)
+	_wallet = CrystalStyle.make_etched_label("意志碎屑 0   //   现实锚点 0", 22, TEXT_BRIGHT, 800, true, 1)
 	_wallet.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	wallet_col.add_child(_wallet)
-	_slots = EditorialStyle.make_label("", 14, PLATINUM_TRIM, 600, true, 1)
+	_slots = CrystalStyle.make_etched_label("", 14, PLATINUM_TRIM, 600, true, 1)
 	_slots.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	wallet_col.add_child(_slots)
 
@@ -189,11 +189,11 @@ func _build() -> void:
 	pride_inner.add_theme_constant_override("separation", 16)
 	pride_pad.add_child(pride_inner)
 
-	_pride_tag = EditorialStyle.make_label("PRIDE  //  皇冠低语", 15, AMBER_GOLD, 800, true, 1)
+	_pride_tag = CrystalStyle.make_etched_label("PRIDE  //  皇冠低语", 15, AMBER_GOLD, 800, true, 1)
 	_pride_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	pride_inner.add_child(_pride_tag)
 
-	_pride_label = EditorialStyle.make_label(
+	_pride_label = CrystalStyle.make_etched_label(
 		"左侧白金律令面（A）追求无瑕可控，右侧琥珀裂隙面（B）接纳失衡与共振。每行可免费翻转裂镜，双面等级独立保存。",
 		16, TEXT_BODY, 500)
 	_pride_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -205,21 +205,21 @@ func _build() -> void:
 	legend.add_theme_constant_override("separation", 10)
 	root.add_child(legend)
 
-	var leg_row := EditorialStyle.make_label("镜行", 14, PLATINUM_MUTED, 700, true, 1)
+	var leg_row := CrystalStyle.make_etched_label("镜行", 14, PLATINUM_MUTED, 700, true, 1)
 	leg_row.custom_minimum_size = Vector2(114, 24)
 	leg_row.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	legend.add_child(leg_row)
 
-	var leg_a := EditorialStyle.make_label("◈  白金律令面  ·  A   //   PERFECTION", 14, PLATINUM_EDGE, 800, true, 2)
+	var leg_a := CrystalStyle.make_etched_label("◈  白金律令面  ·  A   //   PERFECTION", 14, PLATINUM_EDGE, 800, true, 2)
 	leg_a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	legend.add_child(leg_a)
 
-	var leg_mid := EditorialStyle.make_label("◇ 裂镜切换", 14, AMBER_GOLD, 700, true, 1)
+	var leg_mid := CrystalStyle.make_etched_label("◇ 裂镜切换", 14, AMBER_GOLD, 700, true, 1)
 	leg_mid.custom_minimum_size = Vector2(142, 24)
 	leg_mid.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	legend.add_child(leg_mid)
 
-	var leg_b := EditorialStyle.make_label("❖  琥珀裂隙面  ·  B   //   WHOLENESS", 14, AMBER_VIOLET, 800, true, 2)
+	var leg_b := CrystalStyle.make_etched_label("❖  琥珀裂隙面  ·  B   //   WHOLENESS", 14, AMBER_VIOLET, 800, true, 2)
 	leg_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	leg_b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	legend.add_child(leg_b)
@@ -250,7 +250,7 @@ func _build() -> void:
 	notice_panel.add_theme_stylebox_override("panel", _sharp_box(Color("12151d"), ROW_BORDER, 1, 18, 10))
 	footer.add_child(notice_panel)
 
-	_notice = EditorialStyle.make_label("锻造与翻转裂镜立即原子落盘。每行仅当前激活面在战局中生效。", 16, TEXT_BODY, 500)
+	_notice = CrystalStyle.make_etched_label("锻造与翻转裂镜立即原子落盘。每行仅当前激活面在战局中生效。", 16, TEXT_BODY, 500)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notice_panel.add_child(_notice)
 
@@ -292,11 +292,11 @@ func _build_mirror_row(row_id: String) -> HBoxContainer:
 	tag_vbox.add_theme_constant_override("separation", 4)
 	tag_split.add_child(tag_vbox)
 
-	var code_lbl := EditorialStyle.make_label(row_id.to_upper(), 20, TEXT_BRIGHT, 800, true, 2)
+	var code_lbl := CrystalStyle.make_etched_label(row_id.to_upper(), 20, TEXT_BRIGHT, 800, true, 2)
 	code_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tag_vbox.add_child(code_lbl)
 
-	var title_lbl := EditorialStyle.make_label(str(row_spec["title"]), 14, PLATINUM_TRIM, 600)
+	var title_lbl := CrystalStyle.make_etched_label(str(row_spec["title"]), 14, PLATINUM_TRIM, 600)
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tag_vbox.add_child(title_lbl)
 	_row_headers[row_id] = {"panel": tag_panel, "code": code_lbl, "title": title_lbl}
@@ -357,10 +357,10 @@ func _build_side_card(node_id: String, side: String) -> PanelContainer:
 	head.add_theme_constant_override("separation", 10)
 	info.add_child(head)
 
-	var title := EditorialStyle.make_label(str(spec["name"]), 20, TEXT_BRIGHT, 800)
+	var title := CrystalStyle.make_etched_label(str(spec["name"]), 20, TEXT_BRIGHT, 800)
 	head.add_child(title)
 
-	var state_tag := EditorialStyle.make_label("生效中", 13, PLATINUM_EDGE if side == "A" else AMBER_VIOLET, 800, true, 1)
+	var state_tag := CrystalStyle.make_etched_label("生效中", 13, PLATINUM_EDGE if side == "A" else AMBER_VIOLET, 800, true, 1)
 	state_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(state_tag)
 
@@ -368,10 +368,10 @@ func _build_side_card(node_id: String, side: String) -> PanelContainer:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
 
-	var level_tag := EditorialStyle.make_label("0 / 0", 16, PLATINUM_TRIM, 700, true, 1)
+	var level_tag := CrystalStyle.make_etched_label("0 / 0", 16, PLATINUM_TRIM, 700, true, 1)
 	head.add_child(level_tag)
 
-	var description := EditorialStyle.make_label("", 15, TEXT_BODY, 500)
+	var description := CrystalStyle.make_etched_label("", 15, TEXT_BODY, 500)
 	description.clip_text = true
 	description.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	info.add_child(description)

@@ -1,6 +1,6 @@
 class_name BoonPicker
 extends RewardPicker
-## Paused reward presentation (Scheme B: Architectural Editorial ivory cards).
+## Paused reward presentation (V3 Honed Matte Obsidian Carved Crystal).
 ## The zone owns offer RNG and reroll currency.
 
 signal chosen(boon: BoonData)
@@ -13,8 +13,11 @@ class SelectionAudio extends AudioStreamPlayer:
 		stop()
 		stream = null
 
-const TEXT := EditorialStyle.PAPER
-const MUTED := EditorialStyle.ASH
+const TEXT := CrystalStyle.TEXT_PRIMARY
+const MUTED := CrystalStyle.TEXT_SECONDARY
+const DESC_TEXT := Color("cbc9c1")
+const REPLACE_WELL_BG := Color(0.11, 0.045, 0.052, 0.96)
+const REPLACE_TEXT := Color("ebb2b4")
 const IDLE_HINT := "以心魔的力量改变你的枪、刃与步伐   ·   悬停卡片查看该领域机制"
 const PRIDE_IDLE_HINT := "皇冠中立律令不占用四心魔核心主动槽   ·   悬停卡片查看说明"
 const PRIDE_QUOTES: Array[String] = [
@@ -28,6 +31,7 @@ var _selected := false
 var _pending: BoonData
 var _charges := 0
 var _tweens: Array[Tween] = []
+var _slabs: Array[ColorRect] = []
 var _confirmation: PanelContainer
 var _confirm_text: Label
 var _reroll: Button
@@ -84,36 +88,11 @@ func _apply_renunciation_button_style(active_renounce: bool) -> void:
 		return
 	if not active_renounce:
 		_continue.custom_minimum_size = Vector2(196, 46)
-		EditorialStyle.style_button(_continue, false, false, 17)
+		CrystalStyle.style_button(_continue, false, CrystalStyle.COLD_SLATE_RIM, 16)
 		return
 	_continue.custom_minimum_size = Vector2(368, 46)
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color("1b1526")
-	normal.border_color = Color("b686f5")
-	normal.set_border_width_all(2)
-	normal.set_corner_radius_all(0)
-	normal.content_margin_left = 18
-	normal.content_margin_right = 18
-	normal.content_margin_top = 8
-	normal.content_margin_bottom = 8
-	normal.shadow_color = Color(0.03, 0.02, 0.06, 0.92)
-	normal.shadow_size = 1
-	normal.shadow_offset = Vector2(3, 3)
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color("291d3b")
-	hover.border_color = Color("e3b963")
-	var pressed := normal.duplicate() as StyleBoxFlat
-	pressed.bg_color = Color("140f1d")
-	pressed.border_color = Color("e3b963")
-	_continue.add_theme_stylebox_override("normal", normal)
-	_continue.add_theme_stylebox_override("hover", hover)
-	_continue.add_theme_stylebox_override("focus", hover)
-	_continue.add_theme_stylebox_override("pressed", pressed)
-	_continue.add_theme_color_override("font_color", Color("f4ebff"))
-	_continue.add_theme_color_override("font_hover_color", Color("fff4d4"))
-	_continue.add_theme_color_override("font_focus_color", Color("fff4d4"))
-	_continue.add_theme_color_override("font_pressed_color", Color("e3b963"))
-	_continue.add_theme_font_size_override("font_size", 16)
+	CrystalStyle.style_button(_continue, true, CrystalStyle.RIFT_CORE, 16)
+	_continue.add_theme_color_override("font_color", CrystalStyle.RIFT_RIM.lerp(TEXT, 0.45))
 
 
 func update_offer(boons: Array[BoonData], charges: int) -> void:
@@ -126,6 +105,7 @@ func update_offer(boons: Array[BoonData], charges: int) -> void:
 			tween.kill()
 	_tweens.clear()
 	_buttons.clear()
+	_slabs.clear()
 	for child in _choices.get_children():
 		_choices.remove_child(child)
 		child.queue_free()
@@ -136,7 +116,7 @@ func update_offer(boons: Array[BoonData], charges: int) -> void:
 	var all_replace := _all_replacements()
 	var renounce := _active_renunciation()
 	var can_renounce := not _offered.is_empty() and not renounce.is_empty() and int(renounce.get("rank", 0)) > 0
-	_reroll.text = "重抽   /   剩余 %d 次" % _charges
+	_reroll.text = "重抽 [R]   /   剩余 %d 次" % _charges
 	_reroll.disabled = _charges <= 0 or _offered.is_empty()
 	_continue.visible = _offered.is_empty() or all_replace or can_renounce
 	_apply_renunciation_button_style(can_renounce)
@@ -176,9 +156,10 @@ func _is_pride_offer() -> bool:
 func _refresh_pride_header() -> void:
 	var is_pride := _is_pride_offer()
 	if is_instance_valid(_eyebrow):
+		var accent := CrystalStyle.PRIDE_CORE if is_pride else CrystalStyle.MUTED_BRONZE
 		_eyebrow.text = "CROWN EDICT   //   皇冠中立律令" if is_pride else "MIND FREAK   //   心魔馈赠"
-		_eyebrow.add_theme_color_override("font_color",
-			EditorialStyle.PRIDE_PLATINUM if is_pride else EditorialStyle.GOLD)
+		_eyebrow.add_theme_color_override("font_color", accent.lerp(TEXT, 0.42))
+		_eyebrow.add_theme_stylebox_override("normal", CrystalStyle.make_recessed_stylebox(accent, 11, 4, 2))
 	if is_instance_valid(_pride_quote):
 		_pride_quote.visible = is_pride
 		if is_pride:
@@ -187,15 +168,18 @@ func _refresh_pride_header() -> void:
 
 
 func _build() -> void:
+	CrystalStyle.ensure_back_buffer_copy(self, 0)
+
 	var dim := ColorRect.new()
-	dim.color = Color(0.055, 0.062, 0.082, 0.84)
+	dim.name = "Backdrop"
+	dim.color = CrystalStyle.MODAL_SCRIM
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 
 	var center := CenterContainer.new()
 	center.name = "Center"
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	EditorialStyle.apply_theme(center)
+	CrystalStyle.apply_theme(center)
 	add_child(center)
 
 	var box := VBoxContainer.new()
@@ -206,28 +190,30 @@ func _build() -> void:
 	var eyebrow_wrap := CenterContainer.new()
 	eyebrow_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(eyebrow_wrap)
-	_eyebrow = EditorialStyle.make_eyebrow("MIND FREAK   //   心魔馈赠", 14)
+	_eyebrow = CrystalStyle.make_eyebrow("MIND FREAK   //   心魔馈赠", CrystalStyle.MUTED_BRONZE, 13)
 	eyebrow_wrap.add_child(_eyebrow)
 
-	_title = EditorialStyle.make_label("选择心魔的馈赠", 38, TEXT, 800, false, 3)
+	_title = CrystalStyle.make_etched_label("选择心魔的馈赠", 38, TEXT, 800, false, 3)
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_title)
 
-	_pride_quote = EditorialStyle.make_label("", 18, EditorialStyle.PRIDE_PLATINUM, 600, false, 1)
+	_pride_quote = CrystalStyle.make_etched_label("", 17, CrystalStyle.PRIDE_RIM, 600, false, 1)
 	_pride_quote.name = "PrideQuote"
 	_pride_quote.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pride_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_pride_quote.add_theme_stylebox_override("normal",
-		EditorialStyle.plaque(Color(0.11, 0.12, 0.15, 0.86), EditorialStyle.PRIDE_GOLD_TINT, 1, Vector2.ZERO, Color.TRANSPARENT, 20, 8))
+		CrystalStyle.make_recessed_stylebox(CrystalStyle.PRIDE_CORE, 20, 8, 2))
 	_pride_quote.hide()
 	box.add_child(_pride_quote)
 
 	# 机制说明栏：悬停哪张卡就显示哪个领域的机制，放在标题与卡片之间且参与布局。
-	_mechanic = EditorialStyle.make_label(IDLE_HINT, 16, MUTED, 500)
+	_mechanic = CrystalStyle.make_etched_label(IDLE_HINT, 15, MUTED, 500)
 	_mechanic.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_mechanic.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_mechanic.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_mechanic.custom_minimum_size = Vector2(0, 44)
+	_mechanic.custom_minimum_size = Vector2(0, 42)
+	_mechanic.add_theme_stylebox_override("normal",
+		CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 18, 8, 2))
 	box.add_child(_mechanic)
 
 	_choices = HBoxContainer.new()
@@ -236,30 +222,47 @@ func _build() -> void:
 	_choices.add_theme_constant_override("separation", 24)
 	box.add_child(_choices)
 
-	_owned = EditorialStyle.make_label("", 16, EditorialStyle.ASH, 600, true, 1)
+	_owned = CrystalStyle.make_etched_label("", 15, MUTED, 600, true, 1)
 	_owned.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_owned.add_theme_stylebox_override("normal",
+		CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 16, 6, 2))
 	box.add_child(_owned)
+
+	var footer_panel := PanelContainer.new()
+	footer_panel.name = "ActionBar"
+	footer_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	CrystalStyle.attach_crystal_groove(footer_panel, {
+		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
+		"wall_width": 2.6,
+		"lip_accent": CrystalStyle.MUTED_SLATE_LIP,
+		"pad_x": 20.0,
+		"pad_y": 10.0,
+	})
+	box.add_child(footer_panel)
 
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
-	footer.add_theme_constant_override("separation", 24)
-	box.add_child(footer)
+	footer.add_theme_constant_override("separation", 18)
+	footer_panel.add_child(footer)
 
-	_notice = EditorialStyle.make_label("", 16, MUTED, 600)
+	var keycap_pick := CrystalStyle.make_keycap("1-3", CrystalStyle.COLD_SLATE_RIM, 12)
+	footer.add_child(keycap_pick)
+
+	_notice = CrystalStyle.make_etched_label("", 15, MUTED, 600)
 	footer.add_child(_notice)
 
 	_reroll = Button.new()
 	_reroll.name = "Reroll"
-	_reroll.custom_minimum_size = Vector2(228, 46)
-	EditorialStyle.style_button(_reroll, false, false, 17)
+	_reroll.custom_minimum_size = Vector2(236, 44)
+	CrystalStyle.style_button(_reroll, false, CrystalStyle.MUTED_BRONZE, 16)
 	_reroll.pressed.connect(_request_reroll)
 	footer.add_child(_reroll)
 
 	_continue = Button.new()
 	_continue.name = "Continue"
 	_continue.text = "继续前进"
-	_continue.custom_minimum_size = Vector2(196, 46)
-	EditorialStyle.style_button(_continue, false, false, 17)
+	_continue.custom_minimum_size = Vector2(196, 44)
+	CrystalStyle.style_button(_continue, false, CrystalStyle.COLD_SLATE_RIM, 16)
 	_continue.pressed.connect(_skip_empty)
 	footer.add_child(_continue)
 	_continue.hide()
@@ -271,23 +274,11 @@ func _build() -> void:
 	add_child(_audio)
 
 
-func _card_style(bg: Color, border: Color, top_color: Color, shadow_offset: Vector2,
-		border_width: int = 2, shadow_tint: Color = Color(EditorialStyle.INK, 0.90)) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = bg
-	style.border_color = border
-	style.set_border_width_all(border_width)
-	style.set_corner_radius_all(0)
-	style.shadow_color = shadow_tint
-	style.shadow_size = 1
-	style.shadow_offset = shadow_offset
-	style.border_color = border if top_color == Color.TRANSPARENT else border
-	return style
-
-
 func _make_card(data: BoonData, index: int) -> Button:
 	var is_pride := data.sin == BoonData.Sin.PRIDE
-	var accent := BoonPresentation.paper_accent(data)
+	var is_dual := data.rarity == BoonData.Rarity.DUAL
+	var accent := BoonPresentation.crystal_accent(data)
+	var rim := BoonPresentation.crystal_rim(data)
 	var button := Button.new()
 	button.name = "Choice%d" % (index + 1)
 	var viewport := get_viewport().get_visible_rect().size
@@ -295,26 +286,22 @@ func _make_card(data: BoonData, index: int) -> Button:
 	button.custom_minimum_size = Vector2(clampf((viewport.x - 160.0) / 3.0, 290.0, 396.0), card_height)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
-	if is_pride:
-		var pride_bg := Color("f8f7f3")
-		var pride_shadow := Color(EditorialStyle.PRIDE_GOLD_TINT, 0.55)
-		button.add_theme_stylebox_override("normal",
-			_card_style(pride_bg, EditorialStyle.PRIDE_PLATINUM, EditorialStyle.PRIDE_PLATINUM, Vector2(6, 6), 3, pride_shadow))
-		button.add_theme_stylebox_override("hover",
-			_card_style(Color("ffffff"), Color("f5ebd1"), EditorialStyle.PRIDE_PLATINUM, Vector2(8, 8), 3, Color(EditorialStyle.PRIDE_PLATINUM, 0.75)))
-		button.add_theme_stylebox_override("focus",
-			_card_style(Color("ffffff"), EditorialStyle.PRIDE_GOLD_TINT, EditorialStyle.PRIDE_PLATINUM, Vector2(8, 8), 3, Color(EditorialStyle.PRIDE_PLATINUM, 0.75)))
-		button.add_theme_stylebox_override("pressed",
-			_card_style(EditorialStyle.PAPER_SOFT, EditorialStyle.PRIDE_PLATINUM, EditorialStyle.PRIDE_PLATINUM, Vector2(2, 2), 3, pride_shadow))
-	else:
-		button.add_theme_stylebox_override("normal",
-			_card_style(EditorialStyle.PAPER, EditorialStyle.INK, accent, Vector2(6, 6)))
-		button.add_theme_stylebox_override("hover",
-			_card_style(Color("ffffff"), accent, accent, Vector2(8, 8)))
-		button.add_theme_stylebox_override("focus",
-			_card_style(Color("ffffff"), EditorialStyle.GOLD, accent, Vector2(8, 8)))
-		button.add_theme_stylebox_override("pressed",
-			_card_style(EditorialStyle.PAPER_SOFT, EditorialStyle.INK, accent, Vector2(2, 2)))
+	var empty := StyleBoxEmpty.new()
+	for state in ["normal", "hover", "focus", "pressed", "disabled"]:
+		button.add_theme_stylebox_override(state, empty)
+
+	var slab := CrystalStyle.attach_crystal_card(button, accent, {
+		"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
+		"bevel_width": 5.0,
+		"shadow_pad": 14.0,
+		"crack_seed": 2.3 + float(index) * 1.9,
+		"accent_inlay_width": 3.0 if (is_pride or is_dual) else 2.5,
+		"inner_groove_alpha": 0.36,
+		"pad_x": 0.0,
+		"pad_y": 0.0,
+	})
+	CrystalStyle.bind_slab_hover(button, slab, 0.0, 0.42)
+	_slabs.append(slab)
 
 	button.pressed.connect(_choose.bind(data))
 	button.mouse_entered.connect(_hover_help.bind(data))
@@ -323,46 +310,47 @@ func _make_card(data: BoonData, index: int) -> Button:
 	button.button_up.connect(func(): button.scale = Vector2.ONE)
 
 	# Child 0 MUST remain the main VBoxContainer whose last child is the replacement/CTA Label
-	# (verified by tests/boon_picker_test.gd).
+	# (verified by tests/boon_picker_test.gd). `_CrystalSlabRect` uses show_behind_parent = true
+	# so it still renders beneath the button and content even at child index 1.
 	var content := VBoxContainer.new()
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_theme_constant_override("separation", 10)
 	button.add_child(content)
+	button.move_child(content, 0)
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	content.offset_left = 0
 	content.offset_right = 0
 	content.offset_top = 0
 	content.offset_bottom = 0
 
-	# Top realm color architectural band (platinum + flush pale-gold inlay for Pride edicts)
+	# Top restrained mineral rim strip
 	if is_pride:
 		var band := VBoxContainer.new()
 		band.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		band.add_theme_constant_override("separation", 0)
 		var top_bar := ColorRect.new()
-		top_bar.color = EditorialStyle.PRIDE_PLATINUM
-		top_bar.custom_minimum_size.y = 7
+		top_bar.color = Color(CrystalStyle.PRIDE_RIM, 0.85)
+		top_bar.custom_minimum_size.y = 3
 		top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		band.add_child(top_bar)
-		var gold_inlay := ColorRect.new()
-		gold_inlay.color = EditorialStyle.PRIDE_GOLD_TINT
-		gold_inlay.custom_minimum_size.y = 2
-		gold_inlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		band.add_child(gold_inlay)
+		var inlay := ColorRect.new()
+		inlay.color = Color(CrystalStyle.PRIDE_CORE, 0.55)
+		inlay.custom_minimum_size.y = 1
+		inlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		band.add_child(inlay)
 		content.add_child(band)
 	else:
 		var top_bar := ColorRect.new()
-		top_bar.color = accent
-		top_bar.custom_minimum_size.y = 6
+		top_bar.color = Color(rim, 0.80)
+		top_bar.custom_minimum_size.y = 3
 		top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		content.add_child(top_bar)
 
-	# Inner padded editorial body
 	var body_margin := MarginContainer.new()
 	body_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_margin.add_theme_constant_override("margin_left", 24)
-	body_margin.add_theme_constant_override("margin_right", 24)
+	body_margin.add_theme_constant_override("margin_left", 22)
+	body_margin.add_theme_constant_override("margin_right", 22)
 	body_margin.add_theme_constant_override("margin_top", 12)
 	body_margin.add_theme_constant_override("margin_bottom", 8)
 	content.add_child(body_margin)
@@ -374,27 +362,43 @@ func _make_card(data: BoonData, index: int) -> Button:
 
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 8)
 	body.add_child(row)
-	var identity := EditorialStyle.make_label(BoonPresentation.identity(data), 16, accent, 800, false, 1)
+	var identity := CrystalStyle.make_etched_label(BoonPresentation.identity(data), 14, rim, 800, false, 1)
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(identity)
-	var rarity_color := EditorialStyle.SLATE
+
+	var rarity_color := MUTED
+	var rarity_border := CrystalStyle.MUTED_SLATE_LIP
 	if data.rarity == BoonData.Rarity.RARE:
-		rarity_color = Color("2264a8")
+		rarity_color = CrystalStyle.sin_rim(CrystalStyle.SinKind.SORROW)
+		rarity_border = CrystalStyle.sin_accent(CrystalStyle.SinKind.SORROW)
 	elif data.rarity == BoonData.Rarity.EPIC:
-		rarity_color = Color("9a6b16")
-	var rarity_label := EditorialStyle.make_label(BoonPresentation.RARITIES[data.rarity], 13, rarity_color, 700, true, 1)
+		rarity_color = CrystalStyle.MUTED_BRONZE_LIGHT
+		rarity_border = CrystalStyle.MUTED_BRONZE
+	elif data.rarity == BoonData.Rarity.DUAL:
+		rarity_color = CrystalStyle.DUAL_BRONZE_RIM
+		rarity_border = CrystalStyle.DUAL_BRONZE_CORE
+	var rarity_label := CrystalStyle.make_etched_label(BoonPresentation.RARITIES[data.rarity], 12, rarity_color, 700, true, 1)
+	rarity_label.add_theme_stylebox_override("normal", CrystalStyle.make_recessed_stylebox(rarity_border, 8, 2, 2))
 	row.add_child(rarity_label)
 
-	# Architectural dark emblem tile so bright/pale SVG icons read crisply on ivory paper
+	var keycap := CrystalStyle.make_keycap("%d" % (index + 1), rim, 12)
+	row.add_child(keycap)
+
+	# Physically carved recessed obsidian crystal well for the boon emblem
 	var icon_center := CenterContainer.new()
 	icon_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(icon_center)
 	var icon_frame := PanelContainer.new()
 	icon_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var icon_border := EditorialStyle.PRIDE_PLATINUM if is_pride else accent
-	icon_frame.add_theme_stylebox_override("panel",
-		EditorialStyle.plaque(EditorialStyle.INK, icon_border, 2, Vector2(3, 3), Color(EditorialStyle.INK, 0.25), 10, 10))
+	CrystalStyle.attach_crystal_groove(icon_frame, {
+		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
+		"wall_width": 3.0,
+		"lip_accent": rim,
+		"pad_x": 10.0,
+		"pad_y": 10.0,
+	})
 	icon_center.add_child(icon_frame)
 	var icon := TextureRect.new()
 	icon.texture = BoonPresentation.icon(data)
@@ -404,35 +408,39 @@ func _make_card(data: BoonData, index: int) -> Button:
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	icon_frame.add_child(icon)
 
-	var title := EditorialStyle.make_label(data.name, 26, EditorialStyle.INK, 800, false, 1)
+	var title := CrystalStyle.make_etched_label(data.name, 25, TEXT, 800, false, 1)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(title)
 
 	var slot_text := "◈  中立律令 · 不占核心槽" if is_pride else (("◆  " if data.core else "◇  ") + BoonPresentation.SLOT_NAMES[data.slot] + ("核心槽" if data.core else "特性"))
-	var slot_badge := EditorialStyle.make_label(slot_text, 15, accent, 700)
+	var slot_badge := CrystalStyle.make_etched_label(slot_text, 13, rim, 700)
+	slot_badge.add_theme_stylebox_override("normal", CrystalStyle.make_recessed_stylebox(accent, 10, 4, 2))
 	body.add_child(slot_badge)
 
-	body.add_child(EditorialStyle.make_rule(EditorialStyle.PRIDE_GOLD_TINT if is_pride else EditorialStyle.PAPER_DIM, 1))
+	body.add_child(CrystalStyle.make_divider(accent if (is_pride or is_dual) else CrystalStyle.DIVIDER_SLATE, 1))
 
-	var description := EditorialStyle.make_label(data.description, 17, Color("2a2e36"), 500)
+	var description := CrystalStyle.make_etched_label(data.description, 16, DESC_TEXT, 500)
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	description.add_theme_constant_override("line_spacing", 5)
 	description.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(description)
 
-	# Bottom inverted full-bleed carbon-ink CTA strip (last child of `content` for test contract)
+	# Bottom recessed action bar (MUST remain the last direct child of `content` for test contract)
 	var old := _replaced(data)
 	var is_replace := old != null
 	var cta_text := "替换「%s」" % old.name if is_replace else ("[ %d ]   采纳律令  →" % (index + 1) if is_pride else "[ %d ]   接受馈赠  →" % (index + 1))
-	var cta_fg := EditorialStyle.PRIDE_PLATINUM if (is_pride and not is_replace) else EditorialStyle.PAPER
-	var warning := EditorialStyle.make_label(cta_text, 16, cta_fg, 700, false, 1)
+	var cta_fg := REPLACE_TEXT if is_replace else (CrystalStyle.PRIDE_RIM if is_pride else TEXT)
+	var warning := CrystalStyle.make_etched_label(cta_text, 15, cta_fg, 700, false, 1)
 	warning.custom_minimum_size.y = 44
 	warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	warning.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var cta_bg := EditorialStyle.WARNING if is_replace else (Color("1b1d23") if is_pride else EditorialStyle.INK)
-	warning.add_theme_stylebox_override("normal",
-		EditorialStyle.plaque(cta_bg, EditorialStyle.PRIDE_GOLD_TINT if is_pride else cta_bg, 1 if is_pride else 0, Vector2.ZERO, Color.TRANSPARENT, 16, 10))
+	var cta_box := CrystalStyle.make_recessed_stylebox(
+		CrystalStyle.WARNING_CRIMSON if is_replace else rim, 16, 10, 2)
+	if is_replace:
+		cta_box.bg_color = REPLACE_WELL_BG
+		cta_box.border_width_left = 4
+	warning.add_theme_stylebox_override("normal", cta_box)
 	content.add_child(warning)
 	return button
 
@@ -458,23 +466,32 @@ func _build_confirmation() -> void:
 	overlay.name = "ReplaceOverlay"
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	CrystalStyle.apply_theme(overlay)
 	add_child(overlay)
 
 	_confirmation = PanelContainer.new()
 	_confirmation.name = "Confirmation"
 	_confirmation.custom_minimum_size = Vector2(600, 250)
-	var conf_style := EditorialStyle.plaque(EditorialStyle.PAPER, EditorialStyle.INK, 2, Vector2(8, 8), Color(EditorialStyle.INK, 0.92), 30, 26)
-	conf_style.border_width_top = 6
-	conf_style.border_color = EditorialStyle.WARNING
-	_confirmation.add_theme_stylebox_override("panel", conf_style)
+	CrystalStyle.attach_crystal_slab(_confirmation, {
+		"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
+		"bevel_width": 5.0,
+		"shadow_pad": 18.0,
+		"accent": CrystalStyle.WARNING_CRIMSON,
+		"use_card_depth": true,
+		"accent_inlay_width": 3.0,
+		"inner_groove_alpha": 0.40,
+		"pad_x": 30.0,
+		"pad_y": 24.0,
+	})
 	overlay.add_child(_confirmation)
 	_confirmation.hide()
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 20)
+	box.add_theme_constant_override("separation", 18)
 	_confirmation.add_child(box)
-	box.add_child(EditorialStyle.make_label("替换现有核心槽位？", 26, EditorialStyle.WARNING, 800, false, 1))
-	_confirm_text = EditorialStyle.make_label("", 19, EditorialStyle.INK, 500)
+	box.add_child(CrystalStyle.make_etched_label("替换现有核心槽位？", 25, REPLACE_TEXT, 800, false, 1))
+	box.add_child(CrystalStyle.make_divider(CrystalStyle.WARNING_CRIMSON, 1))
+	_confirm_text = CrystalStyle.make_etched_label("", 18, TEXT, 500)
 	_confirm_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_confirm_text.custom_minimum_size.x = 536
 	box.add_child(_confirm_text)
@@ -486,8 +503,13 @@ func _build_confirmation() -> void:
 		var button := Button.new()
 		button.name = "Confirm" if accept else "Cancel"
 		button.text = "确认替换" if accept else "保留原赐福"
-		button.custom_minimum_size = Vector2(258, 48)
-		EditorialStyle.style_button(button, accept, true, 18)
+		button.custom_minimum_size = Vector2(258, 46)
+		CrystalStyle.style_button(
+			button,
+			accept,
+			CrystalStyle.WARNING_CRIMSON if accept else CrystalStyle.COLD_SLATE_RIM,
+			17
+		)
 		button.pressed.connect(confirm_replacement.bind(accept))
 		row.add_child(button)
 
@@ -506,8 +528,7 @@ func _hover_help(data: BoonData) -> void:
 	if not is_instance_valid(_mechanic):
 		return
 	_mechanic.text = _help_for(data)
-	_mechanic.add_theme_color_override("font_color",
-		BoonPresentation.accent(data).lightened(0.28))
+	_mechanic.add_theme_color_override("font_color", BoonPresentation.crystal_rim(data))
 
 
 func _reset_help() -> void:
@@ -546,6 +567,8 @@ func _choose(data: BoonData) -> void:
 		_confirmation.show()
 		for button in _buttons:
 			button.disabled = true
+		for slab in _slabs:
+			CrystalStyle.update_slab_state(slab, 0.0, 0.55)
 		_reroll.disabled = true
 		(_confirmation.find_child("Cancel", true, false) as Button).grab_focus()
 
@@ -562,6 +585,8 @@ func confirm_replacement(accept: bool) -> void:
 	else:
 		for button in _buttons:
 			button.disabled = false
+		for slab in _slabs:
+			CrystalStyle.update_slab_state(slab, 0.0, 0.0)
 		_reroll.disabled = _charges <= 0
 
 

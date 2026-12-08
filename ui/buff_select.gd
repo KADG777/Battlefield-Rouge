@@ -1,16 +1,22 @@
 extends CanvasLayer
-## A paused, single-choice offer. Players can keep one school or mix upgrades.
+## A paused, single-choice offer (V3 Honed Matte Obsidian Carved Crystal).
+## Players can keep one school or mix upgrades.
 
 signal chosen(buff: Buff)
 
-const TEXT := Color("e9eff7")
-const MUTED := Color("a8b8ce")
+const TEXT := CrystalStyle.TEXT_PRIMARY
+const MUTED := CrystalStyle.TEXT_SECONDARY
+const DESC_TEXT := Color("cbc9c1")
 
 var _selected := false
 var _offered: Array[Buff] = []
 
+@onready var _dim: ColorRect = $Dim
+@onready var _center: CenterContainer = $Center
 @onready var _choices: HBoxContainer = $Center/Box/Choices
 @onready var _title: Label = $Center/Box/Title
+@onready var _subtitle: Label = $Center/Box/Subtitle
+@onready var _hint: Label = $Center/Box/Hint
 @onready var _owned: Label = $Center/Box/Owned
 
 
@@ -32,23 +38,55 @@ func setup(buffs: Array[Buff], context: String = "选择本局增益") -> void:
 func _ready() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	CrystalStyle.ensure_back_buffer_copy(self, 0)
+	if is_instance_valid(_dim):
+		_dim.color = CrystalStyle.MODAL_SCRIM
+	if is_instance_valid(_center):
+		CrystalStyle.apply_theme(_center)
+	if is_instance_valid(_title):
+		CrystalStyle.style_label(_title, 38, TEXT, 800, false, 3)
+	if is_instance_valid(_subtitle):
+		CrystalStyle.style_label(_subtitle, 18, MUTED, 500)
+		_subtitle.add_theme_stylebox_override("normal",
+			CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 18, 6, 2))
+	if is_instance_valid(_hint):
+		CrystalStyle.style_label(_hint, 17, MUTED, 600)
+		_hint.add_theme_stylebox_override("normal",
+			CrystalStyle.make_recessed_stylebox(CrystalStyle.COLD_SLATE_RIM, 18, 6, 2))
+	if is_instance_valid(_owned):
+		CrystalStyle.style_label(_owned, 16, MUTED, 600, true, 1)
+		_owned.add_theme_stylebox_override("normal",
+			CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 18, 8, 2))
 	_show_school_directions()
 	_refresh_owned()
 
 
 func _make_choice(buff: Buff, index: int) -> Button:
 	var school := SchoolCatalog.find(buff.school_id)
-	var accent := school.accent if school != null else Color("91a9cf")
+	var accent := school.accent.lerp(CrystalStyle.MUTED_BRONZE, 0.32) if school != null else CrystalStyle.MUTED_BRONZE
+	var rim := accent.lerp(TEXT, 0.34)
 	var button := Button.new()
 	button.name = "Choice%d" % (index + 1)
 	button.custom_minimum_size = Vector2(430, 520)
 	button.mouse_filter = Control.MOUSE_FILTER_STOP
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.tooltip_text = "%s：%s" % [buff.title, buff.description]
-	button.add_theme_stylebox_override("normal", _card(Color("162133"), accent.darkened(0.52)))
-	button.add_theme_stylebox_override("hover", _card(Color("22334b"), accent))
-	button.add_theme_stylebox_override("focus", _card(Color("203049"), accent))
-	button.add_theme_stylebox_override("pressed", _card(Color("2b405c"), accent.lightened(0.25)))
+
+	var empty := StyleBoxEmpty.new()
+	for state in ["normal", "hover", "focus", "pressed", "disabled"]:
+		button.add_theme_stylebox_override(state, empty)
+
+	var slab := CrystalStyle.attach_crystal_card(button, accent, {
+		"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
+		"bevel_width": 5.0,
+		"shadow_pad": 14.0,
+		"crack_seed": 3.1 + float(index) * 1.8,
+		"accent_inlay_width": 2.5,
+		"inner_groove_alpha": 0.36,
+		"pad_x": 0.0,
+		"pad_y": 0.0,
+	})
+	CrystalStyle.bind_slab_hover(button, slab, 0.0, 0.42)
 	button.pressed.connect(_choose.bind(buff))
 
 	var content := VBoxContainer.new()
@@ -56,31 +94,68 @@ func _make_choice(buff: Buff, index: int) -> Button:
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_theme_constant_override("separation", 12)
 	button.add_child(content)
+	button.move_child(content, 0)
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	content.offset_left = 28
-	content.offset_top = 24
-	content.offset_right = -28
-	content.offset_bottom = -24
+	content.offset_left = 26
+	content.offset_top = 22
+	content.offset_right = -26
+	content.offset_bottom = -22
 
-	content.add_child(_label("[ %d ]   %s" % [index + 1, school.title if school != null else "本局增益"], 23, accent))
+	var top_bar := ColorRect.new()
+	top_bar.color = Color(rim, 0.78)
+	top_bar.custom_minimum_size.y = 3
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(top_bar)
+
+	var header_row := HBoxContainer.new()
+	header_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	header_row.add_theme_constant_override("separation", 10)
+	content.add_child(header_row)
+	header_row.add_child(CrystalStyle.make_keycap("%d" % (index + 1), rim, 14))
+	header_row.add_child(_label(school.title if school != null else "本局增益", 20, rim, 700))
+
+	var icon_center := CenterContainer.new()
+	icon_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(icon_center)
+	var icon_well := PanelContainer.new()
+	icon_well.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	CrystalStyle.attach_crystal_groove(icon_well, {
+		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
+		"wall_width": 3.0,
+		"lip_accent": rim,
+		"pad_x": 12.0,
+		"pad_y": 12.0,
+	})
+	icon_center.add_child(icon_well)
+
 	var icon := TextureRect.new()
 	icon.name = "Icon"
 	icon.texture = buff.icon
-	icon.custom_minimum_size = Vector2(104, 104)
+	icon.custom_minimum_size = Vector2(96, 96)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_child(icon)
-	content.add_child(_label(buff.title, 32, TEXT))
-	var description := _label(buff.description, 23, MUTED)
+	icon_well.add_child(icon)
+
+	var title_lbl := _label(buff.title, 28, TEXT, 800)
+	title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(title_lbl)
+
+	content.add_child(CrystalStyle.make_divider(accent, 1))
+
+	var description := _label(buff.description, 20, DESC_TEXT, 500)
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	description.custom_minimum_size.y = 86
 	description.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(description)
+
 	var stacks := _stack_count(buff)
 	var stack_text := "本局未获得  →  选择后 1 层" if stacks == 0 \
 		else "本局已有 %d 层  →  选择后 %d 层" % [stacks, stacks + 1]
-	content.add_child(_label(stack_text, 21, accent))
+	var stack_lbl := _label(stack_text, 18, rim, 700)
+	stack_lbl.add_theme_stylebox_override("normal", CrystalStyle.make_recessed_stylebox(accent, 12, 8, 2))
+	content.add_child(stack_lbl)
 	return button
 
 
@@ -140,24 +215,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_choose(_offered[index])
 
 
-func _card(color: Color, border: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.border_color = border
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(12)
-	style.set_content_margin_all(24)
-	return style
-
-
-func _label(text: String, font_size: int, color: Color) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+func _label(text: String, font_size: int, color: Color, weight := 600) -> Label:
+	var label := CrystalStyle.make_etched_label(text, font_size, color, weight)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", color)
 	return label
 
 

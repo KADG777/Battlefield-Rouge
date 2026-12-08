@@ -205,6 +205,7 @@ func _build_ui() -> void:
 	var root := Control.new()
 	root.name = "EdictsRoot"
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	CrystalStyle.apply_theme(root)
 	add_child(root)
 
 	var scrim := ColorRect.new()

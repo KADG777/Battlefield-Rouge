@@ -1,6 +1,6 @@
 class_name ArchiveReader
 extends Control
-## Menu reader (Scheme B: Architectural Editorial).
+## Menu reader (V3 Honed Matte Obsidian Carved Crystal).
 ## No player, pause or campaign mutation; receives a snapshot.
 
 signal closed
@@ -12,12 +12,13 @@ var _back: Button
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	EditorialStyle.apply_theme(self)
+	CrystalStyle.apply_theme(self)
 
 	var background := ColorRect.new()
-	background.color = EditorialStyle.PAPER
+	background.color = Color(0.020, 0.024, 0.032, 1.0)
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(background)
+	CrystalStyle.ensure_back_buffer_copy(self, 1)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -33,7 +34,7 @@ func _ready() -> void:
 	_back.text = "返回  ·  ESC"
 	_back.custom_minimum_size = Vector2(180, 44)
 	_back.size_flags_horizontal = Control.SIZE_SHRINK_END
-	EditorialStyle.style_button(_back, true, true, 17)
+	CrystalStyle.style_button(_back, false, CrystalStyle.MUTED_BRONZE, 17)
 	_back.pressed.connect(func(): closed.emit())
 	column.add_child(_back)
 
