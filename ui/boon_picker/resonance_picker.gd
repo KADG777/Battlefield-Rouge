@@ -159,7 +159,7 @@ func _build() -> void:
 
 	var footer_panel := PanelContainer.new()
 	footer_panel.name = "ActionBar"
-	footer_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	footer_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	CrystalStyle.attach_crystal_groove(footer_panel, {
 		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
 		"wall_width": 2.6,
@@ -170,13 +170,16 @@ func _build() -> void:
 	box.add_child(footer_panel)
 
 	var footer := HBoxContainer.new()
-	footer.alignment = BoxContainer.ALIGNMENT_CENTER
-	footer.add_theme_constant_override("separation", 18)
+	footer.alignment = BoxContainer.ALIGNMENT_BEGIN
+	footer.add_theme_constant_override("separation", 16)
 	footer_panel.add_child(footer)
 
 	footer.add_child(CrystalStyle.make_keycap("1-3", UPGRADE_SAGE_LIGHT, 12))
 
 	_notice = CrystalStyle.make_etched_label("", 15, MUTED, 600)
+	_notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_notice.clip_text = true
 	footer.add_child(_notice)
 
 	_reroll = Button.new()

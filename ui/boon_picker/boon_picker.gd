@@ -28,11 +28,7 @@ const PRIDE_QUOTES: Array[String] = [
 	"「每一次收束动作，都是为了把精力留给真正重要的瞬间。」",
 ]
 
-const FRAME_W := 1300.0
 const FRAME_H := 696.0
-const LEFT_W := 804.0
-const GAP_W := 28.0
-const RIGHT_W := FRAME_W - LEFT_W - GAP_W
 const STAGE_TOP_BASE := 116.0
 const STAGE_TOP_PRIDE := 152.0
 const STAGE_H := 448.0
@@ -57,6 +53,7 @@ var _mechanic: Label
 var _owned: Label
 var _choices: VBoxContainer
 var _mechanic_panel: PickerMechanicPanel
+var _box: Control
 var _header_box: VBoxContainer
 var _footer_box: VBoxContainer
 var _audio: AudioStreamPlayer
@@ -107,11 +104,11 @@ func _apply_renunciation_button_style(active_renounce: bool) -> void:
 	if not is_instance_valid(_continue):
 		return
 	if not active_renounce:
-		_continue.custom_minimum_size = Vector2(196, 44)
-		CrystalStyle.style_button(_continue, false, CrystalStyle.COLD_SLATE_RIM, 15)
+		_continue.custom_minimum_size = Vector2(176, 44)
+		CrystalStyle.style_button(_continue, false, CrystalStyle.COLD_SLATE_RIM, 14)
 		return
-	_continue.custom_minimum_size = Vector2(364, 44)
-	CrystalStyle.style_button(_continue, true, CrystalStyle.RIFT_CORE, 15)
+	_continue.custom_minimum_size = Vector2(308, 44)
+	CrystalStyle.style_button(_continue, true, CrystalStyle.RIFT_CORE, 14)
 	_continue.add_theme_color_override("font_color", CrystalStyle.RIFT_RIM.lerp(TEXT, 0.45))
 
 
@@ -139,14 +136,14 @@ func update_offer(boons: Array[BoonData], charges: int) -> void:
 	var all_replace := _all_replacements()
 	var renounce := _active_renunciation()
 	var can_renounce := not _offered.is_empty() and not renounce.is_empty() and int(renounce.get("rank", 0)) > 0
-	_reroll.text = "重抽 [R]   /   剩余 %d 次" % _charges
+	_reroll.text = "重抽 [R]  /  剩余 %d 次" % _charges
 	_reroll.disabled = _charges <= 0 or _offered.is_empty()
 	_continue.visible = _offered.is_empty() or all_replace or can_renounce
 	_apply_renunciation_button_style(can_renounce)
 	if can_renounce:
 		var hp_add := int(renounce.get("max_health_add", 0))
 		var dust_add := int(renounce.get("mind_dust", 0))
-		_continue.text = "断舍离 [X]  ·  +%d 生命上限 / +%d 思绪尘" % [hp_add, dust_add]
+		_continue.text = "断舍离 [X] · +%d 生命 / +%d 思绪尘" % [hp_add, dust_add]
 		_continue.tooltip_text = "R6-B 圣镜裂隙面：放弃本次赐福，永久 +%d 最大生命并获得 +%d 思绪尘" % [hp_add, dust_add]
 	else:
 		_continue.text = "继续前进" if _offered.is_empty() else "放弃这次馈赠"
@@ -154,13 +151,11 @@ func update_offer(boons: Array[BoonData], charges: int) -> void:
 	if _offered.is_empty():
 		_notice.text = "当前没有可选赐福"
 	elif can_renounce:
-		var hp_add := int(renounce.get("max_health_add", 0))
-		var dust_add := int(renounce.get("mind_dust", 0))
-		_notice.text = "按 1 / 2 / 3 选择  ·  R 重抽  ·  X 断舍离（+%d 生命 / +%d 思绪尘）" % [hp_add, dust_add]
+		_notice.text = "按 1 / 2 / 3 选择  ·  R 重抽  ·  X 断舍离"
 	elif all_replace:
-		_notice.text = "三张都会替换现有赐福   ·   可以放弃   ·   R 重抽"
+		_notice.text = "三张都会替换现有赐福  ·  可以放弃  ·  R 重抽"
 	else:
-		_notice.text = "按 1 / 2 / 3 选择   ·   R 重抽"
+		_notice.text = "按 1 / 2 / 3 选择  ·  R 重抽"
 	_refresh_owned()
 	_refresh_pride_header()
 	_sync_stage_offsets()
@@ -214,15 +209,16 @@ func _refresh_pride_header() -> void:
 			_pride_quote.text = PRIDE_QUOTES[seed_idx]
 
 
+func _stage_top() -> float:
+	return STAGE_TOP_PRIDE if (is_instance_valid(_pride_quote) and _pride_quote.visible) else STAGE_TOP_BASE
+
+
 func _sync_stage_offsets() -> void:
-	var top := STAGE_TOP_PRIDE if (is_instance_valid(_pride_quote) and _pride_quote.visible) else STAGE_TOP_BASE
+	var top := _stage_top()
 	if is_instance_valid(_choices):
 		_choices.position = Vector2(0.0, top)
-		_choices.size = Vector2(LEFT_W, STAGE_H)
-	if is_instance_valid(_mechanic_panel):
-		_mechanic_panel.position = Vector2(LEFT_W + GAP_W, top)
-		_mechanic_panel.custom_minimum_size = Vector2(RIGHT_W, 0.0)
-		_mechanic_panel.size = Vector2(RIGHT_W, 0.0)
+		_choices.size = Vector2(PICKER_MAIN_W, STAGE_H)
+	_position_mechanic_panel(_mechanic_panel, top, _box)
 
 
 func _build() -> void:
@@ -240,18 +236,18 @@ func _build() -> void:
 	CrystalStyle.apply_theme(center)
 	add_child(center)
 
-	var box := Control.new()
-	box.name = "Box"
-	box.custom_minimum_size = Vector2(FRAME_W, FRAME_H)
-	center.add_child(box)
+	_box = Control.new()
+	_box.name = "Box"
+	_box.custom_minimum_size = Vector2(PICKER_MAIN_W, FRAME_H)
+	center.add_child(_box)
 
 	# --- HEADER ---
 	_header_box = VBoxContainer.new()
 	_header_box.name = "Header"
 	_header_box.position = Vector2(0.0, 0.0)
-	_header_box.size = Vector2(FRAME_W, 112.0)
+	_header_box.size = Vector2(PICKER_MAIN_W, 112.0)
 	_header_box.add_theme_constant_override("separation", 6)
-	box.add_child(_header_box)
+	_box.add_child(_header_box)
 
 	var eyebrow_row := HBoxContainer.new()
 	eyebrow_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -283,35 +279,36 @@ func _build() -> void:
 	_pride_quote.hide()
 	_header_box.add_child(_pride_quote)
 
-	# --- LEFT COLUMN: 3 HORIZONTAL CRYSTAL ROWS (keeps exact path Center/Box/Choices) ---
+	# --- CENTER COLUMN: 3 HORIZONTAL CRYSTAL ROWS (keeps exact path Center/Box/Choices) ---
 	_choices = VBoxContainer.new()
 	_choices.name = "Choices"
 	_choices.position = Vector2(0.0, STAGE_TOP_BASE)
-	_choices.size = Vector2(LEFT_W, STAGE_H)
+	_choices.size = Vector2(PICKER_MAIN_W, STAGE_H)
 	_choices.add_theme_constant_override("separation", 14)
-	box.add_child(_choices)
+	_box.add_child(_choices)
 
-	# --- RIGHT COLUMN: ON-DEMAND MECHANIC GLOSSARY PANEL (hidden on open) ---
+	# --- RIGHT FLOATING PANEL: ON-DEMAND MECHANIC GLOSSARY (hidden on open) ---
 	_mechanic_panel = PickerMechanicPanel.new()
-	_mechanic_panel.position = Vector2(LEFT_W + GAP_W, STAGE_TOP_BASE)
-	_mechanic_panel.custom_minimum_size = Vector2(RIGHT_W, 0.0)
-	box.add_child(_mechanic_panel)
+	_position_mechanic_panel(_mechanic_panel, STAGE_TOP_BASE, _box)
+	_box.add_child(_mechanic_panel)
 
-	# --- FOOTER ---
+	# --- FOOTER (aligned strictly with Choices width) ---
 	_footer_box = VBoxContainer.new()
 	_footer_box.name = "Footer"
 	_footer_box.position = Vector2(0.0, FOOTER_TOP)
-	_footer_box.size = Vector2(FRAME_W, 98.0)
+	_footer_box.size = Vector2(PICKER_MAIN_W, 98.0)
 	_footer_box.add_theme_constant_override("separation", 10)
-	box.add_child(_footer_box)
+	_box.add_child(_footer_box)
 
 	_owned = CrystalStyle.make_etched_label("", 13, MUTED, 600, true, 1)
 	_owned.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_owned.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_footer_box.add_child(_owned)
 
 	var footer_panel := PanelContainer.new()
 	footer_panel.name = "ActionBar"
 	footer_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer_panel.custom_minimum_size = Vector2(PICKER_MAIN_W, 0.0)
 	CrystalStyle.attach_crystal_groove(footer_panel, {
 		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
 		"wall_width": 2.4,
@@ -323,20 +320,22 @@ func _build() -> void:
 
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_BEGIN
-	footer.add_theme_constant_override("separation", 14)
+	footer.add_theme_constant_override("separation", 12)
 	footer_panel.add_child(footer)
 
 	var key_badge := CrystalStyle.make_keycap("1-3", CrystalStyle.COLD_SLATE_RIM, 12)
 	footer.add_child(key_badge)
 
-	_notice = CrystalStyle.make_etched_label("按 1 / 2 / 3 选择   ·   R 重抽", 14, TEXT, 500)
+	_notice = CrystalStyle.make_etched_label("按 1 / 2 / 3 选择  ·  R 重抽", 13, TEXT, 500)
 	_notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_notice.clip_text = true
 	footer.add_child(_notice)
 
 	_reroll = Button.new()
 	_reroll.name = "Reroll"
-	_reroll.custom_minimum_size = Vector2(216, 44)
-	CrystalStyle.style_button(_reroll, false, CrystalStyle.MUTED_BRONZE, 15)
+	_reroll.custom_minimum_size = Vector2(196, 44)
+	CrystalStyle.style_button(_reroll, false, CrystalStyle.MUTED_BRONZE, 14)
 	_reroll.pressed.connect(_request_reroll)
 	_reroll.focus_entered.connect(_on_footer_focus_entered)
 	footer.add_child(_reroll)
@@ -344,8 +343,8 @@ func _build() -> void:
 	_continue = Button.new()
 	_continue.name = "Continue"
 	_continue.text = "继续前进"
-	_continue.custom_minimum_size = Vector2(196, 44)
-	CrystalStyle.style_button(_continue, false, CrystalStyle.COLD_SLATE_RIM, 15)
+	_continue.custom_minimum_size = Vector2(176, 44)
+	CrystalStyle.style_button(_continue, false, CrystalStyle.COLD_SLATE_RIM, 14)
 	_continue.pressed.connect(_skip_empty)
 	_continue.focus_entered.connect(_on_footer_focus_entered)
 	_continue.hide()
@@ -369,7 +368,7 @@ func _make_row(data: BoonData, index: int) -> Button:
 	button.flat = true
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
 		button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	button.custom_minimum_size = Vector2(LEFT_W, 128)
+	button.custom_minimum_size = Vector2(PICKER_MAIN_W, 128)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.focus_mode = Control.FOCUS_ALL
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -534,6 +533,7 @@ func _show_inspect(index: int, source: InspectSource) -> void:
 	var data := _offered[index]
 	_hover_help(data)
 	if is_instance_valid(_mechanic_panel):
+		_position_mechanic_panel(_mechanic_panel, _stage_top(), _box)
 		_mechanic_panel.show_payload(MechanicGlossary.build_boon_payload(data, _replaced(data)))
 
 

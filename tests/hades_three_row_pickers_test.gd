@@ -5,6 +5,7 @@ extends Node
 const BOON_PICKER_SCENE := preload("res://ui/boon_picker/boon_picker.tscn")
 const RIFT_PICKER_SCENE := preload("res://ui/boon_picker/rift_picker.tscn")
 const HAMMER_PICKER_SCENE := preload("res://ui/boon_picker/hammer_picker.tscn")
+const RESONANCE_PICKER_SCENE := preload("res://ui/boon_picker/resonance_picker.tscn")
 
 var _checks := 0
 var _failures := 0
@@ -16,6 +17,7 @@ func _ready() -> void:
 	await _test_boon_picker_hades_rows_and_panel()
 	await _test_rift_picker_hades_rows_and_panel()
 	await _test_hammer_picker_hades_rows_and_panel()
+	await _test_resonance_picker_alignment()
 	print("HADES THREE-ROW PICKERS: %d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(0 if _failures == 0 else 1)
 
@@ -69,6 +71,53 @@ func _assert_three_horizontal_rows(prefix: String, buttons: Array[Button]) -> vo
 	)
 
 
+func _assert_centered_and_aligned(
+	prefix: String,
+	buttons: Array[Button],
+	action_bar: Control,
+	header: Control = null,
+	panel: Control = null
+) -> void:
+	if buttons.is_empty() or action_bar == null:
+		_check("%s exposes cards and ActionBar for alignment check" % prefix, false)
+		return
+	var cards_left := buttons[0].get_global_rect().position.x
+	var cards_right := buttons[0].get_global_rect().end.x
+	for btn in buttons:
+		var r := btn.get_global_rect()
+		cards_left = minf(cards_left, r.position.x)
+		cards_right = maxf(cards_right, r.end.x)
+	var vp_w := get_viewport().get_visible_rect().size.x
+	var cards_center_x := (cards_left + cards_right) * 0.5
+	_check(
+		"%s card stack is horizontally centered in viewport (center=%.1f vs %.1f)" % [prefix, cards_center_x, vp_w * 0.5],
+		absf(cards_center_x - vp_w * 0.5) <= 2.5
+	)
+	var bar_rect := action_bar.get_global_rect()
+	_check(
+		"%s ActionBar aligns left/right edges strictly with cards (bar=[%.1f..%.1f] vs cards=[%.1f..%.1f])" % [
+			prefix, bar_rect.position.x, bar_rect.end.x, cards_left, cards_right
+		],
+		absf(bar_rect.position.x - cards_left) <= 2.5 and absf(bar_rect.end.x - cards_right) <= 2.5
+	)
+	if header != null:
+		var head_rect := header.get_global_rect()
+		_check(
+			"%s Header aligns left/right edges with cards (head=[%.1f..%.1f] vs cards=[%.1f..%.1f])" % [
+				prefix, head_rect.position.x, head_rect.end.x, cards_left, cards_right
+			],
+			absf(head_rect.position.x - cards_left) <= 2.5 and absf(head_rect.end.x - cards_right) <= 2.5
+		)
+	if panel != null and panel.visible:
+		var p_rect := panel.get_global_rect()
+		_check(
+			"%s right panel anchors cleanly right of cards and inside viewport (panel=[%.1f..%.1f], cards_right=%.1f, vp_w=%.1f)" % [
+				prefix, p_rect.position.x, p_rect.end.x, cards_right, vp_w
+			],
+			p_rect.position.x >= cards_right + 8.0 and p_rect.end.x <= vp_w - 8.0
+		)
+
+
 func _test_glossary_coverage() -> void:
 	var all_boons := BoonCatalog.all()
 	_check("BoonCatalog exposes all authored boons (>=70)", all_boons.size() >= 70)
@@ -81,13 +130,13 @@ func _test_glossary_coverage() -> void:
 		if line.is_empty():
 			missing_boons.append(boon.id + ":empty")
 		var tids := MechanicGlossary.boon_term_ids(boon)
-		if tids.is_empty() or tids.size() > 3:
+		if tids.size() > 3:
 			bad_boon_terms.append(boon.id)
 		for tid in tids:
 			if not MechanicGlossary.TERMS.has(tid):
 				bad_boon_terms.append(boon.id + ":" + String(tid))
 	_check("every authored Boon has a concise headline in MechanicGlossary", missing_boons.is_empty())
-	_check("every authored Boon maps to 1-3 verified glossary terms", bad_boon_terms.is_empty())
+	_check("every authored Boon maps to 0-3 verified glossary terms", bad_boon_terms.is_empty())
 
 	var all_hammers := WeaponHammerCatalog.all()
 	_check("WeaponHammerCatalog exposes all 30 hammers", all_hammers.size() == 30)
@@ -97,17 +146,25 @@ func _test_glossary_coverage() -> void:
 			missing_hammers.append(spec.id)
 	_check("every authored Hammer has a concise headline in MechanicGlossary", missing_hammers.is_empty())
 
-	# Verify Round-2 detail_body overrides match runtime trigger conditions
+	# Verify concise card headlines retain exact runtime trigger conditions and payloads omit redundant full descriptions.
 	var dash_ripple := load("res://buffs/resources/sloth/sloth_dash_ripple.tres") as BoonData
 	var magma := load("res://buffs/resources/dual/slumber_magma.tres") as BoonData
 	var tearful := load("res://buffs/resources/dual/tearful_panic.tres") as BoonData
 	var mire := load("res://buffs/resources/dual/suffocating_mire.tres") as BoonData
 	var paranoia := load("res://buffs/resources/fear/paranoia.tres") as BoonData
-	_check("sloth_dash_ripple detail specifies 0.5s settle requirement", String(MechanicGlossary.build_boon_payload(dash_ripple).get("detail_body", "")).contains("0.5"))
-	_check("dual_slumber_magma detail specifies wall-impact trigger", String(MechanicGlossary.build_boon_payload(magma).get("detail_body", "")).contains("撞墙"))
-	_check("dual_tearful_panic detail specifies physical flaw break", String(MechanicGlossary.build_boon_payload(tearful).get("detail_body", "")).contains("实体弱点"))
-	_check("dual_suffocating_mire detail specifies death-drop doubling", String(MechanicGlossary.build_boon_payload(mire).get("detail_body", "")).contains("死亡泪晶掉落"))
-	_check("fear_paranoia detail specifies visible alive ally filter", String(MechanicGlossary.build_boon_payload(paranoia).get("detail_body", "")).contains("视野内") and String(MechanicGlossary.build_boon_payload(paranoia).get("detail_body", "")).contains("存活同伴"))
+	var stillness := load("res://buffs/resources/sloth/sloth_stillness.tres") as BoonData
+	_check("sloth_dash_ripple headline specifies 0.5s settle requirement", MechanicGlossary.boon_headline_bbcode(dash_ripple).contains("0.5"))
+	_check("dual_slumber_magma headline specifies wall-impact trigger", MechanicGlossary.boon_headline_bbcode(magma).contains("撞墙"))
+	_check("dual_tearful_panic headline specifies physical flaw break", MechanicGlossary.boon_headline_bbcode(tearful).contains("实体"))
+	_check("dual_suffocating_mire headline specifies death-drop doubling", MechanicGlossary.boon_headline_bbcode(mire).contains("死亡"))
+	_check("fear_paranoia headline specifies visible alive ally filter", MechanicGlossary.boon_headline_bbcode(paranoia).contains("视野内") and MechanicGlossary.boon_headline_bbcode(paranoia).contains("存活同伴"))
+	_check("build_boon_payload omits redundant full description detail_body", String(MechanicGlossary.build_boon_payload(magma).get("detail_body", "")).is_empty())
+	_check("pure-stat boon without special keywords returns empty payload", MechanicGlossary.build_boon_payload(stillness).is_empty())
+	var hammer_payload := MechanicGlossary.build_hammer_payload(WeaponHammerCatalog.get_spec("pistol_finale_six"))
+	_check("build_hammer_payload omits redundant detail_body", String(hammer_payload.get("detail_body", "")).is_empty())
+	_check("non-exclusive hammer omits redundant compatibility callout", String(hammer_payload.get("callout_body", "")).is_empty())
+	var rift_payload := MechanicGlossary.build_rift_payload({"curse_id": "stagnant_pulse", "blessing_id": "runaway_pulse", "rooms_left": 3, "tier": RiftManager.TIER_EPIC})
+	_check("build_rift_payload omits redundant full-contract callout repeat", String(rift_payload.get("callout_body", "")).is_empty())
 
 
 func _test_boon_picker_hades_rows_and_panel() -> void:
@@ -127,17 +184,21 @@ func _test_boon_picker_hades_rows_and_panel() -> void:
 
 	var picker := BOON_PICKER_SCENE.instantiate() as BoonPicker
 	add_child(picker)
-	picker.setup([fear_gun, wrath_blade, dual_magma], manager, "选择心魔的馈赠", 2)
+	picker.setup([fear_gun, wrath_blade, dual_magma], manager, "选择心魔的馈赠", 2, {"rank": 2, "max_health_add": 15, "mind_dust": 45})
 	await _frames(4)
 	await get_tree().create_timer(0.4, true).timeout
 	await _frames(2)
 
 	_assert_three_horizontal_rows("BoonPicker", picker._buttons)
+	var boon_action_bar := picker.find_child("ActionBar", true, false) as Control
+	var boon_header := picker.find_child("Header", true, false) as Control
+	_assert_centered_and_aligned("BoonPicker (idle + renunciation)", picker._buttons, boon_action_bar, boon_header)
 	_check(
 		"BoonPicker right mechanic panel starts hidden even after initial grab_focus()",
 		not picker.is_mechanic_panel_visible() and not picker.mechanic_panel().visible
 	)
 	_check("BoonData.description remains unmodified", sloth_gun.description == original_desc)
+	_check("PickerMechanicPanel contains no redundant DetailBox", picker.mechanic_panel().find_child("DetailBox", true, false) == null)
 
 	# Hover row 0 (replacement gun core) -> panel appears with panic term + replacement callout
 	picker._buttons[0].mouse_entered.emit()
@@ -169,6 +230,7 @@ func _test_boon_picker_hades_rows_and_panel() -> void:
 		"BoonPicker right panel never overlaps Footer on 3-term dual boon",
 		boon_footer != null and picker.mechanic_panel().get_global_rect().end.y <= boon_footer.get_global_rect().position.y
 	)
+	_assert_centered_and_aligned("BoonPicker (hover)", picker._buttons, boon_action_bar, boon_header, picker.mechanic_panel())
 	picker._buttons[2].mouse_exited.emit()
 	await _frames(2)
 	_check("BoonPicker mouse_exited after dual hides panel", not picker.is_mechanic_panel_visible())
@@ -200,6 +262,19 @@ func _test_boon_picker_hades_rows_and_panel() -> void:
 
 	picker.dismiss_for_transition()
 	get_tree().paused = false
+	await _frames(2)
+
+	# Pure-stat boon without special mechanic keywords keeps right panel hidden on hover
+	var stillness_boon := load("res://buffs/resources/sloth/sloth_stillness.tres") as BoonData
+	var plain_picker := BOON_PICKER_SCENE.instantiate() as BoonPicker
+	add_child(plain_picker)
+	plain_picker.setup([stillness_boon, wrath_blade, dual_magma], manager, "选择心魔的馈赠", 1)
+	await _frames(4)
+	plain_picker._buttons[0].mouse_entered.emit()
+	await _frames(3)
+	_check("BoonPicker keeps right panel hidden when hovering boon with no special keywords", not plain_picker.is_mechanic_panel_visible() and not plain_picker.mechanic_panel().visible)
+	plain_picker.dismiss_for_transition()
+	get_tree().paused = false
 	player.queue_free()
 	await _frames(2)
 
@@ -216,6 +291,9 @@ func _test_rift_picker_hades_rows_and_panel() -> void:
 	await _frames(4)
 
 	_assert_three_horizontal_rows("RiftPicker", picker._buttons)
+	var rift_bar := picker.find_child("ActionBar", true, false) as Control
+	var rift_header := picker.find_child("Header", true, false) as Control
+	_assert_centered_and_aligned("RiftPicker (idle)", picker._buttons, rift_bar, rift_header)
 	_check("RiftPicker right mechanic panel starts hidden", not picker.is_mechanic_panel_visible() and not picker.mechanic_panel().visible)
 
 	# First Tab on freshly opened RiftPicker focuses row 0 and reveals glossary
@@ -235,11 +313,11 @@ func _test_rift_picker_hades_rows_and_panel() -> void:
 		"RiftPicker pulse contract shows rift_curse + rift_blessing + pulse_slot",
 		terms.has("rift_curse") and terms.has("rift_blessing") and terms.has("pulse_slot")
 	)
-	var rift_bar := picker.find_child("ActionBar", true, false) as Control
 	_check(
 		"RiftPicker right panel never overlaps ActionBar on 3-term contract",
 		rift_bar != null and picker.mechanic_panel().get_global_rect().end.y <= rift_bar.get_global_rect().position.y
 	)
+	_assert_centered_and_aligned("RiftPicker (hover)", picker._buttons, rift_bar, rift_header, picker.mechanic_panel())
 
 	picker._buttons[1].mouse_exited.emit()
 	await _frames(2)
@@ -286,6 +364,9 @@ func _test_hammer_picker_hades_rows_and_panel() -> void:
 	await _frames(4)
 
 	_assert_three_horizontal_rows("HammerPicker", picker._buttons)
+	var hammer_bar := picker.find_child("ActionBar", true, false) as Control
+	var hammer_header := picker.find_child("Header", true, false) as Control
+	_assert_centered_and_aligned("HammerPicker (idle)", picker._buttons, hammer_bar, hammer_header)
 	_check("HammerPicker right mechanic panel starts hidden", not picker.is_mechanic_panel_visible() and not picker.mechanic_panel().visible)
 
 	# First Tab on freshly opened HammerPicker focuses row 0 and reveals glossary
@@ -305,11 +386,11 @@ func _test_hammer_picker_hades_rows_and_panel() -> void:
 		"HammerPicker exclusive hammer displays hammer_reforge + hammer_exclusive",
 		excl_terms.has("hammer_reforge") and excl_terms.has("hammer_exclusive")
 	)
-	var hammer_bar := picker.find_child("ActionBar", true, false) as Control
 	_check(
 		"HammerPicker right panel never overlaps ActionBar on exclusive hammer",
 		hammer_bar != null and picker.mechanic_panel().get_global_rect().end.y <= hammer_bar.get_global_rect().position.y
 	)
+	_assert_centered_and_aligned("HammerPicker (hover)", picker._buttons, hammer_bar, hammer_header, picker.mechanic_panel())
 
 	picker._buttons[0].mouse_exited.emit()
 	await _frames(2)
@@ -336,4 +417,27 @@ func _test_hammer_picker_hades_rows_and_panel() -> void:
 	_check("HammerPicker empty-pool Tab focuses ContinueButton", empty_hammer._continue_button.has_focus())
 	empty_hammer.dismiss_for_transition()
 	get_tree().paused = false
+	await _frames(2)
+
+
+func _test_resonance_picker_alignment() -> void:
+	var player := preload("res://actors/player/player.tscn").instantiate() as Player
+	add_child(player)
+	await _frames(2)
+	var manager := player.boons
+	var sloth_gun := load("res://buffs/resources/sloth/sloth_gun_pulse.tres") as BoonData
+	var wrath_blade := load("res://buffs/resources/wrath/wrath_blade_sweep.tres") as BoonData
+	var fear_dash := load("res://buffs/resources/fear/tremor_decoy.tres") as BoonData
+	manager.equip(sloth_gun)
+	manager.equip(wrath_blade)
+	manager.equip(fear_dash)
+	var picker := RESONANCE_PICKER_SCENE.instantiate() as ResonancePicker
+	add_child(picker)
+	picker.setup([sloth_gun, wrath_blade, fear_dash], manager, "选择心智共振", 2)
+	await _frames(4)
+	var bar := picker.find_child("ActionBar", true, false) as Control
+	_assert_centered_and_aligned("ResonancePicker", picker._buttons, bar)
+	picker.dismiss_for_transition()
+	get_tree().paused = false
+	player.queue_free()
 	await _frames(2)

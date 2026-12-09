@@ -15,11 +15,7 @@ const TEXT_PRIMARY := CrystalStyle.TEXT_PRIMARY
 const TEXT_BODY := Color("d6d3cb")
 const TEXT_MUTED := CrystalStyle.TEXT_SECONDARY
 
-const FRAME_W := 1300.0
 const FRAME_H := 688.0
-const LEFT_W := 804.0
-const GAP_W := 28.0
-const RIGHT_W := FRAME_W - LEFT_W - GAP_W
 const STAGE_TOP := 118.0
 const STAGE_H := 448.0
 const FOOTER_TOP := 602.0
@@ -32,6 +28,7 @@ var _title_text := "潜意识裂隙  //  混沌契约"
 var _subtitle_text := "先承临时诅咒，清场归零后蜕变为永久赐福   ·   悬停或方向键查看契约拆解"
 
 var _backdrop: ColorRect
+var _box: Control
 var _title_label: Label
 var _subtitle_label: Label
 var _cards_row: VBoxContainer
@@ -222,18 +219,18 @@ func _build_shell() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_backdrop.add_child(center)
 
-	var box := Control.new()
-	box.name = "Box"
-	box.custom_minimum_size = Vector2(FRAME_W, FRAME_H)
-	center.add_child(box)
+	_box = Control.new()
+	_box.name = "Box"
+	_box.custom_minimum_size = Vector2(PICKER_MAIN_W, FRAME_H)
+	center.add_child(_box)
 
 	# --- HEADER ---
 	var header := VBoxContainer.new()
 	header.name = "Header"
 	header.position = Vector2(0.0, 0.0)
-	header.size = Vector2(FRAME_W, 108.0)
+	header.size = Vector2(PICKER_MAIN_W, 108.0)
 	header.add_theme_constant_override("separation", 6)
-	box.add_child(header)
+	_box.add_child(header)
 
 	var eyebrow_row := HBoxContainer.new()
 	eyebrow_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -269,25 +266,25 @@ func _build_shell() -> void:
 	_subtitle_label = CrystalStyle.make_etched_label(_subtitle_text, 13, TEXT_MUTED, 500)
 	title_col.add_child(_subtitle_label)
 
-	# --- LEFT COLUMN: 3 HORIZONTAL RIFT ROWS ---
+	# --- CENTER COLUMN: 3 HORIZONTAL RIFT ROWS ---
 	_cards_row = VBoxContainer.new()
 	_cards_row.name = "RiftCardsRow"
 	_cards_row.position = Vector2(0.0, STAGE_TOP)
-	_cards_row.size = Vector2(LEFT_W, STAGE_H)
+	_cards_row.size = Vector2(PICKER_MAIN_W, STAGE_H)
 	_cards_row.add_theme_constant_override("separation", 14)
-	box.add_child(_cards_row)
+	_box.add_child(_cards_row)
 
-	# --- RIGHT COLUMN: ON-DEMAND MECHANIC GLOSSARY PANEL (hidden on open) ---
+	# --- RIGHT FLOATING PANEL: ON-DEMAND MECHANIC GLOSSARY (hidden on open) ---
 	_mechanic_panel = PickerMechanicPanel.new()
-	_mechanic_panel.position = Vector2(LEFT_W + GAP_W, STAGE_TOP)
-	_mechanic_panel.custom_minimum_size = Vector2(RIGHT_W, 0.0)
-	box.add_child(_mechanic_panel)
+	_position_mechanic_panel(_mechanic_panel, STAGE_TOP, _box)
+	_box.add_child(_mechanic_panel)
 
-	# --- FOOTER ---
+	# --- FOOTER (aligned strictly with RiftCardsRow width) ---
 	var footer_panel := PanelContainer.new()
 	footer_panel.name = "ActionBar"
 	footer_panel.position = Vector2(0.0, FOOTER_TOP)
-	footer_panel.size = Vector2(FRAME_W, 64.0)
+	footer_panel.custom_minimum_size = Vector2(PICKER_MAIN_W, 64.0)
+	footer_panel.size = Vector2(PICKER_MAIN_W, 64.0)
 	CrystalStyle.attach_crystal_groove(footer_panel, {
 		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
 		"wall_width": 2.4,
@@ -295,7 +292,7 @@ func _build_shell() -> void:
 		"pad_x": 18.0,
 		"pad_y": 8.0,
 	})
-	box.add_child(footer_panel)
+	_box.add_child(footer_panel)
 
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_BEGIN
@@ -304,16 +301,18 @@ func _build_shell() -> void:
 
 	footer.add_child(CrystalStyle.make_keycap("1-3", RIFT_RIM, 12))
 
-	var hint := CrystalStyle.make_etched_label("按 1 / 2 / 3 签下裂隙契约  ·  R 重抽  ·  商店 / 静息室 / 裂隙室不消耗倒计时", 14, TEXT_MUTED, 500)
+	var hint := CrystalStyle.make_etched_label("按 1 / 2 / 3 签下裂隙契约  ·  R 重抽  ·  商店 / 静息室 / 裂隙室不消耗倒计时", 13, TEXT_MUTED, 500)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	hint.clip_text = true
 	footer.add_child(hint)
 
 	_reroll_button = Button.new()
 	_reroll_button.name = "RerollButton"
-	_reroll_button.custom_minimum_size = Vector2(246, 42)
+	_reroll_button.custom_minimum_size = Vector2(228, 42)
 	_reroll_button.pressed.connect(_request_reroll)
 	_reroll_button.focus_entered.connect(_on_footer_focus_entered)
-	CrystalStyle.style_button(_reroll_button, false, CrystalStyle.MUTED_BRONZE, 15)
+	CrystalStyle.style_button(_reroll_button, false, CrystalStyle.MUTED_BRONZE, 14)
 	footer.add_child(_reroll_button)
 
 
@@ -366,7 +365,7 @@ func _build_rift_row(index: int, offer: Dictionary) -> Button:
 	btn.flat = true
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
 		btn.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	btn.custom_minimum_size = Vector2(LEFT_W, 128)
+	btn.custom_minimum_size = Vector2(PICKER_MAIN_W, 128)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -504,6 +503,7 @@ func _show_inspect(index: int, source: InspectSource) -> void:
 	_inspect_index = index
 	_sync_row_visuals()
 	if is_instance_valid(_mechanic_panel):
+		_position_mechanic_panel(_mechanic_panel, STAGE_TOP, _box)
 		_mechanic_panel.show_payload(MechanicGlossary.build_rift_payload(_offers[index]))
 
 

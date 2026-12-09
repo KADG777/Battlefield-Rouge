@@ -185,11 +185,11 @@ const BOON_COPY: Dictionary = {
 	},
 	"sloth_stillness": {
 		"line": "原地站定 {n}1.2s{/n} 后承伤 {n}-40%{/n}，换弹速度 {n}×2{/n}",
-		"terms": [&"clock"],
+		"terms": [],
 	},
 	"sloth_reload": {
 		"line": "空匣重组期间未受击，补满瞬间额外获得 {n}+35{/n} 护盾",
-		"terms": [&"clock"],
+		"terms": [],
 	},
 	"sloth_heavy_beat": {
 		"line": "每 {n}1.5s{/n} 蓄满重击，挂上的{h}时钟{/h}减速由 -40% 深化至 {n}-70%{/n}",
@@ -239,7 +239,7 @@ const BOON_COPY: Dictionary = {
 	},
 	"fear_sixth_sense": {
 		"line": "视野外受袭边缘预警，致命一击有 {n}35%{/n} 概率免伤并后撤 {n}3m{/n}",
-		"terms": [&"panic"],
+		"terms": [],
 	},
 	"fear_fracture_spread": {
 		"line": "打爆一处{h}弱点{/h}时，{n}8m{/n} 内最近 {n}2{/n} 名敌人同步{h}发慌{/h} {n}4s{/n}",
@@ -247,7 +247,7 @@ const BOON_COPY: Dictionary = {
 	},
 	"fear_every_shadow": {
 		"line": "生命低于 {n}50%{/n} 时：移速 {n}×1.25{/n}、暴击率 {n}+20%{/n}、冲刺充能 {n}×1.4{/n}",
-		"terms": [&"panic"],
+		"terms": [],
 	},
 	"fear_exposed_terror": {
 		"line": "敌人{h}弱点{/h}面积扩大 {n}1.5×{/n}，反弹弹与范围伤害命中弱点必暴击",
@@ -297,7 +297,7 @@ const BOON_COPY: Dictionary = {
 	},
 	"wrath_reload": {
 		"line": "空匣重组期间受击立即完成换弹，整匣子弹伤害 {n}×2.0{/n}",
-		"terms": [&"frenzy"],
+		"terms": [],
 	},
 	"wrath_crusher": {
 		"line": "{h}撞墙爆裂{/h}伤害 {n}×1.8{/n}（{n}60→108{/n}），墙面留存 {n}3s{/n} 灼烧余烬",
@@ -491,20 +491,6 @@ const HAMMER_COPY: Dictionary = {
 }
 
 
-## Code-verified detail overrides where raw .tres descriptions omit runtime conditions.
-## Keeps BoonData.description untouched for external callers while showing exact rules in the drawer.
-const BOON_DETAIL_OVERRIDES: Dictionary = {
-	"sloth_dash_ripple": "冲刺时在起点与落点各留一圈 2.5 米光环，踩入敌人定身 1 秒并挂上时钟。\n冲刺落地后需站定 0.5 秒，下一枪或下一刀伤害才提升 +50%。",
-	"fear_paranoia": "发慌的敌人开火时，有 35% 概率使该发敌弹对玩家无伤，并自动转向视野内（无遮挡）最近的一名存活同伴。",
-	"sorrow_dash_ribbon": "冲刺落地时在落点炸开 5.2 米水波，按固定基数 40×30% = 12 伤结算，不直接叠加溶蚀。",
-	"sorrow_echo": "每拾取一颗泪晶，在脚下炸开 4 米水波，按固定基数 40×20% = 8 伤结算。",
-	"dual_slumber_magma": "你的出手速度 ×0.8。\n时钟爆炸时，全场带钟敌人以 3.0× 击退力轰向墙体；仅在实际撞墙处升起半径 4 米、45 伤地刺。",
-	"dual_tearful_panic": "打碎实体弱点面时砸出半径 5 米、持续 2 秒的深潭（普通部位暴击不触发）。\n深潭以 12 吸力聚拢周围敌人并灌满 5 层溶蚀。",
-	"dual_suffocating_mire": "泥沼内的敌人攻速 ×0.5，敌弹速度仅剩 5%。\n敌人在泥沼内触发死亡泪晶掉落时，掉落数量翻倍（不凭空为零溶蚀敌人生成泪晶）。",
-	"dual_spiteful_deluge": "当前版本中水债延迟扣血与挥刃击碎泪晶事件均已停用，仅保留双重共鸣挂钩（无主动触发）。",
-}
-
-
 static func highlight_hex_for_boon(data: BoonData) -> String:
 	if data == null:
 		return HL_DUAL
@@ -620,9 +606,9 @@ static func build_boon_payload(data: BoonData, replaced: BoonData = null) -> Dic
 			data.name,
 			new_line,
 		]
+	if terms.is_empty() and callout_body.is_empty():
+		return {}
 	var meta := "%s · %s" % [BoonPresentation.identity(data), BoonPresentation.SLOT_NAMES[data.slot]]
-	var detail_text := String(BOON_DETAIL_OVERRIDES.get(data.id, data.description.strip_edges()))
-	var show_detail := replaced == null and not detail_text.is_empty()
 	return {
 		"key": "boon:" + data.id,
 		"eyebrow": "MECHANICS // 机制词条",
@@ -633,8 +619,6 @@ static func build_boon_payload(data: BoonData, replaced: BoonData = null) -> Dic
 		"callout_title": callout_title,
 		"callout_body": callout_body,
 		"callout_accent": callout_accent,
-		"detail_title": "完整效果" if show_detail else "",
-		"detail_body": detail_text if show_detail else "",
 		"terms": terms,
 	}
 
@@ -678,31 +662,20 @@ static func build_rift_payload(offer: Dictionary) -> Dictionary:
 			terms.append(entry)
 
 	var c_name := String(c_spec.get("name", c_id))
-	var c_desc := String(c_spec.get("description", ""))
 	var b_name := String(b_spec.get("name", b_id))
-	var b_desc := RiftManager.format_blessing_description(b_id, tier)
-
-	var breakdown := "[color=#e69ea4][b]代价（%d 场）[/b][/color] %s：%s\n[color=#d4c096][b]蜕变（%s）[/b][/color] %s：%s" % [
-		rooms,
-		c_name,
-		c_desc,
-		tier_txt,
-		b_name,
-		b_desc,
-	]
+	if terms.is_empty():
+		return {}
 
 	return {
 		"key": "rift:%s:%s:%d:%d" % [c_id, b_id, rooms, tier],
-		"eyebrow": "RIFT CONTRACT // 契约拆解",
+		"eyebrow": "RIFT MECHANICS // 裂隙词条",
 		"title": "%s → %s" % [c_name, b_name],
 		"subtitle": "裂隙契约 · %s · 倒计时 %d 场" % [tier_txt, rooms],
 		"accent": accent,
 		"rim": rim,
-		"callout_title": "代价与蜕变",
-		"callout_body": breakdown,
-		"callout_accent": CrystalStyle.WARNING_CRIMSON,
-		"detail_title": "",
-		"detail_body": "",
+		"callout_title": "",
+		"callout_body": "",
+		"callout_accent": Color.TRANSPARENT,
 		"terms": terms,
 	}
 
@@ -736,8 +709,8 @@ static func build_hammer_payload(spec: WeaponHammerCatalog.HammerSpec) -> Dictio
 		if not entry.is_empty():
 			terms.append(entry)
 
-	var callout_title := "互斥锁定" if has_excl else "兼容性"
-	var callout_accent := CrystalStyle.WARNING_CRIMSON if has_excl else CrystalStyle.POSITIVE_SAGE
+	var callout_title := "互斥锁定" if has_excl else ""
+	var callout_accent := CrystalStyle.WARNING_CRIMSON if has_excl else Color.TRANSPARENT
 	var callout_body := ""
 	if has_excl:
 		callout_body = "与 [b][color=#e69ea4]「%s %s」[/color][/b] 不可共存（%s）" % [
@@ -745,17 +718,14 @@ static func build_hammer_payload(spec: WeaponHammerCatalog.HammerSpec) -> Dictio
 			partner.display_name,
 			partner.badge,
 		]
-	else:
-		callout_body = "自由混搭 · 可与当前武器任意其他重铸锤共存（上限 2 枚）。"
+	if terms.is_empty() and callout_body.is_empty():
+		return {}
 
 	var w_spec := WeaponCatalog.get_spec(spec.weapon_id)
 	var w_name := w_spec.display_name if w_spec != null else spec.weapon_id
-	var detail_text := spec.description
-	if spec.id == "pistol_finale_six":
-		detail_text = "清空弹匣的最后一发（随满匣升级同步）必暴击、穿透 2 名敌人并分裂 3 枚扇形回响弹，右键扇射耗空同样触发。"
 	return {
 		"key": "hammer:" + spec.id,
-		"eyebrow": "REFORGE SPEC // 重铸细则",
+		"eyebrow": "REFORGE MECHANICS // 重铸词条",
 		"title": "%s · %s" % [spec.slot_code, spec.display_name],
 		"subtitle": "%s · %s" % [w_name, spec.badge],
 		"accent": CrystalStyle.MUTED_BRONZE,
@@ -763,7 +733,5 @@ static func build_hammer_payload(spec: WeaponHammerCatalog.HammerSpec) -> Dictio
 		"callout_title": callout_title,
 		"callout_body": callout_body,
 		"callout_accent": callout_accent,
-		"detail_title": "完整改造效果",
-		"detail_body": detail_text,
 		"terms": terms,
 	}

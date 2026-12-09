@@ -19,11 +19,7 @@ const TEXT_PRIMARY := CrystalStyle.TEXT_PRIMARY
 const TEXT_BODY := Color("d6d3cb")
 const TEXT_MUTED := CrystalStyle.TEXT_SECONDARY
 
-const FRAME_W := 1300.0
 const FRAME_H := 696.0
-const LEFT_W := 804.0
-const GAP_W := 28.0
-const RIGHT_W := FRAME_W - LEFT_W - GAP_W
 const STAGE_TOP := 136.0
 const STAGE_H := 448.0
 const FOOTER_TOP := 612.0
@@ -37,6 +33,7 @@ var _built := false
 var _previous_pause := false
 var _previous_mouse := Input.MOUSE_MODE_CAPTURED
 
+var _box: Control
 var _title_label: Label
 var _weapon_badge_label: Label
 var _installed_row: HBoxContainer
@@ -240,18 +237,18 @@ func _build_shell() -> void:
 	CrystalStyle.apply_theme(center)
 	add_child(center)
 
-	var box := Control.new()
-	box.name = "Box"
-	box.custom_minimum_size = Vector2(FRAME_W, FRAME_H)
-	center.add_child(box)
+	_box = Control.new()
+	_box.name = "Box"
+	_box.custom_minimum_size = Vector2(PICKER_MAIN_W, FRAME_H)
+	center.add_child(_box)
 
 	# --- HEADER + COMPACT WEAPON STATUS ---
 	var header_wrap := VBoxContainer.new()
 	header_wrap.name = "Header"
 	header_wrap.position = Vector2(0.0, 0.0)
-	header_wrap.size = Vector2(FRAME_W, 126.0)
+	header_wrap.size = Vector2(PICKER_MAIN_W, 126.0)
 	header_wrap.add_theme_constant_override("separation", 8)
-	box.add_child(header_wrap)
+	_box.add_child(header_wrap)
 
 	var eyebrow_row := HBoxContainer.new()
 	eyebrow_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -280,9 +277,11 @@ func _build_shell() -> void:
 	_title_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	title_row.add_child(_title_label)
 
-	var sub_hint := CrystalStyle.make_etched_label("悬停或方向键查看重铸细则与互斥锁定", 13, TEXT_MUTED, 500)
+	var sub_hint := CrystalStyle.make_etched_label("悬停或方向键查看重铸词条与互斥锁定", 13, TEXT_MUTED, 500)
 	sub_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sub_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sub_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	sub_hint.clip_text = true
 	title_row.add_child(sub_hint)
 
 	# Compact weapon & installed hammer slots line
@@ -300,25 +299,25 @@ func _build_shell() -> void:
 	_installed_row.add_theme_constant_override("separation", 8)
 	status_bar.add_child(_installed_row)
 
-	# --- LEFT COLUMN: 3 HORIZONTAL HAMMER ROWS ---
+	# --- CENTER COLUMN: 3 HORIZONTAL HAMMER ROWS ---
 	_cards_row = VBoxContainer.new()
 	_cards_row.name = "HammerCardsRow"
 	_cards_row.position = Vector2(0.0, STAGE_TOP)
-	_cards_row.size = Vector2(LEFT_W, STAGE_H)
+	_cards_row.size = Vector2(PICKER_MAIN_W, STAGE_H)
 	_cards_row.add_theme_constant_override("separation", 14)
-	box.add_child(_cards_row)
+	_box.add_child(_cards_row)
 
-	# --- RIGHT COLUMN: ON-DEMAND MECHANIC GLOSSARY PANEL (hidden on open) ---
+	# --- RIGHT FLOATING PANEL: ON-DEMAND MECHANIC GLOSSARY (hidden on open) ---
 	_mechanic_panel = PickerMechanicPanel.new()
-	_mechanic_panel.position = Vector2(LEFT_W + GAP_W, STAGE_TOP)
-	_mechanic_panel.custom_minimum_size = Vector2(RIGHT_W, 0.0)
-	box.add_child(_mechanic_panel)
+	_position_mechanic_panel(_mechanic_panel, STAGE_TOP, _box)
+	_box.add_child(_mechanic_panel)
 
-	# --- FOOTER ---
+	# --- FOOTER (aligned strictly with HammerCardsRow width) ---
 	var footer_panel := PanelContainer.new()
 	footer_panel.name = "ActionBar"
 	footer_panel.position = Vector2(0.0, FOOTER_TOP)
-	footer_panel.size = Vector2(FRAME_W, 64.0)
+	footer_panel.custom_minimum_size = Vector2(PICKER_MAIN_W, 64.0)
+	footer_panel.size = Vector2(PICKER_MAIN_W, 64.0)
 	CrystalStyle.attach_crystal_groove(footer_panel, {
 		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
 		"wall_width": 2.4,
@@ -326,7 +325,7 @@ func _build_shell() -> void:
 		"pad_x": 18.0,
 		"pad_y": 8.0,
 	})
-	box.add_child(footer_panel)
+	_box.add_child(footer_panel)
 
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_BEGIN
@@ -335,8 +334,10 @@ func _build_shell() -> void:
 
 	footer.add_child(CrystalStyle.make_keycap("1-3", ACCENT_RIM, 12))
 
-	_notice_label = CrystalStyle.make_etched_label("按 1 / 2 / 3 或点击装配形态重铸  ·  不可重抽  ·  单局每把武器上限 2 枚", 14, TEXT_MUTED, 500)
+	_notice_label = CrystalStyle.make_etched_label("按 1 / 2 / 3 或点击装配形态重铸  ·  不可重抽  ·  单局每把武器上限 2 枚", 13, TEXT_MUTED, 500)
 	_notice_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_notice_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_notice_label.clip_text = true
 	footer.add_child(_notice_label)
 
 	_continue_button = Button.new()
@@ -434,7 +435,7 @@ func _build_hammer_row(index: int, spec: WeaponHammerCatalog.HammerSpec) -> Butt
 	btn.flat = true
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
 		btn.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	btn.custom_minimum_size = Vector2(LEFT_W, 128)
+	btn.custom_minimum_size = Vector2(PICKER_MAIN_W, 128)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -576,6 +577,7 @@ func _show_inspect(index: int, source: InspectSource) -> void:
 	_inspect_index = index
 	_sync_row_visuals()
 	if is_instance_valid(_mechanic_panel):
+		_position_mechanic_panel(_mechanic_panel, STAGE_TOP, _box)
 		_mechanic_panel.show_payload(MechanicGlossary.build_hammer_payload(_hammer_offers[index]))
 
 

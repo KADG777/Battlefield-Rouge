@@ -12,9 +12,6 @@ var _divider: ColorRect
 var _callout_panel: PanelContainer
 var _callout_title: Label
 var _callout_body: RichTextLabel
-var _detail_box: VBoxContainer
-var _detail_title: Label
-var _detail_body: Label
 var _terms_box: VBoxContainer
 var _tween: Tween
 var _active_key := ""
@@ -91,22 +88,6 @@ func _build() -> void:
 	_callout_body = make_rich_label(12, Color("d4d0c8"))
 	callout_col.add_child(_callout_body)
 
-	_detail_box = VBoxContainer.new()
-	_detail_box.name = "DetailBox"
-	_detail_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_detail_box.add_theme_constant_override("separation", 2)
-	_detail_box.visible = false
-	root.add_child(_detail_box)
-
-	_detail_title = CrystalStyle.make_etched_label("完整效果", 10, CrystalStyle.TEXT_MUTED, 700, true, 1)
-	_detail_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_detail_box.add_child(_detail_title)
-
-	_detail_body = CrystalStyle.make_etched_label("", 12, Color("c8c5bd"), 500)
-	_detail_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_detail_box.add_child(_detail_body)
-
 	_terms_box = VBoxContainer.new()
 	_terms_box.name = "TermsList"
 	_terms_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -116,6 +97,11 @@ func _build() -> void:
 
 func show_payload(payload: Dictionary, immediate := false) -> void:
 	if payload.is_empty():
+		hide_panel(immediate)
+		return
+	var raw_terms: Array = payload.get("terms", [])
+	var c_body := String(payload.get("callout_body", ""))
+	if raw_terms.is_empty() and c_body.is_empty():
 		hide_panel(immediate)
 		return
 	var key := String(payload.get("key", ""))
@@ -135,7 +121,6 @@ func show_payload(payload: Dictionary, immediate := false) -> void:
 			CrystalStyle.update_slab_state(_slab, 0.16, 0.0, accent)
 
 		var c_title := String(payload.get("callout_title", ""))
-		var c_body := String(payload.get("callout_body", ""))
 		_callout_panel.visible = not c_body.is_empty()
 		if _callout_panel.visible:
 			var c_accent: Color = payload.get("callout_accent", accent)
@@ -148,13 +133,7 @@ func show_payload(payload: Dictionary, immediate := false) -> void:
 			_callout_title.add_theme_color_override("font_color", c_accent.lerp(CrystalStyle.TEXT_PRIMARY, 0.45))
 			_callout_body.text = c_body
 
-		var d_body := String(payload.get("detail_body", ""))
-		_detail_box.visible = not d_body.is_empty()
-		if _detail_box.visible:
-			_detail_title.text = String(payload.get("detail_title", "完整效果"))
-			_detail_body.text = d_body
-
-		_rebuild_terms(payload.get("terms", []))
+		_rebuild_terms(raw_terms)
 
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
