@@ -585,7 +585,7 @@ func trigger_next_echo() -> int:
 				_spawn_round(dir, 14.0, 15.0, 26.0, tint, false)
 		EchoKind.FEAR_PRISM_BEAM:
 			var tint: Color = EdictCatalog.BOSS_SLOT_ACCENTS["fear"]
-			var ray := PhysicsRayQueryParameters3D.create(origin, origin + to_target * P3_BEAM_RANGE, CollisionLayers.WORLD | CollisionLayers.HITBOXES, _projectile_exclusions())
+			var ray := PhysicsRayQueryParameters3D.create(origin, origin + to_target * P3_BEAM_RANGE, CollisionLayers.WORLD | CollisionLayers.HITBOXES | CollisionLayers.DECOY_HITBOXES, _projectile_exclusions())
 			var hit := get_world_3d().direct_space_state.intersect_ray(ray)
 			var dist := P3_BEAM_RANGE if hit.is_empty() else origin.distance_to(hit.position)
 			if is_instance_valid(visual):

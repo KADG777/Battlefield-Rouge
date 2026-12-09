@@ -10,6 +10,7 @@ const LAYER := CollisionLayers.HITBOXES
 
 @export var body_part := BodyPart.BODY
 @export var health_path: NodePath
+@export var default_layer := LAYER
 
 var health: Health
 ## Exact contact is scoped to one synchronous damage application.
@@ -22,7 +23,7 @@ var surface_blocked := false
 
 
 func _ready() -> void:
-	collision_layer = LAYER
+	collision_layer = default_layer
 	collision_mask = 0
 	health = _resolve_health()
 

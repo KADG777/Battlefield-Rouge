@@ -23,3 +23,7 @@ const BOUNDARY := 1 << 4
 const PARRY := 1 << 5
 ## The edge of Wrath's boss arena. Only the Wrath Spire scans it. Layer 7.
 const WRATH_BOSS_BOUNDARY := 1 << 6
+## Hitboxes on player-team decoys (FearDecoy). Enemy bullets and beams scan it
+## so they still hit and destroy the decoy, while player weapons/abilities scan
+## HITBOXES only and shoot straight through without stopping. Layer 8.
+const DECOY_HITBOXES := 1 << 7

@@ -287,7 +287,7 @@ func _punish_gaze() -> void:
 		gaze_punishments += 1
 
 func beam_damage(direction: Vector3) -> void:
-	var ray := PhysicsRayQueryParameters3D.create(eye_position(), eye_position() + direction * BEAM_RANGE, CollisionLayers.WORLD | CollisionLayers.HITBOXES, _hitbox_rids)
+	var ray := PhysicsRayQueryParameters3D.create(eye_position(), eye_position() + direction * BEAM_RANGE, CollisionLayers.WORLD | CollisionLayers.HITBOXES | CollisionLayers.DECOY_HITBOXES, _hitbox_rids)
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
 	if not hit.is_empty():
 		set_beam(direction, 0.2, eye_position().distance_to(hit.position))
@@ -299,7 +299,7 @@ func _aim_beam_and_check_panic(direction: Vector3) -> void:
 	var origin := eye_position()
 	var ray := PhysicsRayQueryParameters3D.create(
 		origin, origin + direction * BEAM_RANGE,
-		CollisionLayers.WORLD | CollisionLayers.HITBOXES, _hitbox_rids
+		CollisionLayers.WORLD | CollisionLayers.HITBOXES | CollisionLayers.DECOY_HITBOXES, _hitbox_rids
 	)
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
 	var distance := 34.0 if hit.is_empty() else origin.distance_to(hit.position)

@@ -1,6 +1,9 @@
 extends Node3D
 ## Exercise the production protagonist pose and real destructible decoy.
 
+class TestTarget extends CharacterBody3D:
+	var team := 1
+
 var _failed := 0
 var _finished := false
 
@@ -93,7 +96,74 @@ func _run() -> void:
 	_check("destruction still emits one burst and removes ghost", first.is_queued_for_deletion() and bursts[0] == 1)
 	second._process(2.01)
 	_check("fallback ghost still expires at two seconds", second.is_queued_for_deletion())
+	await _test_passthrough_and_enemy_hit(player)
 	_finished = true
+
+
+func _test_passthrough_and_enemy_hit(player: Player) -> void:
+	var blocker := FearDecoy.new()
+	blocker.lifetime = 5.0
+	add_child(blocker)
+	blocker.global_position = Vector3(0.0, 0.0, -3.0)
+	blocker.set_process(false)
+
+	var enemy_body := TestTarget.new()
+	var enemy_health := Health.new()
+	enemy_health.name = "Health"
+	enemy_health.team = 1
+	enemy_health.max_health = 200.0
+	enemy_body.add_child(enemy_health)
+	var enemy_box := Hitbox.new()
+	var enemy_shape := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.5
+	capsule.height = 1.8
+	enemy_shape.shape = capsule
+	enemy_box.position.y = 0.9
+	enemy_box.add_child(enemy_shape)
+	enemy_body.add_child(enemy_box)
+	add_child(enemy_body)
+	enemy_body.global_position = Vector3(0.0, 0.0, -7.0)
+
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+
+	# 1. Player hitscan mask shoots straight through FearDecoy to the enemy behind it.
+	var space := get_world_3d().direct_space_state
+	var ray := PhysicsRayQueryParameters3D.create(
+		Vector3(0.0, 0.9, 0.0),
+		Vector3(0.0, 0.9, -12.0),
+		Weapon.SHOOT_MASK,
+		[player.get_rid()]
+	)
+	var hit := space.intersect_ray(ray)
+	_check("player weapon ray passes through FearDecoy and hits enemy behind it",
+		not hit.is_empty() and hit.collider == enemy_box and blocker.health.health == 1.0 and not blocker.is_queued_for_deletion())
+
+	# 2. Player-reflected Projectile passes through FearDecoy and hits the enemy behind it.
+	var hp_before := enemy_health.health
+	var reflected_proj := Projectile.spawn(self, Vector3(0.0, 0.9, -1.0), Vector3.BACK, enemy_body, 10.0, 40.0, [])
+	reflected_proj.reflect(player, reflected_proj.global_position)
+	for _i in 20:
+		await get_tree().physics_frame
+		if not is_instance_valid(reflected_proj):
+			break
+	_check("reflected projectile passes through FearDecoy and damages enemy",
+		not is_instance_valid(reflected_proj) and enemy_health.health < hp_before and blocker.health.health == 1.0 and not blocker.is_queued_for_deletion())
+
+	# 3. Unreflected enemy Projectile still hits and destroys FearDecoy.
+	var enemy_proj := Projectile.spawn(self, Vector3(0.0, 0.9, -6.0), Vector3.BACK, enemy_body, 10.0, 40.0, [enemy_box.get_rid()])
+	for _i in 20:
+		await get_tree().physics_frame
+		if not is_instance_valid(blocker) or blocker.is_queued_for_deletion():
+			break
+	_check("enemy projectile still hits and destroys FearDecoy",
+		not is_instance_valid(blocker) or blocker.is_queued_for_deletion() or blocker.health.is_dead())
+	if is_instance_valid(enemy_proj):
+		enemy_proj.queue_free()
+	if is_instance_valid(blocker) and not blocker.is_queued_for_deletion():
+		blocker.cancel()
+	enemy_body.queue_free()
 
 
 func _check(label: String, condition: bool) -> void:

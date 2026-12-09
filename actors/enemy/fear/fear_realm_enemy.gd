@@ -221,7 +221,7 @@ func _update_lock_line() -> bool:
 	var a := _eye()
 	var query := PhysicsRayQueryParameters3D.create(
 		a, a + locked_direction * LOCK_LINE_RANGE,
-		CollisionLayers.WORLD | CollisionLayers.HITBOXES, _hitbox_rids
+		CollisionLayers.WORLD | CollisionLayers.HITBOXES | CollisionLayers.DECOY_HITBOXES, _hitbox_rids
 	)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	var b: Vector3 = hit.position if not hit.is_empty() else a + locked_direction * minf(LOCK_LINE_RANGE, a.distance_to(_target_point()))
