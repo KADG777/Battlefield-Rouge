@@ -471,7 +471,7 @@ const HAMMER_COPY: Dictionary = {
 	"shotgun_rail_slug": {"line": "{n}8{/n} 弹片合一为穿甲独头弹（{n}1.35×{/n} 总伤、射程翻倍、穿透 {n}2{/n} 敌）", "terms": [&"hammer_reforge", &"hammer_exclusive", &"wall_slam"]},
 	"shotgun_wide_fan": {"line": "弹片增至 {n}14{/n} 枚并改写为 {n}16°×2°{/n} 水平宽幕，横扫整排触发赐福", "terms": [&"hammer_reforge", &"hammer_exclusive"]},
 	"shotgun_double_barrel": {"line": "右键改为双发齐射（耗 {n}2{/n} 发、{n}16{/n} 弹片），贴脸瞬破晶盾", "terms": [&"hammer_reforge"]},
-	"shotgun_recoil_leap": {"line": "空中开火强反冲滞空；空中或冲刺后 {n}1s{/n} 免耗弹且增伤 {n}+35%{/n}", "terms": [&"hammer_reforge"]},
+	"shotgun_recoil_leap": {"line": "空中开火强反冲滞空；空中或冲刺后 {n}1s{/n} 增伤 {n}+35%{/n}", "terms": [&"hammer_reforge"]},
 	"shotgun_blade_synergy": {"line": "短刃命中或弹反立即装填 {n}3{/n} 发霰弹，下枪附带 {n}+100%{/n} 破盾", "terms": [&"hammer_reforge"]},
 	"shotgun_delayed_detonate": {"line": "弹片嵌入 {n}0.6s{/n} 后二次炸裂（每片 {n}+35%{/n}），嵌 ≥{n}6{/n} 片触大硬直", "terms": [&"hammer_reforge"]},
 	# Gatling
