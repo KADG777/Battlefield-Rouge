@@ -23,6 +23,7 @@ var _slab: ColorRect
 var _progress_groove: ColorRect
 var _thermal_frac := 0.0
 var _thermal_visible := false
+var _thermal_warning := 0.0
 var _thermostat_in_zone := false
 var _overheated := false
 var _is_thermostat_aspect := false
@@ -111,15 +112,28 @@ func _sync() -> void:
 	var snap: Dictionary = weapon.get_aspect_state()
 	_is_thermostat_aspect = str(snap.get("aspect_id", "")) == "gatling_thermostat"
 	_thermostat_in_zone = bool(snap.get("thermostat_in_zone", false))
-	if wid == &"gatling" or weapon.overheat_heat > 0.001 or _overheated:
-		_thermal_visible = true
-		_thermal_frac = clampf(weapon.overheat_heat, 0.0, 1.0)
-	elif wid == &"laser" or weapon.beam_heat > 0.001:
+	_thermal_warning = 0.0
+	var is_beam := wid == &"laser" or weapon.data.is_beam
+	if is_beam:
 		_thermal_visible = true
 		_thermal_frac = clampf(weapon.get_beam_heat(), 0.0, 1.0)
+		_thermal_warning = clampf(weapon.get_beam_overheat_pressure(), 0.0, 1.0)
+	elif wid == &"gatling" or weapon.overheat_heat > 0.001 or _overheated:
+		_thermal_visible = true
+		_thermal_frac = clampf(weapon.overheat_heat, 0.0, 1.0)
 	else:
 		_thermal_visible = false
 		_thermal_frac = 0.0
+	if is_instance_valid(_name_label):
+		if _overheated:
+			_name_label.text = "过热冷却"
+			_name_label.add_theme_color_override("font_color", Color("d96b6f"))
+		elif _thermal_visible and _thermal_warning > 0.01:
+			_name_label.text = "%s · 高温预警" % gun_name
+			_name_label.add_theme_color_override("font_color", Color("e09158").lerp(Color("d96b6f"), _thermal_warning))
+		else:
+			_name_label.text = gun_name
+			_name_label.add_theme_color_override("font_color", CrystalStyle.TEXT_SECONDARY)
 	_sync_visuals()
 
 
@@ -140,13 +154,24 @@ func _sync_visuals() -> void:
 				CrystalStyle.MUTED_BRONZE_LIGHT, CrystalStyle.MUTED_BRONZE.darkened(0.45)
 			)
 		else:
-			var core := CrystalStyle.THERMAL_HOT_CORE if _overheated else (
-				CrystalStyle.THERMAL_SWEET_CORE if _thermostat_in_zone else CrystalStyle.THERMAL_COOL_CORE)
-			var edge := CrystalStyle.THERMAL_HOT_EDGE if _overheated else (
-				CrystalStyle.THERMAL_SWEET_EDGE if _thermostat_in_zone else CrystalStyle.THERMAL_COOL_EDGE)
+			var core := CrystalStyle.THERMAL_COOL_CORE
+			var edge := CrystalStyle.THERMAL_COOL_EDGE
+			var glow := 0.04
+			if _overheated:
+				core = CrystalStyle.THERMAL_HOT_CORE
+				edge = CrystalStyle.THERMAL_HOT_EDGE
+				glow = 0.26
+			elif _thermal_warning > 0.01:
+				var w_mix := clampf(0.35 + _thermal_warning * 0.65, 0.0, 1.0)
+				core = CrystalStyle.THERMAL_SWEET_CORE.lerp(CrystalStyle.THERMAL_HOT_CORE, w_mix)
+				edge = CrystalStyle.THERMAL_SWEET_EDGE.lerp(CrystalStyle.THERMAL_HOT_EDGE, w_mix)
+				glow = lerpf(0.10, 0.24, _thermal_warning)
+			elif _thermostat_in_zone:
+				core = CrystalStyle.THERMAL_SWEET_CORE
+				edge = CrystalStyle.THERMAL_SWEET_EDGE
+				glow = 0.26
 			CrystalStyle.sync_groove(
-				_progress_groove, bar_rect, _thermal_frac, _thermal_frac,
-				0.26 if (_thermostat_in_zone or _overheated) else 0.04, core, edge
+				_progress_groove, bar_rect, _thermal_frac, _thermal_frac, glow, core, edge
 			)
 
 

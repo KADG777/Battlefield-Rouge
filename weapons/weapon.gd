@@ -76,6 +76,7 @@ var trigger_enabled := true
 var spin_progress := 0.0
 var overheat_heat := 0.0
 var beam_heat := 0.0
+var beam_overheat_pressure := 0.0
 var boon_hook: Callable
 ## Runtime Cognitive Reforge Hammer state (orthogonal to WeaponCatalog Lv1-5).
 ## Strategy hook signature: `(event: StringName, context: Dictionary) -> void`.
@@ -109,6 +110,7 @@ var _beam_hitting := false
 var _beam_hit_collider: Object
 var _beam_fx_left := 0.0
 var _beam_ammo_accum := 0.0
+var _beam_sway_time := 0.0
 var _beam_visual: Node3D
 var _beam_outer: MeshInstance3D
 var _beam_core: MeshInstance3D
@@ -140,6 +142,7 @@ var _feel_rng := RandomNumberGenerator.new()
 var _gunshot: AudioStreamWAV
 var _reload_sound: AudioStreamWAV
 var _dry_sound: AudioStreamWAV
+var _overheat_vent_sound: AudioStreamWAV
 var _shot_context: Dictionary = {}
 var _cached_level_weapon_id := ""
 var _cached_level_value := -1
@@ -171,6 +174,8 @@ func _ready() -> void:
 	ammo = magazine_capacity()
 	reserve = data.reserve_ammo
 	_gunshot = ProceduralAudio.generate(data.gunshot_sound)
+	if data.is_beam:
+		_overheat_vent_sound = ProceduralAudio.generate("laser_overheat_vent")
 	if data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER:
 		ProceduralAudio.generate("gun_pistol_fan")
 	_spring.stiffness = data.view_spring_stiffness
@@ -394,6 +399,16 @@ func is_overheated() -> bool:
 	return _state == ActionState.OVERHEATED
 
 
+func get_overheat_cooldown_fraction() -> float:
+	if not is_overheated() or data == null:
+		return 0.0
+	var total := (data.beam_overheat_cooldown_time if data.beam_overheat_cooldown_time > 0.0 else 1.6) \
+		if data.is_beam else data.overheat_cooldown_time
+	if total <= 0.0:
+		return clampf(beam_heat if data.is_beam else overheat_heat, 0.0, 1.0)
+	return clampf(_overheat_left / total, 0.0, 1.0)
+
+
 func set_trigger_held(held: bool) -> void:
 	_trigger_held_override = held
 
@@ -432,6 +447,10 @@ func get_beam_heat() -> float:
 	return beam_heat
 
 
+func get_beam_overheat_pressure() -> float:
+	return beam_overheat_pressure
+
+
 func get_beam_damage_scale() -> float:
 	if data == null:
 		return 1.0
@@ -452,6 +471,8 @@ func spread_degrees() -> float:
 		total = maxf(float(spread_ctx.get("spread", total)), 0.0)
 	if _energy_hammers != null:
 		total *= _energy_hammers.gatling_spread_multiplier()
+	if data != null and data.is_beam and data.beam_high_heat_sway_degrees > 0.0 and beam_heat > 0.70:
+		total += data.beam_high_heat_sway_degrees * clampf((beam_heat - 0.70) / 0.30, 0.0, 1.0)
 	return total
 
 
@@ -489,6 +510,7 @@ func _process(delta: float) -> void:
 
 	if _state == ActionState.OVERHEATED:
 		_step_overheat_lockout(delta)
+		_sync_view_thermal_state()
 
 	if not active_hammers.is_empty():
 		_hammer(&"process", {"weapon": self, "delta": delta})
@@ -501,6 +523,7 @@ func _process(delta: float) -> void:
 		_update_reassembly(1.0 - _reload_left / maxf(_reload_total, 0.001))
 		if _reload_left <= COOLDOWN_EPSILON:
 			_finish_reload()
+		_sync_view_thermal_state()
 		return
 
 	if is_fan_hammering():
@@ -520,6 +543,7 @@ func _process(delta: float) -> void:
 		if is_reloading():
 			_step_spin_down(delta)
 			_cool_beam(delta)
+			_sync_view_thermal_state()
 			return
 
 	if _state == ActionState.IDLE and trigger_enabled and not active_hammers.is_empty():
@@ -552,7 +576,8 @@ func _process(delta: float) -> void:
 		_step_spin_down(delta)
 		if _energy_hammers != null and _energy_hammers.is_pulse_cannon_mode():
 			_stop_beam()
-			_cool_beam(delta)
+			if not is_overheated():
+				_cool_beam(delta)
 			var can_charge := fire_held and trigger_enabled and not is_overheated() and camera != null \
 				and (data.magazine_size <= 0 or ammo > 0)
 			_energy_hammers.step_pulse_cannon(delta, can_charge)
@@ -561,18 +586,21 @@ func _process(delta: float) -> void:
 					try_reload()
 				elif captured and Input.is_action_just_pressed("fire"):
 					_play_handling(_dry_sound, -4.0)
+			_sync_view_thermal_state()
 			return
 		if fire_held and trigger_enabled and not is_overheated() and camera != null \
 				and (data.magazine_size <= 0 or ammo > 0):
 			_step_beam(delta)
 		else:
 			_stop_beam()
-			_cool_beam(delta)
+			if not is_overheated():
+				_cool_beam(delta)
 			if fire_held and trigger_enabled and not is_overheated() and data.magazine_size > 0 and ammo <= 0:
 				if reserve != 0:
 					try_reload()
 				elif captured and Input.is_action_just_pressed("fire"):
 					_play_handling(_dry_sound, -4.0)
+		_sync_view_thermal_state()
 		return
 
 	_cool_beam(delta)
@@ -605,6 +633,7 @@ func _process(delta: float) -> void:
 					try_reload()
 				elif captured and Input.is_action_just_pressed("fire"):
 					_play_handling(_dry_sound, -4.0)
+		_sync_view_thermal_state()
 		return
 
 	if not is_overheated() and not fire_held:
@@ -616,6 +645,7 @@ func _process(delta: float) -> void:
 		_auto_repeat_shot = data.fire_mode == WeaponData.FireMode.AUTO and not (captured and Input.is_action_just_pressed("fire"))
 		try_fire()
 		_auto_repeat_shot = false
+	_sync_view_thermal_state()
 
 
 ## ADS / hip position, plus whatever the shot spring is still doing on top.
@@ -650,9 +680,14 @@ func deactivate() -> void:
 	_reload_left = 0.0
 	_overheat_left = 0.0
 	spin_progress = 0.0
+	overheat_heat = 0.0
+	beam_heat = 0.0
+	beam_overheat_pressure = 0.0
 	_beam_ammo_accum = 0.0
+	_beam_sway_time = 0.0
 	_melee_active = false
 	_update_reassembly(1.0)
+	_sync_view_thermal_state()
 	if is_instance_valid(_view) and _view.has_method("reset_fire_feedback"):
 		_view.reset_fire_feedback()
 	_spring.reset()
@@ -870,6 +905,7 @@ func try_reload(keep_muzzle_light := false) -> void:
 		return
 	_stop_beam()
 	_beam_ammo_accum = 0.0
+	beam_overheat_pressure = 0.0
 	_state = ActionState.RELOADING
 	_reload_empty = ammo == 0
 	_reload_start_speed = maxf(_stat(Stats.RELOAD_SPEED), 0.001)
@@ -942,6 +978,20 @@ func _step_spin_down(delta: float) -> void:
 
 
 func _step_overheat_lockout(delta: float) -> void:
+	if data.is_beam:
+		var total := data.beam_overheat_cooldown_time if data.beam_overheat_cooldown_time > 0.0 else 1.6
+		_overheat_left = maxf(_overheat_left - delta, 0.0)
+		var frac := clampf(_overheat_left / maxf(total, 0.001), 0.0, 1.0)
+		beam_heat = frac
+		beam_overheat_pressure = frac
+		if _overheat_left <= COOLDOWN_EPSILON:
+			beam_heat = 0.0
+			beam_overheat_pressure = 0.0
+			_overheat_left = 0.0
+			_state = ActionState.IDLE
+			if ammo <= 0 and reserve != 0 and data.magazine_size > 0 and trigger_enabled:
+				try_reload(true)
+		return
 	if data.overheat_cooldown_time > 0.0:
 		_overheat_left = maxf(_overheat_left - delta, 0.0)
 		overheat_heat = clampf(_overheat_left / data.overheat_cooldown_time, 0.0, 1.0)
@@ -954,6 +1004,29 @@ func _step_overheat_lockout(delta: float) -> void:
 		if overheat_heat <= COOLDOWN_EPSILON:
 			overheat_heat = 0.0
 			_state = ActionState.IDLE
+
+
+func _enter_beam_overheat_lockout() -> void:
+	_stop_beam()
+	_state = ActionState.OVERHEATED
+	_overheat_left = data.beam_overheat_cooldown_time if data.beam_overheat_cooldown_time > 0.0 else 1.6
+	beam_heat = 1.0
+	beam_overheat_pressure = 1.0
+	if _overheat_vent_sound == null:
+		_overheat_vent_sound = ProceduralAudio.generate("laser_overheat_vent")
+	_play_handling(_overheat_vent_sound, -2.0)
+	_kick_view(1.35)
+	shake.emit(0.30, 0.015, 0.22)
+	_sync_view_thermal_state()
+
+
+func _sync_view_thermal_state() -> void:
+	if data == null or not is_instance_valid(_view) or not _view.has_method("set_thermal_state"):
+		return
+	if data.is_beam:
+		_view.set_thermal_state(beam_heat, beam_overheat_pressure, is_overheated())
+	elif data.overheat_per_shot > 0.0:
+		_view.set_thermal_state(overheat_heat, spin_progress, is_overheated())
 
 
 func _cool_overheat(delta: float) -> void:
@@ -973,9 +1046,29 @@ func _step_beam(delta: float) -> void:
 	beam_heat = minf(beam_heat + heat_rate * delta, 1.0)
 	var mid_heat := (heat_before + beam_heat) * 0.5
 	var ramp_scale := lerpf(1.0, maxf(data.beam_max_damage_scale, 1.0), mid_heat)
+	var lockout_blocked := _energy_hammers != null and _energy_hammers.blocks_beam_overheat_lockout()
+	if data.beam_overheat_dwell > 0.0 and beam_heat >= 1.0 - 0.0001:
+		if lockout_blocked:
+			beam_overheat_pressure = 0.0
+		else:
+			var redline_delta := delta
+			if heat_before < 1.0 - 0.0001 and heat_rate > 0.0:
+				redline_delta = maxf(delta - (1.0 - heat_before) / heat_rate, 0.0)
+			if redline_delta > 0.0:
+				var pressure_step := (redline_delta / data.beam_overheat_dwell) * maxf(_level_special_mul("beam_heat_mul"), 0.1)
+				beam_overheat_pressure = minf(beam_overheat_pressure + pressure_step, 1.0)
+	else:
+		beam_overheat_pressure = maxf(beam_overheat_pressure - delta * 1.6, 0.0)
 
+	var heat_stress := clampf((beam_heat - 0.70) / 0.30, 0.0, 1.0)
+	_beam_sway_time += delta
 	var ray_origin := camera.global_position
 	var dir := -camera.global_basis.z
+	if heat_stress > 0.0 and data.beam_high_heat_sway_degrees > 0.0:
+		var amp := deg_to_rad(data.beam_high_heat_sway_degrees * heat_stress * (1.0 + 0.35 * beam_overheat_pressure))
+		var yaw_off := sin(_beam_sway_time * 17.3) * amp
+		var pitch_off := cos(_beam_sway_time * 23.1) * amp * 0.75
+		dir = dir.rotated(camera.global_basis.y, yaw_off).rotated(camera.global_basis.x, pitch_off).normalized()
 	var query := PhysicsRayQueryParameters3D.create(ray_origin, ray_origin + dir * data.max_range, SHOOT_MASK)
 	if shooter != null:
 		query.exclude = [shooter.get_rid()]
@@ -992,6 +1085,13 @@ func _step_beam(delta: float) -> void:
 		_beam_fx_left = tick_interval
 		_play_shot(_gunshot)
 		Events.gunshot.emit(global_position)
+		if heat_stress > 0.0 and data.beam_high_heat_shake_degrees > 0.0:
+			_kick_view(0.35 + 0.55 * heat_stress)
+			shake.emit(
+				data.beam_high_heat_shake_degrees * heat_stress * (1.0 + 0.4 * beam_overheat_pressure),
+				data.shake_fov_punch * heat_stress,
+				maxf(data.shake_duration, 0.06)
+			)
 		if _flash != null:
 			_flash.rotation.z = _feel_rng.randf() * TAU
 			_flash.visible = true
@@ -1081,6 +1181,8 @@ func _step_beam(delta: float) -> void:
 			"ramp_scale": ramp_scale,
 		})
 
+	var will_overheat := data.beam_overheat_dwell > 0.0 \
+		and beam_overheat_pressure >= 1.0 - 0.0001 and not lockout_blocked
 	if data.magazine_size > 0:
 		_beam_ammo_accum += delta / tick_interval * _level_special_mul("beam_heat_mul")
 		var spend := int(_beam_ammo_accum + COOLDOWN_EPSILON)
@@ -1088,10 +1190,13 @@ func _step_beam(delta: float) -> void:
 			_beam_ammo_accum = maxf(_beam_ammo_accum - float(spend), 0.0)
 			ammo = maxi(ammo - spend, 0)
 			ammo_changed.emit(ammo, reserve)
-			if ammo <= 0:
+			if ammo <= 0 and not will_overheat:
 				_stop_beam()
 				if reserve != 0:
 					try_reload(true)
+
+	if will_overheat and is_beam_active():
+		_enter_beam_overheat_lockout()
 
 
 func _stop_beam() -> void:
@@ -1100,6 +1205,7 @@ func _stop_beam() -> void:
 	_beam_hitting = false
 	_beam_hit_collider = null
 	_beam_fx_left = 0.0
+	_beam_sway_time = 0.0
 	if is_instance_valid(_beam_visual):
 		_beam_visual.visible = false
 	if _energy_hammers != null:
@@ -1107,7 +1213,11 @@ func _stop_beam() -> void:
 
 
 func _cool_beam(delta: float) -> void:
-	if beam_heat <= 0.0 or data == null:
+	if data == null:
+		return
+	if beam_overheat_pressure > 0.0:
+		beam_overheat_pressure = maxf(beam_overheat_pressure - delta * 1.8, 0.0)
+	if beam_heat <= 0.0:
 		return
 	var cool_delta := _energy_hammers.consume_beam_cool_delta(delta) if _energy_hammers != null else delta
 	if cool_delta <= 0.0:

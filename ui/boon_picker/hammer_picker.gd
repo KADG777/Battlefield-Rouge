@@ -1,22 +1,32 @@
 class_name HammerPicker
 extends RewardPicker
-## V3 Honed Matte Obsidian Carved Crystal 3-pick-1 Daedalus Hammer UI.
+## Hades-style 3-row horizontal Crystal UI for Daedalus Hammer weapon reforges
+## with on-demand right-side mechanic glossary and mutual-exclusion details.
 
 signal hammer_chosen(spec: WeaponHammerCatalog.HammerSpec)
 signal skipped
+
+enum InspectSource { NONE, HOVER, KEYBOARD }
 
 const HAMMER_ICON: Texture2D = preload("res://assets/ui/boons/hammer.svg")
 
 const ACCENT_BRONZE := CrystalStyle.MUTED_BRONZE
 const ACCENT_RIM := CrystalStyle.MUTED_BRONZE_LIGHT
 const EXCL_RED := CrystalStyle.WARNING_CRIMSON
-const EXCL_BG := Color(0.11, 0.045, 0.052, 0.96)
 const EXCL_TEXT := Color("e6b0b2")
 const COMPAT_ACCENT := CrystalStyle.POSITIVE_SAGE
-const COMPAT_TEXT := CrystalStyle.TEXT_SECONDARY
 const TEXT_PRIMARY := CrystalStyle.TEXT_PRIMARY
-const TEXT_BODY := Color("cbc9c1")
-const TEXT_MUTED := CrystalStyle.TEXT_MUTED
+const TEXT_BODY := Color("d6d3cb")
+const TEXT_MUTED := CrystalStyle.TEXT_SECONDARY
+
+const FRAME_W := 1300.0
+const FRAME_H := 696.0
+const LEFT_W := 804.0
+const GAP_W := 28.0
+const RIGHT_W := FRAME_W - LEFT_W - GAP_W
+const STAGE_TOP := 136.0
+const STAGE_H := 448.0
+const FOOTER_TOP := 612.0
 
 var _hammer_offers: Array[WeaponHammerCatalog.HammerSpec] = []
 var _weapon_id: String = WeaponCatalog.DEFAULT_WEAPON_ID
@@ -30,11 +40,18 @@ var _previous_mouse := Input.MOUSE_MODE_CAPTURED
 var _title_label: Label
 var _weapon_badge_label: Label
 var _installed_row: HBoxContainer
-var _cards_row: HBoxContainer
+var _cards_row: VBoxContainer
+var _mechanic_panel: PickerMechanicPanel
 var _notice_label: Label
 var _continue_button: Button
 var _card_buttons: Array[Button] = []
+var _slabs: Array[ColorRect] = []
 var _tweens: Array[Tween] = []
+
+var _inspect_source: InspectSource = InspectSource.NONE
+var _inspect_index: int = -1
+var _hovered_index: int = -1
+var _keyboard_nav_armed := false
 
 
 func prebuild_ui() -> void:
@@ -84,6 +101,29 @@ func offers_snapshot() -> Array[WeaponHammerCatalog.HammerSpec]:
 	return out
 
 
+func is_mechanic_panel_visible() -> bool:
+	return is_instance_valid(_mechanic_panel) and _mechanic_panel.is_showing()
+
+
+func mechanic_panel() -> PickerMechanicPanel:
+	return _mechanic_panel
+
+
+func inspect_row(index: int, via_keyboard := false) -> void:
+	if index < 0 or index >= _hammer_offers.size():
+		_clear_inspect()
+		return
+	if via_keyboard:
+		_keyboard_nav_armed = true
+		if index < _card_buttons.size() and is_instance_valid(_card_buttons[index]):
+			_card_buttons[index].grab_focus()
+		_show_inspect(index, InspectSource.KEYBOARD)
+	else:
+		_hovered_index = index
+		_keyboard_nav_armed = false
+		_show_inspect(index, InspectSource.HOVER)
+
+
 func choose_index(index: int) -> bool:
 	if _resolved or index < 0 or index >= _hammer_offers.size():
 		return false
@@ -117,22 +157,72 @@ func _restore_and_close() -> void:
 	queue_free()
 
 
+func _focusable_controls() -> Array[Control]:
+	var out: Array[Control] = []
+	for btn in _card_buttons:
+		if is_instance_valid(btn) and btn.visible and not btn.disabled:
+			out.append(btn)
+	if is_instance_valid(_continue_button) and _continue_button.visible and not _continue_button.disabled:
+		out.append(_continue_button)
+	return out
+
+
+func _input(event: InputEvent) -> void:
+	if _resolved:
+		return
+	var is_tab := event.is_action_pressed("ui_focus_next") or event.is_action_pressed("ui_focus_prev")
+	var is_shift_tab := event.is_action_pressed("ui_focus_prev")
+	if event is InputEventKey and event.pressed and not event.echo:
+		var tab_ev := event as InputEventKey
+		if tab_ev.physical_keycode == KEY_TAB or tab_ev.keycode == KEY_TAB:
+			is_tab = true
+			is_shift_tab = tab_ev.shift_pressed
+	if is_tab:
+		_keyboard_nav_armed = true
+		if get_viewport().gui_get_focus_owner() == null:
+			var focusables := _focusable_controls()
+			if not focusables.is_empty():
+				var target := focusables[focusables.size() - 1] if is_shift_tab else focusables[0]
+				target.grab_focus()
+				get_viewport().set_input_as_handled()
+		return
+	if _card_buttons.is_empty():
+		return
+	if event.is_action_pressed("ui_down"):
+		_step_keyboard_focus(1)
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("ui_up"):
+		_step_keyboard_focus(-1)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var ke := event as InputEventKey
+		if ke.physical_keycode in [KEY_DOWN, KEY_S] or ke.keycode in [KEY_DOWN, KEY_S]:
+			_step_keyboard_focus(1)
+			get_viewport().set_input_as_handled()
+			return
+		if ke.physical_keycode in [KEY_UP, KEY_W] or ke.keycode in [KEY_UP, KEY_W]:
+			_step_keyboard_focus(-1)
+			get_viewport().set_input_as_handled()
+			return
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if _resolved or not (event is InputEventKey):
+	if _resolved or not (event is InputEventKey) or not event.pressed or event.echo:
 		return
-	var key := event as InputEventKey
-	if not key.pressed or key.echo:
-		return
-	match key.keycode:
-		KEY_1, KEY_KP_1:
-			if choose_index(0):
-				get_viewport().set_input_as_handled()
-		KEY_2, KEY_KP_2:
-			if choose_index(1):
-				get_viewport().set_input_as_handled()
-		KEY_3, KEY_KP_3:
-			if choose_index(2):
-				get_viewport().set_input_as_handled()
+	var ke := event as InputEventKey
+	var kc := ke.keycode
+	var pk := ke.physical_keycode
+	if kc == KEY_1 or pk == KEY_1 or kc == KEY_KP_1 or pk == KEY_KP_1:
+		if choose_index(0):
+			get_viewport().set_input_as_handled()
+	elif kc == KEY_2 or pk == KEY_2 or kc == KEY_KP_2 or pk == KEY_KP_2:
+		if choose_index(1):
+			get_viewport().set_input_as_handled()
+	elif kc == KEY_3 or pk == KEY_3 or kc == KEY_KP_3 or pk == KEY_KP_3:
+		if choose_index(2):
+			get_viewport().set_input_as_handled()
 
 
 func _build_shell() -> void:
@@ -150,143 +240,113 @@ func _build_shell() -> void:
 	CrystalStyle.apply_theme(center)
 	add_child(center)
 
-	var frame := PanelContainer.new()
-	frame.name = "ForgeFrame"
-	frame.custom_minimum_size = Vector2(1140, 0)
-	CrystalStyle.attach_crystal_slab(frame, {
-		"cuts": Vector4(14.0, 5.0, 14.0, 5.0),
-		"bevel_width": 5.2,
-		"shadow_pad": 18.0,
-		"accent": ACCENT_BRONZE,
-		"use_card_depth": false,
-		"crack_seed": 7.1,
-		"accent_inlay_width": 2.5,
-		"inner_groove_alpha": 0.36,
-		"pad_x": 28.0,
-		"pad_y": 22.0,
-	})
-	center.add_child(frame)
+	var box := Control.new()
+	box.name = "Box"
+	box.custom_minimum_size = Vector2(FRAME_W, FRAME_H)
+	center.add_child(box)
 
-	var layout := VBoxContainer.new()
-	layout.name = "Layout"
-	layout.add_theme_constant_override("separation", 16)
-	frame.add_child(layout)
+	# --- HEADER + COMPACT WEAPON STATUS ---
+	var header_wrap := VBoxContainer.new()
+	header_wrap.name = "Header"
+	header_wrap.position = Vector2(0.0, 0.0)
+	header_wrap.size = Vector2(FRAME_W, 126.0)
+	header_wrap.add_theme_constant_override("separation", 8)
+	box.add_child(header_wrap)
 
-	# --- HEADER: Recessed Obsidian Crystal Socket + Title ---
-	var header := HBoxContainer.new()
-	header.name = "Header"
-	header.add_theme_constant_override("separation", 16)
-	layout.add_child(header)
+	var eyebrow_row := HBoxContainer.new()
+	eyebrow_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_wrap.add_child(eyebrow_row)
+	eyebrow_row.add_child(CrystalStyle.make_eyebrow("COGNITIVE REFORGE   //   DAEDALUS HAMMER", ACCENT_BRONZE, 12))
+
+	var title_row := HBoxContainer.new()
+	title_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	title_row.add_theme_constant_override("separation", 14)
+	header_wrap.add_child(title_row)
 
 	var sigil_box := PanelContainer.new()
-	sigil_box.custom_minimum_size = Vector2(58, 58)
-	CrystalStyle.attach_crystal_groove(sigil_box, {
-		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
-		"wall_width": 3.0,
-		"lip_accent": ACCENT_RIM,
-		"pad_x": 8.0,
-		"pad_y": 8.0,
-	})
-	header.add_child(sigil_box)
+	sigil_box.custom_minimum_size = Vector2(44, 44)
+	sigil_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sigil_box.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(ACCENT_BRONZE, 7, 7, 2))
+	title_row.add_child(sigil_box)
 
 	var sigil := TextureRect.new()
 	sigil.texture = HAMMER_ICON
-	sigil.custom_minimum_size = Vector2(40, 40)
+	sigil.custom_minimum_size = Vector2(28, 28)
 	sigil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	sigil.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	sigil_box.add_child(sigil)
 
-	var title_col := VBoxContainer.new()
-	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_col.add_theme_constant_override("separation", 6)
-	header.add_child(title_col)
-
-	var eyebrow_wrap := HBoxContainer.new()
-	title_col.add_child(eyebrow_wrap)
-	var eyebrow := CrystalStyle.make_eyebrow(
-		"COGNITIVE REFORGE   //   DAEDALUS HAMMER   //   PURE MECHANIC",
-		ACCENT_BRONZE,
-		11
-	)
-	eyebrow_wrap.add_child(eyebrow)
-
 	_title_label = CrystalStyle.make_etched_label(_title_text, 28, TEXT_PRIMARY, 800, false, 2)
-	title_col.add_child(_title_label)
+	_title_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_row.add_child(_title_label)
 
-	# --- WEAPON CONTEXT & INSTALLED HAMMER SLOTS BAR (Recessed Groove) ---
-	var status_bar := PanelContainer.new()
+	var sub_hint := CrystalStyle.make_etched_label("悬停或方向键查看重铸细则与互斥锁定", 13, TEXT_MUTED, 500)
+	sub_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sub_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_row.add_child(sub_hint)
+
+	# Compact weapon & installed hammer slots line
+	var status_bar := HBoxContainer.new()
 	status_bar.name = "WeaponStatusBar"
-	CrystalStyle.attach_crystal_groove(status_bar, {
-		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
-		"wall_width": 2.8,
-		"lip_accent": ACCENT_BRONZE,
-		"pad_x": 16.0,
-		"pad_y": 10.0,
-	})
-	layout.add_child(status_bar)
+	status_bar.add_theme_constant_override("separation", 16)
+	header_wrap.add_child(status_bar)
 
-	var status_hbox := HBoxContainer.new()
-	status_hbox.add_theme_constant_override("separation", 18)
-	status_bar.add_child(status_hbox)
-
-	_weapon_badge_label = CrystalStyle.make_etched_label("当前装配武器 · 黑晶手枪", 15, ACCENT_RIM, 700)
-	_weapon_badge_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	status_hbox.add_child(_weapon_badge_label)
+	_weapon_badge_label = CrystalStyle.make_etched_label("当前装配武器 · 黑晶手枪", 14, ACCENT_RIM, 700)
+	_weapon_badge_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	status_bar.add_child(_weapon_badge_label)
 
 	_installed_row = HBoxContainer.new()
 	_installed_row.name = "InstalledHammersRow"
 	_installed_row.add_theme_constant_override("separation", 8)
-	status_hbox.add_child(_installed_row)
+	status_bar.add_child(_installed_row)
 
-	# Restrained slate hairline divider with muted bronze center bar
-	var rule_row := HBoxContainer.new()
-	rule_row.add_theme_constant_override("separation", 6)
-	layout.add_child(rule_row)
-	var rule_l := CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1)
-	rule_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rule_row.add_child(rule_l)
-	var rule_mid := CrystalStyle.make_divider(ACCENT_BRONZE, 2)
-	rule_mid.custom_minimum_size = Vector2(84, 2)
-	rule_row.add_child(rule_mid)
-	var rule_r := CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1)
-	rule_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rule_row.add_child(rule_r)
-
-	# --- 3-PICK-1 FORGE CARDS ---
-	_cards_row = HBoxContainer.new()
+	# --- LEFT COLUMN: 3 HORIZONTAL HAMMER ROWS ---
+	_cards_row = VBoxContainer.new()
 	_cards_row.name = "HammerCardsRow"
-	_cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_cards_row.add_theme_constant_override("separation", 20)
-	layout.add_child(_cards_row)
+	_cards_row.position = Vector2(0.0, STAGE_TOP)
+	_cards_row.size = Vector2(LEFT_W, STAGE_H)
+	_cards_row.add_theme_constant_override("separation", 14)
+	box.add_child(_cards_row)
+
+	# --- RIGHT COLUMN: ON-DEMAND MECHANIC GLOSSARY PANEL (hidden on open) ---
+	_mechanic_panel = PickerMechanicPanel.new()
+	_mechanic_panel.position = Vector2(LEFT_W + GAP_W, STAGE_TOP)
+	_mechanic_panel.custom_minimum_size = Vector2(RIGHT_W, 0.0)
+	box.add_child(_mechanic_panel)
 
 	# --- FOOTER ---
 	var footer_panel := PanelContainer.new()
 	footer_panel.name = "ActionBar"
-	footer_panel.add_theme_stylebox_override("panel",
-		CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 16, 8, 2))
-	layout.add_child(footer_panel)
+	footer_panel.position = Vector2(0.0, FOOTER_TOP)
+	footer_panel.size = Vector2(FRAME_W, 64.0)
+	CrystalStyle.attach_crystal_groove(footer_panel, {
+		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
+		"wall_width": 2.4,
+		"lip_accent": CrystalStyle.MUTED_SLATE_LIP,
+		"pad_x": 18.0,
+		"pad_y": 8.0,
+	})
+	box.add_child(footer_panel)
 
 	var footer := HBoxContainer.new()
-	footer.alignment = BoxContainer.ALIGNMENT_CENTER
-	footer.add_theme_constant_override("separation", 16)
+	footer.alignment = BoxContainer.ALIGNMENT_BEGIN
+	footer.add_theme_constant_override("separation", 14)
 	footer_panel.add_child(footer)
 
 	footer.add_child(CrystalStyle.make_keycap("1-3", ACCENT_RIM, 12))
 
-	_notice_label = CrystalStyle.make_etched_label(
-		"按键 [1] [2] [3] 选择认知重铸   ·   单局上限 2 枚   ·   严禁覆盖局外 Lv1–5 线性成长",
-		13,
-		CrystalStyle.TEXT_SECONDARY,
-		500
-	)
+	_notice_label = CrystalStyle.make_etched_label("按 1 / 2 / 3 或点击装配形态重铸  ·  不可重抽  ·  单局每把武器上限 2 枚", 14, TEXT_MUTED, 500)
+	_notice_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(_notice_label)
 
 	_continue_button = Button.new()
+	_continue_button.name = "ContinueButton"
 	_continue_button.text = "返回"
-	_continue_button.custom_minimum_size = Vector2(140, 38)
-	_continue_button.visible = false
+	_continue_button.custom_minimum_size = Vector2(140, 42)
 	_continue_button.pressed.connect(_skip_empty)
-	CrystalStyle.style_button(_continue_button, false, ACCENT_BRONZE, 15)
+	_continue_button.focus_entered.connect(_on_footer_focus_entered)
+	CrystalStyle.style_button(_continue_button, false, CrystalStyle.COLD_SLATE_RIM, 15)
+	_continue_button.hide()
 	footer.add_child(_continue_button)
 
 
@@ -294,6 +354,7 @@ func _render() -> void:
 	if is_instance_valid(_title_label):
 		_title_label.text = _title_text
 	_render_status_bar()
+
 	for tw in _tweens:
 		if tw.is_valid():
 			tw.kill()
@@ -303,199 +364,249 @@ func _render() -> void:
 		child.queue_free()
 	_card_buttons.clear()
 	_buttons.clear()
+	_slabs.clear()
+	_clear_inspect(true)
+	_hovered_index = -1
+	_keyboard_nav_armed = false
 
 	for i in _hammer_offers.size():
-		var card := _build_hammer_card(i, _hammer_offers[i])
-		_cards_row.add_child(card)
+		var row := _build_hammer_row(i, _hammer_offers[i])
+		_cards_row.add_child(row)
+		_card_buttons.append(row)
+		_buttons.append(row)
 
-	_continue_button.visible = _hammer_offers.is_empty()
-	if _hammer_offers.is_empty():
-		_notice_label.text = "当前武器无可用认知重铸模组"
-	else:
-		var keys: PackedStringArray = []
-		for i in _hammer_offers.size():
-			keys.append("[%d]" % (i + 1))
-		_notice_label.text = "按键 %s 或点击晶体锻造卡完成重铸   ·   单局上限 %d 枚   ·   与 Lv1–5 强化完全正交" % [
-			" ".join(keys),
-			WeaponHammerCatalog.MAX_HAMMERS_PER_RUN,
-		]
+	var empty := _hammer_offers.is_empty()
+	if is_instance_valid(_continue_button):
+		_continue_button.visible = empty
+	if is_instance_valid(_notice_label):
+		_notice_label.text = (
+			"当前武器暂无可用重铸方案"
+			if empty
+			else "按 1 / 2 / 3 或点击装配形态重铸  ·  不可重抽  ·  单局每把武器上限 2 枚"
+		)
+
 	_animate_cards.call_deferred()
 
 
 func _render_status_bar() -> void:
 	var w_spec := WeaponCatalog.get_spec(_weapon_id)
-	var w_name := w_spec.display_name if w_spec != null else _weapon_id
-	_weapon_badge_label.text = "当前装配武器 · %s   (%s)   ·   已装重铸锤 %d / %d" % [
-		w_name,
-		_weapon_id.to_upper(),
-		_equipped_hammers.size(),
-		WeaponHammerCatalog.MAX_HAMMERS_PER_RUN,
-	]
+	var weapon_name := w_spec.display_name if w_spec != null else _weapon_id
+	if is_instance_valid(_weapon_badge_label):
+		_weapon_badge_label.text = "当前装配武器 · %s（已装配 %d / %d）" % [
+			weapon_name,
+			_equipped_hammers.size(),
+			WeaponHammerCatalog.MAX_HAMMERS_PER_RUN,
+		]
+	if not is_instance_valid(_installed_row):
+		return
 	for child in _installed_row.get_children():
 		_installed_row.remove_child(child)
 		child.queue_free()
-
 	for slot_idx in WeaponHammerCatalog.MAX_HAMMERS_PER_RUN:
-		var chip := PanelContainer.new()
-		chip.name = "InstalledSlot_%d" % slot_idx
-		if slot_idx < _equipped_hammers.size():
-			var h_spec := WeaponHammerCatalog.get_spec(_equipped_hammers[slot_idx])
-			chip.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(ACCENT_BRONZE, 10, 4, 2))
-			var text := "%s %s" % [h_spec.slot_code, h_spec.display_name] if h_spec != null else _equipped_hammers[slot_idx]
-			chip.add_child(CrystalStyle.make_etched_label("◆ " + text, 13, ACCENT_RIM, 700))
-		else:
-			chip.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 10, 4, 2))
-			chip.add_child(CrystalStyle.make_etched_label("◇ 锻造槽 %d · 空置" % (slot_idx + 1), 13, TEXT_MUTED, 500))
-		_installed_row.add_child(chip)
+		var slot_panel := PanelContainer.new()
+		slot_panel.name = "InstalledSlot_%d" % slot_idx
+		var filled := slot_idx < _equipped_hammers.size()
+		var txt := "空槽位 %d" % (slot_idx + 1)
+		if filled:
+			var spec := WeaponHammerCatalog.get_spec(_equipped_hammers[slot_idx])
+			txt = "%s %s" % [spec.slot_code, spec.display_name] if spec != null else _equipped_hammers[slot_idx]
+		slot_panel.add_theme_stylebox_override(
+			"panel",
+			CrystalStyle.make_recessed_stylebox(
+				ACCENT_BRONZE if filled else CrystalStyle.MUTED_SLATE_LIP,
+				10,
+				3,
+				2
+			)
+		)
+		var lbl := CrystalStyle.make_etched_label(txt, 12, ACCENT_RIM if filled else TEXT_MUTED, 700 if filled else 500)
+		slot_panel.add_child(lbl)
+		_installed_row.add_child(slot_panel)
 
 
-func _build_hammer_card(index: int, spec: WeaponHammerCatalog.HammerSpec) -> Control:
-	var has_excl := not spec.exclusive_with.is_empty()
-	var partner := WeaponHammerCatalog.get_spec(spec.exclusive_with) if has_excl else null
+func _build_hammer_row(index: int, spec: WeaponHammerCatalog.HammerSpec) -> Button:
+	var partner_id := WeaponHammerCatalog.exclusive_partner(spec.id)
+	var partner := WeaponHammerCatalog.get_spec(partner_id) if not partner_id.is_empty() else null
+	var has_excl := partner != null
 
 	var btn := Button.new()
 	btn.name = "HammerCard_%d" % index
-	btn.custom_minimum_size = Vector2(342, 360)
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.focus_mode = Control.FOCUS_ALL
-
-	var empty := StyleBoxEmpty.new()
+	btn.flat = true
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
-		btn.add_theme_stylebox_override(state, empty)
+		btn.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	btn.custom_minimum_size = Vector2(LEFT_W, 128)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.focus_mode = Control.FOCUS_ALL
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.pressed.connect(func() -> void: choose_index(index))
 
 	var slab := CrystalStyle.attach_crystal_card(btn, ACCENT_BRONZE, {
-		"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
-		"bevel_width": 5.0,
-		"shadow_pad": 12.0,
-		"crack_seed": 2.9 + float(index) * 1.8,
-		"accent_inlay_width": 2.5,
-		"inner_groove_alpha": 0.36,
-		"pad_x": 0.0,
-		"pad_y": 0.0,
+		"cuts": Vector4(10.0, 3.0, 10.0, 3.0),
+		"bevel_width": 4.0,
+		"shadow_pad": 10.0,
+		"crack_seed": 11.7 + float(index) * 2.3,
+		"accent_inlay_width": 3.0,
+		"inner_groove_alpha": 0.28,
+		"pad_x": 18.0,
+		"pad_y": 14.0,
 	})
-	CrystalStyle.bind_slab_hover(btn, slab, 0.0, 0.42)
-	btn.pressed.connect(choose_hammer.bind(spec))
-	_card_buttons.append(btn)
-	_buttons.append(btn)
+	_slabs.append(slab)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_theme_constant_override("margin_left", 18)
-	margin.add_theme_constant_override("margin_right", 18)
-	margin.add_theme_constant_override("margin_top", 16)
-	margin.add_theme_constant_override("margin_bottom", 14)
-	btn.add_child(margin)
+	btn.mouse_entered.connect(_on_row_mouse_entered.bind(index))
+	btn.mouse_exited.connect(_on_row_mouse_exited.bind(index))
+	btn.focus_entered.connect(_on_row_focus_entered.bind(index))
 
-	var vbox := VBoxContainer.new()
-	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_theme_constant_override("separation", 10)
-	margin.add_child(vbox)
+	var main_row := HBoxContainer.new()
+	main_row.name = "RowContent"
+	main_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	main_row.offset_left = 18
+	main_row.offset_top = 14
+	main_row.offset_right = -18
+	main_row.offset_bottom = -14
+	main_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	main_row.add_theme_constant_override("separation", 16)
+	btn.add_child(main_row)
 
-	# --- TOP META STRIP: Slot Code + Corner Badge + Keycap ---
-	var top_row := HBoxContainer.new()
-	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_row.add_theme_constant_override("separation", 8)
-	vbox.add_child(top_row)
-
-	var code_plaque := PanelContainer.new()
-	code_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	code_plaque.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(ACCENT_BRONZE, 8, 3, 2))
-	code_plaque.add_child(CrystalStyle.make_etched_label(spec.slot_code, 12, ACCENT_RIM, 800, true, 1))
-	top_row.add_child(code_plaque)
-
-	var badge_plaque := PanelContainer.new()
-	badge_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge_plaque.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(CrystalStyle.COLD_SLATE_RIM, 9, 3, 2))
-	badge_plaque.add_child(CrystalStyle.make_etched_label(spec.badge, 12, CrystalStyle.TEXT_SECONDARY, 700))
-	top_row.add_child(badge_plaque)
-
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_row.add_child(spacer)
-
-	var key_box := CrystalStyle.make_keycap("%d" % (index + 1), ACCENT_RIM, 12)
-	top_row.add_child(key_box)
-
-	# --- HERO: Recessed Hammer Emblem + Display Name ---
-	var hero_row := HBoxContainer.new()
-	hero_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hero_row.add_theme_constant_override("separation", 12)
-	vbox.add_child(hero_row)
-
+	# --- Left crystal groove Hammer emblem ---
 	var icon_wrap := PanelContainer.new()
-	icon_wrap.custom_minimum_size = Vector2(46, 46)
+	icon_wrap.custom_minimum_size = Vector2(56, 56)
+	icon_wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon_wrap.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(ACCENT_BRONZE, 6, 6, 2))
-	hero_row.add_child(icon_wrap)
+	icon_wrap.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(ACCENT_BRONZE, 9, 9, 2))
+	main_row.add_child(icon_wrap)
 
-	var icon_rect := TextureRect.new()
-	icon_rect.texture = HAMMER_ICON
-	icon_rect.custom_minimum_size = Vector2(32, 32)
-	icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon_wrap.add_child(icon_rect)
+	var icon := TextureRect.new()
+	icon.texture = HAMMER_ICON
+	icon.custom_minimum_size = Vector2(34, 34)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_wrap.add_child(icon)
 
-	var name_col := VBoxContainer.new()
-	name_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	name_col.add_theme_constant_override("separation", 2)
-	hero_row.add_child(name_col)
+	# --- Center: Name + inline meta tags (slot/badge/exclusivity) + 1-line highlighted headline ---
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_theme_constant_override("separation", 6)
+	main_row.add_child(info)
 
-	var name_lbl := CrystalStyle.make_etched_label(spec.display_name, 22, TEXT_PRIMARY, 800)
-	name_col.add_child(name_lbl)
+	var meta_row := HBoxContainer.new()
+	meta_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta_row.add_theme_constant_override("separation", 12)
+	info.add_child(meta_row)
 
-	var id_lbl := CrystalStyle.make_etched_label("REFORGE // " + spec.id.to_upper(), 10, TEXT_MUTED, 600, true, 1)
-	name_col.add_child(id_lbl)
+	var name_lbl := CrystalStyle.make_etched_label(spec.display_name, 22, TEXT_PRIMARY, 800, false, 1)
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta_row.add_child(name_lbl)
 
-	vbox.add_child(CrystalStyle.make_divider(ACCENT_BRONZE, 1))
+	var meta_text := "%s · %s" % [spec.slot_code, spec.badge]
+	var meta_lbl := CrystalStyle.make_etched_label(meta_text, 13, ACCENT_RIM.lerp(TEXT_MUTED, 0.25), 700)
+	meta_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	meta_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta_row.add_child(meta_lbl)
 
-	# --- MECHANIC DESCRIPTION (Recessed Well) ---
-	var desc_panel := PanelContainer.new()
-	desc_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	desc_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	desc_panel.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 12, 12, 2))
-	vbox.add_child(desc_panel)
-
-	var desc_lbl := CrystalStyle.make_etched_label(spec.description, 16, TEXT_BODY, 500)
-	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	desc_panel.add_child(desc_lbl)
-
-	# --- MUTUAL EXCLUSION / COMPATIBILITY NOTICE ---
-	var excl_panel := PanelContainer.new()
-	excl_panel.name = "ExclusivityTag"
-	excl_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var excl_style := CrystalStyle.make_recessed_stylebox(
-		EXCL_RED if has_excl else COMPAT_ACCENT,
-		10,
-		8,
-		2
+	var excl_lbl := CrystalStyle.make_etched_label(
+		("互斥 %s %s" % [partner.slot_code, partner.display_name]) if has_excl else "自由混搭",
+		12,
+		EXCL_TEXT if has_excl else COMPAT_ACCENT.lerp(TEXT_PRIMARY, 0.35),
+		700 if has_excl else 600
 	)
-	if has_excl:
-		excl_style.bg_color = EXCL_BG
-	excl_panel.add_theme_stylebox_override("panel", excl_style)
-	vbox.add_child(excl_panel)
+	excl_lbl.name = "ExclusivityTag"
+	excl_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	excl_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta_row.add_child(excl_lbl)
 
-	var excl_text := ""
-	if has_excl and partner != null:
-		excl_text = "互斥锁定 · 与「%s %s」不可共存" % [partner.slot_code, partner.display_name]
-	else:
-		excl_text = "自由混搭 · 可与同武器任意其他重铸锤共存"
-	var excl_lbl := CrystalStyle.make_etched_label(excl_text, 12, EXCL_TEXT if has_excl else COMPAT_TEXT, 700 if has_excl else 500)
-	excl_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	excl_panel.add_child(excl_lbl)
+	var headline := PickerMechanicPanel.make_rich_label(15, TEXT_BODY)
+	headline.name = "Headline"
+	headline.text = MechanicGlossary.hammer_headline_bbcode(spec)
+	info.add_child(headline)
 
-	# --- ACTION FOOTER BAR ---
-	var action_lbl := CrystalStyle.make_etched_label("◆  按 [%d] 或点击锻造此形态" % (index + 1), 13, ACCENT_RIM, 700)
-	action_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	action_lbl.add_theme_stylebox_override("normal", CrystalStyle.make_recessed_stylebox(ACCENT_BRONZE, 10, 7, 2))
-	vbox.add_child(action_lbl)
+	# --- Right lightweight keycap ---
+	var key_lbl := CrystalStyle.make_keycap("%d" % (index + 1), ACCENT_RIM, 13)
+	key_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	main_row.add_child(key_lbl)
+
+	if is_instance_valid(slab) and slab.get_parent() == btn:
+		btn.move_child(main_row, 0)
+		slab.show_behind_parent = true
 
 	return btn
+
+
+func _on_row_mouse_entered(index: int) -> void:
+	if _resolved or index < 0 or index >= _hammer_offers.size():
+		return
+	_hovered_index = index
+	_keyboard_nav_armed = false
+	_show_inspect(index, InspectSource.HOVER)
+	if index < _card_buttons.size() and is_instance_valid(_card_buttons[index]) and not _card_buttons[index].disabled:
+		_card_buttons[index].grab_focus()
+
+
+func _on_row_mouse_exited(index: int) -> void:
+	if _hovered_index == index:
+		_hovered_index = -1
+	if _inspect_source == InspectSource.HOVER and _inspect_index == index:
+		if index < _card_buttons.size() and is_instance_valid(_card_buttons[index]) and _card_buttons[index].has_focus():
+			_card_buttons[index].release_focus()
+		_clear_inspect()
+
+
+func _on_footer_focus_entered() -> void:
+	if _resolved:
+		return
+	_clear_inspect()
+
+
+func _on_row_focus_entered(index: int) -> void:
+	if not _keyboard_nav_armed or _resolved:
+		return
+	if index < 0 or index >= _hammer_offers.size():
+		return
+	_show_inspect(index, InspectSource.KEYBOARD)
+
+
+func _show_inspect(index: int, source: InspectSource) -> void:
+	if index < 0 or index >= _hammer_offers.size():
+		_clear_inspect()
+		return
+	_inspect_source = source
+	_inspect_index = index
+	_sync_row_visuals()
+	if is_instance_valid(_mechanic_panel):
+		_mechanic_panel.show_payload(MechanicGlossary.build_hammer_payload(_hammer_offers[index]))
+
+
+func _clear_inspect(immediate := false) -> void:
+	_inspect_source = InspectSource.NONE
+	_inspect_index = -1
+	_sync_row_visuals()
+	if is_instance_valid(_mechanic_panel):
+		_mechanic_panel.hide_panel(immediate)
+
+
+func _sync_row_visuals() -> void:
+	for i in _slabs.size():
+		var slab := _slabs[i]
+		if not is_instance_valid(slab):
+			continue
+		var boost := 0.48 if (_inspect_source != InspectSource.NONE and i == _inspect_index) else 0.0
+		CrystalStyle.update_slab_state(slab, boost)
+
+
+func _step_keyboard_focus(delta: int) -> void:
+	if _card_buttons.is_empty():
+		return
+	_keyboard_nav_armed = true
+	var target := 0
+	if _inspect_index >= 0 and _inspect_index < _card_buttons.size():
+		target = posmod(_inspect_index + delta, _card_buttons.size())
+	else:
+		target = 0 if delta > 0 else _card_buttons.size() - 1
+	_card_buttons[target].grab_focus()
+	_show_inspect(target, InspectSource.KEYBOARD)
 
 
 func _animate_cards() -> void:
