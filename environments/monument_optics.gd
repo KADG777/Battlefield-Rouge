@@ -19,6 +19,8 @@ const PRESERVE_SHADERS := [
 	"sloth_time_field.gdshader",
 	"sloth_resin_pool.gdshader",
 	"sloth_cloth.gdshader",
+	"obsidian_crystal.gdshader",
+	"obsidian_astrolabe_veil.gdshader",
 ]
 
 static var _normal_ref: WeakRef

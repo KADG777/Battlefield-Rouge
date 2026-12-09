@@ -190,8 +190,7 @@ var saved_boons: Array = []
 var saved_boon_levels: Dictionary = {}
 var _offer_rng := RandomNumberGenerator.new()
 var _region: NavigationRegion3D
-var _gate_material: StandardMaterial3D
-var _portal_material: StandardMaterial3D
+var _sealed_portal: ObsidianAstrolabePortal
 var _gate_label: Label3D
 var _sealed_gate_label: Label3D
 var run_seed := 13800
@@ -2039,7 +2038,7 @@ func _door_accent_color(door_data: Dictionary) -> Color:
 		return DoorRewardMarker.color_for(reward_val)
 	if str(door_data.get("room_type", "")) == "boss":
 		return Color("e69a5c")
-	return Color(0.35, 0.9, 0.75)
+	return Color("cbb37a")
 
 
 func _door_display_title(door_data: Dictionary) -> String:
@@ -2054,113 +2053,64 @@ func _door_display_title(door_data: Dictionary) -> String:
 	return "首领门扉" if rest_room else "下一关门扉"
 
 
+func _portal_realm_id() -> String:
+	return REALMS[clampi(realm, 0, REALMS.size() - 1)]
+
+
 func _build_door_arch(node_name: String, origin: Vector3, door_data: Dictionary) -> Dictionary:
-	var root := Node3D.new()
-	root.name = node_name
-	root.position = origin
-	add_child(root)
+	var portal := ObsidianAstrolabePortal.new()
+	portal.name = node_name
+	portal.position = origin
 	var accent := _door_accent_color(door_data)
-	var stone_mat := StandardMaterial3D.new()
-	stone_mat.albedo_color = Color("161922")
-	stone_mat.roughness = 0.35
-	stone_mat.metallic = 0.25
-	var frame_mat := StandardMaterial3D.new()
-	frame_mat.albedo_color = accent
-	frame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	frame_mat.emission_enabled = true
-	frame_mat.emission = accent
-	frame_mat.emission_energy_multiplier = 1.15
-	for side in [-1.0, 1.0]:
-		var outer := MeshInstance3D.new()
-		var outer_mesh := BoxMesh.new()
-		outer_mesh.size = Vector3(0.32, 3.9, 0.36)
-		outer.mesh = outer_mesh
-		outer.position = Vector3(side * 1.56, 1.95, 0.0)
-		outer.material_override = stone_mat
-		root.add_child(outer)
-		var trim := MeshInstance3D.new()
-		var trim_mesh := BoxMesh.new()
-		trim_mesh.size = Vector3(0.09, 3.72, 0.40)
-		trim.mesh = trim_mesh
-		trim.position = Vector3(side * 1.38, 1.88, 0.0)
-		trim.material_override = frame_mat
-		root.add_child(trim)
-	var lintel_outer := MeshInstance3D.new()
-	var beam_outer := BoxMesh.new()
-	beam_outer.size = Vector3(3.44, 0.30, 0.38)
-	lintel_outer.mesh = beam_outer
-	lintel_outer.position.y = 3.92
-	lintel_outer.material_override = stone_mat
-	root.add_child(lintel_outer)
-	var lintel := MeshInstance3D.new()
-	var beam := BoxMesh.new()
-	beam.size = Vector3(2.96, 0.09, 0.42)
-	lintel.mesh = beam
-	lintel.position.y = 3.74
-	lintel.material_override = frame_mat
-	root.add_child(lintel)
-	var portal_mat := StandardMaterial3D.new()
-	portal_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	portal_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	portal_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	portal_mat.albedo_color = Color(accent.r, accent.g, accent.b, 0.40)
-	portal_mat.emission_enabled = true
-	portal_mat.emission = accent
-	portal_mat.emission_energy_multiplier = 1.1
-	var portal := MeshInstance3D.new()
-	var surface := QuadMesh.new()
-	surface.size = Vector2(2.68, 3.62)
-	portal.mesh = surface
-	portal.position.y = 1.82
-	portal.material_override = portal_mat
-	portal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(portal)
+	var idx := int(door_data.get("index", 0))
+	portal.configure(
+		ObsidianAstrolabePortal.Preset.COMBAT_DOOR,
+		_portal_realm_id(),
+		accent,
+		ObsidianAstrolabePortal.PortalState.UNLOCKED,
+		float(idx) * 1.15
+	)
+	add_child(portal)
+
 	var marker: DoorRewardMarker = null
 	var reward_val := int(door_data.get("reward_type", -1))
 	if reward_val >= 0:
-		var plaque_mat := StandardMaterial3D.new()
-		plaque_mat.albedo_color = Color(0.06, 0.07, 0.11, 0.78)
-		plaque_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		plaque_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		plaque_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		var plaque := MeshInstance3D.new()
-		var plaque_quad := QuadMesh.new()
-		plaque_quad.size = Vector2(2.85, 2.25)
-		plaque.mesh = plaque_quad
-		plaque.position = Vector3(0.0, 5.10, -0.08)
-		plaque.material_override = plaque_mat
-		plaque.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(plaque)
 		marker = DOOR_MARKER.instantiate() as DoorRewardMarker
 		marker.name = "RewardMarker"
+		marker.show_medallion = true
+		marker.compact_title = true
 		marker.reward = reward_val as DoorRewardMarker.Reward
 		marker.badge = "【中Boss · 精英试炼】" if bool(door_data.get("is_miniboss", false)) else ""
-		marker.hint = "靠近按 %s 进入" % KeyHint.of("interact")
-		marker.position = Vector3(0.0, 5.45, 0.05)
-		root.add_child(marker)
+		marker.hint = ""
+		marker.position = portal.crown_marker_position()
+		portal.add_child(marker)
+
 	var label := Label3D.new()
 	label.name = "DoorPrompt"
+	label.position = portal.status_label_position()
+	label.font_size = 34
+	label.pixel_size = 0.0046
+	label.outline_size = 11
+	label.outline_modulate = Color(0.03, 0.04, 0.06, 0.98)
+	label.double_sided = true
+	label.modulate = accent.lerp(Color(0.96, 0.94, 0.88), 0.50)
 	var key := KeyHint.of("interact")
 	if reward_val >= 0:
+		# Keep interact prompt hidden in 3D when DoorRewardMarker + HUD proximity bar are active;
+		# retain semantic text for accessibility/tests without cluttering the portal aperture.
 		label.text = "按 %s 进入" % key
-		label.position = Vector3(0.0, 2.0, 0.18)
-		label.font_size = 44
+		label.visible = false
 	else:
 		var custom_text := str(door_data.get("label", "下一关"))
-		label.text = custom_text if custom_text.contains("\n") else "%s\n靠近后按 %s 进入" % [custom_text, key]
-		label.position = Vector3(0.0, 4.5, 0.0)
-		label.font_size = 48
-	label.outline_size = 14
-	label.outline_modulate = Color(0.04, 0.05, 0.08, 0.96)
-	label.modulate = accent.lerp(Color.WHITE, 0.45)
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	root.add_child(label)
+		label.text = custom_text if custom_text.contains("进入") else "%s · 按 %s 进入" % [custom_text, key]
+		label.visible = true
+	portal.add_child(label)
+
 	return {
-		"index": int(door_data.get("index", 0)),
+		"index": idx,
 		"data": door_data.duplicate(true),
-		"node": root,
-		"frame_material": frame_mat,
-		"portal_material": portal_mat,
+		"node": portal,
+		"portal": portal,
 		"label": label,
 		"marker": marker,
 		"locked": false,
@@ -2182,36 +2132,40 @@ func _unlock_gate(label_text := "") -> void:
 		gate = _sealed_gate
 		_gate_label = _sealed_gate_label
 		var accent := _door_accent_color(door_data)
-		_gate_material.albedo_color = Color(0.55, 0.82, 0.77) if int(door_data.get("reward_type", -1)) < 0 else accent.lerp(Color.WHITE, 0.25)
-		_gate_material.emission = Color(0.25, 0.8, 0.66) if int(door_data.get("reward_type", -1)) < 0 else accent
-		_gate_material.emission_energy_multiplier = 0.75
-		_portal_material.albedo_color = Color(0.35, 0.9, 0.75, 0.24) if int(door_data.get("reward_type", -1)) < 0 else Color(accent.r, accent.g, accent.b, 0.26)
-		_portal_material.emission = Color(0.2, 0.8, 0.6) if int(door_data.get("reward_type", -1)) < 0 else accent
-		_portal_material.emission_energy_multiplier = 0.9
-		var custom_label := label_text if not label_text.is_empty() else str(door_data.get("label", ""))
-		if custom_label.is_empty():
-			_gate_label.text = "下一关\n靠近后按 %s 进入" % KeyHint.of("interact")
-		elif custom_label.contains("\n"):
-			_gate_label.text = custom_label
-		else:
-			_gate_label.text = "%s\n靠近后按 %s 进入" % [custom_label, KeyHint.of("interact")]
-		_gate_label.modulate = Color.WHITE
-		var marker: DoorRewardMarker = null
+		if is_instance_valid(_sealed_portal):
+			_sealed_portal.set_accent(accent)
+			_sealed_portal.set_state(ObsidianAstrolabePortal.PortalState.UNLOCKED)
 		var reward_val := int(door_data.get("reward_type", -1))
+		var marker: DoorRewardMarker = null
 		if reward_val >= 0:
 			marker = DOOR_MARKER.instantiate() as DoorRewardMarker
 			marker.name = "RewardMarker"
+			marker.show_medallion = true
+			marker.compact_title = true
 			marker.reward = reward_val as DoorRewardMarker.Reward
 			marker.badge = "【中Boss · 精英试炼】" if bool(door_data.get("is_miniboss", false)) else ""
-			marker.hint = "靠近按 %s 进入" % KeyHint.of("interact")
-			marker.position = Vector3(0.0, 5.15, 0.0)
+			marker.hint = ""
+			marker.position = _sealed_portal.crown_marker_position() if is_instance_valid(_sealed_portal) else Vector3(0.0, 5.14, 0.20)
 			_sealed_gate.add_child(marker)
+			_gate_label.text = "按 %s 进入" % KeyHint.of("interact")
+			_gate_label.visible = false
+		else:
+			var custom_label := label_text if not label_text.is_empty() else str(door_data.get("label", ""))
+			var first_line := custom_label.split("\n")[0]
+			var key := KeyHint.of("interact")
+			if first_line.is_empty():
+				_gate_label.text = "下一关 · 按 %s 进入" % key
+			elif first_line.contains("进入"):
+				_gate_label.text = first_line
+			else:
+				_gate_label.text = "%s · 按 %s 进入" % [first_line, key]
+			_gate_label.modulate = accent.lerp(Color(0.96, 0.94, 0.88), 0.50)
+			_gate_label.visible = true
 		exit_door_entries.append({
 			"index": 0,
 			"data": door_data.duplicate(true),
 			"node": _sealed_gate,
-			"frame_material": _gate_material,
-			"portal_material": _portal_material,
+			"portal": _sealed_portal,
 			"label": _gate_label,
 			"marker": marker,
 			"locked": false,
@@ -2464,18 +2418,13 @@ func request_reroll_exit_door(door_index: int = -1) -> bool:
 	if idx < exit_door_options.size():
 		exit_door_options[idx] = data.duplicate(true)
 	var accent := _door_accent_color(data)
-	var frame_mat: StandardMaterial3D = entry.get("frame_material")
-	var portal_mat: StandardMaterial3D = entry.get("portal_material")
+	var portal: ObsidianAstrolabePortal = entry.get("portal") as ObsidianAstrolabePortal
 	var label: Label3D = entry.get("label")
 	var marker: DoorRewardMarker = entry.get("marker")
-	if frame_mat != null:
-		frame_mat.albedo_color = accent
-		frame_mat.emission = accent
-	if portal_mat != null:
-		portal_mat.albedo_color = Color(accent.r, accent.g, accent.b, 0.40)
-		portal_mat.emission = accent
+	if is_instance_valid(portal):
+		portal.set_accent(accent)
 	if is_instance_valid(label):
-		label.modulate = accent.lerp(Color.WHITE, 0.45)
+		label.modulate = accent.lerp(Color(0.96, 0.94, 0.88), 0.50)
 	if is_instance_valid(marker):
 		marker.reward = new_reward as DoorRewardMarker.Reward
 	var door_node: Node3D = entry.get("node")
@@ -2503,35 +2452,27 @@ func _commit_door_choice(door_index: int) -> bool:
 	chosen_door = (exit_door_entries[door_index]["data"] as Dictionary).duplicate(true)
 	for i in exit_door_entries.size():
 		var entry := exit_door_entries[i]
-		var frame_mat: StandardMaterial3D = entry.get("frame_material")
-		var portal_mat: StandardMaterial3D = entry.get("portal_material")
+		var portal: ObsidianAstrolabePortal = entry.get("portal") as ObsidianAstrolabePortal
 		var label: Label3D = entry.get("label")
 		var marker: DoorRewardMarker = entry.get("marker")
 		if i == door_index:
 			entry["selected"] = true
-			if frame_mat != null:
-				frame_mat.emission_energy_multiplier = 1.4
-			if portal_mat != null:
-				portal_mat.emission_energy_multiplier = 1.6
-				portal_mat.albedo_color.a = minf(0.45, portal_mat.albedo_color.a + 0.14)
+			if is_instance_valid(portal):
+				portal.set_state(ObsidianAstrolabePortal.PortalState.SELECTED)
 			if is_instance_valid(label):
 				label.text = "穿越门扉…"
+				label.visible = true
 		else:
 			entry["locked"] = true
 			entry["selected"] = false
-			if frame_mat != null:
-				frame_mat.albedo_color = Color(0.16, 0.17, 0.20)
-				frame_mat.emission = Color(0.05, 0.05, 0.07)
-				frame_mat.emission_energy_multiplier = 0.08
-			if portal_mat != null:
-				portal_mat.albedo_color = Color(0.09, 0.10, 0.13, 0.06)
-				portal_mat.emission = Color(0.04, 0.04, 0.06)
-				portal_mat.emission_energy_multiplier = 0.05
+			if is_instance_valid(portal):
+				portal.set_state(ObsidianAstrolabePortal.PortalState.LOCKED)
 			if is_instance_valid(marker):
 				marker.set_dimmed(true)
 			if is_instance_valid(label):
 				label.text = "已锁定"
-				label.modulate = Color(0.45, 0.47, 0.52, 0.72)
+				label.modulate = Color(0.45, 0.47, 0.52, 0.78)
+				label.visible = true
 	exit_requested.emit(self, chosen_door)
 	if not campaign and get_tree().current_scene == self:
 		_standalone_next.call_deferred()
@@ -2753,55 +2694,32 @@ func _bake_navigation() -> void:
 	_region.bake_navigation_mesh(false)
 
 func _build_gate() -> void:
-	_exit_anchor = geometry.call("exit_position") if geometry.has_method("exit_position") else Vector3(0,0,-20)
-	_sealed_gate = Node3D.new()
-	_sealed_gate.name = "ExitGate"
-	_sealed_gate.position = _exit_anchor
+	_exit_anchor = geometry.call("exit_position") if geometry.has_method("exit_position") else Vector3(0, 0, -20)
+	_sealed_portal = ObsidianAstrolabePortal.new()
+	_sealed_portal.name = "ExitGate"
+	_sealed_portal.position = _exit_anchor
+	var sealed_accent := Color("c4a268") if realm == 0 else Color("9882c4")
+	_sealed_portal.configure(
+		ObsidianAstrolabePortal.Preset.COMBAT_DOOR,
+		_portal_realm_id(),
+		sealed_accent,
+		ObsidianAstrolabePortal.PortalState.LOCKED,
+		0.0
+	)
+	_sealed_gate = _sealed_portal
 	gate = _sealed_gate
 	add_child(_sealed_gate)
-	_gate_material = StandardMaterial3D.new()
-	_gate_material.albedo_color = Color("b1843c") if realm == 0 else Color("8568a8")
-	_gate_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_gate_material.emission_enabled = true
-	_gate_material.emission = Color("58432c")
-	_gate_material.emission_energy_multiplier = 0.4
-	for side in [-1.0,1.0]:
-		var frame := MeshInstance3D.new()
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3(0.22,3.8,0.3)
-		frame.mesh = mesh
-		frame.position = Vector3(side*1.5,1.9,0)
-		frame.material_override = _gate_material
-		gate.add_child(frame)
-	var lintel := MeshInstance3D.new()
-	var beam := BoxMesh.new()
-	beam.size = Vector3(3.22,0.22,0.3)
-	lintel.mesh = beam
-	lintel.position.y = 3.8
-	lintel.material_override = _gate_material
-	gate.add_child(lintel)
-	_portal_material = StandardMaterial3D.new()
-	_portal_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_portal_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_portal_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_portal_material.albedo_color = Color(0.83,0.60,0.25,0.13) if realm == 0 else Color(0.55,0.35,0.8,0.13)
-	_portal_material.emission_enabled = true
-	_portal_material.emission = Color("a37131") if realm == 0 else Color(0.4,0.2,0.7)
-	var portal := MeshInstance3D.new()
-	var surface := QuadMesh.new()
-	surface.size = Vector2(2.8,3.6)
-	portal.mesh = surface
-	portal.position.y = 1.8
-	portal.material_override = _portal_material
-	portal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	gate.add_child(portal)
 	_gate_label = Label3D.new()
+	_gate_label.name = "SealedGateLabel"
 	_sealed_gate_label = _gate_label
-	_gate_label.text = "下一关门扉\n%s" % ("击败聚合体并拾取碎片后开启" if boss_room else "击碎守卫并领取馈赠后开启")
-	_gate_label.position = Vector3(0,4.5,0)
-	_gate_label.font_size = 48
-	_gate_label.outline_size = 8
-	_gate_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_gate_label.text = "下一关门扉 · %s" % ("击败聚合体并拾取碎片后开启" if boss_room else "击碎守卫并领取馈赠后开启")
+	_gate_label.position = _sealed_portal.status_label_position()
+	_gate_label.font_size = 34
+	_gate_label.pixel_size = 0.0046
+	_gate_label.outline_size = 11
+	_gate_label.outline_modulate = Color(0.03, 0.04, 0.06, 0.98)
+	_gate_label.modulate = Color(0.76, 0.74, 0.70, 0.88)
+	_gate_label.double_sided = true
 	gate.add_child(_gate_label)
 
 

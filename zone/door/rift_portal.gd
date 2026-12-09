@@ -14,6 +14,7 @@ const INTERACT_DISTANCE := 3.8
 const REJECT_MESSAGE := "生命不足，无法承受裂隙撕裂"
 const RIFT_ICON: Texture2D = preload("res://assets/ui/boons/rift.svg")
 const OBSIDIAN_SHADER: Shader = preload("res://assets/materials/obsidian_crystal.gdshader")
+const VEIL_SHADER: Shader = preload("res://assets/shaders/obsidian_astrolabe_veil.gdshader")
 
 const STONE_COLOR := Color("9f9585")
 const STONE_DARK := Color("59534c")
@@ -34,11 +35,13 @@ var _sigil: Sprite3D
 var _title_label: Label3D
 var _status_label: Label3D
 var _orbit_node: Node3D
+var _astrolabe_halo: Node3D
 var _floating_shards: Array[MeshInstance3D] = []
 var _floating_bases: Array[float] = []
 var _core_monolith: MeshInstance3D
 var _light: OmniLight3D
 var _amethyst_mat: ShaderMaterial
+var _veil_mat: ShaderMaterial
 var _metal_mat: StandardMaterial3D
 var _fissure_mat: StandardMaterial3D
 var _last_hp_ok := true
@@ -136,6 +139,8 @@ func _process(delta: float) -> void:
 	_age += delta
 	if is_instance_valid(_orbit_node):
 		_orbit_node.rotation.y = _age * (0.28 if altar_mode else 0.42)
+	if is_instance_valid(_astrolabe_halo):
+		_astrolabe_halo.rotation.y = -_age * (0.34 if altar_mode else 0.54)
 	if is_instance_valid(_core_monolith):
 		_core_monolith.rotation.y = -_age * 0.36
 		_core_monolith.position.y = (1.18 if altar_mode else 0.86) + sin(_age * 1.9) * 0.07
@@ -338,6 +343,49 @@ func _build_visuals() -> void:
 	basin.position = Vector3(0.0, 0.065, 0.0)
 	add_child(basin)
 
+	# Harmonized horizontal Obsidian Astrolabe abyssal parallax void mirror inset into the basin.
+	_veil_mat = ShaderMaterial.new()
+	_veil_mat.shader = VEIL_SHADER
+	_veil_mat.set_shader_parameter("accent_color", AMETHYST_EMBER)
+	_veil_mat.set_shader_parameter("rim_color", AMETHYST_GLINT)
+	_veil_mat.set_shader_parameter("void_color", Color(0.012, 0.006, 0.024, 1.0))
+	_veil_mat.set_shader_parameter("locked_amount", 0.0)
+	_veil_mat.set_shader_parameter("selected_boost", 0.15 if altar_mode else 0.0)
+	_veil_mat.set_shader_parameter("time_offset", 2.3)
+	var rift_veil := MeshInstance3D.new()
+	rift_veil.name = "RiftAstrolabeVeil"
+	var veil_q := QuadMesh.new()
+	veil_q.size = Vector2(2.26 * scale_r, 2.26 * scale_r)
+	rift_veil.mesh = veil_q
+	rift_veil.material_override = _veil_mat
+	rift_veil.position = Vector3(0.0, 0.132, 0.0)
+	rift_veil.rotation.x = -PI * 0.5
+	rift_veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rift_veil)
+
+	# Low-profile canted octagonal obsidian astrolabe halo tying RiftPortal into Scheme B grammar
+	# while preserving a distinct horizontal floor-tear silhouette vs standing exit doors.
+	_astrolabe_halo = Node3D.new()
+	_astrolabe_halo.name = "RiftAstrolabeHalo"
+	_astrolabe_halo.position = Vector3(0.0, 0.92 if altar_mode else 0.70, 0.0)
+	_astrolabe_halo.rotation = Vector3(deg_to_rad(18.0), 0.0, deg_to_rad(-12.0))
+	add_child(_astrolabe_halo)
+	var halo_st := SurfaceTool.new()
+	halo_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var halo_r := 0.86 * scale_r
+	var seg_len := 0.52 * scale_r
+	for i in 8:
+		var a := float(i) * (TAU / 8.0)
+		var xf := Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a) * halo_r, 0.0, sin(a) * halo_r))
+		ObsidianAstrolabePortal._append_box(halo_st, xf, Vector3(0.055, 0.042, seg_len))
+	halo_st.generate_normals()
+	var halo_mi := MeshInstance3D.new()
+	halo_mi.name = "HaloBatchedMesh"
+	halo_mi.mesh = halo_st.commit()
+	halo_mi.material_override = _amethyst_mat
+	halo_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_astrolabe_halo.add_child(halo_mi)
+
 	# Inner stepped brushed-metal octagonal hairline inlay (8 crisp straight bars, never a smooth torus).
 	for i in 8:
 		var ang := float(i) * (TAU / 8.0)
@@ -449,22 +497,22 @@ func _build_visuals() -> void:
 
 	_title_label = Label3D.new()
 	_title_label.name = "RiftTitle"
-	_title_label.font_size = 40
-	_title_label.pixel_size = 0.0052
+	_title_label.font_size = 36
+	_title_label.pixel_size = 0.0046
 	_title_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_title_label.outline_size = 12
+	_title_label.outline_size = 11
 	_title_label.outline_modulate = Color(0.05, 0.05, 0.07, 0.96)
-	_title_label.position = Vector3(0.0, 2.92 if altar_mode else 2.60, 0.0)
+	_title_label.position = Vector3(0.0, 2.76 if altar_mode else 2.48, 0.0)
 	add_child(_title_label)
 
 	_status_label = Label3D.new()
 	_status_label.name = "RiftStatus"
-	_status_label.font_size = 30
-	_status_label.pixel_size = 0.0048
+	_status_label.font_size = 28
+	_status_label.pixel_size = 0.0042
 	_status_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_status_label.outline_size = 10
 	_status_label.outline_modulate = Color(0.05, 0.05, 0.07, 0.96)
-	_status_label.position = Vector3(0.0, 2.58 if altar_mode else 2.28, 0.0)
+	_status_label.position = Vector3(0.0, 2.46 if altar_mode else 2.20, 0.0)
 	add_child(_status_label)
 
 	_light = OmniLight3D.new()
@@ -516,5 +564,9 @@ func _refresh_labels(hp_ok: bool) -> void:
 		_fissure_mat.emission_energy_multiplier = 0.25 if consumed else (0.72 if hp_ok else 0.95)
 	if is_instance_valid(_sigil):
 		_sigil.modulate = AMETHYST_GLINT if hp_ok else REJECT_GLINT
+	if is_instance_valid(_veil_mat):
+		_veil_mat.set_shader_parameter("locked_amount", 1.0 if consumed else 0.0)
+		_veil_mat.set_shader_parameter("accent_color", AMETHYST_EMBER if hp_ok else REJECT_EMBER)
+		_veil_mat.set_shader_parameter("rim_color", AMETHYST_GLINT if hp_ok else REJECT_GLINT)
 	if is_instance_valid(_light):
 		_light.light_color = Color("b99ef2") if hp_ok else Color("e0536a")

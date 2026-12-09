@@ -45,6 +45,7 @@ var _cabinet_state_sig := ""
 var _edict_altar_parts: Dictionary = {}
 var _edict_lock_notice_left := 0.0
 var _armory_gate_notice_left := 0.0
+var _departure_portal: ObsidianAstrolabePortal
 var _pending_pickup_vfx := false
 var _weapon_hud: EditorialWeaponPanel
 var _pickup_audio: AudioStreamPlayer
@@ -127,6 +128,7 @@ func confirm_armory_pickup(play_feedback := true) -> void:
 		_weapon_hud.setup(player.weapon)
 		_weapon_hud.visible = true
 	_armory_gate_notice_left = 0.0
+	_sync_departure_portal_state(false)
 	if first_pickup and play_feedback:
 		if get_tree() != null and get_tree().paused:
 			_pending_pickup_vfx = true
@@ -289,6 +291,25 @@ func _build_gate() -> void:
 	_world_label(_gate, Vector3(0, 5.6, 0.49), "THRESHOLD / 心智之门", 0.0085)
 	_slab(_gate, Vector3(0, 0.008, 0.1), Vector3(5.6, 0.015, 0.21), _white)
 	_slab(_gate, Vector3(0, 0.008, -0.65), Vector3(5.6, 0.015, 0.045), _white)
+	# Suspended Obsidian Astrolabe Rift seated inside the ceremonial threshold arch.
+	_departure_portal = ObsidianAstrolabePortal.new()
+	_departure_portal.name = "DepartureAstrolabePortal"
+	_departure_portal.position = Vector3(0.0, 0.0, -0.35)
+	_departure_portal.configure(
+		ObsidianAstrolabePortal.Preset.HUB_THRESHOLD,
+		"stasis_hub",
+		Color("d8be82"),
+		ObsidianAstrolabePortal.PortalState.UNLOCKED if has_picked_weapon() else ObsidianAstrolabePortal.PortalState.LOCKED,
+		0.0
+	)
+	_gate.add_child(_departure_portal)
+
+
+func _sync_departure_portal_state(instant := false) -> void:
+	if not is_instance_valid(_departure_portal):
+		return
+	var target_state := ObsidianAstrolabePortal.PortalState.UNLOCKED if has_picked_weapon() else ObsidianAstrolabePortal.PortalState.LOCKED
+	_departure_portal.set_state(target_state, instant)
 
 
 func _build_interface() -> void:
