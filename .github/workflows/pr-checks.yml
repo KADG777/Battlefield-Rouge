@@ -5,36 +5,243 @@ on:
     branches:
       - main
     types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "Force check tier (code runs full suite)"
+        required: false
+        default: code
+        type: choice
+        options:
+          - code
+          - map
+          - assets
+          - docs
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GODOT_VERSION: 4.7.2-stable
 
 jobs:
-  run_checks:
-    if: ${{ !github.event.pull_request.draft }}
+  preflight:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 10
+    outputs:
+      tier: ${{ steps.checks.outputs.tier }}
+      base_ref: ${{ steps.base.outputs.base_ref }}
     steps:
-      - name: Checkout PR head with full history
+      - name: Checkout with history
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Cache Godot 4.7.2-stable
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/godot/4.7.2-stable
-          key: godot-4.7.2-stable-linux-x86_64
-
-      - name: Install Godot and warm import cache
-        run: bash tools/review/install_godot.sh
-
-      - name: Run PR review checks (R1-R6)
+      - name: Resolve base ref
+        id: base
         run: |
-          git fetch origin "${{ github.base_ref }}" --depth=0 || git fetch origin "${{ github.base_ref }}"
-          bash tools/review/run_checks.sh "origin/${{ github.base_ref }}"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags origin "${{ github.base_ref }}"
+            echo "base_ref=origin/${{ github.base_ref }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            if git rev-parse --verify HEAD~1 > /dev/null 2>&1; then
+              echo "base_ref=HEAD~1" >> "$GITHUB_OUTPUT"
+            else
+              echo "base_ref=HEAD" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            git fetch --no-tags origin main
+            echo "base_ref=origin/main" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Upload review logs on failure
+      - name: Run preflight checks (R1, R6, R5) and detect tier
+        id: checks
+        env:
+          REVIEW_STEPS: preflight
+          REVIEW_TIER: ${{ github.event_name == 'workflow_dispatch' && inputs.tier || '' }}
+        run: |
+          REVIEW_GITHUB_OUTPUT="$GITHUB_OUTPUT" \
+            bash tools/review/run_checks.sh "${{ steps.base.outputs.base_ref }}"
+
+      - name: Upload preflight logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: review-logs
+          name: review-logs-preflight
           path: /tmp/review_logs
+          retention-days: 7
           if-no-files-found: ignore
+
+  import:
+    needs: preflight
+    if: ${{ needs.preflight.outputs.tier != 'docs' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Cache Godot ${{ env.GODOT_VERSION }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/godot/${{ env.GODOT_VERSION }}
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Cache .godot import artifacts
+        uses: actions/cache@v4
+        with:
+          path: .godot
+          key: godot-import-${{ env.GODOT_VERSION }}-${{ github.sha }}
+          restore-keys: |
+            godot-import-${{ env.GODOT_VERSION }}-
+
+      - name: Install Godot
+        env:
+          GODOT_SKIP_IMPORT: "1"
+        run: bash tools/review/install_godot.sh
+
+      - name: Run R2 headless import check
+        env:
+          REVIEW_STEPS: r2
+          REVIEW_TIER: assets
+        run: bash tools/review/run_checks.sh
+
+      - name: Upload import logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-logs-import
+          path: /tmp/review_logs
+          retention-days: 7
+          if-no-files-found: ignore
+
+  tests:
+    needs: [preflight, import]
+    if: ${{ needs.preflight.outputs.tier == 'code' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Restore Godot ${{ env.GODOT_VERSION }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.local/godot/${{ env.GODOT_VERSION }}
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Restore .godot import cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .godot
+          key: godot-import-${{ env.GODOT_VERSION }}-${{ github.sha }}
+          restore-keys: |
+            godot-import-${{ env.GODOT_VERSION }}-
+
+      - name: Install Godot
+        env:
+          GODOT_SKIP_IMPORT: "1"
+        run: bash tools/review/install_godot.sh
+
+      - name: Run R3 headless tests (shard ${{ matrix.shard }}/6)
+        env:
+          REVIEW_STEPS: r3
+          REVIEW_TIER: code
+          REVIEW_SHARD: ${{ matrix.shard }}/6
+          REVIEW_JOBS: "2"
+          REVIEW_SKIP_FIXTURE: "1"
+        run: bash tools/review/run_checks.sh
+
+      - name: Upload test logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-logs-shard-${{ matrix.shard }}
+          path: /tmp/review_logs
+          retention-days: 7
+          if-no-files-found: ignore
+
+  fixture:
+    needs: [preflight, import]
+    if: ${{ needs.preflight.outputs.tier == 'code' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout with history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore Godot ${{ env.GODOT_VERSION }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.local/godot/${{ env.GODOT_VERSION }}
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Restore .godot import cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .godot
+          key: godot-import-${{ env.GODOT_VERSION }}-${{ github.sha }}
+          restore-keys: |
+            godot-import-${{ env.GODOT_VERSION }}-
+
+      - name: Install Godot
+        env:
+          GODOT_SKIP_IMPORT: "1"
+        run: bash tools/review/install_godot.sh
+
+      - name: Run R4 fixture hash check (AC-07)
+        env:
+          REVIEW_STEPS: r4
+          REVIEW_TIER: code
+          REVIEW_NO_BASELINE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags origin "${{ github.base_ref }}"
+          fi
+          bash tools/review/run_checks.sh "${{ needs.preflight.outputs.base_ref }}"
+
+      - name: Upload fixture logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-logs-fixture
+          path: /tmp/review_logs
+          retention-days: 7
+          if-no-files-found: ignore
+
+  run_checks:
+    name: run_checks
+    needs: [preflight, import, tests, fixture]
+    if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required checks passed
+        run: |
+          echo "preflight=${{ needs.preflight.result }} import=${{ needs.import.result }} tests=${{ needs.tests.result }} fixture=${{ needs.fixture.result }}"
+          for r in "${{ needs.preflight.result }}" "${{ needs.import.result }}" "${{ needs.tests.result }}" "${{ needs.fixture.result }}"; do
+            if [ "$r" != "success" ] && [ "$r" != "skipped" ]; then
+              echo "FAIL: downstream check finished with state '$r'"
+              exit 1
+            fi
+          done
+          if [ "${{ needs.preflight.result }}" != "success" ]; then
+            echo "FAIL: preflight did not succeed"
+            exit 1
+          fi
+          echo "ok: PR Review Checks passed (tier=${{ needs.preflight.outputs.tier }})"
