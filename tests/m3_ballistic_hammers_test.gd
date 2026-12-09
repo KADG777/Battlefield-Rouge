@@ -696,7 +696,7 @@ func _test_shotgun_h4_recoil_leap() -> void:
 	await step_frames(3)
 	player.aim_at(e.body_hitbox.global_position)
 
-	# 1) Airborne shot: strong recoil leap (velocity.y > 5), 0 ammo cost, +35% damage!
+	# 1) Airborne shot: strong recoil leap (velocity.y > 5), normal 1 ammo cost, +35% damage!
 	player.weapon.airborne = true
 	player.velocity = Vector3.ZERO
 	var ammo_before := player.weapon.ammo
@@ -706,7 +706,7 @@ func _test_shotgun_h4_recoil_leap() -> void:
 	var air_vy := player.velocity.y
 	var air_dmg := 1000.0 - e.health.health
 
-	# 2) Ground shot within 1s after dash: also 0 ammo cost +35% damage!
+	# 2) Ground shot within 1s after dash: normal 1 ammo cost, +35% damage!
 	player.weapon.airborne = false
 	player.weapon.ballistic_hammers.on_dash_started()
 	var hp_mid := e.health.health
@@ -716,9 +716,9 @@ func _test_shotgun_h4_recoil_leap() -> void:
 	var dash_ammo_spent := ammo_dash - player.weapon.ammo
 	var dash_dmg := hp_mid - e.health.health
 
-	check("Shotgun H4 Recoil Leap: airborne leap (vy>=7) + free ammo & +35% dmg in air or within 1s after dash",
-		air_ammo_spent == 0 and air_vy >= 7.0 and air_dmg >= 130.0
-		and dash_ammo_spent == 0 and dash_dmg >= 130.0,
+	check("Shotgun H4 Recoil Leap: airborne leap (vy>=7) + normal ammo & +35% dmg in air or within 1s after dash",
+		air_ammo_spent == 1 and air_vy >= 7.0 and air_dmg >= 130.0
+		and dash_ammo_spent == 1 and dash_dmg >= 130.0,
 		"air=(spent=%d,vy=%.1f,dmg=%.1f) dash=(spent=%d,dmg=%.1f)" % [
 			air_ammo_spent, air_vy, air_dmg, dash_ammo_spent, dash_dmg
 		])

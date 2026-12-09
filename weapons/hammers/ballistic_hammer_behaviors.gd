@@ -532,7 +532,7 @@ func _on_fire_before(ctx: Dictionary) -> void:
 	# --- Shotgun H3 Double Barrel ---
 	var is_double := _pending_double_barrel and has(SHOTGUN_DOUBLE_BARREL)
 	if is_double:
-		var use_two := weapon.ammo >= 2 or (has(SHOTGUN_RECOIL_LEAP) and (weapon.airborne or _dash_shotgun_timer > 0.0))
+		var use_two := weapon.ammo >= 2
 		ctx["double_barrel"] = true
 		ctx["double_barrel_full"] = use_two
 		ctx["ammo_cost"] = 2 if weapon.ammo >= 2 else 1
@@ -571,11 +571,10 @@ func _on_fire_before(ctx: Dictionary) -> void:
 		ctx["pellets_override"] = count
 		ctx["tracers_override"] = mini(count, 12)
 
-	# --- Shotgun H4 Recoil Leap (airborne or within 1s after dash -> free ammo +35% dmg) ---
+	# --- Shotgun H4 Recoil Leap (airborne or within 1s after dash -> +35% dmg) ---
 	if has(SHOTGUN_RECOIL_LEAP):
 		var boosted := weapon.airborne or _dash_shotgun_timer > 0.0
 		if boosted:
-			ctx["ammo_cost"] = 0
 			ctx["damage_multiplier"] = float(ctx.get("damage_multiplier", 1.0)) * RECOIL_LEAP_DAMAGE_MUL
 			ctx["recoil_leap_boosted"] = true
 
