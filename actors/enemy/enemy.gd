@@ -846,7 +846,7 @@ func try_elite_blink() -> bool:
 			CollisionLayers.WORLD
 		)
 		var floor_hit := space.intersect_ray(floor_q)
-		if floor_hit.is_empty():
+		if not _is_safe_floor_hit(floor_hit, dest.y, 1.8):
 			continue
 		global_position = Vector3(dest.x, floor_hit.position.y + 0.05, dest.z)
 		return true
@@ -1080,6 +1080,72 @@ func _move_to(position: Vector3, speed: float) -> void:
 func _stop() -> void:
 	velocity.x = 0.0
 	velocity.z = 0.0
+
+
+func _is_safe_floor_hit(hit: Dictionary, reference_y: float, max_step := 0.75) -> bool:
+	if hit.is_empty() or hit.normal.y < 0.7:
+		return false
+	if absf(hit.position.y - reference_y) > max_step:
+		return false
+	var collider: Object = hit.collider
+	if collider is Node and (collider as Node).has_meta("walkable_surface") \
+			and not bool((collider as Node).get_meta("walkable_surface")):
+		return false
+	return true
+
+
+func _has_safe_floor_at(point: Vector3, reference_y := INF) -> bool:
+	if not is_inside_tree():
+		return true
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return true
+	var ref_y := global_position.y if is_inf(reference_y) else reference_y
+	var ray := PhysicsRayQueryParameters3D.create(
+		Vector3(point.x, ref_y + 0.9, point.z),
+		Vector3(point.x, ref_y - 1.1, point.z),
+		CollisionLayers.WORLD
+	)
+	return _is_safe_floor_hit(space.intersect_ray(ray), ref_y)
+
+
+func _can_step_safely(flat_dir: Vector3, reach: float) -> bool:
+	if not _has_safe_floor_at(global_position + flat_dir * reach):
+		return false
+	if reach > 0.6 and not _has_safe_floor_at(global_position + flat_dir * (reach * 0.5)):
+		return false
+	return true
+
+
+## Prevents self-driven ground movement from walking or lunging into abyss drops.
+## External hit knockback (_impact_left > 0) intentionally bypasses this guard so
+## impacts (e.g. Wrath bullets) can still knock enemies off ledges.
+func _guard_self_ledge(delta: float) -> void:
+	if _impact_left > 0.0 or not is_on_floor():
+		return
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	var speed := flat.length()
+	if speed < 0.01:
+		return
+	var reach := clampf(speed * delta * 3.0, 0.55, 1.15)
+	if _can_step_safely(flat / speed, reach):
+		return
+	var x_reach := clampf(absf(velocity.x) * delta * 3.0, 0.55, 1.15)
+	var z_reach := clampf(absf(velocity.z) * delta * 3.0, 0.55, 1.15)
+	var x_ok := absf(velocity.x) > 0.01 and _can_step_safely(Vector3(signf(velocity.x), 0.0, 0.0), x_reach)
+	var z_ok := absf(velocity.z) > 0.01 and _can_step_safely(Vector3(0.0, 0.0, signf(velocity.z)), z_reach)
+	if x_ok and z_ok:
+		if absf(velocity.z) >= absf(velocity.x):
+			velocity.x = 0.0
+		else:
+			velocity.z = 0.0
+	elif x_ok:
+		velocity.z = 0.0
+	elif z_ok:
+		velocity.x = 0.0
+	else:
+		velocity.x = 0.0
+		velocity.z = 0.0
 
 
 func _face(direction: Vector3, delta: float) -> void:

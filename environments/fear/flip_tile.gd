@@ -15,6 +15,7 @@ func _ready() -> void:
 	collision_layer = CollisionLayers.WORLD
 	collision_mask = 0
 	add_to_group("navigation_geometry")
+	set_meta("walkable_surface", true)
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size
@@ -74,6 +75,7 @@ func _physics_process(delta: float) -> void:
 	elapsed += delta
 	warning.visible = warnings_enabled and elapsed < warning_time
 	if previous < warning_time and elapsed >= warning_time:
+		set_meta("walkable_surface", false)
 		flipped.emit()
 	if elapsed < warning_time:
 		rotation.z = 0.018 * sin(elapsed * 42.0)
@@ -86,6 +88,7 @@ func _physics_process(delta: float) -> void:
 	if elapsed > warning_time + open_time + 0.55:
 		rotation.z = 0.0
 		elapsed = -1.0
+		set_meta("walkable_surface", true)
 
 func _exit_tree() -> void:
 	if is_instance_valid(alarm):

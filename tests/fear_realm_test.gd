@@ -139,6 +139,7 @@ func run_checks() -> void:
 	check("an obstructed old landing safely falls back to the entry platform",
 		Vector2(fallback.x, fallback.z).length() < 0.5 and is_equal_approx(player.health.health, fatal_hp - 60))
 	wall.queue_free()
+	await _test_enemy_ledge_and_knockback()
 	await frames(30)
 	player.health.health = 20
 	player.position = Vector3(0,-14,0)
@@ -146,6 +147,69 @@ func run_checks() -> void:
 	check("a fall is lethal only when remaining HP cannot cover its cost",player.health.is_dead())
 	await frames(150)
 	check("all rigid shards are reclaimed after their lifetime", not is_instance_valid(burst))
+
+func _test_enemy_ledge_and_knockback() -> void:
+	# Place Player over empty abyss beside SideBridge (x = 5.65..8.35) so chase and
+	# Faller pounce pull directly toward the ledge, while open central FlipTile tests traps.
+	var guard_faller := spawn_enemy(2, Vector3(6.6, 0.02, 4.0))
+	var guard_trembler := spawn_enemy(1, Vector3(7.4, 0.02, 3.0))
+	var reaper := preload("res://actors/enemy/fear/fear_reaper.tscn").instantiate() as FearReaper
+	reaper.position = Vector3(7.0, 0.02, 5.0)
+	add_child(reaper)
+	reaper.setup(player, [])
+	player.boons.register_enemy(reaper)
+
+	player.position = Vector3(3.4, 0.02, 4.0)
+	guard_faller.attack_cooldown = 0.0
+	guard_faller.set_physics_process(true)
+	guard_trembler.set_physics_process(true)
+	reaper.set_physics_process(true)
+	await frames(95)
+	check("fear crawler, trembler, and reaper do not walk or pounce off bridge ledges on their own",
+		not guard_faller.health.is_dead() and guard_faller.position.y > -0.3
+		and not guard_trembler.health.is_dead() and guard_trembler.position.y > -0.3
+		and not reaper.health.is_dead() and reaper.position.y > -0.3)
+
+	# Trigger an active FlipTile gap and verify crawler does not walk or pounce into it.
+	guard_trembler.set_physics_process(false)
+	reaper.set_physics_process(false)
+	var gap_tile := realm.tiles[1]
+	gap_tile.trigger()
+	await frames(65)
+	guard_faller.set_physics_process(false)
+	guard_faller.position = Vector3(0.0, 0.02, 2.5)
+	guard_faller.velocity = Vector3.ZERO
+	guard_faller._finish_attack(0.0)
+	player.position = Vector3(0.0, 0.02, -2.5)
+	guard_faller.set_physics_process(true)
+	await frames(85)
+	check("fear crawler does not walk or pounce into an open FlipTile gap",
+		not guard_faller.health.is_dead() and guard_faller.position.y > -0.3)
+	await frames(175)
+
+	# Wrath cannon bullet knockback must still knock Fear enemies off the bridge into the abyss.
+	guard_faller.set_physics_process(false)
+	guard_faller.position = Vector3(6.2, 0.02, 4.0)
+	guard_faller.velocity = Vector3.ZERO
+	guard_faller._finish_attack(999.0)
+	guard_faller.health.max_health = 500.0
+	guard_faller.health.health = 500.0
+	player.boons.equip(load("res://buffs/resources/wrath/wrath_gun_cannon.tres") as BoonData)
+	player.position = Vector3(7.9, 0.02, 4.0)
+	(player.get_node("Head/Camera3D") as Camera3D).rotation = Vector3.ZERO
+	await frames(2)
+	player.aim_at(guard_faller.position + Vector3.UP * 0.7)
+	guard_faller.set_physics_process(true)
+	var fired := player.weapon.try_fire()
+	for _tick in 150:
+		await frames(1)
+		if guard_faller.health.is_dead() and guard_faller.position.y < -1.0:
+			break
+	check("Wrath cannon bullet knockback still knocks Fear enemy off the bridge into the abyss",
+		fired and guard_faller.health.is_dead() and guard_faller.position.y < -1.0)
+	guard_faller.set_physics_process(false)
+	reaper.queue_free()
+
 
 func spawn_enemy(kind: int, point: Vector3) -> FearRealmEnemy:
 	var enemy := preload("res://actors/enemy/fear/fear_realm_enemy.tscn").instantiate() as FearRealmEnemy

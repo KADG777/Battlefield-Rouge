@@ -86,6 +86,7 @@ func _physics_process(delta: float) -> void:
 	_stop()
 	if state == State.FLEE:
 		_process_flee(delta)
+		_guard_self_ledge(delta)
 		_boon_move_and_slide()
 		return
 	if not _target_alive():
@@ -112,6 +113,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = _impact_velocity.x
 		velocity.z = _impact_velocity.z
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO,IMPACT_DECAY*delta)
+	_guard_self_ledge(delta)
 	visual.play_motion("walk" if Vector2(velocity.x,velocity.z).length() > 0.3 else "idle")
 	_boon_move_and_slide()
 

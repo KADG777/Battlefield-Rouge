@@ -106,6 +106,7 @@ func _physics_process(delta: float) -> void:
 	if state == State.FLEE:
 		_process_flee(delta)
 		if not _departed:
+			_guard_self_ledge(delta)
 			_boon_move_and_slide()
 		return
 	_stop()
@@ -115,19 +116,23 @@ func _physics_process(delta: float) -> void:
 		_boon_move_and_slide()
 		return
 	_face(target.global_position - global_position, delta)
-	if _impact_left > 0.0:
+	var knocked := _impact_left > 0.0
+	if knocked:
 		_impact_left -= delta
 		velocity.x = _impact_velocity.x
 		velocity.z = _impact_velocity.z
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO, IMPACT_DECAY * delta)
+		if variant == Variant.FALLER and attack_elapsed >= 0.0:
+			_finish_attack(0.6)
 	elif variant != Variant.WATCHER and attack_elapsed < 0.0:
 		if _distance_to_target() > 2.0:
 			_move_to(target.global_position, run_speed)
 	attack_cooldown = maxf(0.0, attack_cooldown - delta * effective_attack_scale())
-	if attack_elapsed < 0.0 and attack_cooldown <= 0.0 and has_line_of_sight():
+	if not knocked and attack_elapsed < 0.0 and attack_cooldown <= 0.0 and has_line_of_sight():
 		start_attack()
 	if attack_elapsed >= 0.0:
 		advance_attack(delta)
+	_guard_self_ledge(delta)
 	_boon_move_and_slide()
 
 func has_line_of_sight() -> bool:
@@ -153,8 +158,13 @@ func is_being_watched() -> bool:
 func start_attack() -> bool:
 	if attack_elapsed >= 0.0 or not is_instance_valid(target) or health.is_dead() or state == State.FLEE:
 		return false
-	if variant == Variant.FALLER and _distance_to_target() > 7.5:
-		return false
+	if variant == Variant.FALLER:
+		if _distance_to_target() > 7.5:
+			return false
+		var flat_dir := Vector3(target.global_position.x - global_position.x, 0.0, target.global_position.z - global_position.z)
+		if _distance_to_target() > 2.2 and flat_dir.length_squared() > 0.01 \
+				and not _has_safe_floor_at(global_position + flat_dir.normalized() * 1.4):
+			return false
 	attack_elapsed = 0.0
 	gaze_progress = 0.0
 	_pounce_hit = false
@@ -297,8 +307,11 @@ func try_blink() -> bool:
 		return false
 	var ground := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 2, point - Vector3.UP * 2, CollisionLayers.WORLD)
 	var support := get_world_3d().direct_space_state.intersect_ray(ground)
-	if support.is_empty() or support.normal.y < 0.7:
+	if not _is_safe_floor_hit(support, global_position.y, 1.8):
 		return false
+	for offset: Vector3 in [Vector3(0.30, 0, 0), Vector3(-0.30, 0, 0), Vector3(0, 0, 0.30), Vector3(0, 0, -0.30)]:
+		if not _has_safe_floor_at(point + offset, support.position.y):
+			return false
 	point.y = support.position.y + 0.02
 	var clearance := PhysicsShapeQueryParameters3D.new()
 	var capsule := CapsuleShape3D.new()
