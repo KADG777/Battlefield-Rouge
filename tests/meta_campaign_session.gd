@@ -51,12 +51,18 @@ func _run() -> void:
 	var stage: RealmStage = RunDirector.current_stage
 	check("talents and rerolls are prepared before first room",stage.player.health.max_health>=120 and stage.player.health.health==120 and RunDirector.rerolls==3)
 	check("production crit multiplier and dash receive upgrades",is_equal_approx(stage.player.stats.get_value(Stats.CRIT_MULTIPLIER),2.0*1.36) and stage.player.dash.max_charges==3)
-	# 进场现在会先给一次三选一；选掉它，房间才会继续推进。
+	# 新一局首房进场先放置初始天赋球，交互选完核心卡后才刷怪开战（#388）。
+	check("a fresh run places an opening entry orb before spawning enemies",
+		stage.selection == null and stage.awaiting_entry_boon and stage.living_enemies() == 0
+		and is_instance_valid(stage.talent_orb) and stage.orb_role == RealmStage.OrbRole.ENTRY)
+	if is_instance_valid(stage.talent_orb):
+		stage.claim_talent()
+		await frames(3)
 	check("a fresh run waits on its opening choice",is_instance_valid(stage.selection) and stage._reward_context=="enter")
 	if is_instance_valid(stage.selection) and not stage.selection._offered.is_empty():
 		stage.selection._choose(stage.selection._offered[0])
-	await frames(3)
-	await frames()
+	await frames(4)
+	check("choosing the opening boon spawns Room 1 enemies", not stage.awaiting_entry_boon and not stage.enemies.is_empty())
 	stage.player.set_physics_process(false)
 	var crown := stage.player.get_node("CrownVoiceSystem") as CrownVoiceSystem
 	check("first real run receives the injected historical spoken line",crown.current_key=="first" or crown.played_keys.has("first"))
@@ -123,8 +129,12 @@ func _run() -> void:
 	check("instant retry enters combat with banked rewards and old history intact",get_tree().current_scene==stage and MetaProgression.will_shards==wallet+earned and RunDirector.run_count==2 and MetaProgression.history.death_cause=="abyss")
 	check("new run refreshes one revival and maximum HP without duplicate starter",not MetaProgression.defiance_consumed and stage.player.health.health==120 and stage.player.boons.all_equipped().is_empty())
 	check("re-entry uses actual persisted abyss response",stage.player.get_node("CrownVoiceSystem").played_keys.has("early_abyss"))
-	if is_instance_valid(stage.selection): stage.selection._buttons[0].pressed.emit()
-	await frames()
+	if stage.awaiting_entry_boon and is_instance_valid(stage.talent_orb):
+		stage.claim_talent()
+		await frames(3)
+	if is_instance_valid(stage.selection) and not stage.selection._offered.is_empty():
+		stage.selection._choose(stage.selection._offered[0])
+	await frames(4)
 	stage.enemies[0].health.apply_damage(99999,Hitbox.BodyPart.BODY,stage.player)
 	wallet=MetaProgression.will_shards
 	RunDirector.finish_campaign()

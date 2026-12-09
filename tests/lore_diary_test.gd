@@ -80,10 +80,14 @@ func input_checks() -> void:
 		check("%s keeps directory and reader within the page" % dimensions, within(diary._nav) and within(diary._reader) and within(diary._footer) and diary._reader.size.x > 600)
 		check("%s wraps body without horizontal overflow" % dimensions, diary._paper.size.x <= diary._reader.size.x + 1 and diary._reader.get_h_scroll_bar().max_value <= diary._reader.size.x + 1)
 		diary._reader.grab_focus()
+		var restored_overflow := await _ensure_reader_overflow()
 		await press_action("ui_end")
 		check("%s End reaches final line through local scroll input" % dimensions, diary._reader.scroll_vertical > 0)
 		await press_action("ui_home")
 		check("%s Home returns to the top" % dimensions, diary._reader.scroll_vertical == 0)
+		if restored_overflow:
+			diary._show_page()
+			await frames(2)
 	diary._buttons[0].grab_focus()
 	await press_action("ui_right")
 	check("keyboard direction enters reading pane", diary._reader.has_focus())
@@ -108,6 +112,8 @@ func input_checks() -> void:
 	check("gamepad confirm selects the focused entry", diary._selected == 3)
 	# The newly selected short diary fits at 1080p; use the long ending for scroll.
 	diary._select(4)
+	await frames(2)
+	var gamepad_overflow := await _ensure_reader_overflow()
 	await press_action("ui_right")
 	await press_action("ui_end")
 	check("gamepad reading pane owns focus", diary._reader.has_focus())
@@ -120,6 +126,9 @@ func input_checks() -> void:
 	event.pressed = false
 	Input.parse_input_event(event)
 	check("gamepad D-pad scrolls the reading pane", before > diary._reader.scroll_vertical)
+	if gamepad_overflow:
+		diary._show_page()
+		await frames(2)
 	await press_action("ui_left")
 	for index in 5:
 		await press_action("ui_up")
@@ -139,6 +148,17 @@ func input_checks() -> void:
 func within(control: Control) -> bool:
 	var rect := Rect2(control.global_position - diary.global_position, control.size)
 	return Rect2(Vector2.ZERO, diary.size + Vector2.ONE).encloses(rect)
+
+func _ensure_reader_overflow() -> bool:
+	if diary._reader.get_v_scroll_bar().max_value > diary._reader.size.y + 1.0:
+		return false
+	# Bare headless containers without CJK fonts may render shorter lines at 1080p;
+	# add temporary height so input scroll assertions still exercise real ScrollContainer logic.
+	var spacer := Control.new()
+	spacer.custom_minimum_size.y = diary._reader.size.y + 120.0
+	diary._copy.add_child(spacer)
+	await frames(2)
+	return true
 
 func press_action(action: String) -> void:
 	var event := InputEventAction.new()
