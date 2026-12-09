@@ -234,6 +234,7 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1, aspect_id: String =
 		weapon._cooldown = 0.0
 		weapon._spread = 0.0
 		weapon.aiming = false
+		weapon.set_secondary_spin_held(false)
 		weapon._flash_left = 0.0
 		weapon.data = scaled_data
 		if is_instance_valid(weapon._view):
@@ -241,15 +242,12 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1, aspect_id: String =
 			weapon._view.queue_free()
 		var new_view: Node3D = scaled_data.view_scene.instantiate() if scaled_data.view_scene != null else weapon._placeholder_view()
 		weapon.add_child(new_view)
-		weapon._view = new_view
+		weapon.bind_view(new_view)
 		weapon._spring.stiffness = scaled_data.view_spring_stiffness
 		weapon._spring.damping = scaled_data.view_spring_damping
 		weapon._spring.reset()
 		weapon._view_base = scaled_data.hip_position
 		weapon._view.position = weapon._view_base
-		weapon._flash = weapon._view.get_node_or_null("Muzzle/Flash")
-		if weapon._flash != null:
-			weapon._flash.visible = false
 		weapon._gunshot = ProceduralAudio.generate(scaled_data.gunshot_sound)
 		if scaled_data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER:
 			ProceduralAudio.generate("gun_pistol_fan")
@@ -471,6 +469,7 @@ func _physics_process(delta: float) -> void:
 	var aiming := combat_enabled and Input.is_action_pressed("aim") and not weapon.is_reloading() \
 		and not dashing
 	weapon.aiming = aiming
+	weapon.set_secondary_spin_blocked(not combat_enabled or dashing)
 	var input := movement_input()
 	var direction := (transform.basis * Vector3(input.x, 0.0, input.y)).normalized()
 	var speed := jog_speed * stats.get_value(Stats.MOVE_SPEED) * stasis_multiplier() * realm_effects.move_multiplier \

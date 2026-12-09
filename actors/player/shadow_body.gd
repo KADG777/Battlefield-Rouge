@@ -18,8 +18,10 @@ const RIGHT_PISTOL_EULER := Vector3(9.0, -23.0, -31.0) * PI / 180.0
 const LEFT_PISTOL_WRIST := Vector3(-0.034, -0.030, 0.095)
 const LEFT_PISTOL_EULER := Vector3(-15.0, 20.0, -10.0) * PI / 180.0
 const LEFT_BLADE_WRIST := Vector3(0.0, -0.015, 0.045)
+const RIGHT_ELBOW_POLE := Vector3(0.35, -0.6, 0.15)
 const LEFT_ELBOW_POLE := Vector3(-0.45, -0.5, 0.05)
 const LEFT_GRIP_NODE := "LeftGrip"
+const RIGHT_GRIP_NODE := "RightGrip"
 const MAX_LEFT_CLAVICLE_PROTRACT := 55.0 * PI / 180.0
 const LEFT_ARM_COMFORT_RATIO := 0.92
 const REGRIP_TIME := 0.14
@@ -242,13 +244,21 @@ func pose_arms() -> void:
 			_rotate_bone(clavicle, arm_direction, arm_direction + Vector3(0.0, upward * 0.18, 0.0))
 	var grip := _weapon.grip_transform()
 	var inverse := _skeleton.global_transform.affine_inverse()
-	var aim_basis := _skeleton.global_basis.orthonormalized().inverse() * grip.basis.orthonormalized()
-	_solve_arm("Right", inverse * (grip * RIGHT_PISTOL_WRIST),
-		aim_basis * _right_pistol_basis * (_hand_basis["Right"] as Basis), Vector3(0.35, -0.6, 0.15))
+	var right_grip := _find_right_grip()
+	var right_anchor := Transform3D(
+		right_grip.global_basis.orthonormalized(), right_grip.global_position
+	) if right_grip != null else Transform3D(grip.basis.orthonormalized(), grip.origin)
+	var right_basis := _skeleton.global_basis.orthonormalized().inverse() * right_anchor.basis
+	var right_pole := _grip_elbow_pole(right_grip, RIGHT_ELBOW_POLE)
+	_solve_arm("Right", inverse * (right_anchor * RIGHT_PISTOL_WRIST),
+		right_basis * _right_pistol_basis * (_hand_basis["Right"] as Basis), right_pole)
 	_pose_left_arm(grip, inverse)
 
 func active_left_grip() -> Node3D:
 	return _find_left_grip()
+
+func active_right_grip() -> Node3D:
+	return _find_right_grip()
 
 func _is_live_under(node: Node, stop_at: Node) -> bool:
 	var cursor: Node = node
@@ -281,18 +291,24 @@ func _active_weapon_view() -> Node3D:
 			fallback = node
 	return fallback
 
-func _find_left_grip() -> Node3D:
+func _find_grip(node_name: String) -> Node3D:
 	var root := _active_weapon_view()
 	if root == null:
 		return null
-	var direct := root.get_node_or_null(LEFT_GRIP_NODE) as Node3D
+	var direct := root.get_node_or_null(node_name) as Node3D
 	if direct != null and _is_live_under(direct, root):
 		return direct
-	for candidate in root.find_children(LEFT_GRIP_NODE, "Node3D", true, false):
+	for candidate in root.find_children(node_name, "Node3D", true, false):
 		var marker := candidate as Node3D
 		if marker != null and _is_live_under(marker, root):
 			return marker
 	return null
+
+func _find_left_grip() -> Node3D:
+	return _find_grip(LEFT_GRIP_NODE)
+
+func _find_right_grip() -> Node3D:
+	return _find_grip(RIGHT_GRIP_NODE)
 
 func _left_grip_tightness(marker: Node3D) -> float:
 	if marker == null:
@@ -315,12 +331,15 @@ func _left_grip_tightness(marker: Node3D) -> float:
 				return 0.0
 	return 0.0
 
-func _left_grip_elbow_pole(marker: Node3D) -> Vector3:
+func _grip_elbow_pole(marker: Node3D, fallback: Vector3) -> Vector3:
 	if marker != null and marker.has_meta(&"elbow_pole"):
 		var raw: Variant = marker.get_meta(&"elbow_pole")
 		if raw is Vector3 and (raw as Vector3).length_squared() > 0.0001:
 			return raw as Vector3
-	return LEFT_ELBOW_POLE
+	return fallback
+
+func _left_grip_elbow_pole(marker: Node3D) -> Vector3:
+	return _grip_elbow_pole(marker, LEFT_ELBOW_POLE)
 
 func _protract_left_clavicle(target_in_skeleton: Vector3, weight := 1.0) -> void:
 	if weight <= 0.0001:

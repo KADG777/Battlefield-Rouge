@@ -59,6 +59,14 @@ class Weapon:
     left_grip_euler_deg: tuple = (0.0, 0.0, 0.0)
     left_grip_tightness: float = 0.0
     left_grip_elbow_pole: tuple | None = None
+    # Optional default RightGrip anchor in Godot weapon-local space for non-pistol carry poses.
+    right_grip_godot: tuple | None = None
+    right_grip_euler_deg: tuple = (0.0, 0.0, 0.0)
+    right_grip_elbow_pole: tuple | None = None
+    # Optional muzzle flash crystal color (r, g, b) emitted into *_view.tscn under Muzzle/Flash.
+    muzzle_flash_color: tuple | None = None
+    # Schema version stamped onto root["layout_version"] so legacy .blend files cannot overwrite newer layouts.
+    layout_version: int = 1
 
 
 TOON_KIT = "quaternius/toon-shooter-game-kit/Guns/glTF"
@@ -67,11 +75,12 @@ WEAPONS = {
     "rifle": Weapon(
         f"{TOON_KIT}/AK.gltf", TOON_LICENSE,
         (-1, 0, 0), (-0.015, 0.0, 0.035), (-1.02739, 0.00233, 0.24548),
-        0.66, (1.0, 0.40, 0.055),
-        left_grip_godot=(-0.022, 0.058, -0.176),
+        0.56, (1.0, 0.40, 0.055),
+        left_grip_godot=(-0.010, 0.030, -0.145),
         left_grip_euler_deg=(6.0, 10.0, 42.0),
         left_grip_tightness=0.52,
         left_grip_elbow_pole=(-0.55, -0.45, 0.05),
+        layout_version=2,
     ),
     "shotgun": Weapon(
         f"{TOON_KIT}/Shotgun.gltf", TOON_LICENSE,
@@ -85,11 +94,16 @@ WEAPONS = {
     "gatling": Weapon(
         "Mini gun.blend", "https://opengameart.org/content/gatlingmini-gun",
         (0, -1, 0), (0.0, 3.48, -1.14), (0.0, -5.34708, 0.0),
-        0.74, (1.0, 0.54, 0.10),
-        left_grip_godot=(-0.024, 0.026, -0.124),
-        left_grip_euler_deg=(8.0, 14.0, 42.0),
-        left_grip_tightness=0.58,
-        left_grip_elbow_pole=(-0.60, -0.45, 0.05),
+        0.92, (1.0, 0.54, 0.10),
+        left_grip_godot=(-0.036, 0.072, -0.188),
+        left_grip_euler_deg=(14.0, -18.0, -134.0),
+        left_grip_tightness=0.88,
+        left_grip_elbow_pole=(-0.72, -0.35, 0.14),
+        right_grip_godot=(0.0, 0.0, 0.0),
+        right_grip_euler_deg=(-10.0, -4.0, 6.0),
+        right_grip_elbow_pole=(0.45, -0.68, 0.22),
+        muzzle_flash_color=(1.0, 0.58, 0.14),
+        layout_version=2,
     ),
     "laser": Weapon(
         "ak-rifle_version_2_.blend", "https://opengameart.org/content/akira-laser-rifle-st-001",
@@ -179,17 +193,56 @@ def format_marker_block(name, origin_godot, rot3_godot, extras=None):
 
 
 def write_view_tscn(path, name, muzzle_origin, muzzle_rot3=None,
-                    left_grip_origin=None, left_grip_rot3=None, left_grip_meta=None):
-    blocks = [
-        "[gd_scene format=3]",
-        f'[ext_resource type="PackedScene" path="res://weapons/{name}/{name}.glb" id="1"]',
-        f'[node name="{name.title()}View" type="Node3D"]',
+                    left_grip_origin=None, left_grip_rot3=None, left_grip_meta=None,
+                    right_grip_origin=None, right_grip_rot3=None, right_grip_meta=None,
+                    muzzle_flash_color=None, has_view_script=False):
+    ext_count = 1 + (1 if has_view_script else 0)
+    sub_count = 2 if muzzle_flash_color is not None else 0
+    load_steps = ext_count + sub_count + 1
+    header = f"[gd_scene load_steps={load_steps} format=3]" if (has_view_script or sub_count > 0) else "[gd_scene format=3]"
+    ext_lines = []
+    if has_view_script:
+        ext_lines.append(f'[ext_resource type="Script" path="res://weapons/{name}/{name}_view.gd" id="0"]')
+    ext_lines.append(f'[ext_resource type="PackedScene" path="res://weapons/{name}/{name}.glb" id="1"]')
+    blocks = [header, "\n".join(ext_lines)]
+    if muzzle_flash_color is not None:
+        r, g, b = muzzle_flash_color
+        blocks.append(
+            '[sub_resource type="StandardMaterial3D" id="FlashMaterial"]\n'
+            'shading_mode = 0\n'
+            f'albedo_color = Color({min(r * 1.1, 1.0):.3f}, {min(g * 1.15, 1.0):.3f}, {min(b * 1.2 + 0.15, 1.0):.3f}, 1)\n'
+            'emission_enabled = true\n'
+            f'emission = Color({r:.3f}, {g:.3f}, {b:.3f}, 1)\n'
+            'emission_energy_multiplier = 3.2'
+        )
+        blocks.append(
+            '[sub_resource type="PrismMesh" id="FlashMesh"]\n'
+            'size = Vector3(0.068, 0.125, 0.068)'
+        )
+    root_block = f'[node name="{name.title()}View" type="Node3D"]'
+    if has_view_script:
+        root_block += '\nscript = ExtResource("0")'
+    blocks.extend([
+        root_block,
         '[node name="Model" parent="." instance=ExtResource("1")]',
         format_marker_block("Muzzle", muzzle_origin, muzzle_rot3),
-    ]
+    ])
+    if muzzle_flash_color is not None:
+        blocks.append(
+            '[node name="Flash" type="MeshInstance3D" parent="Muzzle"]\n'
+            'visible = false\n'
+            'rotation = Vector3(1.570796, 0, 0.785398)\n'
+            'mesh = SubResource("FlashMesh")\n'
+            'material_override = SubResource("FlashMaterial")\n'
+            'cast_shadow = 0'
+        )
     if left_grip_origin is not None:
         blocks.append(format_marker_block(
             "LeftGrip", left_grip_origin, left_grip_rot3, left_grip_meta
+        ))
+    if right_grip_origin is not None:
+        blocks.append(format_marker_block(
+            "RightGrip", right_grip_origin, right_grip_rot3, right_grip_meta
         ))
     path.write_text("\n\n".join(blocks) + "\n", encoding="utf-8", newline="\n")
 
@@ -871,24 +924,91 @@ def build_shotgun_variant(root, weapon_col, materials):
     return Vector((0.0, 0.456, 0.080))
 
 
-def build_gatling_variant(root, weapon_col, materials):
-    """Keep the CC0 6-barrel cluster prominent while shrinking/sleeking the rear receiver
-    and adding calibrated right-hand grip + left-hand front cradle/bar for clean FP framing.
+def build_rifle_variant(root, weapon_col, materials):
+    """Compact and refine the CC0 AK silhouette into a sleek crystal assault rifle.
+
+    Fixes two baseline defects:
+    1) Oversized toon proportions (339 mm tall x 660 mm long) -> tightened to ~56 x 198 x 560 mm.
+    2) Tall iron sight posts reaching +175 mm above grip that occluded the center ADS crosshair ->
+       flattens the upper receiver spine below +92 mm with open low-profile faceted side rails.
     """
     matte, facet, gold = materials
-    amber = accent_material("Gatling_Amber_Core", (1.0, 0.56, 0.08), 2.4)
+    amber = accent_material("Rifle_Amber_Vein", (1.0, 0.42, 0.08), 2.1)
 
-    # Separate the 6 CC0 barrels + front clamp ring from the oversized box receiver parts.
+    mesh_parts = [child for child in list(root.children) if child.type == "MESH"]
+    if not mesh_parts:
+        raise ValueError("Missing source mesh parts for rifle")
+
+    # Bake local object offsets into vertices, then slim the overly tall/wide toon proportions
+    # around the right-hand grip origin (0, 0, 0) while preserving crisp rifle silhouette.
+    sx = 0.88
+    sy = 0.995
+    sz = 0.68
+    z_cap = 0.084
+    for obj in mesh_parts:
+        mesh = obj.data
+        mesh.transform(Matrix.Translation(obj.location))
+        obj.location = Vector((0.0, 0.0, 0.0))
+        for v in mesh.vertices:
+            vx = v.co.x * sx
+            vy = v.co.y * sy
+            vz = v.co.z * sz
+            # Compress tall cartoon rear/front sight posts above z_cap into a sleek flat top rail
+            # so ADS sightlines above the receiver are completely unobstructed.
+            if vz > z_cap:
+                vz = z_cap + (vz - z_cap) * 0.16
+            v.co = Vector((vx, vy, vz))
+        mesh.update()
+
+    # Measure final sculpted mesh bounds so muzzle and accents align accurately.
+    all_pts = [v.co for o in mesh_parts for v in o.data.vertices]
+    lo, hi = bounds(all_pts)
+    tip_pts = [p for p in all_pts if p.y >= hi.y - 0.025]
+    muzzle_x = 0.5 * (min(p.x for p in tip_pts) + max(p.x for p in tip_pts))
+    muzzle_z = 0.5 * (min(p.z for p in tip_pts) + max(p.z for p in tip_pts))
+
+    # Open low-profile faceted crystal side rails along the upper receiver (center channel stays clear).
+    for side, tag in [(-1, "Left"), (1, "Right")]:
+        crystal_box(
+            root, weapon_col, f"Top_Sight_Rail_{tag}",
+            (side * 0.0155, 0.095, z_cap + 0.002), (0.0038, 0.092, 0.0032),
+            gold, bevel_w=0.0008,
+        )
+        crystal_box(
+            root, weapon_col, f"Receiver_Crystal_Vein_{tag}",
+            (side * 0.0245, 0.092, 0.052), (0.0022, 0.084, 0.0042),
+            amber, bevel_w=0.0007,
+        )
+
+    # Subtle obsidian lower foregrip ledge aligned to LeftGrip without adding height.
+    crystal_box(
+        root, weapon_col, "Foregrip_Crystal_Ledge",
+        (0.0, 0.155, 0.026), (0.016, 0.056, 0.008),
+        facet, bevel_w=0.002,
+    )
+
+    return Vector((muzzle_x, hi.y + 0.002, muzzle_z))
+
+
+def build_gatling_variant(root, weapon_col, materials):
+    """Build a heavy low-slung rotary gatling gun (largest weapon in the arsenal):
+    - Top chainsaw carry handle for the left hand (LeftGrip)
+    - Rear low-slung spade/carry grip at (0, 0, 0) for the right hand (RightGrip)
+    - Oversized 6-barrel rotating assembly cleanly grouped under `BarrelCluster`
+    - Heavy under-right obsidian ammo drum and octahedral rotary motor housing
+    """
+    matte, facet, gold = materials
+    amber = accent_material("Gatling_Amber_Core", (1.0, 0.56, 0.08), 2.5)
+
+    # Keep only the 6 CC0 barrels; discard the blocky source receiver & oversized front cap
+    # so the 6 faceted obsidian muzzles remain crisp and readable while spinning.
     barrel_objs = []
-    clamp_objs = []
     for child in list(root.children):
         if child.type != "MESH":
             continue
         if child.name in ("Cylinder.001", "Cylinder.002", "Cylinder.003",
                           "Cylinder.004", "Cylinder.005", "Cylinder.006"):
             barrel_objs.append(child)
-        elif child.name == "Cylinder.007":
-            clamp_objs.append(child)
         else:
             mesh = child.data
             bpy.data.objects.remove(child, do_unlink=True)
@@ -898,8 +1018,8 @@ def build_gatling_variant(root, weapon_col, materials):
     if not barrel_objs:
         raise ValueError("Missing 6-barrel cluster meshes in Mini gun.blend")
 
-    # Measure current barrel cluster bounds in Blender weapon-local space and remap them
-    # cleanly to y=[+0.125 .. +0.670], centered at (x=0, z=+0.064), outer radius ~0.046m.
+    # Measure source barrel cluster and remap to heavy rotary dimensions:
+    # Axis centered at (x=0, z=-0.068) — slung BELOW the right-hand rear carry grip (0, 0, 0).
     b_pts = [o.location + v.co for o in barrel_objs for v in o.data.vertices]
     b_lo, b_hi = bounds(b_pts)
     b_center_x = 0.5 * (b_lo.x + b_hi.x)
@@ -907,110 +1027,162 @@ def build_gatling_variant(root, weapon_col, materials):
     b_span_y = max(b_hi.y - b_lo.y, 1e-6)
     b_rad_xz = max(0.5 * (b_hi.x - b_lo.x), 0.5 * (b_hi.z - b_lo.z), 1e-6)
 
-    target_y0 = 0.125
-    target_len = 0.545
-    target_z = 0.064
-    target_rad = 0.046
+    target_y0 = 0.235
+    target_len = 0.640
+    target_z = -0.068
+    target_rad = 0.062
     sy = target_len / b_span_y
     sxz = target_rad / b_rad_xz
 
-    for obj in barrel_objs + clamp_objs:
+    # Dedicated rotary pivot node (`BarrelCluster`) at barrel axis origin so Godot can spin
+    # it cleanly around local Z (-Z forward in Godot == +Y forward in Blender).
+    barrel_cluster = create_empty(
+        "BarrelCluster", weapon_col, root, display_type="ARROWS", display_size=0.06
+    )
+    barrel_cluster.location = Vector((0.0, target_y0, target_z))
+
+    for obj in barrel_objs:
         mesh = obj.data
         mesh.transform(Matrix.Translation(obj.location))
+        obj.parent = barrel_cluster
         obj.location = Vector((0.0, 0.0, 0.0))
         for v in mesh.vertices:
             v.co.x = (v.co.x - b_center_x) * sxz
-            v.co.y = target_y0 + (v.co.y - b_lo.y) * sy
-            v.co.z = target_z + (v.co.z - b_center_z) * sxz
+            v.co.y = (v.co.y - b_lo.y) * sy
+            v.co.z = (v.co.z - b_center_z) * sxz
         mesh.update()
-        if obj in clamp_objs:
-            for poly in mesh.polygons:
-                poly.material_index = 2  # Brushed Dark Gold
 
-    # Add sculpted rear/mid/front gold barrel clamp rings + glowing central rotary core rod.
-    for cy, tag in [(0.195, "Rear"), (0.395, "Mid"), (0.610, "Front")]:
+    # Heavy faceted gold clamp rings + 6-fin radial rotor ribs + glowing central spindle,
+    # all parented to BarrelCluster so spinning is unmistakable even between still frames.
+    for cy_local, tag in [(0.085, "Rear"), (0.315, "Mid"), (0.575, "Front")]:
         crystal_cylinder(
-            root, weapon_col, f"Barrel_Clamp_{tag}",
-            (0.0, cy, target_z), radius=target_rad * 1.07, length=0.018,
-            material=gold, sides=12, axis="Y", bevel_w=0.0025,
+            barrel_cluster, weapon_col, f"Barrel_Clamp_{tag}",
+            (0.0, cy_local, 0.0), radius=target_rad * 1.10, length=0.024,
+            material=gold, sides=12, axis="Y", bevel_w=0.003,
         )
+    for idx in range(6):
+        ang = idx * (math.tau / 6.0)
+        fx = math.cos(ang) * (target_rad * 1.02)
+        fz = math.sin(ang) * (target_rad * 1.02)
+        mat = amber if idx % 2 == 0 else facet
+        fin = crystal_box(
+            barrel_cluster, weapon_col, f"Rotor_Fin_{idx + 1}",
+            (0.0, 0.0, 0.0), (0.0055, 0.056, 0.0095),
+            mat, bevel_w=0.0012,
+        )
+        fin.location = Vector((fx, 0.200 if idx % 2 == 0 else 0.438, fz))
+        fin.rotation_euler = (0.0, ang, 0.0)
+        # Bake fin local placement so exported mesh vertices stay clean around BarrelCluster.
+        fin.data.transform(Matrix.Translation(fin.location) @ fin.rotation_euler.to_matrix().to_4x4())
+        fin.location = Vector((0.0, 0.0, 0.0))
+        fin.rotation_euler = (0.0, 0.0, 0.0)
+
     crystal_cylinder(
-        root, weapon_col, "Rotary_Core_Spindle",
-        (0.0, target_y0 + target_len * 0.47, target_z),
-        radius=0.012, length=target_len * 0.92,
-        material=amber, sides=6, axis="Y", bevel_w=0.001,
+        barrel_cluster, weapon_col, "Rotary_Core_Spindle",
+        (0.0, target_len * 0.48, 0.0),
+        radius=0.018, length=target_len * 0.92,
+        material=amber, sides=6, axis="Y", bevel_w=0.0015,
     )
 
-    # Compact, sleek faceted obsidian rotary motor housing (replaces oversized Cube brick).
-    # Kept short and low-profile (y=[-0.012 .. +0.132]) so the 6 barrels dominate FP view.
+    # Heavy octahedral obsidian rotary motor housing slung beneath the carry handles.
     crystal_cylinder(
         root, weapon_col, "Rotary_Motor_Housing",
-        (0.0, 0.060, target_z), radius=0.046, length=0.144,
-        material=matte, sides=8, axis="Y", bevel_w=0.006,
-    )
-    crystal_box(
-        root, weapon_col, "Motor_Lower_Chassis",
-        (0.0, 0.078, 0.024), (0.032, 0.095, 0.016),
-        facet, bevel_w=0.004,
+        (0.0, 0.115, target_z), radius=0.074, length=0.240,
+        material=matte, sides=8, axis="Y", bevel_w=0.007,
     )
     crystal_cylinder(
         root, weapon_col, "Motor_Gold_Collar",
-        (0.0, 0.128, target_z), radius=0.049, length=0.016,
-        material=gold, sides=8, axis="Y", bevel_w=0.0025,
+        (0.0, 0.228, target_z), radius=0.079, length=0.022,
+        material=gold, sides=8, axis="Y", bevel_w=0.003,
     )
     crystal_cylinder(
         root, weapon_col, "Motor_Rear_Cap",
-        (0.0, -0.012, target_z), radius=0.038, length=0.014,
-        material=facet, sides=8, axis="Y", bevel_w=0.003,
+        (0.0, -0.012, target_z), radius=0.064, length=0.024,
+        material=facet, sides=8, axis="Y", bevel_w=0.004,
     )
-    # Side glowing heat/charge veins along motor housing.
+    crystal_box(
+        root, weapon_col, "Motor_Lower_Chassis",
+        (0.0, 0.125, target_z - 0.062), (0.050, 0.118, 0.022),
+        facet, bevel_w=0.005,
+    )
     for side, label in [(-1, "Left"), (1, "Right")]:
         crystal_box(
             root, weapon_col, f"Motor_Vein_{label}",
-            (side * 0.046, 0.058, target_z), (0.0025, 0.056, 0.0048),
-            amber, bevel_w=0.0008,
+            (side * 0.074, 0.115, target_z), (0.0035, 0.088, 0.0075),
+            amber, bevel_w=0.001,
         )
 
-    # Compact ammo feed canister tucked LOWER-RIGHT (x > 0, z < 0.025) so it never blocks crosshair.
+    # Heavy under-right obsidian ammo drum / crystal feed hopper giving unmistakable mass.
     crystal_box(
         root, weapon_col, "Ammo_Feed_Canister",
-        (0.056, 0.088, 0.012), (0.024, 0.050, 0.030),
-        facet, bevel_w=0.004,
+        (0.048, 0.130, -0.146), (0.056, 0.088, 0.054),
+        facet, bevel_w=0.006,
     )
     crystal_box(
         root, weapon_col, "Ammo_Feed_Trim",
-        (0.056, 0.088, 0.012), (0.026, 0.011, 0.032),
-        gold, bevel_w=0.002,
-    )
-    crystal_box(
-        root, weapon_col, "Ammo_Feed_Cell",
-        (0.080, 0.088, 0.016), (0.0025, 0.028, 0.007),
-        amber, bevel_w=0.0008,
-    )
-
-    # Right-hand rear pistol grip at (0, 0, 0), cleanly attached to Motor_Lower_Chassis.
-    add_ergonomic_pistol_grip(
-        root, weapon_col, materials,
-        top_z=0.032, bottom_z=-0.072, width_x=0.036, depth_y=0.044,
-        y_shift=0.000, sweep=0.25, guard_front_y=0.066, guard_bottom_z=-0.016,
-    )
-
-    # Left-hand forward under-chassis support rail & side cradle bar spanning y=0.085..0.245
-    # so LeftGrip at y=0.124 seats flush inside arm reach at M4 hip_position without blocking barrels.
-    crystal_box(
-        root, weapon_col, "Front_Support_Rail",
-        (0.0, 0.168, 0.008), (0.028, 0.088, 0.011),
-        facet, bevel_w=0.003,
-    )
-    crystal_box(
-        root, weapon_col, "Front_Support_Collar",
-        (0.0, 0.252, 0.020), (0.028, 0.013, 0.020),
+        (0.048, 0.130, -0.146), (0.060, 0.018, 0.058),
         gold, bevel_w=0.0025,
     )
     crystal_box(
-        root, weapon_col, "Front_Left_Handle_Bar",
-        (-0.024, 0.132, 0.008), (0.014, 0.052, 0.011),
+        root, weapon_col, "Ammo_Feed_Cell",
+        (0.104, 0.130, -0.142), (0.0035, 0.052, 0.012),
+        amber, bevel_w=0.001,
+    )
+    crystal_box(
+        root, weapon_col, "Ammo_Feed_Chute",
+        (0.052, 0.138, -0.095), (0.028, 0.048, 0.024),
         matte, bevel_w=0.003,
+    )
+
+    # Top chainsaw carry handle (arches cleanly above motor housing for LeftGrip overhand carry).
+    crystal_box(
+        root, weapon_col, "Top_Carry_Front_Post",
+        (-0.016, 0.222, 0.036), (0.013, 0.014, 0.048),
+        facet, bevel_w=0.003,
+    )
+    crystal_box(
+        root, weapon_col, "Top_Carry_Rear_Post",
+        (-0.020, 0.046, 0.036), (0.013, 0.014, 0.048),
+        facet, bevel_w=0.003,
+    )
+    crystal_box(
+        root, weapon_col, "Top_Carry_Bar",
+        (-0.018, 0.134, 0.078), (0.016, 0.102, 0.013),
+        matte, bevel_w=0.004,
+    )
+    for gy, tag in [(0.062, "Rear"), (0.206, "Front")]:
+        crystal_box(
+            root, weapon_col, f"Top_Carry_Gold_Ring_{tag}",
+            (-0.018, gy, 0.078), (0.018, 0.009, 0.015),
+            gold, bevel_w=0.002,
+        )
+
+    # Rear low-slung carry / trigger grip at (0, 0, 0) mounting down into the rear motor cap.
+    # Replaces the old handgun pistol grip so the heavy gun hangs naturally below the hands.
+    crystal_box(
+        root, weapon_col, "Rear_Grip_Top_Bridge",
+        (0.0, 0.012, 0.018), (0.022, 0.038, 0.011),
+        facet, bevel_w=0.003,
+    )
+    crystal_box(
+        root, weapon_col, "Rear_Carry_Grip_Bar",
+        (0.0, -0.010, -0.012), (0.018, 0.024, 0.038),
+        matte, bevel_w=0.004,
+    )
+    crystal_box(
+        root, weapon_col, "Rear_Grip_Lower_Strut",
+        (0.0, -0.002, -0.048), (0.022, 0.028, 0.016),
+        facet, bevel_w=0.003,
+    )
+    crystal_box(
+        root, weapon_col, "Rear_Trigger_Guard",
+        (0.0, 0.022, -0.020), (0.011, 0.022, 0.006),
+        gold, bevel_w=0.0015,
+    )
+    crystal_box(
+        root, weapon_col, "Rear_Trigger_Paddle",
+        (0.0, 0.014, -0.004), (0.007, 0.011, 0.013),
+        amber, bevel_w=0.001,
     )
 
     return Vector((0.0, target_y0 + target_len + 0.004, target_z))
@@ -1174,9 +1346,10 @@ def collect_weapon_export_objects(root):
     export_objs = []
     muzzle = None
     left_grip = None
+    right_grip = None
 
     def walk(node):
-        nonlocal muzzle, left_grip
+        nonlocal muzzle, left_grip, right_grip
         if is_reference_object(node, ref_cols):
             return
         export_objs.append(node)
@@ -1187,11 +1360,14 @@ def collect_weapon_export_objects(root):
             elif node.name == "LeftGrip" or node.name.startswith("LeftGrip."):
                 if left_grip is None or node.name == "LeftGrip":
                     left_grip = node
+            elif node.name == "RightGrip" or node.name.startswith("RightGrip."):
+                if right_grip is None or node.name == "RightGrip":
+                    right_grip = node
         for child in node.children:
             walk(child)
 
     walk(root)
-    return export_objs, muzzle, left_grip
+    return export_objs, muzzle, left_grip, right_grip
 
 
 def relative_godot_transform(root, marker):
@@ -1202,9 +1378,9 @@ def relative_godot_transform(root, marker):
     return origin_godot, rot3_godot
 
 
-def export_glb_and_view(name, root, output_root, *, mode="source"):
+def export_glb_and_view(name, root, output_root, *, mode="source", muzzle_flash_color=None):
     bpy.context.view_layer.update()
-    export_objs, muzzle_obj, left_grip_obj = collect_weapon_export_objects(root)
+    export_objs, muzzle_obj, left_grip_obj, right_grip_obj = collect_weapon_export_objects(root)
     mesh_objs = [o for o in export_objs if o.type == "MESH"]
     if not mesh_objs:
         raise ValueError(f"No weapon mesh objects found under {root.name}")
@@ -1218,6 +1394,12 @@ def export_glb_and_view(name, root, output_root, *, mode="source"):
     if left_grip_obj is not None:
         left_grip_origin, left_grip_rot3 = relative_godot_transform(root, left_grip_obj)
         left_grip_meta = extract_left_grip_metadata(left_grip_obj)
+    right_grip_origin = None
+    right_grip_rot3 = None
+    right_grip_meta = {}
+    if right_grip_obj is not None:
+        right_grip_origin, right_grip_rot3 = relative_godot_transform(root, right_grip_obj)
+        right_grip_meta = extract_left_grip_metadata(right_grip_obj)
 
     # Temporarily detach any Reference children parented to weapon anchors (e.g. LeftHandRef -> LeftGrip)
     # and zero root.matrix_world in memory so the exported .glb is cleanly rooted at (0, 0, 0).
@@ -1271,6 +1453,11 @@ def export_glb_and_view(name, root, output_root, *, mode="source"):
                 left_grip_origin,
                 left_grip_rot3,
                 left_grip_meta,
+                right_grip_origin,
+                right_grip_rot3,
+                right_grip_meta,
+                muzzle_flash_color=muzzle_flash_color,
+                has_view_script=(destination / f"{name}_view.gd").exists(),
             )
             model.replace(destination / model.name)
             view.replace(destination / view.name)
@@ -1328,6 +1515,7 @@ def export_weapon(name, spec, source_root, output_root, *, save_blend=False, ble
     weapon_col.objects.link(root)
     root["origin"] = "grip_center"
     root["weapon_name"] = name
+    root["layout_version"] = int(spec.layout_version)
     root["source_url"] = spec.source_url
     root["source_license"] = "CC0-1.0"
     root["source_sha256"] = sha256(source.read_bytes()).hexdigest()
@@ -1343,6 +1531,7 @@ def export_weapon(name, spec, source_root, output_root, *, save_blend=False, ble
         style_part(obj, materials, low, high, spec.length)
 
     variant_builders = {
+        "rifle": build_rifle_variant,
         "laser": build_laser_variant,
         "shotgun": build_shotgun_variant,
         "gatling": build_gatling_variant,
@@ -1350,9 +1539,13 @@ def export_weapon(name, spec, source_root, output_root, *, save_blend=False, ble
     variant_fn = variant_builders.get(name)
     if variant_fn is not None:
         muzzle = variant_fn(root, weapon_col, materials)
-        low, high = bounds(vertex.co + part.location
-                           for part in root.children if part.type == "MESH"
-                           for vertex in part.data.vertices)
+        bpy.context.view_layer.update()
+        mesh_descendants = [o for o in collect_weapon_export_objects(root)[0] if o.type == "MESH"]
+        low, high = bounds(
+            o.matrix_world @ vertex.co
+            for o in mesh_descendants
+            for vertex in o.data.vertices
+        )
         muzzle_loc = Vector((muzzle.x, muzzle.y, muzzle.z))
     else:
         # A bevel can move the extreme vertices. Fit the exported silhouette too.
@@ -1383,6 +1576,15 @@ def export_weapon(name, spec, source_root, output_root, *, save_blend=False, ble
         if spec.left_grip_elbow_pole is not None:
             left_grip_obj["elbow_pole"] = [float(c) for c in spec.left_grip_elbow_pole]
 
+    if spec.right_grip_godot is not None:
+        right_grip_obj = create_empty("RightGrip", weapon_col, root, display_type="ARROWS", display_size=0.05)
+        right_grip_obj.location = blender_from_godot_vec(spec.right_grip_godot)
+        r_rot_g = godot_euler_deg_to_rot3(spec.right_grip_euler_deg)
+        r_rot_b = blender_from_godot_rot(r_rot_g)
+        right_grip_obj.rotation_euler = r_rot_b.to_euler("XYZ")
+        if spec.right_grip_elbow_pole is not None:
+            right_grip_obj["elbow_pole"] = [float(c) for c in spec.right_grip_elbow_pole]
+
     blend_saved = None
     if save_blend:
         attach_reference_rig(ref_glb, left_grip_obj)
@@ -1393,17 +1595,72 @@ def export_weapon(name, spec, source_root, output_root, *, save_blend=False, ble
         bpy.ops.wm.save_as_mainfile(filepath=str(blend_path), compress=True)
         blend_saved = str(blend_path)
 
-    summary = export_glb_and_view(name, root, output_root, mode="source")
+    summary = export_glb_and_view(
+        name, root, output_root, mode="source", muzzle_flash_color=spec.muzzle_flash_color
+    )
     if blend_saved is not None:
         summary["blend"] = blend_saved
     print(json.dumps(summary), flush=True)
+
+
+def validate_blend_layout(name, root, spec, blend_path):
+    """Refuse to overwrite modern weapon assets from stale pre-v2 .blend workfiles."""
+    if spec is None:
+        return
+    raw_version = root.get("layout_version", 1)
+    try:
+        actual_version = int(raw_version)
+    except (TypeError, ValueError):
+        actual_version = 1
+    regen_hint = (
+        f"Regenerate '{blend_path.name}' first with: "
+        f"--source-root <third_party_sources> --weapons {name} --save-blend"
+    )
+    if actual_version < spec.layout_version:
+        raise ValueError(
+            f"Stale .blend layout for '{name}' (found layout_version={actual_version}, "
+            f"expected >= {spec.layout_version}). Refusing to overwrite weapons/{name}/. {regen_hint}"
+        )
+    export_objs, _muzzle, _left_grip, right_grip = collect_weapon_export_objects(root)
+    names = {obj.name for obj in export_objs}
+    if name == "gatling":
+        missing = []
+        if "BarrelCluster" not in names:
+            missing.append("BarrelCluster")
+        if right_grip is None:
+            missing.append("RightGrip")
+        if missing:
+            raise ValueError(
+                f"Incompatible gatling .blend missing required node(s): {', '.join(missing)}. {regen_hint}"
+            )
+    elif name == "rifle":
+        mesh_objs = [o for o in export_objs if o.type == "MESH"]
+        if mesh_objs:
+            inv_root = root.matrix_world.inverted()
+            pts = [inv_root @ (o.matrix_world @ v.co) for o in mesh_objs for v in o.data.vertices]
+            lo, hi = bounds(pts)
+            height_m = hi.z - lo.z
+            length_m = hi.y - lo.y
+            if height_m > 0.220 or length_m > 0.600:
+                raise ValueError(
+                    f"Incompatible rifle .blend bounds ({length_m * 1000:.1f}mm L x {height_m * 1000:.1f}mm H "
+                    f"exceeds v2 compact rifle limit 600mm x 220mm). {regen_hint}"
+                )
 
 
 def export_from_blend(blend_path, output_root, weapon_name=None):
     bpy.ops.wm.open_mainfile(filepath=str(blend_path), load_ui=False, use_scripts=False)
     root = find_weapon_root()
     name = weapon_name or str(root.get("weapon_name", "")).strip() or blend_path.stem
-    summary = export_glb_and_view(name, root, output_root, mode="from_blend")
+    spec = WEAPONS.get(name)
+    validate_blend_layout(name, root, spec, blend_path)
+    summary = export_glb_and_view(
+        name,
+        root,
+        output_root,
+        mode="from_blend",
+        muzzle_flash_color=spec.muzzle_flash_color if spec is not None else None,
+    )
     summary["source_blend"] = str(blend_path)
     print(json.dumps(summary), flush=True)
 

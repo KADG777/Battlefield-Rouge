@@ -33,7 +33,7 @@ const COMMON_KINDS := [
 ]
 const ARSENAL_KINDS := [
 	"gun_pistol", "gun_pistol_fan", "gun_rifle", "gun_shotgun",
-	"gun_gatling", "gun_laser", "laser_overheat_vent",
+	"gun_gatling", "gatling_spin_loop", "gun_laser", "laser_overheat_vent",
 ]
 const GUNSHOT_PROFILES := {
 	"enemy_shot": {
@@ -111,6 +111,8 @@ static func _generate_uncached(kind: String) -> AudioStreamWAV:
 	match kind:
 		"gun_laser":
 			return _laser_beam_pulse()
+		"gatling_spin_loop":
+			return _gatling_spin_loop()
 		"laser_overheat_vent":
 			return _laser_overheat_vent()
 		"hit_kill":
@@ -289,6 +291,43 @@ static func _laser_beam_pulse() -> AudioStreamWAV:
 		var shimmer := (shimmer_low_lp - shimmer_high_lp) * 0.28
 		samples[i] = tanh((hum + harmonics + shimmer) * 1.25) * env
 	return _make_normalised_wav(samples, PEAK_TARGET_DB)
+
+
+## Seamless rotary crystal motor hum for the gatling barrel spin-up loop.
+## Every periodic component fits an exact integer number of cycles inside 0.40s.
+static func _gatling_spin_loop() -> AudioStreamWAV:
+	var duration := 0.40
+	var sample_count := int(duration * SAMPLE_RATE)
+	var raw_noise := PackedFloat32Array()
+	raw_noise.resize(sample_count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20240712 + 39
+	var lp := 0.0
+	var lp_alpha := _alpha(780.0)
+	for i in sample_count:
+		var white := rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * lp_alpha
+		raw_noise[i] = lp
+	var xfade := mini(int(0.04 * SAMPLE_RATE), sample_count / 4)
+	var samples := PackedFloat32Array()
+	samples.resize(sample_count)
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		var bearing := raw_noise[i]
+		if i < xfade:
+			var blend := float(i) / float(xfade)
+			bearing = lerpf(raw_noise[sample_count - xfade + i], bearing, blend)
+		var rotor_pulse := 0.84 + 0.16 * sin(TAU * 15.0 * t)
+		var motor_fund := sin(TAU * 75.0 * t) * 0.46 + sin(TAU * 150.0 * t) * 0.30
+		var stator_hum := sin(TAU * 225.0 * t) * 0.18 + sin(TAU * 300.0 * t) * 0.09
+		var crystal_whine := sin(TAU * 450.0 * t) * 0.09 + sin(TAU * 675.0 * t) * 0.05
+		var mechanical := bearing * 0.28 * rotor_pulse
+		samples[i] = tanh((motor_fund + stator_hum + crystal_whine + mechanical) * rotor_pulse * 1.15)
+	var stream := _make_normalised_wav(samples, -6.0)
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = sample_count
+	return stream
 
 
 ## Prism laser thermal vent: high-pressure filtered steam hiss paired with a

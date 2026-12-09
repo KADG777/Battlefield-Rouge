@@ -23,6 +23,8 @@ var focused := false
 var overheated := false
 var overheat_fraction := 0.0
 var thermal_warning := 0.0
+var spin_charge := 0.0
+var spin_ready := false
 ## How many times each part has been drawn (tests read these).
 var dot_draws := 0
 var line_draws := 0
@@ -42,11 +44,19 @@ func sync_weapon_thermal(weapon: Weapon) -> void:
 		overheated = false
 		overheat_fraction = 0.0
 		thermal_warning = 0.0
+		spin_charge = 0.0
+		spin_ready = false
 		return
 	overheated = weapon.is_overheated()
 	overheat_fraction = weapon.get_overheat_cooldown_fraction()
 	thermal_warning = weapon.get_beam_overheat_pressure() \
 		if (weapon.data != null and weapon.data.is_beam) else 0.0
+	if weapon.data != null and weapon.data.spin_up_time > 0.0:
+		spin_charge = clampf(weapon.get_spin_progress(), 0.0, 1.0)
+		spin_ready = weapon.is_spun_up() and spin_charge >= 0.99
+	else:
+		spin_charge = 0.0
+		spin_ready = false
 
 
 ## The gap that is actually drawn.
@@ -103,6 +113,18 @@ func _draw_thermal_arcs(c: Vector2) -> void:
 		draw_arc(c, THERMAL_ARC_RADIUS, -half_span, half_span, pts, col, 1.8, true)
 		draw_arc(c, THERMAL_ARC_RADIUS, PI - half_span, PI + half_span, pts, OUTLINE_COLOR, 3.6, true)
 		draw_arc(c, THERMAL_ARC_RADIUS, PI - half_span, PI + half_span, pts, col, 1.8, true)
+		return
+	var spin := clampf(spin_charge, 0.0, 1.0)
+	if spin > 0.02:
+		var half_span := lerpf(0.14, 0.62, spin)
+		var base_col := Color(CrystalStyle.CROSSHAIR_ACCENT.r, CrystalStyle.CROSSHAIR_ACCENT.g, CrystalStyle.CROSSHAIR_ACCENT.b, 1.0)
+		var col := base_col.lerp(Color(0.76, 0.92, 0.98, 1.0), 0.35 if spin_ready else 0.12 * spin)
+		col.a = lerpf(0.36, 0.80, spin)
+		var pts := maxi(8, int(ceilf(24.0 * half_span / PI)))
+		draw_arc(c, THERMAL_ARC_RADIUS, -half_span, half_span, pts, OUTLINE_COLOR, 3.2, true)
+		draw_arc(c, THERMAL_ARC_RADIUS, -half_span, half_span, pts, col, 1.6, true)
+		draw_arc(c, THERMAL_ARC_RADIUS, PI - half_span, PI + half_span, pts, OUTLINE_COLOR, 3.2, true)
+		draw_arc(c, THERMAL_ARC_RADIUS, PI - half_span, PI + half_span, pts, col, 1.6, true)
 
 
 func _draw_lines(c: Vector2) -> void:

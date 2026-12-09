@@ -3,7 +3,7 @@ extends Resource
 ## Tunable obsidian pistol data. The weapon has one magazine and one view.
 
 enum FireMode { AUTO, SEMI }
-enum SecondaryMode { ADS, FAN_HAMMER, NONE }
+enum SecondaryMode { ADS, FAN_HAMMER, NONE, SPIN_UP }
 
 @export_category("Identity")
 @export var weapon_id := "obsidian_pistol"
@@ -92,6 +92,12 @@ enum SecondaryMode { ADS, FAN_HAMMER, NONE }
 @export var spin_up_time := 0.0
 @export var spin_down_time := 0.0
 @export var spin_move_scale := 1.0
+## Subtle low-slung bracing offset applied while secondary pre-spinning (metres).
+@export var spin_brace_offset := Vector3.ZERO
+## Spread multiplier interpolated by spin progress while secondary pre-spinning.
+@export_range(0.1, 1.0) var spin_brace_spread_scale := 1.0
+## Subtle FOV delta (degrees, typically negative) while secondary pre-spinning.
+@export var spin_brace_fov_delta := 0.0
 @export var overheat_per_shot := 0.0
 @export var overheat_cool_rate := 0.0
 @export var overheat_cooldown_time := 0.0
