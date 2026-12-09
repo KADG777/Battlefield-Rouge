@@ -2,14 +2,17 @@ class_name RealmSoundBank
 extends RefCounted
 ## Original mathematical synthesis, cached PCM. No external samples or global RNG.
 const RATE := 22050
-const KINDS := [&"warm_pad",&"pendulum",&"heartbeat",&"gears",&"second_tick",&"delayed_burst"]
+const KINDS := [
+	&"warm_pad", &"pendulum", &"heartbeat", &"gears", &"second_tick", &"delayed_burst",
+	&"room_clear_impact", &"orb_crystallize", &"gate_crystal_unlock",
+]
 static var _cache: Dictionary = {}
 
 static func get_sound(kind: StringName, loop := false) -> AudioStreamWAV:
 	assert(KINDS.has(kind), "Unknown realm audio cue")
 	var key := String(kind) + ("_loop" if loop else "")
 	if _cache.has(key): return _cache[key]
-	var duration := 4.0 if loop else 0.8
+	var duration := 4.0 if loop else _duration_for(kind)
 	var data := PackedByteArray()
 	var count := int(RATE * duration)
 	data.resize(count * 4)
@@ -21,7 +24,7 @@ static func get_sound(kind: StringName, loop := false) -> AudioStreamWAV:
 		var noise := rng.randf_range(-1.0, 1.0)
 		low = lerpf(low, noise, 0.025)
 		var value := sample(kind, t, noise, low)
-		var envelope := 1.0 if loop else minf(t / 0.008, 1.0) * exp(-t * 5.0)
+		var envelope := 1.0 if loop else _envelope_for(kind, t, duration)
 		# Seam window avoids a discontinuity when ambient loops wrap.
 		if loop: envelope *= minf(t / 0.03, 1.0) * minf((duration-t)/0.03, 1.0)
 		for channel in 2:
@@ -37,6 +40,24 @@ static func get_sound(kind: StringName, loop := false) -> AudioStreamWAV:
 	_cache[key] = stream
 	return stream
 
+static func _duration_for(kind: StringName) -> float:
+	match kind:
+		&"room_clear_impact": return 1.25
+		&"orb_crystallize": return 1.35
+		&"gate_crystal_unlock": return 0.95
+		_: return 0.8
+
+static func _envelope_for(kind: StringName, t: float, duration: float) -> float:
+	match kind:
+		&"room_clear_impact":
+			return minf(t / 0.004, 1.0) * minf((duration - t) / 0.08, 1.0)
+		&"orb_crystallize":
+			return minf(t / 0.02, 1.0) * minf((duration - t) / 0.10, 1.0)
+		&"gate_crystal_unlock":
+			return minf(t / 0.01, 1.0) * minf((duration - t) / 0.08, 1.0)
+		_:
+			return minf(t / 0.008, 1.0) * exp(-t * 5.0)
+
 static func sample(kind: StringName, t: float, noise: float, low: float) -> float:
 	match kind:
 		&"warm_pad": return sin(TAU*55*t)*0.25 + sin(TAU*82.5*t)*0.12 + low*0.5
@@ -45,4 +66,34 @@ static func sample(kind: StringName, t: float, noise: float, low: float) -> floa
 		&"gears": return sin(TAU*130*t)*0.08 + noise*0.06 + sin(TAU*780*t)*0.06
 		&"second_tick": return noise*exp(-t*65) + sin(TAU*2300*t)*exp(-t*55)*0.5
 		&"delayed_burst": return sin(TAU*(65*t+25*(1-exp(-t*12))))*exp(-t*6)+low*4
+		&"room_clear_impact":
+			# Deep obsidian impact drop + crisp quartz monolith harmonic strike.
+			var sub := sin(TAU * (38.0 * t + 14.0 * (1.0 - exp(-t * 18.0)))) * exp(-t * 4.2) * 1.15
+			var crack := (noise * 0.45 + low * 1.6) * exp(-t * 42.0)
+			var chime := (
+				sin(TAU * 440.0 * t) * 0.34 * exp(-t * 2.8)
+				+ sin(TAU * 659.25 * t) * 0.28 * exp(-t * 3.1)
+				+ sin(TAU * 1318.5 * t) * 0.18 * exp(-t * 4.4)
+				+ sin(TAU * 2217.4 * t) * 0.11 * exp(-t * 7.5)
+			)
+			return sub + crack + chime
+		&"orb_crystallize":
+			# Ascending crystalline lock-in resonance as obsidian facets converge.
+			var rise := sin(TAU * (260.0 * t + 75.0 * t * t)) * exp(-t * 2.6) * 0.32
+			var shimmer := (
+				sin(TAU * 523.25 * t) * 0.24 * exp(-t * 2.4)
+				+ sin(TAU * 783.99 * t) * 0.22 * exp(-maxf(t - 0.18, 0.0) * 2.9) * smoothstep(0.14, 0.24, t)
+				+ sin(TAU * 1567.98 * t) * 0.14 * exp(-maxf(t - 0.32, 0.0) * 4.2) * smoothstep(0.28, 0.36, t)
+			)
+			var snap_t := maxf(t - 0.62, 0.0)
+			var snap := (sin(TAU * 1174.66 * snap_t) * 0.30 + noise * 0.14) * exp(-snap_t * 22.0) * smoothstep(0.60, 0.625, t)
+			return rise + shimmer + snap
+		&"gate_crystal_unlock":
+			var tone := (
+				sin(TAU * 329.63 * t) * 0.32 * exp(-t * 3.0)
+				+ sin(TAU * 493.88 * t) * 0.26 * exp(-t * 3.4)
+				+ sin(TAU * 987.77 * t) * 0.15 * exp(-t * 5.2)
+			)
+			var grind := low * 0.55 * exp(-t * 9.0)
+			return tone + grind
 	return low

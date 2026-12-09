@@ -69,6 +69,7 @@ var _rift_reject_left := 0.0
 var _exit_hint_style_rift: StyleBoxFlat
 var _exit_hint_style_rift_reject: StyleBoxFlat
 var hurt_feedback: RealmHurtFeedback
+var room_clear_feedback: RoomClearFeedback
 var combat_feedback: CombatFeedbackLayer
 
 
@@ -113,6 +114,10 @@ func _ready() -> void:
 	hurt_feedback = RealmHurtFeedback.new()
 	hurt_feedback.health = stage.player.health
 	_root.add_child(hurt_feedback)
+
+	room_clear_feedback = RoomClearFeedback.new()
+	room_clear_feedback.name = "RoomClearFeedback"
+	_root.add_child(room_clear_feedback)
 
 	var enemy_bars := EnemyHealthBars.new()
 	_root.add_child(enemy_bars)
@@ -199,6 +204,16 @@ func _ready() -> void:
 		stage.hammer_selected.connect(_on_hammer_selected)
 	if stage.has_signal("hammer_fallback_granted"):
 		stage.hammer_fallback_granted.connect(_on_hammer_fallback)
+	if stage.has_signal("combat_room_cleared"):
+		stage.combat_room_cleared.connect(_on_combat_room_cleared)
+
+
+func _on_combat_room_cleared(_room: RealmStage, payload: Dictionary) -> void:
+	if not is_instance_valid(room_clear_feedback):
+		return
+	var accent: Color = payload.get("accent", CrystalStyle.sin_accent(stage.realm))
+	var miniboss := bool(payload.get("is_miniboss", false))
+	room_clear_feedback.trigger(accent, miniboss)
 
 
 func _build_top_left_plaque() -> void:
@@ -751,6 +766,12 @@ func _update_exit_and_death_feedback() -> void:
 		_exit_hint.add_theme_font_size_override("font_size", 24)
 		_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 		var orb_distance := stage.player.global_position.distance_to(orb.global_position)
+		if stage.awaiting_entry_boon:
+			if orb_distance <= TalentOrb.INTERACT_RANGE:
+				_exit_hint.text = "[ %s ]  领取初始心智天赋" % KeyHint.of("interact")
+			else:
+				_exit_hint.text = "初始心智天赋  ·  前方 %.0f 米\n上前交互并开启战斗" % orb_distance
+			return
 		var orb_name := "心智天赋"
 		var orb_action := "取回心智天赋"
 		match stage.room_reward:
@@ -856,7 +877,8 @@ func _process(delta: float) -> void:
 
 	_objective.text = stage.objective_text()
 	if not stage.boss_room and stage.total_waves() > 1 and not stage.fallen \
-		and not stage.transitioning and not stage.exit_ready and not stage.cleared and not stage.awaiting_deep_kiln():
+		and not stage.transitioning and not stage.exit_ready and not stage.cleared \
+		and not stage.awaiting_deep_kiln() and not stage.awaiting_entry_boon:
 		_objective.text = "第 %d/%d 波 · 剩余 %d" % [stage.current_wave(), stage.total_waves(), stage.remaining_encounter_enemies()]
 	_update_boss_readout()
 	# Live caption: a boss kill grants the deprivation that removes the rest

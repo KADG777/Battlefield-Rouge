@@ -2,6 +2,9 @@ class_name RealmStage
 extends Node3D
 ## A self-contained room. The run controller injects state and handles campaign exits.
 signal stage_cleared(stage: RealmStage)
+signal combat_room_cleared(stage: RealmStage, payload: Dictionary)
+signal orb_materializing(stage: RealmStage, orb: TalentOrb, spawn_info: Dictionary)
+signal entry_combat_started(stage: RealmStage)
 signal enemy_defeated(stage: RealmStage, actor: Enemy)
 signal realm_defeated(stage: RealmStage)
 signal exit_requested(stage: RealmStage, chosen_door: Dictionary)
@@ -71,6 +74,30 @@ const SHARD := preload("res://zone/psyche_shard_pickup.tscn")
 const PLAYER := preload("res://actors/player/player.tscn")
 const PICKER := preload("res://ui/boon_picker/boon_picker.tscn")
 const DOOR_MARKER := preload("res://zone/door/door_reward_marker.tscn")
+const ORB_SPAWN_PRISM_SHADER := preload("res://assets/materials/orb_spawn_prism.gdshader")
+const CLEAR_HITSTOP_DURATION := 0.24
+const MINIBOSS_CLEAR_HITSTOP_DURATION := 0.28
+const CLEAR_HITSTOP_SCALE := 0.035
+const ORB_ARRIVAL_PIECE_STEP := 0.008
+const ORB_ARRIVAL_REVEAL := 0.28
+const ORB_ARRIVAL_ASSEMBLE_DELAY := 0.14
+const ORB_ARRIVAL_ASSEMBLE_TIME := 0.82
+const ORB_ARRIVAL_RISE_DROP := 0.84
+const ORB_ARRIVAL_RISE_TIME := 1.05
+
+enum OrbSpawnState {
+	NONE,
+	IMPACT_HOLD,
+	MATERIALIZING,
+	READY,
+	CLAIMED,
+}
+
+enum OrbRole {
+	NONE,
+	ENTRY,
+	CLEAR,
+}
 const RESONANCE_FALLBACK_DUST := 60
 const RESONANCE_FALLBACK_HEALTH := 25.0
 const VITALITY_REWARD_HEALTH := 25.0
@@ -185,14 +212,23 @@ var _legacy_scalar_scaling := false
 var _encounter: RealmEncounter
 var _waves_spawned := 0
 var _divided_kiln: WrathRealm
-## The reclaimed-talent orb that appears in front of the exit gate once the room
+## The reclaimed-talent orb that rises in front of the player once a combat room
 ## is clear. The player walks up and presses interact to open the reward offer.
 var talent_orb: TalentOrb
+var orb_spawn_state: OrbSpawnState = OrbSpawnState.NONE
+var orb_role: OrbRole = OrbRole.NONE
+var awaiting_entry_boon := false
+var last_orb_spawn_info: Dictionary = {}
 var _orb_ready := false
+var _last_enemy_kill_pos := Vector3.ZERO
+var _has_last_enemy_kill_pos := false
+var _arrival_vfx_root: Node3D
+var _arrival_tween: Tween
+var _arrival_core_tween: Tween
 var _prepared_orb: TalentOrb
 var _prepared_picker: BoonPicker
-static var _orb_halo_mesh: TorusMesh
-static var _orb_column_mesh: CylinderMesh
+static var _orb_sigil_mesh: QuadMesh
+static var _orb_prism_mesh: CylinderMesh
 
 
 class RewardShaderWarmup extends Node3D:
@@ -320,7 +356,10 @@ func _ready() -> void:
 	if not player.boons.rift_changed.is_connected(_sync_warnings):
 		player.boons.rift_changed.connect(_sync_warnings)
 	var boss_already_cleared := boss_room and saved_shards.has(realm)
-	if not rest_room and not shop_room and not rift_room and not boss_already_cleared:
+	var use_entry_orb := _should_use_entry_orb()
+	if use_entry_orb:
+		awaiting_entry_boon = true
+	elif not rest_room and not shop_room and not rift_room and not boss_already_cleared:
 		_spawn_encounter()
 	_build_gate()
 	if boss_already_cleared:
@@ -371,11 +410,11 @@ func _ready() -> void:
 	_install_audio()
 	if not boss_room and not rest_room and not shop_room and not rift_room:
 		_prepare_room_rewards()
-	# Opening three-card choice. Deferred on purpose: the run controller restores
-	# the saved loadout right after add_child, and that restore replaces the whole
-	# card set. Choosing here would be erased by it.
-	if campaign and depth == 0 and room_index == 0 and not skip_entry_reward and not rift_room:
-		offer_entry_reward.call_deferred()
+	# Opening boon arrives as a physical TalentOrb in front of the player instead
+	# of an immediate modal popup. Enemies only spawn after the player interacts
+	# with the orb and confirms their starting boon.
+	if use_entry_orb:
+		_spawn_entry_talent_orb.call_deferred()
 
 func _install_audio() -> void:
 	var path := "res://audio/realms/%s_audio_director.gd" % REALMS[realm]
@@ -729,6 +768,9 @@ func _register_actor(actor: Enemy) -> void:
 
 func _on_enemy_died(_source: Node, _actor: Enemy) -> void:
 	# Health emits synchronously; finish after all death cleanup has run.
+	if is_instance_valid(_actor):
+		_last_enemy_kill_pos = _actor.global_position
+		_has_last_enemy_kill_pos = true
 	enemy_defeated.emit(self,_actor)
 	if _actor == boss:
 		boss_drop_position = _actor.global_position
@@ -787,8 +829,14 @@ func refresh_keepsake_runtime() -> void:
 		keepsake_box.setup(active_keepsake_id, rank, boss_keepsake_swap_available)
 
 
+func _should_use_entry_orb() -> bool:
+	return campaign and depth == 0 and room_index == 0 \
+		and not skip_entry_reward and not boss_room \
+		and not rest_room and not shop_room and not rift_room
+
+
 func _check_clear() -> void:
-	if cleared or fallen:
+	if cleared or fallen or awaiting_entry_boon:
 		return
 	if boss_room:
 		if not is_instance_valid(boss) or boss.health.is_dead():
@@ -801,9 +849,62 @@ func _check_clear() -> void:
 	if living_enemies() > 0:
 		return
 	cleared = true
-	if not rest_room and not shop_room and not rift_room and is_instance_valid(player) and player.boons != null:
+	var is_combat_room := not rest_room and not shop_room and not rift_room
+	if is_combat_room and is_instance_valid(player) and player.boons != null:
 		player.boons.apply_mirror_room_clear_mend("%d:%d:%d" % [depth, realm, room_index])
+	if is_combat_room:
+		_trigger_combat_room_clear()
+	else:
+		stage_cleared.emit(self)
+		_spawn_talent_orb()
+
+
+func _trigger_combat_room_clear() -> void:
+	var effective_reward := room_reward if room_reward >= 0 else realm
+	var accent := DoorRewardMarker.color_for(effective_reward)
+	var kill_pos := _last_enemy_kill_pos
+	if not _has_last_enemy_kill_pos and is_instance_valid(player):
+		var fwd := -player.global_basis.z
+		fwd.y = 0.0
+		kill_pos = player.global_position + (fwd.normalized() if fwd.length_squared() > 0.01 else Vector3(0.0, 0.0, -1.0)) * 4.0
+
+	var hitstop_duration := MINIBOSS_CLEAR_HITSTOP_DURATION if is_miniboss else CLEAR_HITSTOP_DURATION
+	var allow_hitstop := RunState.fixture == null and not get_tree().paused \
+		and is_instance_valid(player) and not player.health.is_dead()
+	var hitstop_started := false
+	if allow_hitstop:
+		hitstop_started = HitStop.request_priority(
+			get_tree(),
+			hitstop_duration,
+			CLEAR_HITSTOP_SCALE,
+			1,
+			_on_clear_hitstop_finished
+		)
+
+	if is_instance_valid(player) and not player.health.is_dead():
+		player.add_view_shake(1.35 if is_miniboss else 1.05, -2.6 if is_miniboss else -2.0, 0.28)
+	CrystalBurst.spawn(self, kill_pos + Vector3.UP * 0.9, realm, &"shatter")
+
+	var payload := {
+		"kill_position": kill_pos,
+		"accent": accent,
+		"realm": realm,
+		"room_reward": effective_reward,
+		"is_miniboss": is_miniboss,
+		"hitstop_active": hitstop_started,
+		"hitstop_duration": hitstop_duration if hitstop_started else 0.0,
+	}
+	if hitstop_started:
+		orb_spawn_state = OrbSpawnState.IMPACT_HOLD
+	combat_room_cleared.emit(self, payload)
 	stage_cleared.emit(self)
+	if not hitstop_started:
+		_spawn_talent_orb()
+
+
+func _on_clear_hitstop_finished() -> void:
+	if orb_spawn_state != OrbSpawnState.IMPACT_HOLD or fallen or not is_inside_tree():
+		return
 	_spawn_talent_orb()
 
 func _finish_boss_defeat() -> void:
@@ -846,35 +947,34 @@ func offer_entry_reward() -> void:
 		_offer_reward(true)
 
 
-## Where the orb stands, in stage-local space: between the door and the player,
-## on the walkable floor below. Raised exits put the door on stairs or a landing,
-## so the height comes from a downward probe instead of assuming y=0.
+## Where the orb rises in stage-local space: dynamically resolved in front of the
+## player on verified walkable ground, avoiding walls, pillars, boundaries and abyss
+## edges with deterministic radial + navigation fallbacks.
 func _orb_spawn_position() -> Dictionary:
+	var nav_map: RID = _region.get_navigation_map() if is_instance_valid(_region) else RID()
 	var anchor := gate.position if is_instance_valid(gate) else Vector3.ZERO
-	var away := to_local(player.global_position) - anchor
-	away.y = 0.0
-	if away.length() < 0.1:
-		away = Vector3(0.0, 0.0, 1.0)
-	away = away.normalized()
-	for candidate in [anchor + away * 1.95, anchor + Vector3(0.0, 0.0, 1.95)]:
-		var from := to_global(Vector3(candidate.x, anchor.y + 3.0, candidate.z))
-		var to := to_global(Vector3(candidate.x, anchor.y - 3.0, candidate.z))
-		var ray := PhysicsRayQueryParameters3D.create(from, to, CollisionLayers.WORLD)
-		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-		if hit.is_empty() or (hit["normal"] as Vector3).y < 0.7:
-			continue
-		var floor_point := to_local(hit["position"] as Vector3)
-		return {"position": Vector3(candidate.x, floor_point.y, candidate.z), "ground_y": floor_point.y}
-	return {"position": anchor + Vector3(0.0, 0.0, 1.95), "ground_y": anchor.y}
+	return OrbSpawnResolver.resolve(self, player, nav_map, anchor)
 
 
-## The talent orb arrives in front of the exit gate the moment the room is clear.
-## It is deliberately NOT a paused UI: the player walks over and presses interact,
-## which is what opens the three-card offer.
-func _spawn_talent_orb() -> void:
+## Places the opening room's initial boon orb safely in front of the player.
+## No enemies are active yet; claiming this orb opens the opening 3-core picker,
+## and confirming a choice spawns the first room's combat encounter.
+func _spawn_entry_talent_orb() -> void:
+	if not awaiting_entry_boon or fallen or cleared or is_instance_valid(talent_orb):
+		return
+	_spawn_talent_orb(OrbRole.ENTRY)
+
+
+## The talent orb rises and crystallizes in front of the player (either as the
+## opening starter-boon orb before combat, or after the room-clear hitstop).
+## It is deliberately NOT a paused UI: the player walks up and presses interact,
+## which opens the reward offer.
+func _spawn_talent_orb(role: OrbRole = OrbRole.CLEAR) -> void:
 	if is_instance_valid(talent_orb) or fallen:
 		return
 	_orb_ready = true
+	orb_role = role
+	orb_spawn_state = OrbSpawnState.MATERIALIZING
 	if is_instance_valid(_prepared_orb):
 		talent_orb = _prepared_orb
 		_prepared_orb = null
@@ -883,108 +983,198 @@ func _spawn_talent_orb() -> void:
 	talent_orb.name = "TalentOrb"
 	talent_orb.set_player(player)
 	var spawn := _orb_spawn_position()
+	last_orb_spawn_info = spawn.duplicate(true)
+	last_orb_spawn_info["role"] = &"entry" if role == OrbRole.ENTRY else &"clear"
 	var spot: Vector3 = spawn["position"]
 	talent_orb.set_ground_height(spawn["ground_y"])
 	talent_orb.position = Vector3(spot.x, talent_orb.hover_height(), spot.z)
 	talent_orb.set_idle_enabled(false)
 	add_child(talent_orb)
-	# shatter the shell into its own armour pieces, then fly them back together
+	# Shatter the obsidian shell into its faceted plates, then rise & reassemble in front of the player.
 	talent_orb.set_core_visible(false)
-	talent_orb.scatter(1.9)
-	var effective_reward := room_reward if room_reward >= 0 else realm
-	talent_orb.set_accent(DoorRewardMarker.color_for(effective_reward))
-	if room_reward >= 4:
+	talent_orb.scatter(1.35, ORB_ARRIVAL_PIECE_STEP, 0.72)
+	var effective_reward := realm if role == OrbRole.ENTRY else (room_reward if room_reward >= 0 else realm)
+	var accent := DoorRewardMarker.color_for(effective_reward)
+	talent_orb.set_accent(accent)
+	if role == OrbRole.CLEAR and room_reward >= 4:
 		reward_marker = DOOR_MARKER.instantiate() as DoorRewardMarker
 		reward_marker.reward = room_reward as DoorRewardMarker.Reward
 		reward_marker.hint = _orb_marker_hint(room_reward)
 		talent_orb.add_child(reward_marker)
 		reward_marker.position = Vector3(0.0, 1.45, 0.0)
-	_play_orb_arrival()
+	orb_materializing.emit(self, talent_orb, last_orb_spawn_info)
+	_play_orb_arrival(accent, float(spawn["ground_y"]))
 
 
-## Arrival flourish: a light column drops onto the spot, the shell flies together
-## out of its scattered armour pieces, and the cube ignites at the centre.
-func _play_orb_arrival() -> void:
-	var origin := talent_orb.position
+## Restrained Matte Obsidian Crystal arrival ritual: an engraved octagonal floor
+## shock-sigil opens beneath the spawn point, an 8-sided refractive crystal prism
+## and dark crystal splinters draw upward while the obsidian geode rises and locks
+## together, and the cut-crystal core ignites at the moment of closure.
+func _play_orb_arrival(accent: Color, ground_y: float) -> void:
+	_clear_arrival_vfx()
+	var orb := talent_orb
+	if not is_instance_valid(orb):
+		return
+	var floor_origin := Vector3(orb.position.x, ground_y, orb.position.z)
+	var rim := accent.lerp(Color(0.96, 0.94, 0.90), 0.45)
 
-	# ground halo
-	if _orb_halo_mesh == null:
-		_orb_halo_mesh = TorusMesh.new()
-		_orb_halo_mesh.inner_radius = 0.55
-		_orb_halo_mesh.outer_radius = 0.68
-	var halo := MeshInstance3D.new()
-	halo.mesh = _orb_halo_mesh
-	halo.position = origin + Vector3(0.0, 0.06, 0.0)
-	halo.scale = Vector3(0.25, 1.0, 0.25)
-	var halo_mat := StandardMaterial3D.new()
-	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	halo_mat.albedo_color = Color(0.55, 0.95, 1.0, 0.95)
-	halo_mat.emission_enabled = true
-	halo_mat.emission = Color(0.5, 0.9, 1.0)
-	halo_mat.emission_energy_multiplier = 2.5
-	halo.material_override = halo_mat
-	add_child(halo)
+	_arrival_vfx_root = Node3D.new()
+	_arrival_vfx_root.name = "OrbArrivalVFX"
+	_arrival_vfx_root.position = floor_origin
+	add_child(_arrival_vfx_root)
 
-	# light column
-	var column := MeshInstance3D.new()
-	if _orb_column_mesh == null:
-		_orb_column_mesh = CylinderMesh.new()
-		_orb_column_mesh.top_radius = 0.42
-		_orb_column_mesh.bottom_radius = 0.78
-		_orb_column_mesh.height = 4.5
-	column.mesh = _orb_column_mesh
-	column.position = origin + Vector3(0.0, 2.25, 0.0)
-	var col_mat := StandardMaterial3D.new()
-	col_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	col_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	col_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	col_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	col_mat.albedo_color = Color(0.5, 0.9, 1.0, 0.14)
-	col_mat.emission_enabled = true
-	col_mat.emission = Color(0.45, 0.85, 1.0)
-	col_mat.emission_energy_multiplier = 1.6
-	column.material_override = col_mat
-	column.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(column)
+	# 1. Engraved octagonal crystal floor shock-sigil (pinned cleanly to floor).
+	if _orb_sigil_mesh == null:
+		_orb_sigil_mesh = QuadMesh.new()
+		_orb_sigil_mesh.size = Vector2(3.6, 3.6)
+	var sigil := MeshInstance3D.new()
+	sigil.name = "ArrivalSigil"
+	sigil.mesh = _orb_sigil_mesh
+	sigil.position = Vector3(0.0, 0.036, 0.0)
+	sigil.rotation.x = -PI * 0.5
+	sigil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sigil_mat := ShaderMaterial.new()
+	sigil_mat.shader = ORB_SPAWN_PRISM_SHADER
+	sigil_mat.set_shader_parameter("mode", 0)
+	sigil_mat.set_shader_parameter("accent_color", accent)
+	sigil_mat.set_shader_parameter("rim_color", rim)
+	sigil_mat.set_shader_parameter("progress", 0.0)
+	sigil_mat.set_shader_parameter("opacity", 0.95)
+	sigil.material_override = sigil_mat
+	_arrival_vfx_root.add_child(sigil)
 
-	# burst light
+	# 2. Faceted 8-sided crystal refraction prism veil (collapses inward into core).
+	if _orb_prism_mesh == null:
+		_orb_prism_mesh = CylinderMesh.new()
+		_orb_prism_mesh.top_radius = 0.54
+		_orb_prism_mesh.bottom_radius = 0.86
+		_orb_prism_mesh.height = 2.45
+		_orb_prism_mesh.radial_segments = 8
+		_orb_prism_mesh.rings = 1
+		_orb_prism_mesh.cap_top = false
+		_orb_prism_mesh.cap_bottom = false
+	var prism := MeshInstance3D.new()
+	prism.name = "ArrivalPrism"
+	prism.mesh = _orb_prism_mesh
+	prism.position = Vector3(0.0, 1.24, 0.0)
+	prism.scale = Vector3(1.12, 0.35, 1.12)
+	prism.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var prism_mat := ShaderMaterial.new()
+	prism_mat.shader = ORB_SPAWN_PRISM_SHADER
+	prism_mat.set_shader_parameter("mode", 1)
+	prism_mat.set_shader_parameter("accent_color", accent)
+	prism_mat.set_shader_parameter("rim_color", rim)
+	prism_mat.set_shader_parameter("progress", 0.0)
+	prism_mat.set_shader_parameter("opacity", 0.92)
+	prism.material_override = prism_mat
+	_arrival_vfx_root.add_child(prism)
+
+	# 3. Eight deterministic dark-crystal splinters spiraling upward into the geode.
+	var splinter_pivot := Node3D.new()
+	splinter_pivot.name = "ArrivalSplinters"
+	_arrival_vfx_root.add_child(splinter_pivot)
+	var splinter_mat := StandardMaterial3D.new()
+	splinter_mat.albedo_color = Color(0.06, 0.07, 0.09, 1.0).lerp(accent, 0.22)
+	splinter_mat.metallic = 0.35
+	splinter_mat.roughness = 0.18
+	splinter_mat.emission_enabled = true
+	splinter_mat.emission = accent
+	splinter_mat.emission_energy_multiplier = 0.75
+	var splinters: Array[MeshInstance3D] = []
+	for i in 8:
+		var shard := MeshInstance3D.new()
+		shard.mesh = PsycheShardMesh.splinter_mesh()
+		shard.material_override = splinter_mat
+		shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var ang := float(i) * TalentOrb.GOLDEN
+		var radius := 1.08 + 0.14 * float(i % 3)
+		shard.position = Vector3(cos(ang) * radius, 0.08 + float(i % 4) * 0.11, sin(ang) * radius)
+		shard.rotation = Vector3(0.35 * float(i % 3), ang, 0.28 * float((i + 1) % 3))
+		shard.scale = Vector3.ONE * (0.85 + 0.25 * float(i % 2))
+		splinter_pivot.add_child(shard)
+		splinters.append(shard)
+
+	# 4. Restrained realm-tinted crystallization light (fades into orb AuraLight).
 	var burst := OmniLight3D.new()
-	burst.position = origin + Vector3(0.0, 1.3, 0.0)
-	burst.light_color = Color(0.65, 0.95, 1.0)
+	burst.name = "ArrivalLight"
+	burst.position = Vector3(0.0, orb.base_height, 0.0)
+	burst.light_color = accent.lerp(Color.WHITE, 0.20)
 	burst.light_energy = 0.0
-	burst.omni_range = 9.0
-	add_child(burst)
+	burst.omni_range = 6.2
+	burst.omni_attenuation = 1.6
+	burst.shadow_enabled = false
+	_arrival_vfx_root.add_child(burst)
 
-	var tween := create_tween()
-	tween.set_parallel(true)
-	# each piece fades in and then immediately flies home - no all-hands pause
-	talent_orb.reveal_pieces()
-	talent_orb.assemble()
-	# ignite the core the moment the shell is whole (~4.6 s), not when the slow
-	# light column finishes fading (~5.8 s) - that gap was the empty ring
-	var shell_done := talent_orb.assembly_seconds() - 0.35
-	var core_tween := create_tween()
-	core_tween.tween_interval(maxf(0.6, shell_done))
-	core_tween.tween_callback(func() -> void:
-		if is_instance_valid(talent_orb):
-			talent_orb.fade_core_in(0.55)
-			talent_orb.set_idle_enabled(true)
+	# Drive the geode rise + staggered facet convergence.
+	orb.start_rise(ORB_ARRIVAL_RISE_DROP, ORB_ARRIVAL_RISE_TIME)
+	orb.reveal_pieces(ORB_ARRIVAL_REVEAL)
+	orb.assemble(ORB_ARRIVAL_ASSEMBLE_TIME, ORB_ARRIVAL_ASSEMBLE_DELAY)
+
+	var lock_time := maxf(
+		ORB_ARRIVAL_RISE_TIME * 0.96,
+		orb.assembly_seconds(ORB_ARRIVAL_ASSEMBLE_TIME, ORB_ARRIVAL_ASSEMBLE_DELAY) - 0.30
 	)
-	# halo blooms out and fades
-	tween.tween_property(halo, "scale", Vector3(3.4, 1.0, 3.4), 3.2) \
-		.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-	tween.tween_property(halo_mat, "albedo_color:a", 0.0, 3.2) \
+	var vfx_root := _arrival_vfx_root
+	var hover_y := orb.base_height
+	_arrival_tween = create_tween()
+	_arrival_tween.set_parallel(true)
+	_arrival_tween.tween_method(
+		func(p: float) -> void:
+			if not is_instance_valid(vfx_root):
+				return
+			sigil_mat.set_shader_parameter("progress", p)
+			prism_mat.set_shader_parameter("progress", p)
+			if is_instance_valid(prism):
+				prism.rotation.y = p * 1.15
+				var rad_scale := lerpf(1.12, 0.42, p * p)
+				var h_scale := lerpf(0.35, 1.05, sin(minf(p * 1.35, 1.0) * PI * 0.5))
+				prism.scale = Vector3(rad_scale, h_scale, rad_scale)
+			if is_instance_valid(splinter_pivot):
+				splinter_pivot.rotation.y = p * 2.6
+			var eased := 1.0 - pow(1.0 - p, 2.4)
+			for idx in splinters.size():
+				var s := splinters[idx]
+				if not is_instance_valid(s):
+					continue
+				var ang := float(idx) * TalentOrb.GOLDEN
+				var r0 := 1.08 + 0.14 * float(idx % 3)
+				var r_now := lerpf(r0, 0.18, eased)
+				var y_now := lerpf(0.08 + float(idx % 4) * 0.11, hover_y, eased)
+				s.position = Vector3(cos(ang) * r_now, y_now, sin(ang) * r_now)
+				s.scale = Vector3.ONE * lerpf(0.95, 0.04, smoothstep(0.55, 1.0, p))
+	, 0.0, 1.0, lock_time + 0.38)
+	_arrival_tween.tween_property(burst, "light_energy", 2.4, 0.24) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	# column flares then vanishes
-	tween.tween_property(burst, "light_energy", 7.0, 0.30)
-	tween.tween_property(burst, "light_energy", 0.0, 5.2).set_delay(0.30)
-	tween.tween_property(col_mat, "albedo_color:a", 0.0, 5.4).set_delay(0.40)
-	tween.chain().tween_callback(func() -> void:
-		halo.queue_free()
-		column.queue_free()
-		burst.queue_free()
+	_arrival_tween.tween_property(burst, "light_energy", 0.0, lock_time + 0.24).set_delay(0.24) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_arrival_tween.chain().tween_callback(func() -> void:
+		if is_instance_valid(vfx_root):
+			vfx_root.queue_free()
+		if _arrival_vfx_root == vfx_root:
+			_arrival_vfx_root = null
 	)
+
+	_arrival_core_tween = create_tween()
+	_arrival_core_tween.tween_interval(lock_time)
+	_arrival_core_tween.tween_callback(func() -> void:
+		if is_instance_valid(orb) and orb == talent_orb:
+			orb.fade_core_in(0.42)
+			orb.set_idle_enabled(true)
+			if orb_spawn_state == OrbSpawnState.MATERIALIZING:
+				orb_spawn_state = OrbSpawnState.READY
+	)
+
+
+func _clear_arrival_vfx() -> void:
+	if _arrival_tween != null:
+		_arrival_tween.kill()
+		_arrival_tween = null
+	if _arrival_core_tween != null:
+		_arrival_core_tween.kill()
+		_arrival_core_tween = null
+	if is_instance_valid(_arrival_vfx_root):
+		_arrival_vfx_root.queue_free()
+	_arrival_vfx_root = null
 
 
 ## True while the orb is on the ground waiting to be claimed; the HUD uses it to
@@ -1263,7 +1453,7 @@ func get_floor_timer_remaining() -> float:
 
 
 func is_floor_timer_paused_room() -> bool:
-	return shop_room or rest_room or rift_room or cleared or boss_defeated
+	return shop_room or rest_room or rift_room or cleared or boss_defeated or awaiting_entry_boon
 
 
 func _setup_edict_runtime() -> void:
@@ -1356,7 +1546,11 @@ func room_badge_text() -> String:
 func claim_talent() -> void:
 	if not _orb_ready or not is_instance_valid(talent_orb):
 		return
+	var claimed_role := orb_role
 	_orb_ready = false
+	orb_role = OrbRole.NONE
+	orb_spawn_state = OrbSpawnState.CLAIMED
+	_clear_arrival_vfx()
 	var orb := talent_orb
 	talent_orb = null
 	if is_instance_valid(reward_marker):
@@ -1371,7 +1565,10 @@ func claim_talent() -> void:
 	tween.tween_property(orb, "position", orb.position + Vector3.UP * 1.6, 0.3) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	tween.chain().tween_callback(orb.queue_free)
-	_fulfill_room_reward()
+	if claimed_role == OrbRole.ENTRY:
+		offer_entry_reward()
+	else:
+		_fulfill_room_reward()
 
 
 func _fulfill_room_reward() -> void:
@@ -1587,15 +1784,18 @@ func _offer_reward(entry := false, sin_filter: int = -1, custom_title := "", con
 ## BoonPresentation.realm_help_inline）。面板类仍保留给截图与独立诊断，但正式
 ## 流程不再弹出，也就不再需要"这个领域已经介绍过"的存档状态。
 func _prepare_room_rewards() -> void:
-	if _orb_halo_mesh == null:
-		_orb_halo_mesh = TorusMesh.new()
-		_orb_halo_mesh.inner_radius = 0.55
-		_orb_halo_mesh.outer_radius = 0.68
-	if _orb_column_mesh == null:
-		_orb_column_mesh = CylinderMesh.new()
-		_orb_column_mesh.top_radius = 0.42
-		_orb_column_mesh.bottom_radius = 0.78
-		_orb_column_mesh.height = 4.5
+	if _orb_sigil_mesh == null:
+		_orb_sigil_mesh = QuadMesh.new()
+		_orb_sigil_mesh.size = Vector2(3.6, 3.6)
+	if _orb_prism_mesh == null:
+		_orb_prism_mesh = CylinderMesh.new()
+		_orb_prism_mesh.top_radius = 0.54
+		_orb_prism_mesh.bottom_radius = 0.86
+		_orb_prism_mesh.height = 2.45
+		_orb_prism_mesh.radial_segments = 8
+		_orb_prism_mesh.rings = 1
+		_orb_prism_mesh.cap_top = false
+		_orb_prism_mesh.cap_bottom = false
 	if not is_instance_valid(_prepared_orb):
 		_prepared_orb = TalentOrb.new()
 		_prepared_orb.prepare()
@@ -1606,32 +1806,28 @@ func _prepare_room_rewards() -> void:
 		set_meta("reward_shader_warmed", true)
 		var warmup := RewardShaderWarmup.new()
 		warmup.name = "RewardShaderWarmup"
-		var halo := MeshInstance3D.new()
-		halo.mesh = _orb_halo_mesh
-		halo.scale = Vector3.ONE * 0.001
-		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		halo.extra_cull_margin = 16384.0
-		var halo_mat := StandardMaterial3D.new()
-		halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		halo_mat.albedo_color = Color(0.55, 0.95, 1.0, 0.0)
-		halo_mat.emission_enabled = true
-		halo.material_override = halo_mat
-		warmup.add_child(halo)
-		var col := MeshInstance3D.new()
-		col.mesh = _orb_column_mesh
-		col.scale = Vector3.ONE * 0.001
-		col.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		col.extra_cull_margin = 16384.0
-		var col_mat := StandardMaterial3D.new()
-		col_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		col_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		col_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		col_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		col_mat.albedo_color = Color(0.5, 0.9, 1.0, 0.0)
-		col_mat.emission_enabled = true
-		col.material_override = col_mat
-		warmup.add_child(col)
+		var sigil := MeshInstance3D.new()
+		sigil.mesh = _orb_sigil_mesh
+		sigil.scale = Vector3.ONE * 0.001
+		sigil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sigil.extra_cull_margin = 16384.0
+		var sigil_mat := ShaderMaterial.new()
+		sigil_mat.shader = ORB_SPAWN_PRISM_SHADER
+		sigil_mat.set_shader_parameter("mode", 0)
+		sigil_mat.set_shader_parameter("opacity", 0.0)
+		sigil.material_override = sigil_mat
+		warmup.add_child(sigil)
+		var prism := MeshInstance3D.new()
+		prism.mesh = _orb_prism_mesh
+		prism.scale = Vector3.ONE * 0.001
+		prism.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		prism.extra_cull_margin = 16384.0
+		var prism_mat := ShaderMaterial.new()
+		prism_mat.shader = ORB_SPAWN_PRISM_SHADER
+		prism_mat.set_shader_parameter("mode", 1)
+		prism_mat.set_shader_parameter("opacity", 0.0)
+		prism.material_override = prism_mat
+		warmup.add_child(prism)
 		if not _prepared_orb._shell_meshes.is_empty():
 			var orb_mi := MeshInstance3D.new()
 			orb_mi.mesh = _prepared_orb._shell_meshes[0].mesh
@@ -1672,6 +1868,10 @@ func _prepare_room_rewards() -> void:
 
 
 func _exit_tree() -> void:
+	if orb_spawn_state == OrbSpawnState.IMPACT_HOLD:
+		orb_spawn_state = OrbSpawnState.NONE
+		HitStop.restore()
+	_clear_arrival_vfx()
 	if is_instance_valid(_prepared_orb) and not _prepared_orb.is_inside_tree():
 		_prepared_orb.queue_free()
 	_prepared_orb = null
@@ -1754,6 +1954,19 @@ func _finish_reward() -> void:
 		if not boss_room and not is_instance_valid(_prepared_picker):
 			_prepared_picker = PICKER.instantiate() as BoonPicker
 			_prepared_picker.prebuild_ui()
+		if not boss_room and not is_instance_valid(_prepared_orb):
+			_prepared_orb = TalentOrb.new()
+			_prepared_orb.prepare()
+		if awaiting_entry_boon:
+			awaiting_entry_boon = false
+			orb_spawn_state = OrbSpawnState.NONE
+			if floor_timer != null and floor_timer.enabled:
+				floor_timer.set_paused(is_floor_timer_paused_room(), SimClock.now())
+			_spawn_encounter()
+			for actor in enemies:
+				_apply_actor_deprivation(actor)
+			_refresh_enemy_tempo()
+			entry_combat_started.emit(self)
 		return
 	if completed.begins_with("shop_"):
 		shop_transaction_settled.emit(self)
@@ -2424,6 +2637,12 @@ func _on_player_died(_source: Node) -> void:
 	if fallen:
 		return
 	fallen = true
+	if orb_spawn_state == OrbSpawnState.IMPACT_HOLD:
+		orb_spawn_state = OrbSpawnState.NONE
+		HitStop.restore()
+	_clear_arrival_vfx()
+	if is_instance_valid(hud) and is_instance_valid(hud.room_clear_feedback):
+		hud.room_clear_feedback.cancel()
 	if geometry != null and geometry.has_method("stop_audio"):
 		geometry.call("stop_audio")
 	if is_instance_valid(selection):
@@ -2460,6 +2679,8 @@ func objective_text() -> String:
 		if exit_door_entries.size() > 1:
 			return "选择下一房门扉 · 靠近后按 %s" % KeyHint.of("interact")
 		return "前往门扉 · 靠近后按 %s" % KeyHint.of("interact")
+	if awaiting_entry_boon:
+		return "触碰初始天赋球 · 按 %s 选择起始赐福" % KeyHint.of("interact")
 	if boss_defeated and not cleared:
 		return "拾取%s · 走近获得独立能力" % PsycheShardPickup.TITLES[realm]
 	if cleared:

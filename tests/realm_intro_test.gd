@@ -72,14 +72,22 @@ func _check_tooltip_carries_realm_help() -> void:
 	await _frames(2)
 
 
-## 新一局的第一关，进场就给一次三选一，且三张是同一领域的核心卡。
+## 新一局的第一关，进场放置初始天赋球而非直接弹窗；交互选完同一领域三张核心卡之一后才刷怪开战。
 func _check_opening_choice() -> void:
 	var stage := preload("res://maps/realms/sloth_1.tscn").instantiate() as RealmStage
 	stage.campaign = true
 	add_child(stage)
 	await _frames(4)
+	_check(stage.selection == null, "a new run does not auto-popup BoonPicker on entry")
+	_check(stage.awaiting_entry_boon and stage.living_enemies() == 0,
+		"opening room holds enemy spawn until the entry orb is claimed")
+	_check(is_instance_valid(stage.talent_orb) and stage.orb_role == RealmStage.OrbRole.ENTRY,
+		"a new run places an opening entry TalentOrb in front of the player")
+	if is_instance_valid(stage.talent_orb):
+		stage.claim_talent()
+		await _frames(3)
 	var opened := is_instance_valid(stage.selection) and stage._reward_context == "enter"
-	_check(opened, "a new run opens one choice on its first room")
+	_check(opened, "interacting with the opening orb opens one choice on its first room")
 	if opened:
 		var all_core := not stage.selection._offered.is_empty()
 		var same_sin := true
@@ -93,6 +101,8 @@ func _check_opening_choice() -> void:
 		stage.selection._choose(stage.selection._offered[0])
 		await _frames(3)
 		_check(not get_tree().paused, "choosing resumes combat")
+		_check(not stage.awaiting_entry_boon and stage.living_enemies() > 0,
+			"enemies spawn only after the opening boon is chosen")
 		_check(not stage.exit_ready, "opening choice does not open the gate")
 		_check(not stage.player.boons.all_equipped().is_empty(),
 			"the opening card stays equipped after the choice")

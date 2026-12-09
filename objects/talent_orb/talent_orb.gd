@@ -82,6 +82,8 @@ var _core_visible := true
 var _collision_on := true
 var _pieces: Array[Dictionary] = []
 var _piece_count := 0
+var _piece_step := PIECE_STEP
+var _scatter_heat := SCATTER_HEAT
 var _shell_meshes: Array[MeshInstance3D] = []
 var _shell_materials: Array[ShaderMaterial] = []
 var _heat := PackedFloat32Array()
@@ -97,6 +99,11 @@ var _anim_assemble := false
 var _assemble_completed := false
 var _assemble_start := 0.0
 var _assemble_duration := ASSEMBLE_TIME
+var _rise_active := false
+var _rise_start := 0.0
+var _rise_duration := 1.0
+var _rise_drop := 0.0
+var _rise_progress := 1.0
 
 
 func _ready() -> void:
@@ -288,8 +295,10 @@ func is_ready() -> bool:
 ## room, while the bolted-on inlays scatter further.
 ## Everything is deterministic (index-driven golden angle, no randf), so a fixture
 ## replay assembles into the identical pose (AC-07).
-func scatter(radius: float = 1.9) -> void:
+func scatter(radius: float = 1.9, piece_step: float = PIECE_STEP, scatter_heat: float = SCATTER_HEAT) -> void:
 	_pieces.clear()
+	_piece_step = maxf(piece_step, 0.001)
+	_scatter_heat = maxf(scatter_heat, 0.0)
 	_anim_reveal = false
 	_anim_assemble = false
 	_assemble_completed = false
@@ -311,7 +320,7 @@ func scatter(radius: float = 1.9) -> void:
 		var basis := target.basis.rotated(Vector3.UP, ang * 1.7).rotated(Vector3.RIGHT, tilt)
 		mi.transform = Transform3D(basis.scaled(Vector3.ONE * lerpf(1.0, 0.78, weight)), target.origin + dir * spread)
 
-		_set_heat(i, SCATTER_HEAT)
+		_set_heat(i, _scatter_heat)
 		# it starts fully transparent far out in the void, well past its scatter
 		# position, and drifts in while fading up
 		var home := mi.transform
@@ -321,7 +330,7 @@ func scatter(radius: float = 1.9) -> void:
 		mi.visible = true
 		# one shared schedule per piece: it starts fading in at `reveal` and starts
 		# flying home a moment later, so no piece ever hovers waiting for the rest
-		var slot := float(i) * PIECE_STEP
+		var slot := float(i) * _piece_step
 		_pieces.append({
 			"index": i,
 			"node": mi,
@@ -344,7 +353,7 @@ func reveal_pieces(fade: float = 0.85) -> float:
 	_reveal_start = SimClock.now()
 	_reveal_fade = maxf(fade, 0.001)
 	_anim_reveal = true
-	return float(_piece_count - 1) * PIECE_STEP + fade
+	return float(_piece_count - 1) * _piece_step + fade
 
 
 ## Flies every scattered piece back to its authored pose while its scatter heat
@@ -361,9 +370,44 @@ func assemble(duration: float = ASSEMBLE_TIME, start_delay: float = ASSEMBLE_STA
 ## How long the whole reveal-then-assemble sequence runs. The zone uses it to line
 ## its light show up with the shell, and to pop the cube in the moment the shell is
 ## whole instead of waiting for the slowest fade.
-## Must stay in sync with PIECE_STEP, ASSEMBLE_START and ASSEMBLE_TIME.
-func assembly_seconds() -> float:
-	return float(_piece_count) * PIECE_STEP + ASSEMBLE_START + ASSEMBLE_TIME
+func assembly_seconds(duration: float = ASSEMBLE_TIME, start_delay: float = ASSEMBLE_START) -> float:
+	return float(_piece_count) * _piece_step + start_delay + duration
+
+
+## Rises the visual geode assembly smoothly from near the floor sigil up to its
+## resting hover height while keeping the solid root position and ground halo
+## anchored. Driven by SimClock so replays stay deterministic and pause freezes it.
+func start_rise(drop_offset: float = 0.84, duration: float = 1.05) -> void:
+	_rise_drop = maxf(drop_offset, 0.0)
+	_rise_duration = maxf(duration, 0.001)
+	_rise_start = SimClock.now()
+	_rise_progress = 0.0
+	_rise_active = _rise_drop > 0.0
+	_apply_rise(0.0)
+
+
+func is_rising() -> bool:
+	return _rise_active
+
+
+func rise_progress() -> float:
+	return _rise_progress
+
+
+func _apply_rise(progress: float) -> void:
+	var p := clampf(progress, 0.0, 1.0)
+	_rise_progress = p
+	var eased := 1.0 - pow(1.0 - p, 3.0)
+	var y_offset := lerpf(-_rise_drop, 0.0, eased)
+	if _shell != null:
+		_shell.position.y = y_offset
+		_shell.scale = Vector3.ONE * lerpf(0.84, 1.0, eased)
+	if _core != null:
+		_core.position.y = y_offset
+	if _mote_pivot != null:
+		_mote_pivot.position.y = y_offset
+	if _aura != null:
+		_aura.position.y = y_offset
 
 
 ## Hides or shows the glowing core, its orbiting motes and its aura. The zone
@@ -438,6 +482,12 @@ func _process(_delta: float) -> void:
 
 	if _anim_reveal or _anim_assemble:
 		_step_pieces(t)
+
+	if _rise_active:
+		var rp := clampf((t - _rise_start) / _rise_duration, 0.0, 1.0)
+		_apply_rise(rp)
+		if rp >= 1.0:
+			_rise_active = false
 
 	if _bob_enabled:
 		# phase-locked so switching idle motion back on never snaps the height:
@@ -531,7 +581,7 @@ func _step_pieces(t: float) -> void:
 					var sc := home_xf.basis.get_scale().lerp(target_xf.basis.get_scale(), w)
 					mi.transform = Transform3D(Basis(rot).scaled_local(sc), origin)
 				var vc := clampf(dt / (_assemble_duration * 1.2), 0.0, 1.0)
-				_set_heat(index, SCATTER_HEAT * clampf(0.5 + 0.5 * cos(PI * vc), 0.0, 1.0))
+				_set_heat(index, _scatter_heat * clampf(0.5 + 0.5 * cos(PI * vc), 0.0, 1.0))
 				if v < 1.0 or vc < 1.0:
 					assemble_done = false
 			else:

@@ -109,6 +109,7 @@ func _test_combat_rewards_and_dedup() -> void:
 	# 1. Ordinary combat room: regular kill (+0), elite kill (+15), room clear (+30).
 	var combat_stage := (load("res://maps/realms/sloth_1.tscn") as PackedScene).instantiate() as RealmStage
 	combat_stage.campaign = true
+	combat_stage.skip_entry_reward = true
 	combat_stage.set_physics_process(false)
 	add_child(combat_stage)
 	await get_tree().process_frame

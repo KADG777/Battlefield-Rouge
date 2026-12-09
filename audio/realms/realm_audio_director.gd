@@ -10,6 +10,7 @@ var ambient: AudioStreamPlayer
 var ambient_tail: AudioStreamPlayer
 var _fade_left := 0.0
 var voices: Array[AudioStreamPlayer3D] = []
+var _ceremony_voices: Array[AudioStreamPlayer] = []
 var cue_counts: Dictionary = {}
 var elapsed := 0.0
 var _cue_banks: Array[Script] = []
@@ -46,6 +47,16 @@ func _ready() -> void:
 		voice.volume_db = -12
 		add_child(voice)
 		voices.append(voice)
+	for index in 3:
+		var ui_voice := AudioStreamPlayer.new()
+		ui_voice.name = "CeremonyVoice%d" % index
+		ui_voice.process_mode = Node.PROCESS_MODE_ALWAYS
+		ui_voice.bus = &"Master"
+		add_child(ui_voice)
+		_ceremony_voices.append(ui_voice)
+	# Pre-warm room-clear / orb crystallization cues so the final kill frame never stutters.
+	for cue in [&"room_clear_impact", &"orb_crystallize", &"gate_crystal_unlock"]:
+		RealmSoundBank.get_sound(cue, false)
 	player.boons.event_dispatched.connect(_on_boon_event)
 	if ResourceLoader.exists("res://audio/realms/wrath_sound_bank.gd"):
 		Events.projectile_registered.connect(_on_projectile)
@@ -53,6 +64,12 @@ func _ready() -> void:
 	if is_instance_valid(stage):
 		stage.realm_defeated.connect(_on_realm_defeated)
 		stage.player_fallen.connect(_on_fallen)
+		if stage.has_signal("combat_room_cleared"):
+			stage.connect(&"combat_room_cleared", _on_combat_room_cleared)
+		if stage.has_signal("orb_materializing"):
+			stage.connect(&"orb_materializing", _on_orb_materializing)
+		if stage.has_signal("exit_doors_unlocked"):
+			stage.connect(&"exit_doors_unlocked", _on_exit_doors_unlocked)
 	_install_boon_audio()
 	set_deprived(deprived)
 	if is_instance_valid(stage) and is_instance_valid(stage.hud):
@@ -124,6 +141,32 @@ func _on_projectile(projectile: Node3D) -> void:
 	if projectile is WrathSpike and projectile.source == player:
 		play_cue(&"wrath_spike",projectile.global_position,1.0,-12.0)
 
+func play_ceremony_cue(kind: StringName, pitch := 1.0, volume := -6.0) -> void:
+	if stopped or get_tree().paused or _ceremony_voices.is_empty():
+		return
+	cue_counts[kind] = int(cue_counts.get(kind, 0)) + 1
+	var voice := _ceremony_voices[0]
+	for candidate in _ceremony_voices:
+		if not candidate.playing:
+			voice = candidate
+			break
+	voice.stop()
+	voice.stream = get_sound(kind)
+	voice.pitch_scale = pitch
+	voice.volume_db = volume
+	voice.play()
+
+func _on_combat_room_cleared(_room: RealmStage, payload: Dictionary) -> void:
+	var miniboss := bool(payload.get("is_miniboss", false))
+	play_ceremony_cue(&"room_clear_impact", 0.92 if miniboss else 1.0, -4.5 if miniboss else -6.0)
+
+func _on_orb_materializing(_room: RealmStage, _orb: Node3D, _spawn_info: Dictionary) -> void:
+	play_ceremony_cue(&"orb_crystallize", 1.0, -7.5)
+
+func _on_exit_doors_unlocked(_room: RealmStage, _doors: Array) -> void:
+	if is_instance_valid(stage) and not stage.rest_room and not stage.shop_room and not stage.rift_room:
+		play_ceremony_cue(&"gate_crystal_unlock", 1.0, -9.5)
+
 func _on_realm_defeated(_room: RealmStage) -> void:
 	set_deprived(true)
 
@@ -138,6 +181,7 @@ func stop_all() -> void:
 	ambient.stop()
 	ambient_tail.stop()
 	for voice in voices: voice.stop()
+	for ui_voice in _ceremony_voices: ui_voice.stop()
 
 func _process(delta: float) -> void:
 	if stopped: return

@@ -539,6 +539,9 @@ func _install_campaign_room(depth: int, room: int) -> RealmStage:
 	var stage := RunDirector.current_stage as RealmStage
 	if stage == null:
 		return null
+	if stage.awaiting_entry_boon and is_instance_valid(stage.talent_orb):
+		stage.claim_talent()
+		await _frames(3)
 	if is_instance_valid(stage.selection):
 		var picker := stage.selection
 		if not picker._offered.is_empty():
@@ -546,7 +549,7 @@ func _install_campaign_room(depth: int, room: int) -> RealmStage:
 			picker.confirm_replacement(true)
 		else:
 			picker._skip_empty()
-		await _frames(2)
+		await _frames(3)
 	stage.player.set_physics_process(false)
 	stage.player.set_process_unhandled_input(false)
 	stage.player.health.max_health = 100000.0

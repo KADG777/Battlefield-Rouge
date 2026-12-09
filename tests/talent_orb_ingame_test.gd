@@ -1,7 +1,8 @@
 extends Node
 ## Verifies the talent orb really shows up in the shipping realm scenes:
 ## loads a real map, clears it the same way gameplay does, and checks the orb
-## spawns in front of the exit gate with the right interaction radius.
+## spawns dynamically in front of the player on safe walkable floor with the right
+## interaction radius.
 ##
 ## Run:  godot --headless --path . res://tests/talent_orb_ingame_test.tscn
 
@@ -76,13 +77,14 @@ func _check_scene(path: String) -> void:
 
 	if is_instance_valid(stage.talent_orb):
 		var orb: TalentOrb = stage.talent_orb
-		var gap: float = orb.global_position.distance_to(stage.gate.global_position)
-		print("     orb at %s, gate at %s, gap %.2f m" % [orb.global_position, stage.gate.global_position, gap])
-		_check(gap > 0.5 and gap < 3.0, "orb stands in front of the gate (%.2f m)" % gap)
+		var player_pos: Vector3 = stage.player.global_position
+		var horiz_gap := Vector2(orb.global_position.x - player_pos.x, orb.global_position.z - player_pos.z).length()
+		var spawn_src: StringName = stage.last_orb_spawn_info.get("source", &"")
+		print("     orb at %s, player at %s, horiz %.2f m, src=%s" % [orb.global_position, player_pos, horiz_gap, spawn_src])
+		_check(horiz_gap >= 1.2 and horiz_gap <= 5.5, "orb spawns in front/near player (%.2f m, src=%s)" % [horiz_gap, spawn_src])
 		_check(orb.global_position.y > 0.5, "orb hovers above the floor (y=%.2f)" % orb.global_position.y)
 
 		# the player must be able to reach it
-		var player_pos: Vector3 = stage.player.global_position
 		var reach: float = player_pos.distance_to(orb.global_position)
 		print("     player is %.1f m from the orb" % reach)
 		_check(orb.player_in_range(stage.player) == (reach <= TalentOrb.INTERACT_RANGE),

@@ -74,6 +74,7 @@ func _test_multi_door_layout_and_exclusion() -> void:
 	# 2-door layout (-4.2, +4.2) + deduplication guard
 	var stage2 := preload("res://maps/realms/sloth_1.tscn").instantiate() as RealmStage
 	stage2.campaign = true
+	stage2.skip_entry_reward = true
 	stage2.configure_run(0, [], [], 100.0, [])
 	stage2.configure_exit_doors([
 		{"room_index": 1, "room_type": "combat", "reward_type": int(DoorRewardMarker.Reward.VITALITY), "is_miniboss": false},
@@ -99,6 +100,7 @@ func _test_multi_door_layout_and_exclusion() -> void:
 	# 3-door layout (-5.6, 0.0, +5.6) + mutual exclusion + signal payload
 	var stage3 := preload("res://maps/realms/sloth_2.tscn").instantiate() as RealmStage
 	stage3.campaign = true
+	stage3.skip_entry_reward = true
 	stage3.configure_run(0, [], [], 100.0, [])
 	stage3.configure_exit_doors([
 		{"room_index": 2, "room_type": "shop", "reward_type": int(DoorRewardMarker.Reward.SHOP), "is_miniboss": false},

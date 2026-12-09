@@ -163,6 +163,13 @@ func _run() -> void:
 		int(checkpoint.get("floor_index", -1)) == 0 and int(checkpoint.get("room_index", -1)) == 0
 		and not bool(checkpoint.get("entry_reward_claimed", true))
 		and int(checkpoint.get("earned_will", -1)) == 0)
+	if not await _wait_until(func(): return is_instance_valid(stage.talent_orb) and stage.orb_role == RealmStage.OrbRole.ENTRY, 180):
+		_check("the first room places the opening talent orb", false)
+		_finish()
+		return
+	_check("the opening room holds enemy spawn until the entry orb is claimed",
+		stage.selection == null and stage.awaiting_entry_boon and stage.living_enemies() == 0)
+	stage.claim_talent()
 	if not await _wait_until(func(): return is_instance_valid(stage.selection), 180):
 		_check("the first room offers the opening card", false)
 		_finish()
@@ -171,7 +178,8 @@ func _run() -> void:
 	var entry_card := stage.selection._offered[0]
 	_check("the initial offer can be taken", _take_reward(stage.selection) and RunDirector.boons.size() == 1
 		and (RunDirector.boons[0] as BoonData).id == entry_card.id)
-	await _frames(3)
+	await _frames(4)
+	_check("confirming the opening boon spawns Room 1 enemies", not stage.awaiting_entry_boon and stage.living_enemies() > 0)
 	checkpoint = MetaProgression.active_run
 	_check("claiming the opening card is persisted once",
 		RunDirector.entry_reward_claimed and bool(checkpoint.get("entry_reward_claimed", false)))

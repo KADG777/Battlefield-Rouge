@@ -80,6 +80,14 @@ func _ready()->void:
 			RunDirector._stage_cleared(stage)
 			check("depth %d shop stop never pays room will" % [stage.depth+1], RunDirector.earned_will==will_before)
 		else:
+			if stage.awaiting_entry_boon and is_instance_valid(stage.talent_orb):
+				stage.claim_talent()
+				await frames(2)
+				if is_instance_valid(stage.selection):
+					var entry_picker := stage.selection
+					entry_picker._choose(entry_picker._offered[0])
+					entry_picker.confirm_replacement(true)
+					await frames(3)
 			if not stage.boss_room:
 				var expected_waves := _wave_total_expectation(stage.depth,stage.room_index,stage.is_miniboss)
 				check("depth %d room %d authors %d waves" % [stage.depth+1,stage.room_index+1,expected_waves.size()],

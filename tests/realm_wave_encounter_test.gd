@@ -108,6 +108,7 @@ func _check_spawn_pools() -> void:
 func _make_stage(map: String, depth: int, hp: float, damage: float, tempo: float) -> RealmStage:
 	var stage := (load(map) as PackedScene).instantiate() as RealmStage
 	stage.campaign = true
+	stage.skip_entry_reward = true
 	stage.hp_multiplier = hp
 	stage.difficulty_multiplier = damage
 	stage.tempo_multiplier = tempo
@@ -329,6 +330,8 @@ func _check_direct_wrath_entry() -> void:
 		_kill(stage,actor)
 	await frames(3)
 	check("direct entry grants the reward after both groups clear",stage.cleared and is_instance_valid(stage.talent_orb))
+	if is_instance_valid(stage.talent_orb):
+		stage.talent_orb.set_collision_enabled(false)
 	await _check_workyard(stage)
 	stage.queue_free()
 	await frames(4)

@@ -396,6 +396,7 @@ func _test_r6_r7_r8_economy_rarity_and_reroll() -> void:
 		RunDirector.mind_dust == ks_start_dust and MetaProgression.mirror_starting_mind_dust() == 0)
 	var stage := SLOTH_STAGE.instantiate() as RealmStage
 	stage.campaign = true
+	stage.skip_entry_reward = true
 	stage.run_seed = 4402
 	stage.rerolls_remaining = 2
 	add_child(stage)
