@@ -11,6 +11,7 @@ func _ready() -> void:
 	await frames(4)
 	var player: Player = bench.player
 	player.set_physics_process(false)
+	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	for e in bench.enemies:
 		e.set_physics_process(false)
 	var laggard: SlothRealmEnemy = bench.enemies[0]

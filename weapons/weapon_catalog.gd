@@ -125,10 +125,10 @@ static func _ensure_loaded() -> void:
 			DEFAULT_UPGRADE_ANCHOR_COSTS,
 			[
 				WeaponLevelSpec.new(1, 1.00, 1.00, 1.00, "fan_spread_mul", 1.00, "基础黑晶腔体，均衡点射与扇射"),
-				WeaponLevelSpec.new(2, 1.08, 1.04, 1.00, "fan_spread_mul", 0.94, "弹道收束，扇射散布微幅收紧"),
-				WeaponLevelSpec.new(3, 1.16, 1.08, 1.125, "fan_spread_mul", 0.88, "晶匣扩容，连续点射节奏加快"),
-				WeaponLevelSpec.new(4, 1.24, 1.12, 1.125, "fan_spread_mul", 0.82, "高压激发，扇射控枪显著提升"),
-				WeaponLevelSpec.new(5, 1.32, 1.16, 1.25, "fan_spread_mul", 0.75, "完美共振腔体，全射程精准压制"),
+				WeaponLevelSpec.new(2, 1.15, 1.05, 1.00, "fan_spread_mul", 0.94, "弹道收束，扇射散布微幅收紧"),
+				WeaponLevelSpec.new(3, 1.32, 1.10, 1.125, "fan_spread_mul", 0.88, "晶匣扩容，连续点射节奏加快"),
+				WeaponLevelSpec.new(4, 1.50, 1.15, 1.125, "fan_spread_mul", 0.81, "高压激发，扇射控枪显著提升"),
+				WeaponLevelSpec.new(5, 1.70, 1.20, 1.25, "fan_spread_mul", 0.75, "完美共振腔体，全射程精准压制"),
 			],
 			"res://weapons/obsidian_pistol/obsidian_pistol.tres"
 		),
@@ -141,10 +141,10 @@ static func _ensure_loaded() -> void:
 			DEFAULT_UPGRADE_ANCHOR_COSTS,
 			[
 				WeaponLevelSpec.new(1, 1.00, 1.00, 1.00, "ads_crit_mul", 1.00, "标准晶振枪管，均衡全自动连射"),
-				WeaponLevelSpec.new(2, 1.08, 1.04, 1.05, "ads_crit_mul", 1.05, "谐振校准，开镜弱点伤害提升"),
-				WeaponLevelSpec.new(3, 1.16, 1.08, 1.10, "ads_crit_mul", 1.10, "高频节拍供弹，持续压制增强"),
-				WeaponLevelSpec.new(4, 1.24, 1.12, 1.15, "ads_crit_mul", 1.15, "精密狙镜耦合，中远距离爆发强化"),
-				WeaponLevelSpec.new(5, 1.32, 1.16, 1.20, "ads_crit_mul", 1.20, "超频晶振核心，满态全自动贯穿"),
+				WeaponLevelSpec.new(2, 1.15, 1.05, 1.05, "ads_crit_mul", 1.05, "谐振校准，开镜弱点伤害提升"),
+				WeaponLevelSpec.new(3, 1.32, 1.10, 1.10, "ads_crit_mul", 1.10, "高频节拍供弹，持续压制增强"),
+				WeaponLevelSpec.new(4, 1.50, 1.15, 1.15, "ads_crit_mul", 1.15, "精密狙镜耦合，中远距离爆发强化"),
+				WeaponLevelSpec.new(5, 1.70, 1.20, 1.20, "ads_crit_mul", 1.20, "超频晶振核心，满态全自动贯穿"),
 			],
 			"res://weapons/rifle/rifle.tres"
 		),
@@ -157,10 +157,10 @@ static func _ensure_loaded() -> void:
 			DEFAULT_UPGRADE_ANCHOR_COSTS,
 			[
 				WeaponLevelSpec.new(1, 1.00, 1.00, 1.00, "pellet_spread_mul", 1.00, "基础碎晶弹膛，扇面多片齐射"),
-				WeaponLevelSpec.new(2, 1.08, 1.03, 1.00, "pellet_spread_mul", 0.94, "收束喉管，弹片分布更为集中"),
-				WeaponLevelSpec.new(3, 1.16, 1.06, 1.15, "pellet_spread_mul", 0.88, "快装弹仓，近距连发节奏加快"),
-				WeaponLevelSpec.new(4, 1.24, 1.10, 1.15, "pellet_spread_mul", 0.82, "重晶破甲弹片，近身爆发跃升"),
-				WeaponLevelSpec.new(5, 1.32, 1.14, 1.30, "pellet_spread_mul", 0.76, "裂核重膛，高密度弹幕瞬间清场"),
+				WeaponLevelSpec.new(2, 1.15, 1.04, 1.00, "pellet_spread_mul", 0.94, "收束喉管，弹片分布更为集中"),
+				WeaponLevelSpec.new(3, 1.32, 1.08, 1.15, "pellet_spread_mul", 0.88, "快装弹仓，近距连发节奏加快"),
+				WeaponLevelSpec.new(4, 1.50, 1.13, 1.15, "pellet_spread_mul", 0.82, "重晶破甲弹片，近身爆发跃升"),
+				WeaponLevelSpec.new(5, 1.70, 1.18, 1.30, "pellet_spread_mul", 0.76, "裂核重膛，高密度弹幕瞬间清场"),
 			],
 			"res://weapons/shotgun/shotgun.tres"
 		),
@@ -173,10 +173,10 @@ static func _ensure_loaded() -> void:
 			DEFAULT_UPGRADE_ANCHOR_COSTS,
 			[
 				WeaponLevelSpec.new(1, 1.00, 1.00, 1.00, "spin_up_mul", 1.00, "基础六管转膛，稳态持续倾泻"),
-				WeaponLevelSpec.new(2, 1.07, 1.05, 1.08, "spin_up_mul", 0.93, "磁浮轴承，枪管预热时间缩短"),
-				WeaponLevelSpec.new(3, 1.15, 1.10, 1.16, "spin_up_mul", 0.86, "扩容弹鼓，高射速持续压制"),
-				WeaponLevelSpec.new(4, 1.23, 1.15, 1.24, "spin_up_mul", 0.79, "冷晶散热套筒，急速起转压阵"),
-				WeaponLevelSpec.new(5, 1.31, 1.20, 1.32, "spin_up_mul", 0.72, "黑曜风暴驱动，瞬间全速弹幕"),
+				WeaponLevelSpec.new(2, 1.15, 1.05, 1.08, "spin_up_mul", 0.93, "磁浮轴承，枪管预热时间缩短"),
+				WeaponLevelSpec.new(3, 1.32, 1.11, 1.16, "spin_up_mul", 0.86, "扩容弹鼓，高射速持续压制"),
+				WeaponLevelSpec.new(4, 1.50, 1.16, 1.24, "spin_up_mul", 0.79, "冷晶散热套筒，急速起转压阵"),
+				WeaponLevelSpec.new(5, 1.70, 1.22, 1.32, "spin_up_mul", 0.72, "黑曜风暴驱动，瞬间全速弹幕"),
 			],
 			"res://weapons/gatling/gatling.tres"
 		),
@@ -189,10 +189,10 @@ static func _ensure_loaded() -> void:
 			DEFAULT_UPGRADE_ANCHOR_COSTS,
 			[
 				WeaponLevelSpec.new(1, 1.00, 1.00, 1.00, "beam_heat_mul", 1.00, "基础折射棱镜，持续光束灼烧"),
-				WeaponLevelSpec.new(2, 1.08, 1.03, 1.05, "beam_heat_mul", 0.94, "导热晶体，光束蓄热速率降低"),
-				WeaponLevelSpec.new(3, 1.16, 1.06, 1.10, "beam_heat_mul", 0.88, "聚能阵列，持续锁定增伤加速"),
-				WeaponLevelSpec.new(4, 1.25, 1.10, 1.15, "beam_heat_mul", 0.82, "相位稳流阀，延长满载照射窗口"),
-				WeaponLevelSpec.new(5, 1.34, 1.14, 1.20, "beam_heat_mul", 0.75, "纯晶终极棱镜，低温高能贯穿"),
+				WeaponLevelSpec.new(2, 1.15, 1.04, 1.05, "beam_heat_mul", 0.94, "导热晶体，光束蓄热速率降低"),
+				WeaponLevelSpec.new(3, 1.32, 1.08, 1.10, "beam_heat_mul", 0.88, "聚能阵列，持续锁定增伤加速"),
+				WeaponLevelSpec.new(4, 1.50, 1.13, 1.15, "beam_heat_mul", 0.81, "相位稳流阀，延长满载照射窗口"),
+				WeaponLevelSpec.new(5, 1.70, 1.18, 1.20, "beam_heat_mul", 0.75, "纯晶终极棱镜，低温高能贯穿"),
 			],
 			"res://weapons/laser/laser.tres"
 		),

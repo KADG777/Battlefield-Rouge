@@ -3,10 +3,14 @@ extends Node
 ## Base values plus buff modifiers. Every number a buff can change is read
 ## through get_value(), so adding a buff never touches player or weapon code.
 ##
-## A value is (base + sum of adds) * product of muls. Multiplier-style stats
-## (move_speed, damage, ...) have base 1.0, so a buff with mul 1.25 means +25%.
+## A value is (base + sum of adds) * (1 + sum of positive bonuses) * product of penalties.
+## Positive multipliers (mul >= 1.0) stack additively within the same stat, while
+## reductions (mul < 1.0) stack multiplicatively with diminishing returns.
 
 signal changed
+
+const ARMOR_DR_SCALE := 4.0
+const ARMOR_DR_CAP := 0.75
 
 const DASH_RECHARGE := &"dash_recharge"
 const DAMAGE_TAKEN := &"damage_taken"
@@ -17,6 +21,9 @@ const CLOCK_WINDOW := &"clock_window"
 const CLOCK_THEME := &"clock_theme"
 const CLOCK_PROGRESS := &"clock_progress"
 const ARMOR := &"armor"
+const MAX_SHIELD := &"max_shield"
+const SHIELD_REGEN_RATE := &"shield_regen_rate"
+const SHIELD_REGEN_DELAY := &"shield_regen_delay"
 
 const MAX_HEALTH := &"max_health"
 const MOVE_SPEED := &"move_speed"
@@ -43,8 +50,11 @@ const PRIMARY_FIRE_RATE := &"primary_fire_rate"
 const PRIMARY_DAMAGE := &"primary_damage"
 
 @export var base := {
-	DASH_RECHARGE: 1.0, DAMAGE_TAKEN: 1.0, CRIT_CHANCE: 0.0,
-	CRIT_MULTIPLIER: 2.0, PROJECTILE_SPEED: 1.0, CLOCK_PROGRESS: 1.0, CLOCK_WINDOW: 1.0, CLOCK_THEME: 0.0, ARMOR: 0.0,
+	DASH_RECHARGE: 1.0, DAMAGE_TAKEN: 1.0, CRIT_CHANCE: 0.05,
+	CRIT_MULTIPLIER: 1.35, PROJECTILE_SPEED: 1.0, CLOCK_PROGRESS: 1.0, CLOCK_WINDOW: 1.0, CLOCK_THEME: 0.0, ARMOR: 0.0,
+	MAX_SHIELD: 50.0,
+	SHIELD_REGEN_RATE: 15.0,
+	SHIELD_REGEN_DELAY: 4.0,
 	MAX_HEALTH: 100.0,
 	MOVE_SPEED: 1.0,
 	DAMAGE: 1.0,
@@ -71,23 +81,54 @@ const PRIMARY_DAMAGE := &"primary_damage"
 }
 
 var _adds := {}
-var _muls := {}
+var _bonus_adds := {}
+var _penalty_muls := {}
 var _sources: Dictionary = {}
 
 
 func get_value(stat: StringName) -> float:
 	var add := float(_adds.get(stat, 0.0))
-	var mul := float(_muls.get(stat, 1.0))
+	var bonus_sum := float(_bonus_adds.get(stat, 0.0))
+	var penalty_prod := float(_penalty_muls.get(stat, 1.0))
 	for modifiers: Dictionary in _sources.values():
 		var entry: Dictionary = modifiers.get(stat, {})
+		if entry.is_empty():
+			continue
 		add += float(entry.get("add", 0.0))
-		mul *= float(entry.get("mul", 1.0))
-	return (float(base.get(stat, 0.0)) + add) * mul
+		var m := float(entry.get("mul", 1.0))
+		if m >= 1.0:
+			bonus_sum += m - 1.0
+		else:
+			penalty_prod *= m
+	return (float(base.get(stat, 0.0)) + add) * (1.0 + bonus_sum) * penalty_prod
+
+
+static func armor_damage_reduction(armor: float) -> float:
+	if armor <= 0.0:
+		return 0.0
+	return minf(armor / (armor + ARMOR_DR_SCALE), ARMOR_DR_CAP)
+
+
+static func effective_health(hp: float, shield: float, armor: float) -> float:
+	return (maxf(hp, 0.0) + maxf(shield, 0.0)) / maxf(1.0 - armor_damage_reduction(armor), 0.01)
+
+
+static func combine_damage_vectors(
+	base_damage: float,
+	offense_mul: float,
+	weakpoint_mul: float,
+	crit_mul: float,
+	elemental_mul: float = 1.0
+) -> float:
+	return base_damage * offense_mul * weakpoint_mul * crit_mul * elemental_mul
 
 
 func apply_buff(buff: Buff) -> void:
 	_adds[buff.stat] = float(_adds.get(buff.stat, 0.0)) + buff.add
-	_muls[buff.stat] = float(_muls.get(buff.stat, 1.0)) * buff.mul
+	if buff.mul >= 1.0:
+		_bonus_adds[buff.stat] = float(_bonus_adds.get(buff.stat, 0.0)) + (buff.mul - 1.0)
+	else:
+		_penalty_muls[buff.stat] = float(_penalty_muls.get(buff.stat, 1.0)) * buff.mul
 	for stat: String in buff.extra_adds:
 		_adds[StringName(stat)] = float(_adds.get(StringName(stat), 0.0)) + float(buff.extra_adds[stat])
 	changed.emit()
@@ -95,7 +136,8 @@ func apply_buff(buff: Buff) -> void:
 
 func clear_buffs() -> void:
 	_adds.clear()
-	_muls.clear()
+	_bonus_adds.clear()
+	_penalty_muls.clear()
 	changed.emit()
 
 

@@ -126,7 +126,7 @@ var inter_floor_hook: Callable = Callable()
 ## Depth scaling is a three-axis vector and never depends on realm identity:
 ## health climbs fastest, damage stays fair, and tempo tightens the enemy
 ## attack cadence. Only the depth and the lost realms may change it.
-const HP_SCALES := [1.0, 1.35, 1.85, 2.45]
+const HP_SCALES := [1.0, 1.30, 1.68, 2.15]
 const DAMAGE_SCALES := [1.0, 1.15, 1.32, 1.50]
 const TEMPO_SCALES := [1.0, 1.08, 1.18, 1.28]
 ## Losing Sloth deprives the run of rest: every later room runs faster.
@@ -407,8 +407,9 @@ func _active_run_snapshot() -> Dictionary:
 		if card is BoonData:
 			var bid := (card as BoonData).id
 			serialized_levels[bid] = clampi(int(boon_levels.get(bid, 1)), 1, BoonManager.POM_MAX_LEVEL)
-			if (card as BoonData).sin == BoonData.Sin.PRIDE:
-				serialized_rarities[bid] = int(boon_rarities.get(bid, int((card as BoonData).rarity)))
+			var r_val := int(boon_rarities.get(bid, int((card as BoonData).rarity)))
+			if (card as BoonData).sin == BoonData.Sin.PRIDE or r_val != int(BoonData.Rarity.COMMON):
+				serialized_rarities[bid] = r_val
 	return {
 		"room_schema":MetaProgressionStore.ACTIVE_RUN_ROOM_SCHEMA,
 		"run_id":run_id,
@@ -586,8 +587,12 @@ func restore_snapshot(data: Dictionary) -> bool:
 			restored_rarities[raw_key] = r_val
 	for i in restored_boons.size():
 		var card := restored_boons[i] as BoonData
-		if card != null and card.sin == BoonData.Sin.PRIDE and restored_rarities.has(card.id):
-			restored_boons[i] = PrideEffect.with_rarity(card, int(restored_rarities[card.id]))
+		if card != null and restored_rarities.has(card.id):
+			var target_r := int(restored_rarities[card.id])
+			if card.sin == BoonData.Sin.PRIDE:
+				restored_boons[i] = PrideEffect.with_rarity(card, target_r)
+			else:
+				restored_boons[i] = BoonOffers.with_rarity(card, target_r)
 	if data.has("active_hammers") and not WeaponHammerCatalog.is_valid_active_hammers(data.get("active_hammers")):
 		return false
 	if data.has("hammers_offered_floor_band") and not data.get("hammers_offered_floor_band") is Dictionary:

@@ -55,6 +55,7 @@ func _combat() -> void:
 	player = stage.player
 	player.set_process_unhandled_input(false)
 	player.set_physics_process(false)
+	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	reaper = find_reaper(stage)
 	check("first room adds one reaper alongside all three existing enemies",stage.enemies.size() == 4 and reaper != null)
 	if reaper == null: return
@@ -153,6 +154,7 @@ func _combat() -> void:
 	await frames(55)
 	Input.action_release("move_right")
 	player.set_physics_process(false)
+	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	check("actual sideways walking dodges the locked short lunge",player.position.x > 2 and player.health.health == hp and not is_instance_valid(dodged))
 	reaper._summon()
 	stop_wisps()

@@ -56,7 +56,7 @@ func _ready() -> void:
 	var pistol_data := load("res://weapons/obsidian_pistol/obsidian_pistol.tres") as WeaponData
 	check("obsidian_pistol.tres loads as WeaponData", pistol_data != null)
 	check("obsidian_pistol.tres has weapon_id obsidian_pistol", pistol_data.weapon_id == "obsidian_pistol")
-	check("obsidian_pistol.tres damage is 80.0", is_equal_approx(pistol_data.damage, 80.0))
+	check("obsidian_pistol.tres damage is 40.0", is_equal_approx(pistol_data.damage, 40.0))
 	check("obsidian_pistol.tres magazine_size is 6", pistol_data.magazine_size == 6)
 	check("obsidian_pistol.tres secondary_mode is FAN_HAMMER",
 		pistol_data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER)
@@ -80,7 +80,7 @@ func _ready() -> void:
 
 	var hp_before := body_health.health
 	check("single-shot fire succeeds", weapon.try_fire())
-	check("single-shot body hit deals exact 80.0 damage", is_equal_approx(hp_before - body_health.health, 80.0))
+	check("single-shot body hit deals exact 40.0 damage", is_equal_approx(hp_before - body_health.health, 40.0))
 	check("single-shot plays gun_pistol audio stream",
 		_has_playing_voice(weapon, ProceduralAudio.generate("gun_pistol")))
 
@@ -93,8 +93,8 @@ func _ready() -> void:
 	weapon._process(0.2)
 	var head_hp_before := head_health.health
 	check("headshot single fire succeeds", weapon.try_fire())
-	var expected_head := 80.0 * head_health.headshot_multiplier
-	check("single-shot head hit applies headshot multiplier (200.0)",
+	var expected_head := 40.0 * pistol_data.weakpoint_multiplier
+	check("single-shot head hit applies weakpoint multiplier (64.0)",
 		is_equal_approx(head_hp_before - head_health.health, expected_head))
 
 	(head_target.root as Node3D).queue_free()
@@ -148,21 +148,21 @@ func _ready() -> void:
 	check("manual try_reload() blocked mid-fan", not weapon.is_reloading())
 	check("second try_fan_hammer() blocked mid-fan", not weapon.try_fan_hammer())
 
-	# Step half fan_fire_interval (0.04s): should not fire yet, and viewmodel should show kick displacement
-	weapon._process(0.04)
+	# Step half fan_fire_interval (0.045s): should not fire yet, and viewmodel should show kick displacement
+	weapon._process(0.045)
 	check("half fan_fire_interval does not fire early", counts.shots_fired == 1 and weapon.ammo == 5)
 	check("viewmodel kicked back during fan hammer", weapon._view.position.z > view_z_before + 0.005)
 
-	# Complete remaining 5 shots at fan_fire_interval cadence
-	weapon._process(0.04)
-	check("2nd fan shot fires at 0.08s", counts.shots_fired == 2 and weapon.ammo == 4)
+	# Complete remaining 5 shots at fan_fire_interval cadence (0.095s)
+	weapon._process(0.05)
+	check("2nd fan shot fires at 0.095s", counts.shots_fired == 2 and weapon.ammo == 4)
 	for _i in 4:
-		weapon._process(0.08)
+		weapon._process(0.095)
 
 	check("full 6-round fan empties magazine", counts.shots_fired == 6 and weapon.ammo == 0)
 	check("fan_hammer_finished emitted on empty", counts.fan_finished == 1 and not weapon.is_fan_hammering())
-	check("fan hammer damage applies fan_damage_scale (6 * 80 * 0.85 = 408)",
-		is_equal_approx(hp_fan_start - body_health.health, 6.0 * 80.0 * 0.85))
+	check("fan hammer damage applies fan_damage_scale (6 * 40 * 0.72 = 172.8)",
+		is_equal_approx(hp_fan_start - body_health.health, 6.0 * 40.0 * 0.72))
 
 	var pitch_escalates := pitches.size() == 6
 	for i in range(1, pitches.size()):
@@ -199,10 +199,10 @@ func _ready() -> void:
 	var reload_started_before: int = counts.reload_started
 	check("partial 4-round try_fan_hammer() starts", weapon.try_fan_hammer())
 	for _i in 3:
-		weapon._process(0.08)
+		weapon._process(0.095)
 	check("partial fan empties exactly 4 rounds", counts.shots_fired == 4 and weapon.ammo == 0)
-	check("partial fan deals 4 * 80 * 0.85 = 272 damage",
-		is_equal_approx(hp_partial_start - body_health.health, 4.0 * 80.0 * 0.85))
+	check("partial fan deals 4 * 40 * 0.72 = 115.2 damage",
+		is_equal_approx(hp_partial_start - body_health.health, 4.0 * 40.0 * 0.72))
 	check("partial fan finishes and auto-reloads",
 		counts.fan_finished == fan_finished_before + 1
 		and weapon.is_reloading()
@@ -238,10 +238,10 @@ func _ready() -> void:
 
 	check("weapon_level magazine capacity scales 6 -> 7 -> 8 (Lv.1/3/5)",
 		cap_lv3 == 7 and cap_lv5 == 8 and weapon.ammo == 6)
-	check("weapon_level damage scales Lv.1 (80) -> Lv.3 (92.8) -> Lv.5 (105.6)",
-		is_equal_approx(dmg_lv1, 80.0)
-		and is_equal_approx(dmg_lv3, 80.0 * 1.16)
-		and is_equal_approx(dmg_lv5, 80.0 * 1.32))
+	check("weapon_level damage scales Lv.1 (40) -> Lv.3 (52.8) -> Lv.5 (68.0)",
+		is_equal_approx(dmg_lv1, 40.0)
+		and is_equal_approx(dmg_lv3, 40.0 * 1.32)
+		and is_equal_approx(dmg_lv5, 40.0 * 1.70))
 	check("weapon_level fire_rate_mul lets Lv.5 refire at 0.16s while Lv.1 rejects",
 		not lv1_can_refire_at_160ms and lv5_can_refire_at_160ms)
 
@@ -249,18 +249,18 @@ func _ready() -> void:
 	weapon.set_weapon_level(1, true)
 	weapon._process(1.0)
 	weapon.try_fan_hammer()
-	weapon._process(0.08)
-	weapon._process(0.08)
+	weapon._process(0.095)
+	weapon._process(0.095)
 	var lv1_fan_spread := weapon.spread_degrees()
 	for _i in 6:
-		weapon._process(0.08)
+		weapon._process(0.095)
 	for _i in 10:
 		weapon._process(0.1)
 
 	weapon.set_weapon_level(5, true)
 	weapon._process(1.0)
 	weapon.try_fan_hammer()
-	var lv5_interval := pistol_data.fan_fire_interval / 1.16
+	var lv5_interval := pistol_data.fan_fire_interval / 1.20
 	weapon._process(lv5_interval)
 	weapon._process(lv5_interval)
 	var lv5_fan_spread := weapon.spread_degrees()

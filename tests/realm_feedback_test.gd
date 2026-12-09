@@ -42,6 +42,7 @@ func _room(realm: String) -> void:
 	if realm in ["fear","sorrow"] and DisplayServer.get_name() != "headless" and not output.is_empty():
 		await RenderingServer.frame_post_draw
 		before = get_viewport().get_texture().get_image()
+	player.health.shield_points = 0.0
 	player.health.apply_damage(10,Hitbox.BodyPart.BODY,room.enemies[0])
 	check(realm+" real HP hit immediately lights the border",feedback.visible and feedback.color.a >= 0.30)
 	if before != null:

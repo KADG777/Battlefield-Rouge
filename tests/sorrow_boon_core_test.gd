@@ -40,10 +40,11 @@ func _run() -> void:
 	var target := _target(Vector3(0, 0, -3))
 	for index in 3:
 		await get_tree().physics_frame
+	_player.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	for index in 5:
 		_player.weapon._shoot_ray(Vector3(0, 1, 0), Vector3.FORWARD)
 	_check("five real pistol hits saturate at five erosion layers", _effect.erosion_layers(target) == 5)
-	_check("each layer amplifies actual incoming gun damage by ten percent", is_equal_approx(target.health.health, 520.0))
+	_check("each layer amplifies actual incoming gun damage by ten percent", is_equal_approx(target.health.health, 760.0))
 	_check("first saturation drops one real crystal", _effect.tears.size() == 1)
 	_player.weapon._shoot_ray(Vector3(0, 1, 0), Vector3.FORWARD)
 	_check("additional full-stack hit does not duplicate saturation crystal", _effect.tears.size() == 1)
@@ -61,6 +62,7 @@ func _run() -> void:
 	_effect.tick(0.21)
 	_check("walking to crystal consumes it exactly once", _effect.tears.is_empty())
 	_check("real pickup grants 25 over-shield", is_equal_approx(_manager.shield_amount, 25.0))
+	_player.health.shield_points = 0.0
 	before = _player.health.health
 	_player.health.apply_damage(25.0, Hitbox.BodyPart.BODY, target)
 	_check("picked shield absorbs actual incoming damage", is_equal_approx(before, _player.health.health) and is_zero_approx(_manager.shield_amount))

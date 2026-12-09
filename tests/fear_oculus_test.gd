@@ -28,6 +28,7 @@ func run_checks() -> void:
 	player.position = Vector3(0, 0.02, 8)
 	player.set_physics_process(false)
 	player.dash.set_physics_process(false)
+	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	boss.set_physics_process(false)
 	boss.defeated.connect(func() -> void: victories += 1)
 	await frames(3)

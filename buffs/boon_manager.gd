@@ -33,10 +33,19 @@ const BOSS_MAX_WINDUP_SCALE := 1.65
 const POM_STEP_BONUS: Array[float] = [0.40, 0.25, 0.15, 0.10, 0.08]
 const POM_MAX_LEVEL := 99
 
+const RARITY_MULTIPLIERS := {
+	BoonData.Rarity.COMMON: 1.00,
+	BoonData.Rarity.RARE: 1.25,
+	BoonData.Rarity.EPIC: 1.55,
+	BoonData.Rarity.LEGENDARY: 1.90,
+	BoonData.Rarity.DUAL: 1.40,
+}
+
 ## Positive-only Stats modifier whitelist eligible for Pom scaling.
 ## Never includes cooldowns, damage_taken, invulnerability, or enum/flag stats (clock_theme, skill_unlocked).
 const SAFE_STAT_MODIFIER_KEYS := {
 	Stats.DAMAGE: {"label": "射击伤害", "unit": ""},
+	Stats.PRIMARY_DAMAGE: {"label": "主武器伤害", "unit": ""},
 	Stats.MELEE_DAMAGE: {"label": "近战伤害", "unit": ""},
 	Stats.FIRE_RATE: {"label": "射击速率", "unit": ""},
 	Stats.PRIMARY_FIRE_RATE: {"label": "主武器射速", "unit": ""},
@@ -46,6 +55,8 @@ const SAFE_STAT_MODIFIER_KEYS := {
 	Stats.MELEE_RANGE: {"label": "挥刃距离", "unit": ""},
 	Stats.MELEE_ARC: {"label": "横扫弧度", "unit": ""},
 	Stats.MAX_HEALTH: {"label": "最大生命", "unit": ""},
+	Stats.MAX_SHIELD: {"label": "护盾上限", "unit": ""},
+	Stats.SHIELD_REGEN_RATE: {"label": "护盾回复", "unit": ""},
 	Stats.MOVE_SPEED: {"label": "移动速度", "unit": ""},
 	Stats.ARMOR: {"label": "护甲值", "unit": ""},
 	Stats.DASH_RECHARGE: {"label": "冲刺充能", "unit": ""},
@@ -143,7 +154,7 @@ const SAFE_PARAM_SCALING := {
 	"splash_bonus": {"mode": &"flat", "label": "溅射增伤", "format": &"pct"},
 	"splash_bonus_per_tear": {"mode": &"flat", "label": "单泪晶增伤", "format": &"pct"},
 	"splash_bonus_cap": {"mode": &"flat", "label": "增伤层数上限", "format": &"num"},
-	"max_bonus": {"mode": &"flat", "label": "最大增伤", "format": &"pct"},
+	"max_bonus": {"mode": &"flat", "label": "最大增伤", "format": &"pct", "cap": 0.95},
 	"stack_bonus": {"mode": &"flat", "label": "每层增益", "format": &"pct"},
 	"crit_chance": {"mode": &"flat", "label": "暴击率", "format": &"pct", "cap": 0.90},
 	"critical_add": {"mode": &"flat", "label": "额外暴击率", "format": &"pct", "cap": 0.85},
@@ -176,7 +187,7 @@ const SAFE_PARAM_SCALING := {
 	"recharge_multiplier": {"mode": &"mul", "label": "充能加成", "format": &"mul_pct"},
 	"reload_speed": {"mode": &"mul", "label": "换弹速度", "format": &"mul_pct"},
 	"dash_recharge": {"mode": &"mul", "label": "冲刺充能", "format": &"mul_pct"},
-	"critical_multiplier": {"mode": &"mul", "label": "暴击倍率", "format": &"mul_x"},
+	"critical_multiplier": {"mode": &"mul", "label": "暴击倍率", "format": &"mul_x", "cap": 3.5},
 	"area_multiplier": {"mode": &"mul", "label": "弱点面积", "format": &"mul_x"},
 	"retaliation_multiplier": {"mode": &"mul", "label": "反击倍率", "format": &"mul_x"},
 	"splash_radius_scale": {"mode": &"mul", "label": "溅射范围倍率", "format": &"mul_x"},
@@ -370,6 +381,16 @@ func remove(id: String) -> bool:
 	return true
 
 
+func rarity_multiplier(card: BoonData) -> float:
+	if card == null or card.sin == BoonData.Sin.PRIDE:
+		return 1.0
+	return float(RARITY_MULTIPLIERS.get(int(card.rarity), 1.0))
+
+
+func effective_scale_multiplier(card: BoonData, level: int = 1) -> float:
+	return snappedf(1.0 + (rarity_multiplier(card) - 1.0) + (pom_multiplier(level) - 1.0), 0.0001)
+
+
 func pom_multiplier(level: int) -> float:
 	if level <= 1:
 		return 1.0
@@ -443,8 +464,8 @@ func preview_upgrade(boon_id: String, delta: int = 1) -> Dictionary:
 		"boon_id": boon_id,
 		"from_lv": from_lv,
 		"to_lv": to_lv,
-		"from_multiplier": pom_multiplier(from_lv),
-		"to_multiplier": pom_multiplier(to_lv),
+		"from_multiplier": effective_scale_multiplier(card, from_lv),
+		"to_multiplier": effective_scale_multiplier(card, to_lv),
 		"diffs": _scalable_diffs(card, from_lv, to_lv),
 	}
 
@@ -459,7 +480,7 @@ func export_levels() -> Dictionary:
 func export_rarities() -> Dictionary:
 	var out: Dictionary = {}
 	for card in all_equipped():
-		if card.sin == BoonData.Sin.PRIDE:
+		if card.sin == BoonData.Sin.PRIDE or card.rarity != BoonData.Rarity.COMMON:
 			out[card.id] = int(card.rarity)
 	return out
 
@@ -485,7 +506,7 @@ func scaled_stat_modifiers(card: BoonData, level: int = -1) -> Dictionary:
 	if card == null or card.stat_modifiers.is_empty():
 		return {}
 	var lv := level if level >= 1 else maxi(1, get_boon_level(card.id))
-	var mult := pom_multiplier(lv)
+	var mult := effective_scale_multiplier(card, lv)
 	var out: Dictionary = {}
 	for raw_key in card.stat_modifiers:
 		var stat_key := StringName(raw_key)
@@ -515,12 +536,12 @@ func _param_scaling_spec(card: BoonData, key: String) -> Dictionary:
 
 
 func _scale_param_value(card: BoonData, key: String, base_val: float, level: int) -> float:
-	if level <= 1:
+	var mult := effective_scale_multiplier(card, level)
+	if is_equal_approx(mult, 1.0):
 		return base_val
 	var spec := _param_scaling_spec(card, key)
 	if spec.is_empty():
 		return base_val
-	var mult := pom_multiplier(level)
 	var mode: StringName = spec.get("mode", &"flat")
 	var result := base_val
 	match mode:
@@ -539,7 +560,7 @@ func _scale_param_value(card: BoonData, key: String, base_val: float, level: int
 		_:
 			return base_val
 	if spec.has("cap"):
-		result = minf(result, float(spec["cap"]))
+		result = minf(result, maxf(float(spec["cap"]), base_val))
 	return snappedf(result, 0.0001)
 
 
@@ -790,8 +811,12 @@ func restore(cards: Array, levels: Dictionary = {}, rarities: Dictionary = {}) -
 	for card in cards:
 		if card is BoonData:
 			var resolved := card as BoonData
-			if resolved.sin == BoonData.Sin.PRIDE and rarities.has(resolved.id) and int(resolved.rarity) != int(rarities[resolved.id]):
-				resolved = PrideEffect.with_rarity(resolved, int(rarities[resolved.id]))
+			if rarities.has(resolved.id) and int(resolved.rarity) != int(rarities[resolved.id]):
+				var target_r := int(rarities[resolved.id])
+				if resolved.sin == BoonData.Sin.PRIDE:
+					resolved = PrideEffect.with_rarity(resolved, target_r)
+				else:
+					resolved = BoonOffers.with_rarity(resolved, target_r)
 			equip(resolved)
 	var applied_level := false
 	for raw_id in levels:

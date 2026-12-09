@@ -28,15 +28,16 @@ func _run() -> void:
 	_reset(["wrath_desperation"])
 	player.health.health = 30.0
 	await _frames(1)
-	_check("30 percent HP grants maximum 60 percent all damage", is_equal_approx(player.stats.get_value(Stats.DAMAGE), 1.6))
+	_check("30 percent HP grants RARE-scaled 75 percent all damage", is_equal_approx(player.stats.get_value(Stats.DAMAGE), 1.75))
 	player.health.health = 100.0
 	await _frames(1)
 	_check("healing removes low-health damage bonus", is_equal_approx(player.stats.get_value(Stats.DAMAGE), 1.0))
 	_reset(["wrath_retaliation"])
 	var source := _enemy(Vector3(1.5, 0, -1))
 	await _frames(2)
+	player.health.shield_points = 0.0
 	player.health.apply_damage(5.0, Hitbox.BodyPart.BODY, source)
-	_check("real incoming hit grants 40 percent offense for three seconds", is_equal_approx(player.stats.get_value(Stats.DAMAGE), 1.4))
+	_check("real incoming hit grants RARE-scaled 50 percent offense for three seconds", is_equal_approx(player.stats.get_value(Stats.DAMAGE), 1.5))
 	_check("retaliation uses real physical enemy impulse", effect.has_spite(source) and source._impact_velocity.length() >= 23.0)
 	await _frames(185)
 	_check("retaliation boost expires", is_equal_approx(player.stats.get_value(Stats.DAMAGE), 1.0))
@@ -54,7 +55,7 @@ func _run() -> void:
 	for index in 6:
 		player.weapon._cooldown = 0.0
 		player.weapon.try_fire()
-	_check("all six bullets in empowered magazine receive double damage", multipliers.size() == 6 and multipliers.all(func(value: float): return value == 2.0))
+	_check("all six bullets in empowered magazine receive RARE-scaled damage (2.25x)", multipliers.size() == 6 and multipliers.all(func(value: float): return is_equal_approx(value, 2.25)))
 	_check("next empty reassembly clears magazine empowerment", player.weapon.is_reloading() and not effect.traits.empowered_magazine)
 	player.weapon.complete_reload()
 	player.weapon._cooldown = 0.0
@@ -68,7 +69,7 @@ func _run() -> void:
 	await _frames(2)
 	effect.knock(crushed, Vector3.FORWARD, 3.0)
 	await _frames(18)
-	_check("crusher adds 80 percent to actual wall slam", not _slams.is_empty() and is_equal_approx(_slams.back().damage, 108.0))
+	_check("crusher adds RARE-scaled 100 percent to actual wall slam", not _slams.is_empty() and is_equal_approx(_slams.back().damage, 120.0))
 	var after_slam := crushed.health.health
 	await _frames(35)
 	_check("wall scar deals actual repeated burn damage", crushed.health.health < after_slam)
@@ -125,7 +126,7 @@ func _run() -> void:
 	_check("breaker weakens actual elite knockback resistance", shielded._impact_velocity.length() > 20.0)
 	await _frames(20)
 	_check("wall slam destroys full real Health barrier", shielded.health.shield_points == 0.0)
-	_check("shield break adds 250 percent true damage before ordinary slam", is_equal_approx(shielded.health.health, 790.0))
+	_check("shield break adds EPIC-scaled 332.5 percent true damage before ordinary slam", is_equal_approx(shielded.health.health, 740.5))
 	shielded.queue_free()
 	await _frames(2)
 	_reset(["wrath_reload", "wrath_frenzy"])
@@ -133,11 +134,12 @@ func _run() -> void:
 		var victim := _enemy(Vector3(15 + index * 0.3, 0, -8))
 		manager.apply_damage(victim, 2000.0, {"tag": &"test_kill", "proc_depth": 1})
 		victim.queue_free()
-	_check("successive credited kills cap movement and blade speed at 50 percent", effect.traits.frenzy_stacks == 5 and is_equal_approx(player.stats.get_value(Stats.MOVE_SPEED), 1.5) and is_equal_approx(player.stats.get_value(Stats.MELEE_SPEED), 1.5))
+	_check("successive credited kills cap movement and blade speed at EPIC-scaled 77.5 percent", effect.traits.frenzy_stacks == 5 and is_equal_approx(player.stats.get_value(Stats.MOVE_SPEED), 1.775) and is_equal_approx(player.stats.get_value(Stats.MELEE_SPEED), 1.775))
 	player._shake_left = 0.0
+	player.health.shield_points = 0.0
 	var hp_before := player.health.health
 	player.health.apply_damage(1.0, Hitbox.BodyPart.BODY)
-	_check("frenzy armor blocks actual hurt flinch while HP still falls", player._shake_left == 0.0 and is_equal_approx(player.health.health, hp_before - 1.0))
+	_check("frenzy armor blocks actual hurt flinch while armor-reduced HP still falls", player._shake_left == 0.0 and is_equal_approx(player.health.health, hp_before - 0.8))
 	await _frames(245)
 	_check("four-second kill chain expires and restores stats", player.stats.get_value(Stats.MOVE_SPEED) == 1.0 and player.stats.get_value(Stats.ARMOR) == 0.0)
 	_reset(["wrath_reload", "wrath_frenzy", "wrath_cataclysm"])

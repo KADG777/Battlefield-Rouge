@@ -289,9 +289,9 @@ func _test_gatling_h6_vamp_cool() -> void:
 	await _sync_physics()
 
 	w.try_fire()
-	# Expected heat: 0.60 - 0.35 (kill) + 0.012 (shot) = 0.262; ammo: 40 - 1 + 15 = 54.
+	# Expected heat: 0.60 - 0.35 (kill) + 0.011 (shot) = 0.261; ammo: 40 - 1 + 15 = 54.
 	check("Gatling H6 kill reduces overheat by 35% and refills +15 magazine rounds",
-		is_equal_approx(w.overheat_heat, 0.262) and w.ammo == 54)
+		is_equal_approx(w.overheat_heat, 0.261) and w.ammo == 54)
 
 
 func _test_laser_h1_tri_prism_and_anti_recursion() -> void:

@@ -19,6 +19,7 @@ func _run() -> void:
 	player = preload("res://actors/player/player.tscn").instantiate()
 	player.position = Vector3(0,0,8)
 	add_child(player)
+	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	player.health.max_health = 10000
 	player.health.health = 10000
 	realm.set_player(player)

@@ -270,11 +270,11 @@ func _ready() -> void:
 	# === 6. Partial pre-spin handoff + dash/reload/overheat guards + weapon switch ===
 	var fired_before_partial := int(counts["fired"])
 	weapon.set_secondary_spin_held(true)
-	weapon._process(0.30) # ~54.5% pre-spun
+	weapon._process(0.25) # ~55.6% pre-spun (0.25 / 0.45)
 	var partial_p := weapon.get_spin_progress()
 	weapon.set_secondary_spin_held(false)
 	weapon.set_trigger_held(true)
-	weapon._process(0.28) # finishes remaining ~45.5% and fires immediately
+	weapon._process(0.25) # finishes remaining ~44.4% and fires immediately
 	_check("partial right-click pre-spin carries momentum directly into left-click fire",
 		partial_p > 0.45 and partial_p < 0.65 and int(counts["fired"]) > fired_before_partial,
 		"partial_p=%.2f fired_delta=%d" % [partial_p, int(counts["fired"]) - fired_before_partial])

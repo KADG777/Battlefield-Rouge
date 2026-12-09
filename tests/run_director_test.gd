@@ -34,7 +34,7 @@ func _ready()->void:
 	check("same seed reproduces exact order",RunDirector.order==first)
 	RunDirector.begin_run(91234)
 	check("ordinary room cannot trigger boss deprivation",not RunDirector.defeat_realm(RunDirector.current_realm()))
-	check("early floors already raise health and damage on separate curves",is_equal_approx(RunDirector.hp_scale(1),1.35) and is_equal_approx(RunDirector.damage_scale(1),1.15))
+	check("early floors already raise health and damage on separate curves",is_equal_approx(RunDirector.hp_scale(1),1.30) and is_equal_approx(RunDirector.damage_scale(1),1.15))
 	check("scalar difficulty stays the damage multiplier",is_equal_approx(RunDirector.difficulty(3),1.50) and is_equal_approx(RunDirector.damage_scale(3),1.50))
 	check("lost Sloth adds exactly one tempo step",is_equal_approx(RunDirector.tempo_scale(3,[]),1.28) and is_equal_approx(RunDirector.tempo_scale(3,[0]),1.40) and is_equal_approx(RunDirector.tempo_scale(0,[0]),1.12))
 	var canonical:=RunDirector.difficulty_profile()
@@ -44,7 +44,7 @@ func _ready()->void:
 	var levels: Array[int] = []
 	var listener:=func(count:int):levels.append(count)
 	Events.sin_defeated.connect(listener)
-	var hp_curve:= [1.0,1.35,1.85,2.45]
+	var hp_curve:= [1.0,1.30,1.68,2.15]
 	var damage_curve:=[1.0,1.15,1.32,1.50]
 	var tempo_curve:= [1.0,1.08,1.18,1.28]
 	for depth in 4:

@@ -75,6 +75,10 @@ func advance(delta: float) -> void:
 		else:
 			var duration := maxf(player.stats.get_value(Stats.SHIELD_DURATION), 0.01)
 			shield_fraction = clampf(shield.active_remaining / duration, 0.0, 1.0)
+	if not shield_visible and health.max_shield > 0.0 and not health.unbuffered and health.shield_points > 0.0:
+		shield_visible = true
+		shield_counter_mode = false
+		shield_fraction = clampf(health.shield_points / health.max_shield, 0.0, 1.0)
 	if not shield_visible and player.fragments != null and player.fragments.has_shard(PsycheFragments.SORROW):
 		shield_visible = player.fragments.barrier > 0.0
 		shield_counter_mode = false

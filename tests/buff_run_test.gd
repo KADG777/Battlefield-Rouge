@@ -91,7 +91,8 @@ func _catalog_checks() -> void:
 		stats.apply_buff(buff)
 		_check("first stack changes stat: " + buff.title, not is_equal_approx(before, stats.get_value(buff.stat)))
 		stats.apply_buff(buff)
-		_check("second stack compounds: " + buff.title, is_equal_approx(stats.get_value(buff.stat), (before + buff.add * 2.0) * buff.mul * buff.mul))
+		var expected_mul := (1.0 + (buff.mul - 1.0) * 2.0) if buff.mul >= 1.0 else (buff.mul * buff.mul)
+		_check("second stack combines: " + buff.title, is_equal_approx(stats.get_value(buff.stat), (before + buff.add * 2.0) * expected_mul))
 		if buff.school_id == &"skill":
 			_check("any skill card unlocks shield", stats.get_value(Stats.SKILL_UNLOCKED) == 2.0)
 		stats.free()
@@ -188,6 +189,7 @@ func _combat_checks() -> void:
 	_check("counter shield does not expire while partially charged", player.shield.is_active())
 	_check("the same G action manually releases a partially charged shield", player.shield.try_activate() and not player.shield.is_active())
 	_check("cooldown prevents shield spam", not player.shield.try_activate())
+	player.health.shield_points = 0.0
 	player.health.apply_damage(10.0, Hitbox.BodyPart.BODY)
 	_check("damage resumes after shield expires", is_equal_approx(player.health.health, original_health - 10.0))
 	# The headless display cannot capture a mouse. A windowed proof also checks

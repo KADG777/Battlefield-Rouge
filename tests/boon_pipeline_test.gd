@@ -63,7 +63,7 @@ func _run() -> void:
 	gun.stat_modifiers = {Stats.DAMAGE: {"mul": 1.5}}
 	_check("equip vacant gun directly", manager.request_equip(gun))
 	var probe := manager.effect_for(PROBE)
-	_check("legacy and boon modifiers combine", is_equal_approx(actor.stats.get_value(Stats.DAMAGE), 1.8))
+	_check("legacy and boon modifiers combine", is_equal_approx(actor.stats.get_value(Stats.DAMAGE), 1.7))
 	var knife := _card("probe_blade", BoonData.Slot.BLADE)
 	manager.equip(knife)
 	_check("same hook Script gets one state instance", manager.effect_for(PROBE) == probe and manager._effects.size() == 1)
@@ -71,22 +71,23 @@ func _run() -> void:
 	gun2.stat_modifiers = {Stats.DAMAGE: {"mul": 2.0}}
 	_check("occupied slot needs explicit confirmation", not manager.request_equip(gun2) and manager.has(gun.id))
 	manager.confirm_replace(false)
-	_check("cancel keeps original numerical modifier", is_equal_approx(actor.stats.get_value(Stats.DAMAGE), 1.8))
+	_check("cancel keeps original numerical modifier", is_equal_approx(actor.stats.get_value(Stats.DAMAGE), 1.7))
 	manager.request_equip(gun2)
 	_check("confirm swaps one core", manager.confirm_replace(true) and not manager.has(gun.id) and manager.has(gun2.id))
-	_check("replacement removes old source, retains legacy buff", is_equal_approx(actor.stats.get_value(Stats.DAMAGE), 2.4))
+	_check("replacement removes old source, retains legacy buff", is_equal_approx(actor.stats.get_value(Stats.DAMAGE), 2.2))
 	seed(7521)
 	var expected_random := randf()
 	seed(7521)
 	manager.dispatch(&"blade_started", {})
 	_check("pipeline consumes no global gameplay RNG", randf() == expected_random)
+	actor.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	actor.weapon.data = actor.weapon.data.duplicate()
 	actor.weapon.data.hip_spread = 0.0
 	actor.weapon.data.ads_spread = 0.0
 	actor.weapon.data.spread_per_shot = 0.0
 	actor.weapon.camera.global_position = Vector3(0, 1.6, 0)
 	_check("real pistol fires through pipeline", actor.weapon.try_fire())
-	_check("gun hit has actual modified damage (80*2.4+7)", is_equal_approx(target_health.health, 801.0))
+	_check("gun hit has actual modified damage (40*2.2+7)", is_equal_approx(target_health.health, 905.0))
 	_check("successful shot has one shoot and hit event", probe.counts.get(&"shoot_fired", 0) == 1 and probe.counts.get(&"hit_after", 0) == 1)
 	actor.weapon.try_fire()
 	_check("cooldown rejected fire adds no hook", probe.counts.get(&"shoot_fired", 0) == 1)
@@ -94,7 +95,7 @@ func _run() -> void:
 	actor.melee._process(0.08)
 	actor.melee._process(0.12)
 	actor.melee._process(0.15)
-	_check("real blade damage uses pipeline once", is_equal_approx(target_health.health, 669.0))
+	_check("real blade damage uses pipeline once", is_equal_approx(target_health.health, 784.0))
 	_check("blade active and end hooks fire once", probe.counts.get(&"blade_struck", 0) == 1 and probe.counts.get(&"blade_finished", 0) == 1)
 	_check("real dash starts", actor.dash.try_dash())
 	actor.dash._physics_process(0.18)
@@ -113,6 +114,7 @@ func _run() -> void:
 	_check("cancelled damage never emits a false damaged event", hurt_events[0] == 0)
 	actor.health.damaged.disconnect(count_hurt)
 	probe.prevent_damage = false
+	actor.health.shield_points = 0.0
 	actor.health.damage_absorber = func(amount: float): return maxf(amount - 10.0, 0.0)
 	manager.grant_shield(15.0)
 	var dealt := actor.health.apply_damage(30.0, Hitbox.BodyPart.BODY, target)
@@ -120,13 +122,13 @@ func _run() -> void:
 	actor.health.damage_absorber = Callable()
 	var prior := target_health.health
 	manager.apply_damage(target, 9.0, {"damage": 999.0, "proc_depth": 1})
-	_check("raw proc overrides copied damage and scales exactly once", is_equal_approx(prior - target_health.health, 21.6))
+	_check("raw proc overrides copied damage and scales exactly once", is_equal_approx(prior - target_health.health, 19.8))
 	prior = target_health.health
 	manager.apply_damage(target, 9.0, {"damage_scaled": true, "proc_depth": 1})
 	_check("already settled proc is not multiplied again", is_equal_approx(prior - target_health.health, 9.0))
 	prior = target_health.health
 	target_health.apply_damage(5.0, Hitbox.BodyPart.BODY, actor)
-	_check("direct outgoing Health damage uses the same multiplier once", is_equal_approx(prior - target_health.health, 12.0))
+	_check("direct outgoing Health damage uses the same multiplier once", is_equal_approx(prior - target_health.health, 11.0))
 	prior = target_health.health
 	target_health.apply_damage(5.0, Hitbox.BodyPart.BODY)
 	_check("environmental damage does not inherit player offense", is_equal_approx(prior - target_health.health, 5.0))
@@ -194,7 +196,7 @@ func _extended_contracts() -> void:
 	target_health.grant_shield(50.0)
 	hp_before = target_health.health
 	manager.apply_damage(target, 7.0, {"true_damage": true, "tag": &"test_true"})
-	_check("raw true damage scales offense but bypasses intrinsic shield", is_equal_approx(hp_before - target_health.health, 16.8) and target_health.shield_points == 50.0)
+	_check("raw true damage scales offense but bypasses intrinsic shield", is_equal_approx(hp_before - target_health.health, 15.4) and target_health.shield_points == 50.0)
 	_check("break_shield removes full actual capacity", target_health.break_shield() == 50.0 and target_health.shield_points == 0.0)
 	target_health.set_shield_regeneration_blocked(&"external", true)
 	manager.set_status(target, &"regen_block", 0.0, 1.0, 1.0, false, 1.0, true)
@@ -207,6 +209,7 @@ func _extended_contracts() -> void:
 	target_health._physics_process(1.0)
 	_check("natural regeneration resumes after all blockers clear", target_health.shield_points == 10.0)
 	manager.set_modifier(&"debt_test", {Stats.DAMAGE_TAKEN: {"mul": 0.5}})
+	actor.health.shield_points = 0.0
 	hp_before = actor.health.health
 	actor.health.apply_damage(4.0, Hitbox.BodyPart.BODY, target, {"skip_damage_multiplier": true})
 	_check("fixed deferred damage is not mitigated twice", is_equal_approx(hp_before - actor.health.health, 4.0))

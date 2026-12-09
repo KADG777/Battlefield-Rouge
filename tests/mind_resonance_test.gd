@@ -236,8 +236,8 @@ func _test_live_refresh_combat_and_cleanup() -> void:
 	var dmg_lv1 := player.stats.get_value(Stats.DAMAGE)
 	bm.upgrade_boon(WRATH_DESPERATION.id, 1)
 	var dmg_lv2 := player.stats.get_value(Stats.DAMAGE)
-	_check("Dynamic trait WRATH_DESPERATION immediately refreshes Stats.DAMAGE on upgrade (1.60 -> 1.84)",
-		is_equal_approx(dmg_lv1, 1.60) and is_equal_approx(dmg_lv2, 1.84),
+	_check("Dynamic trait WRATH_DESPERATION immediately refreshes Stats.DAMAGE on upgrade (1.75 -> 1.95)",
+		is_equal_approx(dmg_lv1, 1.75) and is_equal_approx(dmg_lv2, 1.95),
 		"lv1=%.3f lv2=%.3f" % [dmg_lv1, dmg_lv2])
 
 	# Live dynamic trait refresh while ALREADY active: fear_every_shadow at 40% HP
@@ -246,10 +246,10 @@ func _test_live_refresh_combat_and_cleanup() -> void:
 	player.health.health = player.health.max_health * 0.40
 	bm.dispatch(&"damage_after", {"resolved_damage": 1.0})
 	var move_lv1 := player.stats.get_value(Stats.MOVE_SPEED)
-	bm.upgrade_boon(FEAR_EVERY_SHADOW.id, 1) # Lv2: 1 + 0.25*1.4 = 1.35
+	bm.upgrade_boon(FEAR_EVERY_SHADOW.id, 1) # Lv2 RARE: 1 + 0.25*(1.25+0.4) = 1.4125
 	var move_lv2 := player.stats.get_value(Stats.MOVE_SPEED)
-	_check("Active FEAR_EVERY_SHADOW immediately refreshes Stats.MOVE_SPEED on upgrade (1.25 -> 1.35)",
-		is_equal_approx(move_lv1, 1.25) and is_equal_approx(move_lv2, 1.35),
+	_check("Active FEAR_EVERY_SHADOW immediately refreshes Stats.MOVE_SPEED on upgrade (1.3125 -> 1.4125)",
+		is_equal_approx(move_lv1, 1.3125) and is_equal_approx(move_lv2, 1.4125),
 		"lv1=%.3f lv2=%.3f" % [move_lv1, move_lv2])
 
 	# Live timed modifier refresh while ALREADY active: wrath_retaliation after enemy hit
@@ -266,12 +266,12 @@ func _test_live_refresh_combat_and_cleanup() -> void:
 	bm.dispatch(&"damage_after", {"resolved_damage": 10.0, "source": attacker})
 	var ret_lv1 := player.stats.get_value(Stats.DAMAGE)
 	var rem_before := bm.modifier_remaining(&"wrath_retaliation")
-	bm.upgrade_boon(WRATH_RETALIATION.id, 1) # Lv2: 1 + 0.4*1.4 = 1.56
+	bm.upgrade_boon(WRATH_RETALIATION.id, 1) # Lv2 RARE: 1 + 0.4*(1.25+0.4) = 1.66
 	var ret_lv2 := player.stats.get_value(Stats.DAMAGE)
 	var rem_after := bm.modifier_remaining(&"wrath_retaliation")
 	attacker.queue_free()
-	_check("Active WRATH_RETALIATION immediately refreshes Stats.DAMAGE on upgrade (1.40 -> 1.56) and keeps timer",
-		is_equal_approx(ret_lv1, 1.40) and is_equal_approx(ret_lv2, 1.56)
+	_check("Active WRATH_RETALIATION immediately refreshes Stats.DAMAGE on upgrade (1.50 -> 1.66) and keeps timer",
+		is_equal_approx(ret_lv1, 1.50) and is_equal_approx(ret_lv2, 1.66)
 		and rem_before > 0.0 and is_equal_approx(rem_after, rem_before),
 		"lv1=%.3f lv2=%.3f rem=%.2f->%.2f" % [ret_lv1, ret_lv2, rem_before, rem_after])
 

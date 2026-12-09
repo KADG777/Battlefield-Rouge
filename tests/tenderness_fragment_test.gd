@@ -7,6 +7,7 @@ func _ready()->void:
 	player.boons.equip(preload("res://buffs/resources/sorrow/sorrow_gun_needles.tres"))
 	var effect:=player.boons.effect_for(preload("res://buffs/effects/sorrow_effect.gd")) as SorrowEffect
 	# 悲伤不再延缓伤害（那条债务机制已经删掉），所以这一发是全额结算。
+	player.health.shield_points = 0.0
 	var hp_start := player.health.health
 	player.health.apply_damage(40,Hitbox.BodyPart.BODY)
 	check("ordinary burst lands in full now that deferral is gone",is_equal_approx(player.health.health,hp_start-40))

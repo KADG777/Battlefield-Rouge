@@ -243,7 +243,7 @@ func _test_forge(hub: StasisHub) -> void:
 	(forge._cards["focus"].button as Button).pressed.emit()
 	_check("real purchases deduct the wallet and update health, dash and crit multiplier while open",
 		MetaProgression.will_shards == 0 and hub.player.health.max_health == 110.0
-		and hub.player.dash_max_charges() == 3 and is_equal_approx(hub.player.stats.get_value(Stats.CRIT_MULTIPLIER), 2.0 * 1.12))
+		and hub.player.dash_max_charges() == 3 and is_equal_approx(hub.player.stats.get_value(Stats.CRIT_MULTIPLIER), 1.35 * 1.12))
 	_check("last purchase immediately clears the gold pulse",
 		not hub.affordable_upgrade and is_equal_approx(light.light_energy, 0.18))
 	_send_key(KEY_ESCAPE)

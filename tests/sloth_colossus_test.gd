@@ -14,6 +14,7 @@ func _ready() -> void:
 	var player: Player = bench.player
 	boss.set_physics_process(false)
 	player.set_physics_process(false)
+	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	boss.position = Vector3.ZERO
 	player.position = Vector3(0,0,8)
 	boss.realm_defeated.connect(func(_realm: int):death_events+=1)

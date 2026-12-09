@@ -50,26 +50,28 @@ func _run() -> void:
 	_check("two Fear traits unlock legendary", _manager.can_equip(_card("panoptic_dread")))
 	_fear = _manager.effect_for(preload("res://buffs/effects/fear_effect.gd")) as FearEffect
 	_runtime = _fear._traits
-	_check("distance trait changes consumed projectile-speed Stats", is_equal_approx(stats.get_value(Stats.PROJECTILE_SPEED), 1.5))
+	_check("distance trait changes consumed projectile-speed Stats", is_equal_approx(stats.get_value(Stats.PROJECTILE_SPEED), 1.625))
 	var speed_probe := Projectile.spawn(self, Vector3(0, 5, 0), Vector3.FORWARD, _source, 1.0, 30.0, [])
 	_manager.register_projectile(speed_probe)
 	_manager.register_projectile(speed_probe)
-	_check("actual friendly projectile consumes speed modifier exactly once", is_equal_approx(speed_probe.speed, 45.0))
+	_check("actual friendly projectile consumes speed modifier exactly once", is_equal_approx(speed_probe.speed, 48.75))
 	speed_probe.queue_free()
 	var values: Array[float] = []
 	for distance in [12.0, 24.0, 36.0, 60.0]:
 		var enemy := _enemy(Vector3(0, 0, distance))
 		_fear.apply_panic(enemy)
 		values.append(_flaw_hit(enemy, 10.0))
-	_check("distance crit grows linearly from 12 to 36m then caps", is_equal_approx(values[0], 26.0) and is_equal_approx(values[1], 35.75) and is_equal_approx(values[2], 45.5) and is_equal_approx(values[3], 45.5))
+	_check("distance crit grows linearly from 12 to 36m then caps", is_equal_approx(values[0], 26.0) and is_equal_approx(values[1], 38.1875) and is_equal_approx(values[2], 50.375) and is_equal_approx(values[3], 50.375))
 	_manager.set_modifier(&"critical_probe", {Stats.CRIT_CHANCE: {"add": 1.0}})
 	var random_crit_target := _enemy(Vector3(24, 0, 0))
 	var random_crit := _manager.apply_damage(random_crit_target, 10.0, {"kind": &"gun", "proc_depth": 0})
-	_check("distance scaling also applies to a stat-rolled ordinary critical", is_equal_approx(random_crit, 27.5))
+	_check("distance scaling also applies to a stat-rolled ordinary critical", is_equal_approx(random_crit, 19.828125))
 	_manager.remove_modifier(&"critical_probe")
+	_manager.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	var head_target := _enemy(Vector3(-24, 0, 0))
 	var distant_head := _manager.apply_damage(head_target, 10.0, {"kind": &"gun", "proc_depth": 0, "body_part": Hitbox.BodyPart.HEAD})
-	_check("distance trait also scales a native headshot without double-applying its part multiplier", is_equal_approx(distant_head, 34.375))
+	_check("distance trait also scales a native headshot without double-applying its part multiplier", is_equal_approx(distant_head, 22.03125))
+	_manager.remove_modifier(&"test_no_crit")
 	_manager.remove("fear_distant_terror")
 	_check("removing distance trait restores projectile speed", is_equal_approx(stats.get_value(Stats.PROJECTILE_SPEED), 1.0))
 	var dot_target := _enemy(Vector3(0, 0, -8))
@@ -80,7 +82,7 @@ func _run() -> void:
 	var enemy := _enemy(Vector3(0, 0, 5))
 	var status := _fear.apply_panic(enemy)
 	_runtime.tick(0.0)
-	_check("exposed area is 150 percent rather than a 150-percent width", is_equal_approx(status.facets[0].scale.x * status.facets[0].scale.y, 1.5))
+	_check("exposed area is RARE-scaled 162.5 percent rather than a 162.5-percent width", is_equal_approx(status.facets[0].scale.x * status.facets[0].scale.y, 1.625))
 	var edge := status.facet_position(0) + Vector3(0.25, 0, -0.02)
 	_check("enlarged physical diamond accepts the newly exposed edge", status.contact_index(edge, Vector3.BACK) == 0)
 	var splash := _manager.apply_damage(enemy, 10.0, {"kind": &"proc", "proc_depth": 1, "splash": true,
@@ -88,7 +90,7 @@ func _run() -> void:
 	_check("a splash grazing the exposed diamond edge gets the actual critical damage", is_equal_approx(splash, 20.0))
 	status.apply(4.0)
 	_fear.set_flaw_area_multiplier(enemy, &"dual_test", 3.0)
-	_check("independent area sources compose without overwriting exposure", is_equal_approx(status.area_multiplier, 4.5))
+	_check("independent area sources compose without overwriting exposure", is_equal_approx(status.area_multiplier, 4.875))
 	_fear.set_flaw_area_multiplier(enemy, &"dual_test", 1.0)
 	_manager.remove("fear_exposed_terror")
 	_runtime.tick(0.0)
@@ -163,17 +165,17 @@ func _test_survival() -> void:
 	_manager.equip(_card("every_shadow"))
 	_manager.health.health = 499.0
 	_runtime.tick(0.0)
-	_check("below half health grants speed, crit and recharge together", is_equal_approx(_manager.stats.get_value(Stats.MOVE_SPEED), 1.25) and is_equal_approx(_manager.stats.get_value(Stats.CRIT_CHANCE), 0.2) and is_equal_approx(_manager.stats.get_value(Stats.DASH_RECHARGE), 1.4))
+	_check("below half health grants RARE-scaled speed, crit and recharge together", is_equal_approx(_manager.stats.get_value(Stats.MOVE_SPEED), 1.3125) and is_equal_approx(_manager.stats.get_value(Stats.CRIT_CHANCE), 0.30) and is_equal_approx(_manager.stats.get_value(Stats.DASH_RECHARGE), 1.5))
 	_manager.health.health = 500.0
 	_runtime.tick(0.0)
-	_check("exactly half health removes conditional bonuses", is_equal_approx(_manager.stats.get_value(Stats.MOVE_SPEED), 1.0) and is_equal_approx(_manager.stats.get_value(Stats.CRIT_CHANCE), 0.0))
+	_check("exactly half health removes conditional bonuses", is_equal_approx(_manager.stats.get_value(Stats.MOVE_SPEED), 1.0) and is_equal_approx(_manager.stats.get_value(Stats.CRIT_CHANCE), 0.05))
 	_manager.equip(_card("sixth_sense"))
 	var enemy := _enemy(Vector3(0, 0, -10))
 	_manager.health.health = 100.0
 	_manager.rng.seed = _seed_for(true)
 	var before := _source.global_position
 	_manager.health.apply_damage(150.0, Hitbox.BodyPart.BODY, enemy)
-	_check("seeded lethal evade cancels damage and moves exactly three metres back", is_equal_approx(_manager.health.health, 100.0) and _source.global_position.is_equal_approx(before + Vector3.BACK * 3.0))
+	_check("seeded lethal evade cancels damage and moves RARE-scaled 3.75 metres back", is_equal_approx(_manager.health.health, 100.0) and _source.global_position.is_equal_approx(before + Vector3.BACK * 3.75))
 	_source.global_position = Vector3.ZERO
 	var wall := StaticBody3D.new()
 	wall.collision_layer = CollisionLayers.WORLD

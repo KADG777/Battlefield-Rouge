@@ -226,6 +226,7 @@ func _test_r1_r2_r3_r4_r5_combat_effects() -> void:
 	_check("R1-A Flawless Edge boosts full-HP damage by +30% (100 -> 130)", is_equal_approx(float(ctx_full.damage), 130.0))
 
 	player.health.health = 50.0
+	player.health.shield_points = 0.0
 	var ctx_hurt := {"source": player, "target": dummy, "damage": 100.0, "body_part": Hitbox.BodyPart.BODY, "critical": true}
 	player.boons.dispatch(&"hit_before", ctx_hurt)
 	_check("R1-A Flawless Edge inactive when injured without shield (100 -> 100)", is_equal_approx(float(ctx_hurt.damage), 100.0))
@@ -338,14 +339,15 @@ func _test_r1_r2_r3_r4_r5_combat_effects() -> void:
 	store.set_mirror_side("r1", "A")
 	store.set_mirror_side("r5", "A")
 	player.health.health = 50.0 # avoid R1-A full-HP bonus
+	player.health.shield_points = 0.0
 	var ctx_head := {"source": player, "target": dummy, "damage": 100.0, "body_part": Hitbox.BodyPart.HEAD, "critical": true}
 	player.boons.dispatch(&"hit_before", ctx_head)
 	_check("R5-A Focus rank 3 boosts CRIT_MULTIPLIER (+36%) and weakpoint HEAD damage (+36%)",
-		is_equal_approx(player.stats.get_value(Stats.CRIT_MULTIPLIER), 2.0 * 1.36)
+		is_equal_approx(player.stats.get_value(Stats.CRIT_MULTIPLIER), 1.35 * 1.36)
 		and is_equal_approx(float(ctx_head.damage), 136.0))
 	store.set_mirror_side("r5", "B")
 	_check("R5-B Emotion Confluence rank 3 raises privileged status multiplier from 1.40x to 1.85x and clears Focus",
-		is_equal_approx(player.stats.get_value(Stats.CRIT_MULTIPLIER), 2.0)
+		is_equal_approx(player.stats.get_value(Stats.CRIT_MULTIPLIER), 1.35)
 		and is_equal_approx(player.boons.privileged_status_multiplier(), 1.85))
 	# Verify DualBoonManager live damage multiplication uses 1.85x when enemy has >= 2 sin statuses.
 	var sloth_core: BoonData = null

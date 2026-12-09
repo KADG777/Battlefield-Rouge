@@ -40,6 +40,7 @@ func load_room(path: String, before_yard := false) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	player.set_process_unhandled_input(false)
 	player.set_physics_process(false)
+	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	for enemy in room.enemies:
 		enemy.set_physics_process(false)
 

@@ -345,6 +345,7 @@ func _test_rifle_aspects() -> void:
 	_check("Rifle Original deals baseline shot damage", base_dmg > 5.0)
 
 	# Rifle Metronome (Pride): 0.22s beat stacks to 10 (+4%/+6%/+8% per stack) & zero recoil; burst/timeout resets
+	p.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	var per_stack_vals: Array[float] = [0.04, 0.06, 0.08]
 	for r in [1, 2, 3]:
 		p.equip_weapon("rifle", 1, "rifle_metronome", r)
@@ -370,6 +371,7 @@ func _test_rifle_aspects() -> void:
 			and recoil_events[0] == 0
 			and absf(last_dmg - expected_10) < 0.8,
 			"stacks=%d recoil=%d dmg=%.2f exp=%.2f" % [p.weapon.aspect_behaviors.metronome_stacks, recoil_events[0], last_dmg, expected_10])
+	p.stats.remove_modifier(&"test_no_crit")
 
 	# Rapid burst (<0.16s) resets Metronome stacks to 0
 	p.weapon.aspect_behaviors.step_aspect(0.08)

@@ -117,6 +117,7 @@ func _run() -> void:
 		and front.scale.is_equal_approx(wave_before_pause))
 	get_tree().paused = false
 	shield.set_process(false)
+	player.health.shield_points = 0.0
 	player.health.apply_damage(6.0, Hitbox.BodyPart.BODY, source)
 	_check("visible outgoing feedback does not prolong invulnerability",
 		is_equal_approx(player.health.health, health_before - 6.0))

@@ -25,6 +25,7 @@ func run_checks() -> void:
 	add_child(player)
 	player.set_physics_process(false)
 	player.dash.set_physics_process(false)
+	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	await frames(3)
 	check("three real trap slabs and eight connected encounter platforms", realm.tiles.size() == 3 and realm.spawn_points().size() == 8)
 	check("the four legacy island spawn points stay first",

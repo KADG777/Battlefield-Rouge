@@ -33,6 +33,7 @@ func _ready()->void:
 	check("deprived knockback cannot arm phantom wall-slam",not status.is_active())
 	check("spite pickup is independent",player.fragments.acquire(2) and not foe.ordinary_impacts_enabled)
 	var start:=foe.position
+	player.health.shield_points = 0.0
 	player.health.apply_damage(10,Hitbox.BodyPart.BODY,foe)
 	check("incoming HP hit activates separate counterforce",player.fragments.counterpushes==1 and foe._impact_left>0)
 	await frames(28)

@@ -91,10 +91,10 @@ func _test_selection() -> void:
 	await get_tree().create_timer(0.8, true).timeout
 	await _shot("02-replacement-confirm")
 	picker.confirm_replacement(false)
-	_check("cancel preserves old source modifier", is_equal_approx(_player.stats.get_value(Stats.DAMAGE), 1.2) and not picker._confirmation.visible)
+	_check("cancel preserves old source modifier", is_equal_approx(_player.stats.get_value(Stats.DAMAGE), 1.25) and not picker._confirmation.visible)
 	picker._choose(fear)
 	picker.confirm_replacement(true)
-	_check("confirmed replacement removes previous modifier", _picked == 2 and not _manager.has(sloth.id) and _manager.has(fear.id) and is_equal_approx(_player.stats.get_value(Stats.DAMAGE), 1.4))
+	_check("confirmed replacement removes previous modifier", _picked == 2 and not _manager.has(sloth.id) and _manager.has(fear.id) and is_equal_approx(_player.stats.get_value(Stats.DAMAGE), 1.62))
 	await get_tree().process_frame
 	_manager.clear()
 	picker = _picker([sloth, wrath, sorrow])

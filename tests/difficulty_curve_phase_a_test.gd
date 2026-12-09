@@ -7,7 +7,7 @@ extends Node3D
 ##
 ## godot --headless --path . res://tests/difficulty_curve_phase_a_test.tscn
 
-const HP_CURVE: Array[float] = [1.0, 1.35, 1.85, 2.45]
+const HP_CURVE: Array[float] = [1.0, 1.30, 1.68, 2.15]
 const DAMAGE_CURVE: Array[float] = [1.0, 1.15, 1.32, 1.50]
 const TEMPO_CURVE: Array[float] = [1.0, 1.08, 1.18, 1.28]
 const SLOTH_HASTE := 0.12
@@ -79,6 +79,8 @@ func _run_final_boss() -> void:
 		and is_equal_approx(FlawlessDoppelganger.SLASH_DAMAGE,28.0))
 
 	boss.locked_point = player.global_position+Vector3.UP
+	player.health.max_shield = 0.0
+	player.health.shield_points = 0.0
 	var before := player.health.health
 	boss._fire()
 	await _frames(18)
@@ -336,6 +338,8 @@ func _run_fragment_sustain() -> void:
 		is_equal_approx(PsycheFragments.TENDERNESS_RECOVERY_DELAY,6.5))
 
 	player.fragments.barrier = PsycheFragments.TENDERNESS_CAPACITY
+	player.health.max_shield = 0.0
+	player.health.shield_points = 0.0
 	player.health.apply_damage(40,Hitbox.BodyPart.BODY)
 	check("absorbing a hit empties the barrier and starts the 6.5 s delay",
 		is_zero_approx(player.fragments.barrier)
@@ -367,6 +371,7 @@ func _run_fragment_sustain() -> void:
 		and is_equal_approx(player.fragments.room_healed,PsycheFragments.SLUMBER_ROOM_HEAL_CAP))
 
 	player.fragments.barrier = 30.0
+	player.health.shield_points = 0.0
 	player.health.apply_damage(10,Hitbox.BodyPart.BODY)
 	var saved_barrier := player.fragments.barrier
 	check("a fresh absorbed hit re-arms the cross-room Tenderness delay",
@@ -461,6 +466,8 @@ func _run_review_edge_guards() -> void:
 		spire.begin_move(WrathSpire.Move.ERUPTION)
 		var windup_ticks := 0
 		var hit_ticks := 0
+		wrath_boss.player.health.max_shield = 0.0
+		wrath_boss.player.health.shield_points = 0.0
 		var hp_before := wrath_boss.player.health.health
 		for tick in range(1,90):
 			await get_tree().physics_frame

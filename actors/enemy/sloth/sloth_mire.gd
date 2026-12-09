@@ -74,7 +74,7 @@ var _pool: SlothResinPool
 func _ready() -> void:
 	health.max_health = 105.0
 	health.health = health.max_health
-	health.headshot_multiplier = 2.0
+	health.headshot_multiplier = 1.5
 	health.died.connect(_on_died)
 	run_speed = 2.45
 	eye_height = 1.35

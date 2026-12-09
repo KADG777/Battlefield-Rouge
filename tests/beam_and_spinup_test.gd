@@ -145,7 +145,7 @@ func _ready() -> void:
 		and not gatling.is_spinning()
 		and is_equal_approx(gatling.get_move_speed_scale(), 1.0))
 
-	# Gatling Lv.5: spin_up_mul (0.72), damage_mul (1.31), magazine_mul (1.32 -> 80)
+	# Gatling Lv.5: spin_up_mul (0.72), damage_mul (1.70), magazine_mul (1.32 -> 80)
 	gatling.set_weapon_level(5, true)
 	check("gatling Lv.5 boosts magazine capacity to 80", gatling.magazine_capacity() == 80 and gatling.ammo == 80)
 	var hp_gatling_lv5 := health.health
@@ -156,7 +156,7 @@ func _ready() -> void:
 	check("gatling Lv.5 finishes spin-up early (0.44s < 0.6s) and fires scaled damage",
 		gatling.is_spun_up()
 		and gatling.ammo == 79
-		and is_equal_approx(hp_gatling_lv5 - health.health, 14.0 * 1.31))
+		and is_equal_approx(hp_gatling_lv5 - health.health, 14.0 * 1.70))
 	gatling.deactivate()
 	gatling.queue_free()
 
@@ -266,8 +266,8 @@ func _ready() -> void:
 		laser_lv5._process(0.1)
 	var dmg_l5 := hp_l5 - health.health
 	var spent_l5 := ammo_l5_before - laser_lv5.ammo
-	check("laser Lv.5 scales beam DPS by 1.34x and reduces ammo drain via beam_heat_mul (0.75)",
-		is_equal_approx(dmg_l5, dmg_l1 * 1.34)
+	check("laser Lv.5 scales beam DPS by 1.70x*1.18x and reduces ammo drain via beam_heat_mul (0.75)",
+		is_equal_approx(dmg_l5, dmg_l1 * 1.70 * 1.18)
 		and spent_l1 == 10
 		and spent_l5 < spent_l1
 		and spent_l5 == 7)

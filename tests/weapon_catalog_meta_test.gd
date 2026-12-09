@@ -157,12 +157,12 @@ func _test_weapon_data_compat() -> void:
 		and pistol.display_name == "黑晶手枪"
 		and pistol.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER
 		and not pistol.is_beam
-		and is_equal_approx(pistol.damage, 80.0)
+		and is_equal_approx(pistol.damage, 40.0)
 		and pistol.magazine_size == 6
-		and is_equal_approx(pistol.fan_fire_interval, 0.08)
+		and is_equal_approx(pistol.fan_fire_interval, 0.095)
 		and is_equal_approx(pistol.fan_spread_per_shot, 1.8)
 		and is_equal_approx(pistol.fan_max_spread, 10.0)
-		and is_equal_approx(pistol.fan_damage_scale, 0.85)
+		and is_equal_approx(pistol.fan_damage_scale, 0.72)
 		and is_equal_approx(pistol.fan_camera_kick, 1.6)
 		and is_equal_approx(pistol.spin_up_time, 0.0)
 		and is_equal_approx(pistol.spin_move_scale, 1.0)

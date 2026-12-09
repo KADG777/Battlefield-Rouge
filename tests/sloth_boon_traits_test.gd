@@ -48,6 +48,7 @@ func _run_traits() -> void:
 	traits.tick(1.21)
 	_player.health.dash_invulnerable = false
 	_player.health.invulnerable = false
+	_player.health.shield_points = 0.0
 	before = _player.health.health
 	_player.health.apply_damage(20.0, Hitbox.BodyPart.BODY, pressured)
 	_check("stationary status reduces actual incoming HP loss by 40 percent", is_equal_approx(before - _player.health.health, 12.0))
@@ -100,11 +101,11 @@ func _run_traits() -> void:
 	_manager.equip(_card(SlothTraits.DESCENT))
 	var chance := {"target": deep, "proc_depth": 0, "kind": &"gun", "damage": 10.0}
 	traits.on_event(&"hit_before", chance)
-	_check("descent adds exactly 25 percent to shared critical roll", is_equal_approx(chance.get("crit_chance_add", 0.0), 0.25))
+	_check("descent adds EPIC-scaled critical roll (0.25 * 1.55 = 0.3875)", is_equal_approx(chance.get("crit_chance_add", 0.0), 0.3875))
 	_manager.set_modifier(&"test_critical", {Stats.CRIT_CHANCE: {"add": 0.75}})
 	before = deep.health.health
 	_manager.apply_damage(deep, 10.0, {"kind": &"gun", "proc_depth": 0})
-	_check("descent chance combines with shared stats to double actual damage", is_equal_approx(before - deep.health.health, 20.0))
+	_check("descent chance combines with shared stats to apply crit multiplier (1.35x)", is_equal_approx(before - deep.health.health, 13.5))
 	_manager.remove_modifier(&"test_critical")
 	var sleeper := _target(Vector3(-35, 0, -3))
 	(_effect.clocks[deep.get_instance_id()] as LatencyStatus).detonate()
@@ -114,7 +115,7 @@ func _run_traits() -> void:
 	_effect.apply_latency(sleeper)
 	traits.tick(0.0)
 	_check("two active clocks slow enemy world to 80 percent", is_equal_approx(sleeper.boon_time_scale, 0.8))
-	_check("active field accelerates dash recharge", is_equal_approx(_player.stats.get_value(Stats.DASH_RECHARGE), 1.5))
+	_check("active field accelerates dash recharge (EPIC 1.775x)", is_equal_approx(_player.stats.get_value(Stats.DASH_RECHARGE), 1.775))
 	_effect._remove_clock(sleeper.get_instance_id())
 	traits.tick(0.0)
 	_check("threshold loss removes world and recharge modifiers", is_equal_approx(sleeper.boon_time_scale, 1.0) and is_equal_approx(_player.stats.get_value(Stats.DASH_RECHARGE), 1.0))

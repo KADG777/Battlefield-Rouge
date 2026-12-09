@@ -40,6 +40,7 @@ func _test_watcher_and_player_controls() -> void:
 	var player := preload("res://actors/player/player.tscn").instantiate() as Player
 	player.position = Vector3(0.0, 0.02, 0.0)
 	arena.add_child(player)
+	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	player.set_process_unhandled_input(false)
 	player.rotation.y = 0.0
 	player._pitch = 0.0
@@ -205,6 +206,7 @@ func _test_oculus_beam_and_death_clear() -> void:
 	player.position = Vector3(0.0, 0.02, 8.0)
 	player.set_physics_process(false)
 	player.dash.set_physics_process(false)
+	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	boss.set_physics_process(false)
 	await _frames(4)
 

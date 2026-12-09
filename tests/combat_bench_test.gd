@@ -43,9 +43,11 @@ func _test_pistol() -> void:
 	_player.velocity = Vector3.ZERO
 	_player.aim_at(target.global_position + Vector3.UP)
 	await _frames(3)
+	_player.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	var before := target.health.health
 	_check("pistol fires in the production player", _player.weapon.try_fire())
-	_check("bench target receives 80 hitscan damage", is_equal_approx(before - target.health.health, 80.0))
+	_check("bench target receives 40 hitscan damage", is_equal_approx(before - target.health.health, 40.0))
+	_player.stats.remove_modifier(&"test_no_crit")
 	_check("pistol consumes exactly one round", _player.weapon.ammo == 5)
 	Input.action_press("aim")
 	await get_tree().create_timer(0.3).timeout

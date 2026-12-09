@@ -76,12 +76,12 @@ func _test_catalog_resources_and_meta_progression() -> MetaProgressionStore:
 	_check("all 5 WeaponCatalog entries resolve matching .tres, *_view.tscn, and gunshot_sound", resources_ok)
 
 	var pistol_res := loaded_data.get("obsidian_pistol") as WeaponData
-	var highest_single_ok := pistol_res != null and is_equal_approx(pistol_res.damage, 80.0)
+	var highest_single_ok := pistol_res != null and is_equal_approx(pistol_res.damage, 40.0)
 	for id: String in ["rifle", "shotgun", "gatling", "laser"]:
 		var res := loaded_data.get(id) as WeaponData
-		if res == null or res.damage >= 80.0:
+		if res == null or res.damage >= 40.0:
 			highest_single_ok = false
-	_check("obsidian_pistol (80.0) remains strictly highest single-shot WeaponData.damage", highest_single_ok)
+	_check("obsidian_pistol (40.0) remains strictly highest single-shot WeaponData.damage", highest_single_ok)
 
 	var rifle_res := loaded_data.get("rifle") as WeaponData
 	var shotgun_res := loaded_data.get("shotgun") as WeaponData
@@ -248,12 +248,13 @@ func _test_full_player_arsenal_combat(store: MetaProgressionStore) -> void:
 		and not w.can_ads()
 		and is_equal_approx(w.get_move_speed_scale(), 1.0))
 
+	player.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	w.data.hip_spread = 0.0
 	var hp := health.health
 	var pistol_fired := w.try_fire()
-	_check("revolver single shot deals exact 80.0 damage and plays audio voice",
+	_check("revolver single shot deals exact 40.0 damage and plays audio voice",
 		pistol_fired
-		and is_equal_approx(hp - health.health, 80.0)
+		and is_equal_approx(hp - health.health, 40.0)
 		and _has_playing_voice(w, ProceduralAudio.generate("gun_pistol")))
 
 	w._process(0.25)
@@ -274,7 +275,7 @@ func _test_full_player_arsenal_combat(store: MetaProgressionStore) -> void:
 		w._process(0.05)
 	_check("revolver fan hammer dumps remaining 5 rounds, deals damage, plays gun_pistol_fan, and triggers reload",
 		fan_ok and fan_audio_ok and fan_counts.started == 1 and fan_counts.finished == 1
-		and hp_fan - health.health > 200.0
+		and hp_fan - health.health > 100.0
 		and w.is_reloading())
 	for _i in 20:
 		w._process(0.05)
@@ -286,8 +287,8 @@ func _test_full_player_arsenal_combat(store: MetaProgressionStore) -> void:
 
 	player.equip_weapon("obsidian_pistol", store.get_weapon_level("obsidian_pistol"))
 	var pistol_lv5 := WeaponCatalog.level_spec("obsidian_pistol", 5)
-	_check("revolver Lv.5 scales damage (105.6) and magazine (8)",
-		is_equal_approx(w.data.damage, 80.0 * pistol_lv5.damage_mul)
+	_check("revolver Lv.5 scales damage (68.0) and magazine (8)",
+		is_equal_approx(w.data.damage, 40.0 * pistol_lv5.damage_mul)
 		and w.magazine_capacity() == 8 and w.ammo == 8)
 
 	# 2. Rifle: AUTO fire, ADS zoom + move penalty + tighter spread, tactical reload, Lv.5 scaling
@@ -436,9 +437,10 @@ func _test_full_player_arsenal_combat(store: MetaProgressionStore) -> void:
 		not w.is_reloading() and w.ammo == gatling_base.magazine_size)
 
 	# Continuous fire drives gatling into overheat lockout and vents cleanly
+	w.ammo = 100
 	w.set_trigger_held(true)
-	w._process(0.6)
-	for _i in 85:
+	w._process(0.5)
+	for _i in 95:
 		if w.is_overheated():
 			break
 		w._process(gatling_base.fire_interval)
@@ -490,8 +492,8 @@ func _test_full_player_arsenal_combat(store: MetaProgressionStore) -> void:
 		and w.get_beam_heat() > 0.1
 		and _has_playing_voice(w, ProceduralAudio.generate("gun_laser")))
 
-	# Ramp beam heat to max (1.0)
-	for _i in 24:
+	# Ramp beam heat to max (1.0) in 1.2s more (0.4 + 1.2 = 1.6s)
+	for _i in 12:
 		w._process(0.1)
 	var hp_beam_high := health.health
 	for _i in 4:
@@ -500,7 +502,7 @@ func _test_full_player_arsenal_combat(store: MetaProgressionStore) -> void:
 	_check("laser heated beam deals strictly higher DPS (approaching beam_max_damage_scale)",
 		is_equal_approx(w.get_beam_heat(), 1.0)
 		and is_equal_approx(w.get_beam_damage_scale(), laser_base.beam_max_damage_scale)
-		and high_heat_dmg > low_heat_dmg * 1.55)
+		and high_heat_dmg > low_heat_dmg * 1.40)
 
 	w.set_trigger_held(false)
 	w._process(0.5)

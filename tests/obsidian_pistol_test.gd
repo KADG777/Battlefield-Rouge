@@ -53,7 +53,7 @@ func _run() -> void:
 	for i in 3:
 		await get_tree().physics_frame
 	var view := weapon._view as ObsidianPistolView
-	_check("single six-round semi-auto revolver", weapon.ammo == 6 and weapon.data.fire_mode == WeaponData.FireMode.SEMI and is_equal_approx(weapon.data.damage, 80.0) and weapon.data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER)
+	_check("single six-round semi-auto revolver", weapon.ammo == 6 and weapon.data.fire_mode == WeaponData.FireMode.SEMI and is_equal_approx(weapon.data.damage, 40.0) and weapon.data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER)
 	var player_script: Script = preload("res://actors/player/player.gd")
 	var has_hub_equip := player_script.get_script_method_list().any(
 		func(method: Dictionary) -> bool: return method.name == "equip_weapon")
@@ -116,7 +116,7 @@ func _run() -> void:
 	weapon.recoil.connect(func(pitch: float, yaw: float, manual: float): recoil_values.append([pitch, yaw, manual]))
 	var previous := health.health
 	_check("click fires immediately", weapon.try_fire())
-	_check("first click damages real Hitbox by 80", is_equal_approx(previous - health.health, 80.0))
+	_check("first click damages real Hitbox by 40", is_equal_approx(previous - health.health, 40.0))
 	var impacts: Array[Node] = get_children().filter(func(n: Node) -> bool: return n.get_script() == CRYSTAL_IMPACT)
 	_check("a pistol hit spawns solid polyhedral shards instead of flesh particles", impacts.size() == 1 and impacts[0].get_child_count() == 8 and impacts[0].get_children().all(
 		func(n: Node) -> bool: return n is MeshInstance3D and (n as MeshInstance3D).mesh is PrismMesh))
@@ -135,11 +135,11 @@ func _run() -> void:
 	_check("crystal presentation does not consume simulation randomness", randi() == expected_rng)
 	extra.queue_free()
 	_check("recoil signal has 1.2 pitch and bounded random yaw", recoil_values.size() == 1 and is_equal_approx(recoil_values[0][0], 1.2) and absf(recoil_values[0][1]) <= 0.3)
-	_check("cannot fire twice inside 0.18 seconds", not weapon.try_fire())
-	weapon._process(0.179)
-	_check("cooldown still holds at 0.179 seconds", not weapon.try_fire())
+	_check("cannot fire twice inside 0.175 seconds", not weapon.try_fire())
+	weapon._process(0.174)
+	_check("cooldown still holds at 0.174 seconds", not weapon.try_fire())
 	weapon._process(0.0011)
-	_check("next click at 0.18 seconds fires", weapon.try_fire())
+	_check("next click at 0.175 seconds fires", weapon.try_fire())
 	for i in 4:
 		weapon._process(0.181)
 		_check("round %d fires" % (i + 3), weapon.try_fire())

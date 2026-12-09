@@ -166,6 +166,7 @@ func _test_spiteful_deluge() -> void:
 	await _reset(["wrath_gun_cannon", "sorrow_blade_tide", "sorrow_buffer", "dual_spiteful_deluge"])
 	var attacker := _enemy(Vector3(2, 0, 0))
 	var before := attacker.health.health
+	_player.health.shield_points = 0.0
 	_player.health.apply_damage(60.0, Hitbox.BodyPart.BODY, attacker)
 	# 潮湿缓冲不再延缓伤害（改成了"水波扫到 2 个回血"），所以这一下会全额结算。
 	_check("sorrow buffer no longer defers damage", is_equal_approx(_player.health.health, 4940.0))
@@ -197,7 +198,7 @@ func _test_frozen_paranoia() -> void:
 	var status: PanicFlawStatus = fear.apply_panic(enemy)
 	_player.weapon.camera.look_at(enemy.global_position + Vector3.UP)
 	_manager._physics_process(.01)
-	_check("standing still and aiming at an enemy applies eighty-percent slow and triple physical area", is_equal_approx(enemy.boon_movement_scale, .2) and is_equal_approx(status.area_multiplier, 3.0))
+	_check("standing still and aiming at an enemy applies eighty-percent slow and scaled physical area", is_equal_approx(enemy.boon_movement_scale, .2) and is_equal_approx(status.area_multiplier, 3.8))
 	_player.velocity = Vector3(4, 0, 0)
 	_manager._physics_process(.01)
 	_check("moving without ADS restores both gaze modifiers immediately", is_equal_approx(enemy.boon_movement_scale, 1.0) and is_equal_approx(status.area_multiplier, 1.0))
@@ -207,7 +208,7 @@ func _test_frozen_paranoia() -> void:
 	_player.weapon.data = ads_data
 	_player.weapon.aiming = true
 	_manager._physics_process(.01)
-	_check("real weapon ADS retains gaze while moving", is_equal_approx(enemy.boon_movement_scale, .2) and is_equal_approx(status.area_multiplier, 3.0))
+	_check("real weapon ADS retains gaze while moving", is_equal_approx(enemy.boon_movement_scale, .2) and is_equal_approx(status.area_multiplier, 3.8))
 	_player.weapon.camera.look_at(Vector3(8, 1, 0))
 	_manager._physics_process(.01)
 	_check("turning away restores the same enemy's area and speed", is_equal_approx(enemy.boon_movement_scale, 1.0) and is_equal_approx(status.area_multiplier, 1.0))

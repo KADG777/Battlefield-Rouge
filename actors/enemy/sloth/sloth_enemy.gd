@@ -49,7 +49,7 @@ func _ready() -> void:
 	if realm_encounter:
 		_agent.path_height_offset = 0.5
 		enable_crystal_feedback(0)
-	health.headshot_multiplier = 2.0
+	health.headshot_multiplier = 1.5
 	health.damaged.connect(_on_damaged)
 	health.died.connect(_on_died)
 	Events.gunshot.connect(_on_gunshot)

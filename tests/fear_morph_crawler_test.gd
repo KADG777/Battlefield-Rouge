@@ -44,6 +44,7 @@ func run() -> void:
 	var player := room.player
 	player.set_physics_process(false)
 	player.set_process_unhandled_input(false)
+	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	player.health.max_health = 1000
 	player.health.health = 1000
 	master._summon()

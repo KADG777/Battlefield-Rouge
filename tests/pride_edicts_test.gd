@@ -412,7 +412,8 @@ func _test_efficient_recovery() -> void:
 	Events.enemy_registered.emit(enemy)
 	await _frames(1)
 
-	# Player takes 40 damage -> 100 -> 60; 30% rally pool = 12 HP (strictly <= 40 lost).
+	# Player takes 40 HP damage -> 100 -> 60; 30% rally pool = 12 HP (strictly <= 40 lost).
+	player.health.shield_points = 0.0
 	player.health.apply_damage(40.0, Hitbox.BodyPart.BODY, enemy)
 	_check("Player lost 40 HP to seed 高效复原 rally pool", is_equal_approx(player.health.health, 60.0))
 
@@ -553,6 +554,7 @@ func _test_flawless_and_ledger_with_pride_door_e2e() -> void:
 		"max_hp=%.1f dust_delta=%d" % [stage2.player.health.max_health, RunDirector.mind_dust - dust_before_room2])
 
 	# Take real HP damage in Room 2 before clearing -> Flawless Bounty MUST NOT trigger!
+	stage2.player.health.shield_points = 0.0
 	stage2.player.health.apply_damage(15.0, Hitbox.BodyPart.BODY, stage2.enemies[0] if not stage2.enemies.is_empty() else stage2)
 	var dust_before_dmg_clear := RunDirector.mind_dust
 	await _clear_stage(stage2)

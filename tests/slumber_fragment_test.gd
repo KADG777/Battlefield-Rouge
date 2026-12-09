@@ -39,6 +39,7 @@ func _ready()->void:
 	check("walking into range collects actual shard once",player.fragments.has_shard(0))
 	check("duplicate pickup does not stack",not player.fragments.acquire(0))
 	check("independent power retains deprivation",player.fragments.deprivations.has(0))
+	player.health.shield_points = 0.0
 	player.health.apply_damage(30,Hitbox.BodyPart.BODY)
 	var hurt_hp:=player.health.health
 	await frames(240)

@@ -59,14 +59,14 @@ const PULSE_FULL_SCALE_FLOOR := 2.2
 const PULSE_BURST_EQUIV_SECONDS := 1.0
 const PULSE_AMMO_COST := 8
 const PULSE_MAX_PIERCE := 32
-const HEAT_LOCK_RAMP_RATIO := 1.1 / 2.5
+const HEAT_LOCK_TARGET_RAMP_TIME := 1.1
 const HEAT_LOCK_HOLD_TIME := 2.2
 const SCORCH_LIFETIME := 3.0
 const SCORCH_SPACING := 0.85
 const SCORCH_MAX_ACTIVE := 24
 const MIRROR_MAX_BOUNCES := 1
 const MIRROR_DAMAGE_MUL := 1.45
-const IMPLODE_MIN_SCALE := 1.8
+const IMPLODE_MIN_SCALE := 1.70
 const IMPLODE_DWELL_TIME := 0.8
 const IMPLODE_RADIUS := 4.0
 const IMPLODE_TRUE_DAMAGE := 140.0
@@ -466,6 +466,7 @@ func _shoot_piercing_ap_ray(origin: Vector3, direction: Vector3, shot_context: D
 		var ctx := _make_hit_ctx(hitbox, hit.position, direction, damage, &"gatling_twin_ap", 0, false)
 		weapon._boon(&"hit_before", ctx)
 		weapon._hammer(&"hit_before", ctx)
+		weapon._apply_fallback_crit(ctx)
 		var hp_before := hitbox.health.health
 		var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), weapon.shooter, hit.position, direction, true, ctx)
 		ctx.dealt = minf(dealt, hp_before)
@@ -535,7 +536,7 @@ func get_pulse_charge() -> float:
 func effective_beam_heat_rate(base_heat_rate: float) -> float:
 	if not _has(LASER_HEAT_LOCK):
 		return base_heat_rate
-	return base_heat_rate / HEAT_LOCK_RAMP_RATIO
+	return maxf(base_heat_rate, 1.0 / HEAT_LOCK_TARGET_RAMP_TIME)
 
 
 func on_beam_firing() -> void:
@@ -608,7 +609,8 @@ func _release_pulse_mega_beam() -> void:
 	var muzzle := weapon._muzzle_position(ray_origin)
 	var full_scale := maxf(weapon.data.beam_max_damage_scale, PULSE_FULL_SCALE_FLOOR)
 	var base_damage := weapon.data.beam_dps * PULSE_BURST_EQUIV_SECONDS * full_scale \
-		* weapon._level_damage_mul() * weapon._stat(Stats.DAMAGE)
+		* weapon._level_damage_mul() * weapon._stat(Stats.DAMAGE) \
+		* weapon._stat(Stats.PRIMARY_DAMAGE) * weapon._effective_fire_rate()
 
 	var primary_res := _pierce_mega_beam_segment(ray_origin, dir, weapon.data.max_range, base_damage, false)
 	var effects_parent := weapon._effects_parent()
@@ -701,6 +703,7 @@ func _pierce_mega_beam_segment(origin: Vector3, direction: Vector3, max_dist: fl
 		var ctx := _make_hit_ctx(hitbox, hit.position, direction, segment_damage, tag, 0, true)
 		ctx["pulse_burst"] = true
 		weapon._boon(&"hit_before", ctx)
+		weapon._apply_fallback_crit(ctx)
 		var hp_before := hitbox.health.health
 		var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), weapon.shooter, hit.position, direction, false, ctx)
 		ctx.dealt = minf(dealt, hp_before)
@@ -812,6 +815,7 @@ func _step_tri_prism_chain(primary_pos: Vector3, primary_health: Health, primary
 		ctx["hammer_chain_hop"] = TRI_PRISM_MAX_HOPS
 		ctx["tri_prism_fork"] = true
 		weapon._boon(&"hit_before", ctx)
+		weapon._apply_fallback_crit(ctx)
 		var hp_before := hitbox.health.health
 		var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), weapon.shooter, target_pos, chain_dir, false, ctx)
 		ctx.dealt = minf(dealt, hp_before)
@@ -865,12 +869,14 @@ func _step_mirror_bounce(delta: float, wall_pos: Vector3, wall_normal: Vector3,
 			out.point = bounce_hit.position
 			var dist := start_pos.distance_to(bounce_hit.position)
 			var damage := weapon.data.beam_dps * delta * ramp_scale * weapon._level_damage_mul() \
-				* weapon._stat(Stats.DAMAGE) * weapon._falloff(dist) * MIRROR_DAMAGE_MUL
+				* weapon._stat(Stats.DAMAGE) * weapon._stat(Stats.PRIMARY_DAMAGE) * weapon._effective_fire_rate() \
+				* weapon._falloff(dist) * MIRROR_DAMAGE_MUL
 			if damage > 0.0:
 				var ctx := _make_hit_ctx(hitbox, bounce_hit.position, refl_dir, damage, &"gun", 0, true)
 				ctx["mirror_bounce"] = true
 				ctx["mirror_bounce_count"] = MIRROR_MAX_BOUNCES
 				weapon._boon(&"hit_before", ctx)
+				weapon._apply_fallback_crit(ctx)
 				var hp_before := hitbox.health.health if hitbox.health != null else 0.0
 				var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), weapon.shooter, bounce_hit.position, refl_dir, false, ctx)
 				ctx.dealt = minf(dealt, hp_before)
@@ -892,7 +898,8 @@ func _maybe_spawn_scorch_trail(surface_pos: Vector3, surface_normal: Vector3, ba
 	if parent_node == null:
 		return
 	_prune_entities()
-	var scorch_dps := base_beam_dps * PrismScorchTrail.DPS_RATIO * weapon._level_damage_mul() * weapon._stat(Stats.DAMAGE)
+	var scorch_dps := base_beam_dps * PrismScorchTrail.DPS_RATIO * weapon._level_damage_mul() \
+		* weapon._stat(Stats.DAMAGE) * weapon._stat(Stats.PRIMARY_DAMAGE) * weapon._effective_fire_rate()
 	for existing in _active_scorch_trails:
 		if is_instance_valid(existing) and existing.global_position.distance_to(surface_pos) < SCORCH_SPACING:
 			existing.refresh(scorch_dps, SCORCH_LIFETIME)
@@ -1068,6 +1075,7 @@ func _make_hit_ctx(hitbox: Hitbox, pos: Vector3, dir: Vector3, damage: float,
 		"direction": dir,
 		"damage": damage,
 		"base_damage": damage,
+		"weakpoint_multiplier": weapon.data.weakpoint_multiplier if weapon != null and weapon.data != null else Health.DEFAULT_HEADSHOT_MULTIPLIER,
 		"body_part": hitbox.body_part,
 		"critical": false,
 		"critical_multiplier": 1.0,

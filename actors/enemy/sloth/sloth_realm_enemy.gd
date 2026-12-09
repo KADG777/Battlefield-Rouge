@@ -31,7 +31,7 @@ func _ready() -> void:
 	eye_height = 1.5
 	health.max_health = [110.0,190.0,125.0][variant]
 	health.health = health.max_health
-	health.headshot_multiplier = 2.0
+	health.headshot_multiplier = 1.5
 	cooldown_left = opening_delay
 	_effect_source = StringName("sloth_anchor_%d" % get_instance_id())
 	_cache_hitboxes()

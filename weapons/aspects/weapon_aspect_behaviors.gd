@@ -311,9 +311,14 @@ func _on_hit_before(ctx: Dictionary) -> void:
 		"pistol_duelist":
 			if bool(shot_flags.get("duelist_crit", false)):
 				var mult := float(shot_flags.get("duelist_multiplier", WeaponAspectCatalog.rank_value("pistol_duelist", aspect_rank)))
-				ctx["critical"] = true
-				ctx["critical_multiplier"] = maxf(float(ctx.get("critical_multiplier", 1.0)), mult)
-				ctx["damage"] = float(ctx.get("damage", 0.0)) * mult
+				var cur_mul := maxf(float(ctx.get("critical_multiplier", 1.0)), 1.0)
+				if not bool(ctx.get("critical", false)):
+					ctx["critical"] = true
+					ctx["critical_multiplier"] = mult
+					ctx["damage"] = float(ctx.get("damage", 0.0)) * mult
+				elif mult > cur_mul:
+					ctx["damage"] = float(ctx.get("damage", 0.0)) / cur_mul * mult
+					ctx["critical_multiplier"] = mult
 				ctx["duelist_crit_applied"] = true
 		"shotgun_judgment":
 			var target := ctx.get("target", null) as Node
@@ -357,7 +362,7 @@ func _on_beam_tick(ctx: Dictionary) -> void:
 				if is_instance_valid(tower):
 					var ramp_scale := float(ctx.get("ramp_scale", 1.0))
 					var heat := float(ctx.get("heat", weapon.beam_heat))
-					var beam_dps_base := weapon.data.beam_dps * weapon._level_damage_mul() * weapon._stat(Stats.DAMAGE)
+					var beam_dps_base := weapon.data.beam_dps * weapon._level_damage_mul() * weapon._stat(Stats.DAMAGE) * weapon._stat(Stats.PRIMARY_DAMAGE) * weapon._effective_fire_rate()
 					var split_count := int(round(WeaponAspectCatalog.rank_value("laser_refractor", aspect_rank)))
 					tower.notify_beam_hit(delta, beam_dps_base, ramp_scale, heat, weapon.shooter, weapon, split_count, fx_tick)
 		"laser_slumber":

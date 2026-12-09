@@ -357,9 +357,11 @@ func _run() -> void:
 	var exposed_hit := _chest_ray()
 	_check("opening the shell makes the chest core hittable", exposed_hit.get("collider") == recluse.get_node("CoreHitbox"))
 	enemy_health = recluse.health.health
+	_player.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	if exposed_hit.get("collider") is Hitbox:
 		(exposed_hit.collider as Hitbox).apply_hit(10.0, _player)
-	_check("an aimed core hit rewards the player with double damage", is_equal_approx(enemy_health - recluse.health.health, 20.0))
+	_player.stats.remove_modifier(&"test_no_crit")
+	_check("an aimed core hit rewards the player with weakpoint damage (1.5x)", is_equal_approx(enemy_health - recluse.health.health, 15.0))
 	await _frames(175)
 	_check("the exposed core closes again after the recovery window", recluse.get_node("CoreHitbox").collision_layer == 0)
 
@@ -395,6 +397,7 @@ func _world(player_position: Vector3) -> void:
 	_player.set_process_unhandled_input(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_player.aim_at(_player.eye_position() + Vector3.FORWARD * 10.0)
+	_player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	_player.health.max_health = 1000.0
 	_player.health.health = 1000.0
 	await _frames(2)

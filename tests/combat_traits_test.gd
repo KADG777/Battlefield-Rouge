@@ -91,6 +91,7 @@ func _run() -> void:
 	player.health.apply_damage(12.0, Hitbox.BodyPart.BODY, enemy_source)
 	_check("parry storage respects capacity", traits.stored_rounds == 1)
 	traits._process(CombatTraits.PARRY_WINDOW + 0.01)
+	player.health.shield_points = 0.0
 	player.health.apply_damage(10.0, Hitbox.BodyPart.BODY, enemy_source)
 	_check("damage resumes outside the parry window", player.health.health == health_before - 10.0)
 	var released := [0]

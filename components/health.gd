@@ -15,8 +15,10 @@ signal damage_resolved
 signal before_damage(context: Dictionary)
 signal after_damage(context: Dictionary)
 
+const DEFAULT_HEADSHOT_MULTIPLIER := 1.5
+
 @export var max_health := 100.0
-@export var headshot_multiplier := 2.5
+@export var headshot_multiplier := DEFAULT_HEADSHOT_MULTIPLIER
 @export var limb_multiplier := 0.6
 ## 0 = player, 1 = enemy. Damage from the same team is ignored.
 @export var team := 1
@@ -67,8 +69,13 @@ var _damage_resolution_depth := 0
 func _ready() -> void:
 	if stats != null:
 		max_health = stats.get_value(Stats.MAX_HEALTH)
+		max_shield = maxf(stats.get_value(Stats.MAX_SHIELD), 0.0)
+		shield_regeneration_rate = maxf(stats.get_value(Stats.SHIELD_REGEN_RATE), 0.0)
+		shield_regeneration_delay = maxf(stats.get_value(Stats.SHIELD_REGEN_DELAY), 0.0)
 		stats.changed.connect(_on_stats_changed)
 	health = max_health
+	if stats != null:
+		shield_points = max_shield
 
 
 func is_dead() -> bool:
@@ -97,7 +104,12 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 
 	var dealt := amount
 	if body_part == Hitbox.BodyPart.HEAD and not context.get("true_damage", false):
-		dealt *= headshot_multiplier
+		if context.has("weakpoint_multiplier") and headshot_multiplier > 1.0:
+			var enemy_scale := headshot_multiplier / DEFAULT_HEADSHOT_MULTIPLIER
+			var wp_mult := maxf(1.0, float(context["weakpoint_multiplier"]) * enemy_scale)
+			dealt *= wp_mult
+		else:
+			dealt *= headshot_multiplier
 	elif body_part == Hitbox.BodyPart.LIMB and not context.get("true_damage", false):
 		dealt *= limb_multiplier
 
@@ -115,6 +127,12 @@ func apply_damage(amount: float, body_part: Hitbox.BodyPart, source: Node = null
 	_damage_resolution_depth += 1
 	before_damage.emit(ctx)
 	dealt = 0.0 if ctx.cancelled else maxf(float(ctx.damage), 0.0)
+	if dealt > 0.0 and stats != null and not unbuffered and not ctx.get("true_damage", false) and not ctx.get("skip_damage_multiplier", false):
+		var dr := Stats.armor_damage_reduction(stats.get_value(Stats.ARMOR))
+		if dr > 0.0:
+			dealt *= (1.0 - dr)
+			ctx["armor_reduction"] = dr
+			ctx.damage = dealt
 	if dealt > 0.0 and damage_absorber.is_valid() and not unbuffered and not ctx.get("true_damage", false):
 		var remainder := clampf(float(damage_absorber.call(dealt)), 0.0, dealt)
 		absorbed = dealt - remainder
@@ -169,6 +187,18 @@ func _on_stats_changed() -> void:
 	var new_max := stats.get_value(Stats.MAX_HEALTH)
 	health = clampf(health + new_max - max_health, 0.0, new_max)
 	max_health = new_max
+	var new_max_shield := maxf(stats.get_value(Stats.MAX_SHIELD), 0.0)
+	var shield_delta := new_max_shield - max_shield
+	max_shield = new_max_shield
+	shield_regeneration_rate = maxf(stats.get_value(Stats.SHIELD_REGEN_RATE), 0.0)
+	shield_regeneration_delay = maxf(stats.get_value(Stats.SHIELD_REGEN_DELAY), 0.0)
+	var prev_shield := shield_points
+	if shield_delta > 0.0:
+		shield_points = minf(shield_points + shield_delta, max_shield)
+	else:
+		shield_points = minf(shield_points, max_shield)
+	if not is_equal_approx(shield_points, prev_shield):
+		shield_changed.emit(shield_points)
 
 
 func heal(amount: float) -> float:
@@ -331,6 +361,10 @@ func _physics_process(delta: float) -> void:
 			revival_invulnerable = _revival_invulnerable_left > 0.0
 	if shield_regeneration_rate <= 0.0 or max_shield <= 0.0 or is_dead():
 		return
-	_shield_recovery_left = maxf(0.0, _shield_recovery_left - delta)
-	if _shield_recovery_left <= 0.0:
-		regenerate_shield(shield_regeneration_rate * delta)
+	var regen_delta := delta
+	if _shield_recovery_left > 0.0:
+		var consumed := minf(_shield_recovery_left, regen_delta)
+		_shield_recovery_left = maxf(0.0, _shield_recovery_left - consumed)
+		regen_delta -= consumed
+	if _shield_recovery_left <= 0.0 and regen_delta > 0.0:
+		regenerate_shield(shield_regeneration_rate * regen_delta)

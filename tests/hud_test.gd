@@ -58,6 +58,7 @@ func _run() -> void:
 	_magazine_slot.set_process(false)
 
 	print("== vitals")
+	_player.health.shield_points = 0.0
 	_vitals.advance(0.0)
 	_check("full health reads 100", _vitals.health_number == 100
 		and is_equal_approx(_vitals.displayed_health, 100.0))
@@ -650,6 +651,7 @@ func _test_boss_hud() -> void:
 		and bar.displayed_health == 858.0 and bar.health_text == "858 / 900" and bar.max_health == 900.0)
 	_check("damage immediately leaves the boss white trail at 900", bar.delayed_health == 900.0)
 	# Drive Vitals with the same loss and deltas to guard the shared HealthTrail contract.
+	player.health.shield_points = 0.0
 	player.health.apply_damage(42.0, Hitbox.BodyPart.BODY)
 	vitals.advance(0.0)
 	bar.advance(0.3)

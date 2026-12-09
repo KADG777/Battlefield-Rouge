@@ -160,7 +160,9 @@ var _view_base := Vector3.ZERO
 var _detail_left := 0
 ## Tracers this shot may still draw (`data.max_tracers`).
 var _tracers_left := 0
+const CRIT_SEED := 0x5C17B001
 var _feel_rng := RandomNumberGenerator.new()
+var _crit_rng := RandomNumberGenerator.new()
 var _gunshot: AudioStreamWAV
 var _reload_sound: AudioStreamWAV
 var _dry_sound: AudioStreamWAV
@@ -177,6 +179,7 @@ func _ready() -> void:
 	_reload_sound = ProceduralAudio.generate("hit_tink")
 	_dry_sound = ProceduralAudio.generate("dry")
 	_feel_rng.seed = FEEL_SEED
+	_crit_rng.seed = CRIT_SEED
 	_handling_voice = AudioStreamPlayer.new()
 	add_child(_handling_voice)
 	_low_ammo_sound = ProceduralAudio.generate("pistol_low_ammo")
@@ -1260,7 +1263,7 @@ func _step_beam(delta: float) -> void:
 		if collider is Hitbox:
 			var hitbox := collider as Hitbox
 			var distance := ray_origin.distance_to(hit.position)
-			var damage := data.beam_dps * delta * ramp_scale * _level_damage_mul() * _stat(Stats.DAMAGE) * _falloff(distance)
+			var damage := data.beam_dps * delta * ramp_scale * _level_damage_mul() * _stat(Stats.DAMAGE) * _stat(Stats.PRIMARY_DAMAGE) * _effective_fire_rate() * _falloff(distance)
 			primary_beam_damage = damage
 			if damage > 0.0:
 				if can_ads() and aiming and hitbox.body_part == Hitbox.BodyPart.HEAD:
@@ -1277,6 +1280,7 @@ func _step_beam(delta: float) -> void:
 					"direction": dir,
 					"damage": damage,
 					"base_damage": damage,
+					"weakpoint_multiplier": data.weakpoint_multiplier,
 					"body_part": hitbox.body_part,
 					"critical": false,
 					"critical_multiplier": 1.0,
@@ -1285,6 +1289,7 @@ func _step_beam(delta: float) -> void:
 					"beam": true,
 				}
 				_boon(&"hit_before", ctx)
+				_apply_fallback_crit(ctx)
 				var hp_before := hitbox.health.health if hitbox.health != null else 0.0
 				var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), shooter, hit.position, dir, false, ctx)
 				ctx.dealt = minf(dealt, hp_before)
@@ -1534,11 +1539,13 @@ func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 			var ctx := {"kind": &"gun", "tag": &"gun", "proc_depth": 0, "source": shooter,
 				"target": hitbox.health.get_parent(), "health": hitbox.health, "hitbox": hitbox,
 				"position": hit.position, "direction": direction, "damage": damage, "base_damage": damage,
+				"weakpoint_multiplier": data.weakpoint_multiplier,
 				"body_part": hitbox.body_part, "critical": false, "critical_multiplier": 1.0, "cancelled": false,
 				"damage_scaled": true, "shot_flags": _shot_context}
 			_boon(&"hit_before", ctx)
 			_hammer(&"hit_before", ctx)
 			_aspect(&"hit_before", ctx)
+			_apply_fallback_crit(ctx)
 			var hp_before := hitbox.health.health
 			var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), shooter, hit.position, direction, true, ctx)
 			ctx.dealt = minf(dealt, hp_before)
@@ -1580,6 +1587,22 @@ func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 		if not tracer_handled:
 			Tracer.spawn(effects_parent, _muzzle_position(origin), visual_end, _realm_tracer_tint())
 	_detail_left -= 1
+
+
+func _apply_fallback_crit(ctx: Dictionary) -> void:
+	if stats == null:
+		return
+	if ctx.get("cancelled", false) or ctx.get("critical", false) or ctx.get("rift_crit_checked", false) or ctx.get("skip_crit", false):
+		return
+	ctx["rift_crit_checked"] = true
+	var chance := clampf(stats.get_value(Stats.CRIT_CHANCE) + float(ctx.get("crit_chance_add", 0.0)), 0.0, 1.0)
+	if chance <= 0.0:
+		return
+	if _crit_rng.randf() < chance:
+		var mult := maxf(stats.get_value(Stats.CRIT_MULTIPLIER), 1.0)
+		ctx.damage = float(ctx.damage) * mult
+		ctx.critical = true
+		ctx.critical_multiplier = mult
 
 
 func _effects_parent() -> Node:

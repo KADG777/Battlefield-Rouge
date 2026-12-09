@@ -105,6 +105,7 @@ func _run() -> void:
 	shield._process(30.0)
 	_check("later feedback updates cannot fire the automatic pulse twice",pulses[0]==2)
 	shield.try_activate()
+	player.health.shield_points = 0.0
 	before=target.health
 	player.health.apply_damage(130,Hitbox.BodyPart.BODY,source)
 	_check("a breaking hit absorbs capacity and applies only the overflow",player.health.health==hp-30
@@ -113,7 +114,7 @@ func _run() -> void:
 	shield.try_activate()
 	player.health.apply_damage(10,Hitbox.BodyPart.HEAD,source)
 	player.health.apply_damage(10,Hitbox.BodyPart.LIMB,source)
-	_check("absorption uses real body-part-scaled damage",shield.absorbed_damage()==31.0)
+	_check("absorption uses real body-part-scaled damage",shield.absorbed_damage()==21.0)
 	shield.cancel()
 	player.stats.apply_buff(BuffPool.ALL[6])
 	player.stats.apply_buff(BuffPool.ALL[7])
@@ -178,6 +179,7 @@ func _run() -> void:
 	var nested_pulses := [0]
 	nested_player.combat_traits.shield_pulsed.connect(func():nested_pulses[0]+=1)
 	nested_player.shield.try_activate()
+	nested_player.health.shield_points=0.0
 	nested_player.health.health=5
 	nested_player.shield.absorbed_hit.connect(func(_amount:float):nested_player.health.apply_damage(1,Hitbox.BodyPart.BODY,source))
 	nested_player.health.apply_damage(110,Hitbox.BodyPart.BODY,source)

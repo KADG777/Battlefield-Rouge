@@ -37,6 +37,7 @@ func _wrath() -> void:
 	var player := stage.player
 	player.set_physics_process(false)
 	player.dash.set_physics_process(false)
+	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
 	player.health.max_health = 200
 	player.health.health = 200
 	player.aim_at(boss.global_position+Vector3.UP*2)

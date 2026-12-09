@@ -53,6 +53,7 @@ func _weapon_and_melee_hits() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 
+	player.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	var torso := enemy.get_node("TorsoHitbox") as Hitbox
 	player.aim_at(torso.global_position)
 	var before := enemy.health.health
@@ -62,8 +63,8 @@ func _weapon_and_melee_hits() -> void:
 	_check("real pistol body hit pops NORMAL with the exact rounded damage",
 		fired and enemy.health.health < before and body_entry != null
 		and body_entry.kind == DamageNumbers.Kind.NORMAL
-		and is_equal_approx(float(body_context.resolved_damage), 80.0)
-		and body_entry.text == "80")
+		and is_equal_approx(float(body_context.resolved_damage), 40.0)
+		and body_entry.text == "40")
 
 	await _seconds(0.22)
 	var head := enemy.get_node("HeadHitbox") as Hitbox
@@ -75,8 +76,9 @@ func _weapon_and_melee_hits() -> void:
 	_check("real pistol headshot pops HEADSHOT with the exact rounded damage",
 		head_fired and enemy.health.health < before_head and head_entry != null
 		and head_entry.kind == DamageNumbers.Kind.HEADSHOT
-		and is_equal_approx(float(head_context.resolved_damage), 160.0)
-		and head_entry.text == "160")
+		and is_equal_approx(float(head_context.resolved_damage), 64.0)
+		and head_entry.text == "64")
+	player.stats.remove_modifier(&"test_no_crit")
 	_check("headshot numbers draw larger than body numbers",
 		head_entry.font_size > body_entry.font_size)
 

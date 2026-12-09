@@ -2,6 +2,68 @@ class_name BoonOffers
 extends RefCounted
 ## Uses a zone-owned independent stream; inspecting UI never consumes combat RNG.
 
+static var _rarity_variants: Dictionary = {}
+
+
+static func with_rarity(card: BoonData, rarity: int) -> BoonData:
+	if card == null or card.sin == BoonData.Sin.PRIDE:
+		return card
+	var clamped := clampi(rarity, BoonData.Rarity.COMMON, BoonData.Rarity.DUAL)
+	if int(card.rarity) == clamped:
+		return card
+	var cache_key := "%s:%d" % [card.resource_path, clamped] if not card.resource_path.is_empty() else ""
+	if not cache_key.is_empty() and _rarity_variants.has(cache_key):
+		return _rarity_variants[cache_key] as BoonData
+	var clone := card.duplicate(false) as BoonData
+	clone.rarity = clamped
+	if not cache_key.is_empty():
+		_rarity_variants[cache_key] = clone
+	return clone
+
+
+static func roll_offered_rarity(card: BoonData, rng: RandomNumberGenerator, rare_epic_bonus: float = 0.0) -> int:
+	if card == null or rng == null:
+		return int(card.rarity) if card != null else BoonData.Rarity.COMMON
+	if card.sin == BoonData.Sin.PRIDE or card.rarity == BoonData.Rarity.DUAL or card.rarity == BoonData.Rarity.LEGENDARY:
+		return int(card.rarity)
+	var bonus := clampf(rare_epic_bonus, 0.0, 0.5)
+	var roll := rng.randf()
+	match int(card.rarity):
+		BoonData.Rarity.COMMON:
+			var leg_p := 0.02 + bonus * 0.10
+			var epic_p := 0.10 + bonus * 0.35
+			var rare_p := 0.26 + bonus * 0.55
+			if roll < leg_p:
+				return BoonData.Rarity.LEGENDARY
+			if roll < leg_p + epic_p:
+				return BoonData.Rarity.EPIC
+			if roll < leg_p + epic_p + rare_p:
+				return BoonData.Rarity.RARE
+			return BoonData.Rarity.COMMON
+		BoonData.Rarity.RARE:
+			var leg_p := 0.06 + bonus * 0.15
+			var epic_p := 0.24 + bonus * 0.45
+			if roll < leg_p:
+				return BoonData.Rarity.LEGENDARY
+			if roll < leg_p + epic_p:
+				return BoonData.Rarity.EPIC
+			return BoonData.Rarity.RARE
+		BoonData.Rarity.EPIC:
+			var leg_p := 0.15 + bonus * 0.25
+			if roll < leg_p:
+				return BoonData.Rarity.LEGENDARY
+			return BoonData.Rarity.EPIC
+		_:
+			return int(card.rarity)
+
+
+static func _apply_rolled_rarities(cards: Array[BoonData], rng: RandomNumberGenerator, rare_epic_bonus: float) -> Array[BoonData]:
+	var rolled: Array[BoonData] = []
+	for card in cards:
+		var target_r := roll_offered_rarity(card, rng, rare_epic_bonus)
+		rolled.append(with_rarity(card, target_r))
+	return rolled
+
 
 static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 3, sin_filter: int = -1, previous: Array[BoonData] = [], starter: bool = false, min_rarity: int = BoonData.Rarity.COMMON, epic_weight_multiplier: int = 1, extra_rare_epic_bonus: float = 0.0) -> Array[BoonData]:
 	if sin_filter == BoonData.Sin.PRIDE:
@@ -28,6 +90,9 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 	var result: Array[BoonData] = []
 	if count <= 0:
 		return result
+	var rare_epic_bonus := maxf(0.0, extra_rare_epic_bonus)
+	if manager != null and manager.has_method("mirror_rarity_bonuses"):
+		rare_epic_bonus += maxf(0.0, float(manager.mirror_rarity_bonuses().get("rare_epic", 0.0)))
 	if starter:
 		# The opening gift is one realm's three core cards, not three cards from
 		# three realms. That way the mechanic card explains a single noun and the
@@ -40,6 +105,7 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 			return result
 		# 重抽时先把这个领域从候选里排除，否则抽到同一个 sin 就还是那三张，
 		# 看起来像"重抽没反应"。
+		var prev_starter_ids := _id_set(previous)
 		if not previous.is_empty():
 			var used: Array[int] = []
 			for card in previous:
@@ -66,7 +132,7 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 					matching.append(card)
 			var fresh: Array[BoonData] = []
 			for card in matching:
-				if not previous.has(card):
+				if not prev_starter_ids.has(card.id):
 					fresh.append(card)
 			if not fresh.is_empty():
 				matching = fresh
@@ -74,7 +140,7 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 				result.append(matching[rng.randi_range(0, matching.size() - 1)])
 			if result.size() >= count:
 				break
-		return result
+		return _apply_rolled_rarities(result, rng, rare_epic_bonus)
 	if min_rarity > BoonData.Rarity.COMMON:
 		var elevated: Array[BoonData] = []
 		for card in candidates:
@@ -87,9 +153,10 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 		if elevated.is_empty():
 			return result
 		candidates = elevated
+	var prev_ids := _id_set(previous)
 	var fresh: Array[BoonData] = []
 	for card in candidates:
-		if not previous.has(card):
+		if not prev_ids.has(card.id):
 			fresh.append(card)
 	# Avoid an identical re-offer when the eligible pool has enough alternatives.
 	if fresh.size() >= count:
@@ -116,7 +183,7 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 			result.append_array(_draw(swaps, rng, count - result.size(), manager, epic_mult, extra_rare_epic_bonus))
 	else:
 		result.append_array(_draw(candidates, rng, count, manager, epic_mult, extra_rare_epic_bonus))
-	return result
+	return _apply_rolled_rarities(result, rng, rare_epic_bonus)
 
 
 ## 加权不放回抽样。每张卡的权重由 _weight 决定，绝不给零权重卡机会。

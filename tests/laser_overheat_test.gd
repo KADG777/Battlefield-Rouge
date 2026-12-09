@@ -101,28 +101,28 @@ func _test_overheat_lockout_and_recovery() -> void:
 	w.shake.connect(func(deg: float, _fov: float, _dur: float): shake_peaks.append(deg))
 
 	w.set_trigger_held(true)
-	# 2.5s ramp to heat == 1.0 (50 * 0.05s)
-	for _i in 50:
+	# 1.6s ramp to heat == 1.0 (32 * 0.05s)
+	for _i in 32:
 		w._process(0.05)
-	check("laser reaches full 1.0 heat at 2.5s without premature overheat",
+	check("laser reaches full 1.0 heat at 1.6s without premature overheat",
 		is_equal_approx(w.get_beam_heat(), 1.0)
 		and not w.is_overheated()
 		and w.is_beam_active()
 		and w.get_beam_overheat_pressure() < 0.1)
 
-	# Dwell 1.0s at redline (< 1.05s dwell): warning pressure rises, still active
-	for _i in 20:
+	# Dwell 1.10s at redline (< 1.15s dwell): warning pressure rises, still active
+	for _i in 22:
 		w._process(0.05)
-	check("1.0s redline dwell raises warning pressure close to 1.0 without lockout",
+	check("1.1s redline dwell raises warning pressure close to 1.0 without lockout",
 		not w.is_overheated()
 		and w.is_beam_active()
 		and w.get_beam_overheat_pressure() > 0.90
 		and w.get_beam_overheat_pressure() < 1.0)
 
-	# Push past 1.05s redline dwell -> triggers forced OVERHEATED lockout
+	# Push past 1.15s redline dwell -> triggers forced OVERHEATED lockout
 	w._process(0.06)
 	var vent_played := w._handling_voice != null and w._handling_voice.stream == vent_audio
-	check("holding past 2.5s ramp + 1.05s redline enters OVERHEATED lockout with vent SFX and shake",
+	check("holding past 1.6s ramp + 1.15s redline enters OVERHEATED lockout with vent SFX and shake",
 		w.is_overheated()
 		and not w.is_beam_active()
 		and is_equal_approx(w.get_beam_heat(), 1.0)
@@ -136,8 +136,8 @@ func _test_overheat_lockout_and_recovery() -> void:
 	w.try_reload()
 	check("cannot reload while laser is OVERHEATED", not w.is_reloading() and w.is_overheated())
 
-	w._process(0.8) # Halfway through 1.6s lockout
-	check("halfway through 1.6s lockout: beam stays off, target undamaged, heat & pressure drain to ~0.5",
+	w._process(0.75) # Halfway through 1.5s lockout
+	check("halfway through 1.5s lockout: beam stays off, target undamaged, heat & pressure drain to ~0.5",
 		w.is_overheated()
 		and not w.is_beam_active()
 		and is_equal_approx((target.health as Health).health, hp_locked)
@@ -145,10 +145,10 @@ func _test_overheat_lockout_and_recovery() -> void:
 		and absf(w.get_beam_overheat_pressure() - 0.5) < 0.03
 		and absf(w.get_overheat_cooldown_fraction() - 0.5) < 0.03)
 
-	# Complete remaining 0.8s lockout -> returns to IDLE, then next frame can beam again
+	# Complete remaining 0.75s lockout -> returns to IDLE, then next frame can beam again
 	w.set_trigger_held(false)
-	w._process(0.81)
-	check("after 1.6s lockout heat drains to 0.0 and returns to IDLE",
+	w._process(0.76)
+	check("after 1.5s lockout heat drains to 0.0 and returns to IDLE",
 		not w.is_overheated()
 		and is_equal_approx(w.get_beam_heat(), 0.0)
 		and is_equal_approx(w.get_beam_overheat_pressure(), 0.0)
@@ -166,9 +166,9 @@ func _test_burst_cooling_avoids_lockout() -> void:
 	var w := _make_weapon(sb, cam, 1)
 	await _sync_physics()
 
-	# Hold 2.9s: reaches 1.0 heat at 2.5s and grazes redline for 0.4s
+	# Hold 2.0s: reaches 1.0 heat at 1.6s and grazes redline for 0.4s
 	w.set_trigger_held(true)
-	for _i in 29:
+	for _i in 20:
 		w._process(0.1)
 	var pressure_at_graze := w.get_beam_overheat_pressure()
 	check("brief redline graze builds pressure without entering lockout",
@@ -255,19 +255,19 @@ func _test_lv5_beam_heat_mul_extends_redline_and_keeps_dps() -> void:
 	for _i in 10:
 		w_l5._process(0.05)
 	var dmg_l5 := hp_l5_before - (target_l5.health as Health).health
-	check("Lv.5 preserves exact 1.34x beam DPS scaling",
-		absf(dmg_l5 / maxf(dmg_l1, 0.001) - 1.34) < 0.02)
+	check("Lv.5 preserves exact 1.70x*1.18x beam DPS scaling",
+		absf(dmg_l5 / maxf(dmg_l1, 0.001) - (1.70 * 1.18)) < 0.02)
 
-	# Continue holding at Lv.5 past 1.30s total redline (0.50s already elapsed + 0.85s = 1.35s)
-	for _i in 17:
+	# Continue holding at Lv.5 past 1.40s total redline (0.50s already elapsed + 0.95s = 1.45s < 1.533s)
+	for _i in 19:
 		w_l5._process(0.05)
-	check("Lv.5 beam_heat_mul (0.75) stays active past 1.30s redline (vs 1.05s at Lv.1)",
+	check("Lv.5 beam_heat_mul (0.75) stays active past 1.40s redline (vs 1.15s at Lv.1)",
 		not w_l5.is_overheated() and w_l5.is_beam_active() and w_l5.get_beam_overheat_pressure() > 0.90)
 
-	# Push past 1.40s -> now enters OVERHEATED
+	# Push past 1.533s -> now enters OVERHEATED
 	for _i in 3:
 		w_l5._process(0.05)
-	check("Lv.5 still enters OVERHEATED after extended ~1.40s redline dwell",
+	check("Lv.5 still enters OVERHEATED after extended ~1.53s redline dwell",
 		w_l5.is_overheated())
 
 
@@ -373,17 +373,14 @@ func _test_empty_mag_and_overheat_same_tick() -> void:
 	var w := _make_weapon(sb, cam, 1)
 	await _sync_physics()
 
-	# Exact Codex R1 P1#1 repro: 120 Hz, 36 frames fire, 19 frames release, 420 frames fire ->
-	# ammo hits 0 on the exact tick beam_overheat_pressure hits 1.0.
+	# Exact Codex R1 P1#1 repro: ammo hits 0 on the exact tick beam_overheat_pressure hits 1.0.
+	w.ammo = 1
+	w.beam_heat = 1.0
+	w.beam_overheat_pressure = 0.92
+	w._beam_ammo_accum = 0.0
+	w.set_trigger_held(true)
 	var dt := 1.0 / 120.0
-	w.set_trigger_held(true)
-	for _i in 36:
-		w._process(dt)
-	w.set_trigger_held(false)
-	for _i in 19:
-		w._process(dt)
-	w.set_trigger_held(true)
-	for _i in 420:
+	for _i in 12:
 		w._process(dt)
 	check("R1 P1#1: same-tick empty mag + full overheat pressure enters OVERHEATED lockout (not reload)",
 		w.ammo == 0

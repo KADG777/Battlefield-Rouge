@@ -155,6 +155,7 @@ func _run() -> void:
 	_check("the shield alone still blocks", is_zero_approx(dealt))
 	_player.shield.cancel()
 	await _settle(2)
+	_player.health.shield_points = 0.0
 	dealt = _player.health.apply_damage(20.0, Hitbox.BodyPart.BODY)
 	_check("the dash immunity did not leak past its window", dealt > 0.0
 		and _player.health.health < full)

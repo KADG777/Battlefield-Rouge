@@ -45,7 +45,7 @@ func _test_data() -> void:
 		and is_equal_approx(gun.view_kick_roll, 1.4) and is_equal_approx(gun.view_spring_stiffness, 520.0)
 		and is_equal_approx(gun.view_spring_damping, 28.0))
 	_check("revolver damage, fire rate, magazine, secondary mode and falloff match contract",
-		is_equal_approx(gun.damage, 80.0) and is_equal_approx(gun.fire_interval, 0.18)
+		is_equal_approx(gun.damage, 40.0) and is_equal_approx(gun.fire_interval, 0.175)
 		and gun.magazine_size == 6 and gun.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER
 		and is_equal_approx(gun.falloff_start, 30.0)
 		and is_equal_approx(gun.falloff_end, 90.0) and is_equal_approx(gun.min_damage_scale, 0.5))

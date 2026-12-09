@@ -392,6 +392,7 @@ func _test_r1_review_regressions() -> void:
 		var mid := (boss._muzzle() + (player.global_position + Vector3.UP * 1.05)) * 0.5
 		aligned_shard.global_position = mid
 		await _physics_frames(2)
+		player.health.shield_points = 0.0
 		var hp_before := player.health.health
 		boss._echo_cursor = FlawlessDoppelganger.EchoKind.FEAR_PRISM_BEAM
 		boss.trigger_next_echo()

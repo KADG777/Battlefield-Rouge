@@ -40,12 +40,13 @@ func _ready() -> void:
 	player.set_physics_process(false)
 	store.begin_run("combat-1")
 	store.apply_to_player(player)
-	check("real Player Stats receive all numeric meta talents",player.health.max_health==150 and is_equal_approx(player.stats.get_value(Stats.CRIT_MULTIPLIER),2.0*1.36) and is_equal_approx(player.stats.get_value(Stats.DASH_RECHARGE),1.0/0.75))
+	check("real Player Stats receive all numeric meta talents",player.health.max_health==150 and is_equal_approx(player.stats.get_value(Stats.CRIT_MULTIPLIER),1.35*1.36) and is_equal_approx(player.stats.get_value(Stats.DASH_RECHARGE),1.0/0.75))
 	check("dash capacity upgrade grants a real third charge",player.dash.max_charges==3 and player.dash.charges()==3)
 	player.health.health = 41
 	store.apply_to_player(player)
-	check("repeated room binding neither stacks stats nor heals",player.health.max_health==150 and player.health.health==41 and is_equal_approx(player.stats.get_value(Stats.CRIT_MULTIPLIER),2.0*1.36))
+	check("repeated room binding neither stacks stats nor heals",player.health.max_health==150 and player.health.health==41 and is_equal_approx(player.stats.get_value(Stats.CRIT_MULTIPLIER),1.35*1.36))
 	player.health.health = 100
+	player.health.max_shield = 200.0
 	player.health.grant_shield(200)
 	player.health.apply_damage(120,Hitbox.BodyPart.BODY,null)
 	check("fully absorbed hit cannot consume the revival",not store.defiance_consumed and player.health.health==100)

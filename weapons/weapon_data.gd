@@ -20,6 +20,8 @@ enum SecondaryMode { ADS, FAN_HAMMER, NONE, SPIN_UP }
 @export var fire_interval := 0.18
 ## Damage one pellet does. The whole shot is `damage x pellets`.
 @export var damage := 35.0
+## Multiplier applied on weakpoint (head) hits, scaled by target headshot resistance.
+@export var weakpoint_multiplier := 1.5
 ## Rays per shot; the pistol uses one.
 @export var pellets := 1
 @export var max_range := 180.0

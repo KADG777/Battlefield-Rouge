@@ -281,6 +281,7 @@ func _test_all_eight_curses() -> void:
 	rm.clear()
 	rm.accept_offer({"curse_id": "fragile_shell", "rooms_left": 2, "blessing_id": "shattered_gun_soul", "tier": 0})
 	p.health.health = 100.0
+	p.health.shield_points = 0.0
 	var dealt := p.health.apply_damage(20.0, Hitbox.BodyPart.BODY, null, {})
 	_check("Curse 5 (易碎心壳): incoming damage +25% (20 -> 25)", is_equal_approx(dealt, 25.0), "dealt=%s" % dealt)
 
@@ -374,10 +375,11 @@ func _test_all_eight_blessings() -> void:
 	# 5. aftershock_crit: All-source crit chance +12% / +18% / +24%
 	var crit_ok := true
 	var expected_crit := [0.12, 0.18, 0.24]
+	var base_crit := float(p.stats.base.get(Stats.CRIT_CHANCE, 0.0))
 	for t in 3:
 		rm.clear()
 		rm.grant_completed_blessing("aftershock_crit", t)
-		if absf(p.stats.get_value(Stats.CRIT_CHANCE) - expected_crit[t]) > 0.0001 or absf(rm.aftershock_crit_bonus() - expected_crit[t]) > 0.0001:
+		if absf(p.stats.get_value(Stats.CRIT_CHANCE) - (base_crit + expected_crit[t])) > 0.0001 or absf(rm.aftershock_crit_bonus() - expected_crit[t]) > 0.0001:
 			crit_ok = false
 	_check("Blessing 5 (余波暴击): all-source crit chance +12%/+18%/+24%", crit_ok)
 
@@ -708,7 +710,7 @@ func _test_codex_r1_regressions() -> void:
 		real_enemy.health.max_health = 500.0
 		real_enemy.health.health = 500.0
 		var dealt_direct := real_enemy.health.apply_damage(50.0, Hitbox.BodyPart.BODY, stage7.player)
-		real_direct_ok = bool(real_enemy.health.last_damage_context.get("critical", false)) and dealt_direct >= 99.0
+		real_direct_ok = bool(real_enemy.health.last_damage_context.get("critical", false)) and dealt_direct >= 50.0 * stage7.player.stats.get_value(Stats.CRIT_MULTIPLIER) - 0.5
 	_check("R1 #9: Real direct Health.apply_damage path (ReloadCharge) triggers aftershock_crit", real_direct_ok)
 
 	# R1 #10: Final duel kill will_shards uses abundant_fissure multiplier (5*1.45=7 + 20*1.45=29 = 36).

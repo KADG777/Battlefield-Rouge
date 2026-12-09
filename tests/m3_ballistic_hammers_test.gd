@@ -196,8 +196,8 @@ func _test_pistol_h1_finale_six() -> void:
 	var dmg2 := 1000.0 - e2.health.health
 	var dmg3 := 1000.0 - e3.health.health
 	var bh := player.weapon.ballistic_hammers
-	check("Pistol H1 Finale Six: last round crits (>=160 dmg), pierces 2 enemies (hits 3), fires 3 echo bolts",
-		fired and dmg1 >= 159.0 and dmg2 >= 159.0 and dmg3 >= 159.0
+	check("Pistol H1 Finale Six: last round crits (>=80 dmg), pierces 2 enemies (hits 3), fires 3 echo bolts",
+		fired and dmg1 >= 79.0 and dmg2 >= 79.0 and dmg3 >= 79.0
 		and int(bh.telemetry["finale_echo_bolts"]) == 3
 		and (flank_l.health.health < 1000.0 or flank_r.health.health < 1000.0),
 		"dmg1=%.1f dmg2=%.1f dmg3=%.1f echoes=%d flankL=%.1f flankR=%.1f" % [
@@ -216,6 +216,7 @@ func _test_pistol_h2_wild_fan() -> void:
 	var e := _spawn_dummy(root, Vector3(0.0, 0.0, -2.6), 2000.0)
 	await step_frames(3)
 
+	player.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	player.aim_at(e.body_hitbox.global_position)
 	player.weapon.ammo = 6
 	player.weapon._cooldown = 0.0
@@ -226,8 +227,8 @@ func _test_pistol_h2_wild_fan() -> void:
 	for _i in 15:
 		player.weapon._process(0.016)
 	var total_dmg := 2000.0 - e.health.health
-	check("Pistol H2 Wild Fan: 0.03s rapid dump and removes 0.85x penalty (full 80 dmg/shot)",
-		started and absf(first_cd - 0.03) <= 0.005 and first_dmg >= 79.0 and total_dmg >= 400.0,
+	check("Pistol H2 Wild Fan: 0.03s rapid dump and removes fan_damage_scale penalty (full 40 dmg/shot)",
+		started and absf(first_cd - 0.03) <= 0.005 and first_dmg >= 39.0 and total_dmg >= 200.0,
 		"first_cd=%.4f first_dmg=%.1f total_dmg=%.1f ammo=%d" % [first_cd, first_dmg, total_dmg, player.weapon.ammo])
 	_cleanup_arena(arena)
 	await step_frames(2)
@@ -258,12 +259,12 @@ func _test_pistol_h3_rail_hammer() -> void:
 
 	var elite_hp_dmg := 1000.0 - elite.health.health
 	var e4_dmg := 1000.0 - e4.health.health
-	check("Pistol H3 Rail Hammer: replaces fan, 0.65s charge, -3 ammo, 3.4x (~272) piercing all 4 + shatters elite shield",
+	check("Pistol H3 Rail Hammer: replaces fan, 0.65s charge, -3 ammo, 3.4x (~136) piercing all 4 + shatters elite shield",
 		fan_blocked and began and not fired_early and fired_full
 		and (ammo_before - player.weapon.ammo) == 3
 		and elite.health.shield_points <= 0.01
-		and elite_hp_dmg >= 270.0
-		and e2.health.health < 750.0 and e3.health.health < 750.0 and e4_dmg >= 270.0,
+		and elite_hp_dmg >= 135.0
+		and e2.health.health < 870.0 and e3.health.health < 870.0 and e4_dmg >= 135.0,
 		"fan_blk=%s ammo_spent=%d shield=%.1f elite_dmg=%.1f e4_dmg=%.1f" % [
 			str(fan_blocked), ammo_before - player.weapon.ammo, elite.health.shield_points, elite_hp_dmg, e4_dmg
 		])
@@ -301,13 +302,14 @@ func _test_pistol_h4_deflect_reload() -> void:
 	var instant_full := (not player.weapon.is_reloading()) and player.weapon.ammo == player.weapon.magazine_capacity()
 	var empowered := player.weapon.ballistic_hammers.has_deflect_empower_buff()
 
-	# Next shot must deal +80% (80 * 1.8 = 144).
+	# Next shot must deal +80% (40 * 1.8 = 72).
+	player.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	player.weapon._cooldown = 0.0
 	player.weapon.try_fire()
 	await step_frames(2)
 	var next_dmg := 1000.0 - enemy.health.health
-	check("Pistol H4 Deflect Reload: 0.35s reload deflects enemy bolt, instant full mag, next shot +80% (144 dmg)",
-		parried and instant_full and empowered and next_dmg >= 143.0 and not player.weapon.ballistic_hammers.has_deflect_empower_buff(),
+	check("Pistol H4 Deflect Reload: 0.35s reload deflects enemy bolt, instant full mag, next shot +80% (72 dmg)",
+		parried and instant_full and empowered and next_dmg >= 71.0 and not player.weapon.ballistic_hammers.has_deflect_empower_buff(),
 		"parried=%s full=%s emp=%s next_dmg=%.1f ammo=%d" % [
 			str(parried), str(instant_full), str(empowered), next_dmg, player.weapon.ammo
 		])
@@ -328,7 +330,8 @@ func _test_pistol_h5_ricochet_trick() -> void:
 	var e3 := _spawn_dummy(root, Vector3(-11.0, 0.0, -5.0), 1000.0)
 	await step_frames(3)
 
-	# 1) Enemy-to-enemy ricochet (85% of 80 = 68).
+	# 1) Enemy-to-enemy ricochet (85% of 40 = 34).
+	player.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	player.aim_at(e1.body_hitbox.global_position)
 	player.weapon._cooldown = 0.0
 	player.weapon.try_fire()
@@ -349,9 +352,9 @@ func _test_pistol_h5_ricochet_trick() -> void:
 	player.weapon.ballistic_hammers._trigger_pistol_ricochet(e1.body_hitbox.global_position, 80.0, e1, false)
 	var wrath_stacked_dmg := e2_hp_before - e2.health.health
 
-	check("Pistol H5 Ricochet Trick: enemy & wall bounce (85% = 68) and multiplies with Wrath (1.36x = 108.8)",
-		absf(ricochet_dmg_base - 68.0) <= 1.5
-		and absf(wall_ricochet_dmg - 68.0) <= 1.5
+	check("Pistol H5 Ricochet Trick: enemy & wall bounce (85% = 34) and multiplies with Wrath (1.36x = 108.8)",
+		absf(ricochet_dmg_base - 34.0) <= 1.5
+		and absf(wall_ricochet_dmg - 34.0) <= 1.5
 		and absf(wrath_stacked_dmg - 108.8) <= 2.0,
 		"base=%.1f wall=%.1f wrath_stacked=%.1f" % [ricochet_dmg_base, wall_ricochet_dmg, wrath_stacked_dmg])
 	_cleanup_arena(arena)
@@ -365,7 +368,7 @@ func _test_pistol_h6_exec_refund() -> void:
 	player.equip_weapon("obsidian_pistol", 1)
 	player.set_active_hammers(["pistol_exec_refund"])
 
-	var low_enemy := _spawn_dummy(root, Vector3(0.0, 0.0, -8.0), 80.0)
+	var low_enemy := _spawn_dummy(root, Vector3(0.0, 0.0, -8.0), 60.0)
 	await step_frames(3)
 
 	player.aim_at(low_enemy.head_hitbox.global_position)
@@ -623,8 +626,8 @@ func _test_shotgun_h1_rail_slug() -> void:
 	var d1 := 1000.0 - e1.health.health
 	var d2 := 1000.0 - e2.health.health
 	var d3 := 1000.0 - e3.health.health
-	check("Shotgun H1 Rail Slug: 1.35x total dmg (162) at 2x range, pierces 2 enemies (hits 3), strong knockback",
-		absf(d1 - 162.0) <= 2.0 and d2 >= 145.0 and d3 >= 130.0 and e1.last_impact_force >= 12.0,
+	check("Shotgun H1 Rail Slug: 1.35x total dmg (183.6) at 2x range, pierces 2 enemies (hits 3), strong knockback",
+		absf(d1 - 183.6) <= 2.0 and d2 >= 165.0 and d3 >= 150.0 and e1.last_impact_force >= 12.0,
 		"d1=%.1f d2=%.1f d3=%.1f kb=%.1f" % [d1, d2, d3, e1.last_impact_force])
 	_cleanup_arena(arena)
 	await step_frames(2)
@@ -937,6 +940,7 @@ func _test_exclusions_and_combos() -> void:
 	var target_a := _spawn_dummy(root, Vector3(0.0, 0.0, -25.0), 1000.0)
 	var target_b := _spawn_dummy(root, Vector3(6.0, 0.0, -25.0), 1000.0)
 	await step_frames(2)
+	player.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
 	player.weapon.ammo = 2
 	player.aim_at(target_a.body_hitbox.global_position)
 	player.weapon._cooldown = 0.0
@@ -950,8 +954,8 @@ func _test_exclusions_and_combos() -> void:
 	await step_frames(28)    # Both projectiles land.
 	var dmg_a := 1000.0 - target_a.health.health
 	var dmg_b := 1000.0 - target_b.health.health
-	check("Async Wrath Projectile isolation: non-finale shot A stays non-crit (~80) while finale shot B crits (>=155)",
-		dmg_a >= 75.0 and dmg_a <= 95.0 and dmg_b >= 155.0,
+	check("Async Wrath Projectile isolation: non-finale shot A stays non-crit (~40) while finale shot B crits (>=80)",
+		dmg_a >= 35.0 and dmg_a <= 50.0 and dmg_b >= 79.0,
 		"dmg_a=%.1f dmg_b=%.1f" % [dmg_a, dmg_b])
 
 	_cleanup_arena(arena)
