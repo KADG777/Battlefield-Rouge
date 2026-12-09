@@ -103,6 +103,7 @@ func _room(name: String) -> void:
 			and cover.name.begins_with("ReliquaryCover") and cover.is_in_group("navigation_geometry"))
 	else:
 		check("Boss keeps the original combat dais and no balcony obstruction",realm.sanctum.combat.get_child_count() == 0 and is_instance_valid(stage.boss))
+	await _verify_ceiling_enclosure(name, stage, player)
 	stage.queue_free()
 	await frames(3)
 	finished += 1
@@ -241,3 +242,32 @@ func _climb_stairs(name: String, stage: RealmStage, realm: FearRealm, player: Pl
 		Vector3(0, 0, -11.5), realm.exit_position() + Vector3.FORWARD, true)
 	check(name+" rear stairs connect the bridge and landing in the AI navigation mesh",
 		path.size() > 1 and path[-1].y > FearRealm.LANDING_HEIGHT - 0.22 and path[-1].z < -26.2)
+
+
+func _verify_ceiling_enclosure(name: String, stage: RealmStage, player: Player) -> void:
+	var physics := stage.get_world_3d().direct_space_state
+	var ceiling_sealed := true
+	for z: float in [22.0, 0.0, -27.0]:
+		for x: float in [-16.0, -8.0, 0.0, 8.0, 16.0]:
+			var hit := physics.intersect_ray(PhysicsRayQueryParameters3D.create(
+				Vector3(x, 5.0, z), Vector3(x, 26.0, z), CollisionLayers.WORLD))
+			var body := hit.get("collider") as Node
+			if not is_instance_valid(body) or not body.name.begins_with("NaveVaultCeiling") \
+					or body.is_in_group("navigation_geometry"):
+				ceiling_sealed = false
+				break
+	check(name + " vaulted ceiling seals the nave without polluting navigation", ceiling_sealed)
+	var front_gable := physics.intersect_ray(PhysicsRayQueryParameters3D.create(
+		Vector3(0.0, 21.0, 21.0), Vector3(0.0, 21.0, 26.0), CollisionLayers.WORLD))
+	var back_gable := physics.intersect_ray(PhysicsRayQueryParameters3D.create(
+		Vector3(0.0, 21.0, -26.0), Vector3(0.0, 21.0, -31.0), CollisionLayers.WORLD))
+	check(name + " front and rear gable peaks seal up to the vault ridge",
+		front_gable.get("collider") != null and front_gable.get("collider").name == "ChancelFrontWall"
+		and back_gable.get("collider") != null and back_gable.get("collider").name == "ChancelBackWall")
+	player.recover_from_fall(Vector3(0.0, 18.0, -3.0))
+	player.apply_external_impulse(Vector3.UP, 28.0, 0.6)
+	var highest_y := player.position.y
+	for tick in 36:
+		await get_tree().physics_frame
+		highest_y = maxf(highest_y, player.position.y)
+	check(name + " ceiling blocks upward launch so Player stays inside the hall", highest_y < 21.5)

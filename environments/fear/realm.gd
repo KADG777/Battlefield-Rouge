@@ -124,7 +124,7 @@ func _build_exit_stair(stone: Material) -> void:
 	var landing_back := -28.0
 	_floor("Exit", Vector3(0, LANDING_HEIGHT - 0.3, (landing_edge + landing_back) * 0.5),
 		Vector3(LANDING_WIDTH, 0.6, landing_edge - landing_back), stone)
-	var back_wall := _floor("ChancelBackWall", Vector3(0, 6.0, -28.30), Vector3(35.4, 28.0, 0.60), null)
+	var back_wall := _floor("ChancelBackWall", Vector3(0, 7.7, -28.30), Vector3(35.4, 31.4, 0.60), null)
 	back_wall.set_meta("walkable_surface", false)
 	sanctum.dress_stairs(STAIR_START, STAIR_END, STAIR_WIDTH)
 
