@@ -45,6 +45,7 @@ func _run() -> void:
 	check("real Forge button transactions unlock talents and deduct saved currency",MetaProgression.maximum_health()==120 and MetaProgression.level("first_edge")==1 and MetaProgression.will_shards<2000 and MetaProgression.reality_anchors<30)
 	await capture("campaign-forge-upgraded.png")
 	forge.close()
+	hub.confirm_armory_pickup(false)
 	hub.player.position = Vector3(0, 0.02, -11.5)
 	while not is_instance_valid(RunDirector.current_stage): await frames(1)
 	await frames(4)

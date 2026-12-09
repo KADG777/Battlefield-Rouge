@@ -65,9 +65,10 @@ func _test_hub_armory_flow() -> void:
 	var altar := hub.get_node_or_null("ArmoryAltar") as Node3D
 	var display := hub.get_node_or_null("ArmoryAltar/ArmoryDisplay") as Node3D
 	var light := hub.get_node_or_null("ArmoryAltar/ArmoryLight") as OmniLight3D
-	if not _check("Hub mounts ArmoryAltar with initial ObsidianPistolView showcase",
+	if not _check("Hub mounts ArmoryAltar with initial ObsidianPistolView showcase and unarmed player",
 		altar != null and display != null and light != null
 		and display.get_child_count() == 1 and display.get_child(0) is ObsidianPistolView
+		and not hub.player.is_weapon_held() and not hub.player.weapon.visible
 		and not hub.affordable_weapon_action):
 		hub.queue_free()
 		return
@@ -102,9 +103,10 @@ func _test_hub_armory_flow() -> void:
 		hub.queue_free()
 		return
 
-	_check("WeaponArmory lists all 5 catalog weapons with expected initial states",
+	_check("WeaponArmory lists all 5 catalog weapons with expected unarmed initial states",
 		armory._cards.size() == 5
-		and (armory._cards["obsidian_pistol"].equip_button as Button).disabled
+		and not (armory._cards["obsidian_pistol"].equip_button as Button).disabled
+		and (armory._cards["obsidian_pistol"].equip_button as Button).text == "拿取"
 		and (armory._cards["rifle"].unlock_button as Button).visible
 		and not (armory._cards["rifle"].unlock_button as Button).disabled
 		and (armory._cards["laser"].unlock_button as Button).disabled)
@@ -132,33 +134,38 @@ func _test_hub_armory_flow() -> void:
 		and MetaProgression.get_weapon_level("rifle") == 3
 		and (armory._cards["rifle"].affix as Label).text.contains(rifle_lv3.affix))
 
-	# Equip rifle while in Hub: refreshes hub.player weapon & 3D ArmoryDisplay while keeping hub holstered.
+	# Equip rifle while in Hub: raises rifle in first-person, clears ArmoryDisplay, and keeps trigger disabled.
 	(armory._cards["rifle"].equip_button as Button).pressed.emit()
 	var rifle_spec := WeaponCatalog.get_spec("rifle")
 	var base_rifle := load(rifle_spec.data_path) as WeaponData if rifle_spec != null and ResourceLoader.exists(rifle_spec.data_path) else WeaponData.new()
-	_check("equipping rifle updates MetaProgression, hub player weapon view/data, and keeps Hub holstered",
+	_check("equipping rifle updates MetaProgression, raises held weapon in Hub, and keeps trigger disabled",
 		MetaProgression.equipped_weapon == "rifle"
+		and hub.has_picked_weapon()
+		and hub.player.is_weapon_held()
 		and hub.player.equipped_weapon_id == "rifle"
 		and hub.player.equipped_weapon_level == 3
 		and hub.player.weapon.data.weapon_id == "rifle"
 		and hub.player.weapon._view.name == "RifleView"
-		and not hub.player.weapon.visible
+		and hub.player.weapon.visible
 		and not hub.player.weapon.trigger_enabled
+		and is_instance_valid(hub._weapon_hud)
+		and hub._weapon_hud.visible
 		and is_equal_approx(hub.player.weapon.data.damage, base_rifle.damage * rifle_lv3.damage_mul)
 		and is_equal_approx(hub.player.weapon.data.fire_interval, base_rifle.fire_interval / rifle_lv3.fire_rate_mul)
 		and hub.player.weapon.data.magazine_size == ceili(float(base_rifle.magazine_size) * rifle_lv3.magazine_mul)
 		and is_equal_approx(hub.player.stats.get_value(Stats.DAMAGE), 1.0)
 		and is_equal_approx(hub.player.stats.get_value(Stats.FIRE_RATE), 1.0))
-	_check("Hub ArmoryDisplay immediately switches to equipped RifleView model",
-		display.get_child_count() == 1 and display.get_child(0).name == "RifleView")
+	_check("Hub ArmoryDisplay clears immediately after weapon pickup",
+		display.get_child_count() == 0)
 
 	# Upgrade currently equipped rifle Lv.3 -> Lv.4 (costs 3 anchors -> 0 left).
 	(armory._cards["rifle"].upgrade_button as Button).pressed.emit()
 	var rifle_lv4 := WeaponCatalog.level_spec("rifle", 4)
-	_check("upgrading equipped weapon immediately refreshes weapon data without polluting global Stats",
+	_check("upgrading equipped weapon immediately refreshes weapon data and keeps ArmoryDisplay cleared",
 		MetaProgression.reality_anchors == 0
 		and MetaProgression.get_weapon_level("rifle") == 4
 		and hub.player.equipped_weapon_level == 4
+		and display.get_child_count() == 0
 		and is_equal_approx(hub.player.weapon.data.damage, base_rifle.damage * rifle_lv4.damage_mul)
 		and is_equal_approx(hub.player.weapon.data.fire_interval, base_rifle.fire_interval / rifle_lv4.fire_rate_mul)
 		and hub.player.weapon.data.magazine_size == ceili(float(base_rifle.magazine_size) * rifle_lv4.magazine_mul)

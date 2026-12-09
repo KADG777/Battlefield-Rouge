@@ -6,6 +6,7 @@ extends CanvasLayer
 ## Spends currency exclusively through MetaProgressionStore atomic transaction APIs.
 
 signal closed
+signal weapon_selected(weapon_id: String, aspect_id: String)
 
 const BG_SCRIM := Color(0.018, 0.022, 0.030, 0.88)
 const SHELL_BG := Color("0d1016")
@@ -644,14 +645,21 @@ func _refresh() -> void:
 	var eq_aname := eq_aspec.display_name if eq_aspec != null else "原初"
 	var eq_arank := store.get_aspect_rank(eq_aid)
 	var rank_suffix := "" if (eq_aspec != null and eq_aspec.is_original()) else " %d阶" % eq_arank
-	_equipped_summary.text = "当前出征：%s Lv.%d · 「%s%s」   |   已解锁武器 %d / %d   ·   出征后锁定装备" % [
-		eq_name, eq_lvl, eq_aname, rank_suffix, store.unlocked_weapons.size(), WeaponCatalog.IDS.size()
-	]
+	var holding_weapon := _is_player_holding_weapon()
+	if not holding_weapon:
+		_equipped_summary.text = "尚未取械 · 请从左侧拿取武器（展示台：%s Lv.%d · 「%s%s」）   |   已解锁 %d / %d" % [
+			eq_name, eq_lvl, eq_aname, rank_suffix, store.unlocked_weapons.size(), WeaponCatalog.IDS.size()
+		]
+	else:
+		_equipped_summary.text = "当前出征：%s Lv.%d · 「%s%s」   |   已解锁武器 %d / %d   ·   出征后锁定装备" % [
+			eq_name, eq_lvl, eq_aname, rank_suffix, store.unlocked_weapons.size(), WeaponCatalog.IDS.size()
+		]
 
 	for spec in WeaponCatalog.all():
 		var card: Dictionary = _cards[spec.id]
 		var unlocked := store.is_weapon_unlocked(spec.id)
 		var equipped := unlocked and store.equipped_weapon == spec.id
+		var holding_this := equipped and holding_weapon
 		var selected := selected_weapon_id == spec.id
 		var lvl := store.get_weapon_level(spec.id) if unlocked else WeaponCatalog.MIN_LEVEL
 		var cur_spec := spec.level_spec(lvl)
@@ -691,7 +699,12 @@ func _refresh() -> void:
 			upgrade_btn.disabled = true
 		else:
 			(card.bar as ColorRect).color = BRONZE_SOFT if equipped else (STEEL_SOFT if selected else STEEL_DIM)
-			(card.status as Label).text = ("出战中 · Lv.%d" % lvl) if equipped else ("Lv.%d / %d" % [lvl, WeaponCatalog.MAX_LEVEL])
+			if holding_this:
+				(card.status as Label).text = "持械出战 · Lv.%d" % lvl
+			elif equipped:
+				(card.status as Label).text = "展示台上 · Lv.%d" % lvl
+			else:
+				(card.status as Label).text = "Lv.%d / %d" % [lvl, WeaponCatalog.MAX_LEVEL]
 			(card.status as Label).add_theme_color_override("font_color", BRONZE_SOFT if equipped else TEXT_BODY)
 
 			unlock_btn.visible = false
@@ -699,12 +712,15 @@ func _refresh() -> void:
 
 			equip_btn.visible = true
 			var eq_blocker := store.equip_weapon_blocker(spec.id)
-			if equipped:
+			if holding_this:
 				equip_btn.disabled = true
-				equip_btn.text = "已装备"
+				equip_btn.text = "已手持"
+			elif equipped:
+				equip_btn.disabled = false
+				equip_btn.text = "拿取"
 			else:
 				equip_btn.disabled = not eq_blocker.is_empty()
-				equip_btn.text = "装备" if eq_blocker.is_empty() else eq_blocker
+				equip_btn.text = ("拿取" if not holding_weapon else "装备") if eq_blocker.is_empty() else eq_blocker
 
 			upgrade_btn.visible = true
 			if lvl >= WeaponCatalog.MAX_LEVEL:
@@ -825,6 +841,12 @@ func _rank_pips(current: int, total: int) -> String:
 	return out
 
 
+func _is_player_holding_weapon() -> bool:
+	if is_instance_valid(player):
+		return player.is_weapon_held()
+	return true
+
+
 func _sync_live_player() -> void:
 	if is_instance_valid(store) and is_instance_valid(player):
 		var eq_w := store.equipped_weapon
@@ -865,11 +887,16 @@ func _equip(id: String) -> void:
 		return
 	var spec := WeaponCatalog.get_spec(id)
 	var label := spec.display_name if spec != null else id
-	if store.equip_weapon(id):
+	var was_holding := _is_player_holding_weapon()
+	var taking_current_weapon := not was_holding and store.is_weapon_unlocked(id) and store.equipped_weapon == id
+	if taking_current_weapon or store.equip_weapon(id):
 		selected_weapon_id = id
 		_rebuild_aspect_cards()
 		_sync_live_player()
-		_status_notice = "已装备「%s」· 枢纽枪模与持枪已刷新" % label
+		if is_instance_valid(player):
+			player.set_weapon_held(true)
+		weapon_selected.emit(id, store.get_equipped_aspect(id))
+		_status_notice = ("已拿起「%s」· 展示台已清空，可前往心智之门出征" if not was_holding else "已换持「%s」· 第一视角持枪已刷新") % label
 	else:
 		_status_notice = store.last_error
 	_refresh()
@@ -909,6 +936,9 @@ func _equip_aspect(weapon_id: String, aspect_id: String) -> void:
 	if store.equip_aspect(weapon_id, aspect_id):
 		if weapon_id == store.equipped_weapon:
 			_sync_live_player()
+			if is_instance_valid(player):
+				player.set_weapon_held(true)
+			weapon_selected.emit(weapon_id, aspect_id)
 		_status_notice = "已切换形态为「%s」· 枪模材质已同步" % label
 	else:
 		_status_notice = store.last_error

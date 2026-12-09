@@ -14,7 +14,16 @@ const GATE_HALF_WIDTH := 2.8
 const WHITE := Color("f4f4f3")
 const GOLD := Color("9b773d")
 const REALM_NAMES := ["怠惰", "恐惧", "愤怒", "悲伤"]
+const UNARMED_GATE_PROMPT := "[ 需先武装 ] 请先前往左侧武器军械架选择武器"
+const PICKUP_VFX_DURATION := 0.36
+const PICKUP_SHARD_COUNT := 6
 
+enum ArmoryState {
+	ON_DISPLAY,
+	PICKED_UP,
+}
+
+var armory_state: ArmoryState = ArmoryState.ON_DISPLAY
 var hub_reason := ""
 var run_count := 0
 var last_death_depth := 0
@@ -35,6 +44,19 @@ var _cabinet_parts: Dictionary = {}
 var _cabinet_state_sig := ""
 var _edict_altar_parts: Dictionary = {}
 var _edict_lock_notice_left := 0.0
+var _armory_gate_notice_left := 0.0
+var _pending_pickup_vfx := false
+var _weapon_hud: EditorialWeaponPanel
+var _pickup_audio: AudioStreamPlayer
+var _block_audio: AudioStreamPlayer
+var _pickup_vfx: Node3D
+var _pickup_vfx_elapsed := 0.0
+var _pickup_vfx_ring: MeshInstance3D
+var _pickup_vfx_ring_mat: StandardMaterial3D
+var _pickup_vfx_shards: Array[MeshInstance3D] = []
+var _pickup_vfx_shard_mats: Array[StandardMaterial3D] = []
+var _pickup_vfx_shard_angles: Array[float] = []
+var _pickup_vfx_shard_heights: Array[float] = []
 var _pillar_bodies: Array[MeshInstance3D] = []
 var _pillar_caps: Array[MeshInstance3D] = []
 var _pillar_inlays: Array[Node3D] = []
@@ -59,6 +81,7 @@ var _archive: StasisArchiveModal
 
 
 func _ready() -> void:
+	armory_state = ArmoryState.ON_DISPLAY
 	_build_architecture()
 	_build_forge()
 	_build_armory()
@@ -66,13 +89,74 @@ func _ready() -> void:
 	_build_keepsake_cabinet()
 	_build_edict_altar()
 	_build_gate()
+	_build_audio()
 	_build_interface()
 
+	player.weapon_held_changed.connect(_on_player_weapon_held_changed)
+	player.weapon_equipped.connect(_on_player_weapon_equipped)
+	player.set_weapon_held(false)
 	player.view_camera.make_current()
 
 	MetaProgression.changed.connect(_refresh_progression)
 	_refresh_progression()
 	_announce_history()
+
+
+func _exit_tree() -> void:
+	_clear_pickup_vfx()
+	if is_instance_valid(_pickup_audio):
+		_pickup_audio.stop()
+	if is_instance_valid(_block_audio):
+		_block_audio.stop()
+	if MetaProgression != null and MetaProgression.changed.is_connected(_refresh_progression):
+		MetaProgression.changed.disconnect(_refresh_progression)
+
+
+func has_picked_weapon() -> bool:
+	return armory_state == ArmoryState.PICKED_UP
+
+
+func confirm_armory_pickup(play_feedback := true) -> void:
+	var first_pickup := armory_state != ArmoryState.PICKED_UP
+	armory_state = ArmoryState.PICKED_UP
+	_clear_armory_display()
+	if is_instance_valid(player) and not player.is_weapon_held():
+		MetaProgression.apply_to_player(player)
+		player.set_weapon_held(true)
+	if is_instance_valid(_weapon_hud) and is_instance_valid(player):
+		_weapon_hud.setup(player.weapon)
+		_weapon_hud.visible = true
+	_armory_gate_notice_left = 0.0
+	if first_pickup and play_feedback:
+		if get_tree() != null and get_tree().paused:
+			_pending_pickup_vfx = true
+		else:
+			_play_armory_pickup_feedback()
+
+
+func _on_player_weapon_held_changed(held: bool) -> void:
+	if held:
+		confirm_armory_pickup(true)
+
+
+func _on_player_weapon_equipped(_weapon_id: String, _weapon_level: int, _aspect_id: String, _aspect_rank: int) -> void:
+	if is_instance_valid(_weapon_hud) and is_instance_valid(player):
+		_weapon_hud.setup(player.weapon)
+
+
+func _build_audio() -> void:
+	_pickup_audio = AudioStreamPlayer.new()
+	_pickup_audio.name = "ArmoryPickupAudio"
+	_pickup_audio.stream = ProceduralAudio.generate("clock_perfect")
+	_pickup_audio.volume_db = -9.0
+	_pickup_audio.pitch_scale = 1.15
+	add_child(_pickup_audio)
+
+	_block_audio = AudioStreamPlayer.new()
+	_block_audio.name = "GateBlockAudio"
+	_block_audio.stream = ProceduralAudio.generate("hit_block")
+	_block_audio.volume_db = -10.0
+	add_child(_block_audio)
 
 
 func _announce_history() -> void:
@@ -231,6 +315,19 @@ func _build_interface() -> void:
 	_archive = StasisArchiveModal.new()
 	_archive.name = "StasisArchiveModal"
 	ui.add_child(_archive)
+
+	_weapon_hud = EditorialWeaponPanel.new()
+	_weapon_hud.name = "HubWeaponPanel"
+	_weapon_hud.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_weapon_hud.offset_left = -336
+	_weapon_hud.offset_top = -124
+	_weapon_hud.offset_right = -28
+	_weapon_hud.offset_bottom = -26
+	_weapon_hud.size = Vector2(308, 98)
+	_weapon_hud.visible = false
+	ui.add_child(_weapon_hud)
+	_weapon_hud.setup(player.weapon)
+
 	var pause_menu := PauseMenu.new()
 	pause_menu.name = "PauseMenu"
 	ui.add_child(pause_menu)
@@ -280,8 +377,21 @@ func _update_forge_visual() -> void:
 	_forge_light.light_energy = lerpf(0.45, 0.95, pulse) if affordable_upgrade else 0.18
 
 
+func _clear_armory_display() -> void:
+	if is_instance_valid(_armory_display):
+		for child in _armory_display.get_children():
+			_armory_display.remove_child(child)
+			child.queue_free()
+	_armory_weapon_id = ""
+	_armory_aspect_id = ""
+	_armory_aspect_rank = 1
+
+
 func _refresh_armory_display() -> void:
 	if not is_instance_valid(_armory_display):
+		return
+	if armory_state == ArmoryState.PICKED_UP:
+		_clear_armory_display()
 		return
 	var equipped := MetaProgression.equipped_weapon
 	if not WeaponCatalog.is_valid(equipped):
@@ -395,17 +505,192 @@ func _update_cabinet_visual() -> void:
 
 func _update_armory_visual() -> void:
 	var pulse := 0.5 + 0.5 * sin(_elapsed * 2.2)
-	if is_instance_valid(_armory_display):
+	if armory_state == ArmoryState.ON_DISPLAY and is_instance_valid(_armory_display):
 		_armory_display.position.y = 1.48 + 0.05 * sin(_elapsed * 1.5)
 		_armory_display.rotation.y = _elapsed * 0.35
 	if is_instance_valid(_armory_light):
-		_armory_light.light_energy = lerpf(0.45, 0.95, pulse) if affordable_weapon_action else 0.18
+		if _armory_gate_notice_left > 0.0:
+			var beacon := 0.5 + 0.5 * sin(_elapsed * 7.0)
+			_armory_light.light_color = Color("e8d2a0").lerp(Color("c4d0e0"), beacon * 0.5)
+			_armory_light.light_energy = lerpf(0.85, 1.65, beacon)
+		else:
+			_armory_light.light_color = GOLD if affordable_weapon_action else WHITE
+			if armory_state == ArmoryState.PICKED_UP:
+				_armory_light.light_energy = lerpf(0.24, 0.52, pulse) if affordable_weapon_action else 0.14
+			else:
+				_armory_light.light_energy = lerpf(0.45, 0.95, pulse) if affordable_weapon_action else 0.18
+		if is_instance_valid(_pickup_vfx):
+			var u := clampf(_pickup_vfx_elapsed / PICKUP_VFX_DURATION, 0.0, 1.0)
+			_armory_light.light_energy += 0.85 * sin(u * PI)
+
+
+func _clear_pickup_vfx() -> void:
+	if is_instance_valid(_pickup_vfx):
+		if _pickup_vfx.get_parent() != null:
+			_pickup_vfx.get_parent().remove_child(_pickup_vfx)
+		_pickup_vfx.queue_free()
+	_pickup_vfx = null
+	_pickup_vfx_elapsed = 0.0
+	_pickup_vfx_ring = null
+	_pickup_vfx_ring_mat = null
+	_pickup_vfx_shards.clear()
+	_pickup_vfx_shard_mats.clear()
+	_pickup_vfx_shard_angles.clear()
+	_pickup_vfx_shard_heights.clear()
+
+
+func _play_armory_pickup_feedback() -> void:
+	_clear_pickup_vfx()
+	if is_instance_valid(_armory) and is_instance_valid(_armory_display):
+		var fx := Node3D.new()
+		fx.name = "ArmoryPickupVFX"
+		fx.position = _armory_display.position
+		_armory.add_child(fx)
+
+		var ring_mat := StandardMaterial3D.new()
+		ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ring_mat.albedo_color = Color(0.82, 0.85, 0.90, 0.85)
+		ring_mat.metallic = 0.25
+		ring_mat.roughness = 0.42
+		ring_mat.emission_enabled = true
+		ring_mat.emission = Color(0.76, 0.82, 0.90)
+		ring_mat.emission_energy_multiplier = 0.7
+		ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+		var ring := _build_convergence_ring(0.44, 0.38, 0.022, 8, ring_mat)
+		fx.add_child(ring)
+
+		_pickup_vfx = fx
+		_pickup_vfx_elapsed = 0.0
+		_pickup_vfx_ring = ring
+		_pickup_vfx_ring_mat = ring_mat
+
+		for i in PICKUP_SHARD_COUNT:
+			var angle := TAU * float(i) / float(PICKUP_SHARD_COUNT)
+			var h_off := 0.055 if (i % 2 == 0) else -0.055
+			var shard_mat := StandardMaterial3D.new()
+			shard_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			shard_mat.albedo_color = Color(0.14, 0.17, 0.23, 0.95)
+			shard_mat.metallic = 0.35
+			shard_mat.roughness = 0.32
+			shard_mat.emission_enabled = true
+			shard_mat.emission = Color(0.78, 0.83, 0.90)
+			shard_mat.emission_energy_multiplier = 0.55
+
+			var shard := _build_crystal_shard(0.032, 0.088, shard_mat)
+			shard.position = Vector3(cos(angle) * 0.42, h_off, sin(angle) * 0.42)
+			shard.rotation = Vector3(0.35, -angle, 0.25)
+			fx.add_child(shard)
+			_pickup_vfx_shards.append(shard)
+			_pickup_vfx_shard_mats.append(shard_mat)
+			_pickup_vfx_shard_angles.append(angle)
+			_pickup_vfx_shard_heights.append(h_off)
+
+	if is_instance_valid(_pickup_audio) and is_inside_tree():
+		_pickup_audio.play()
+
+
+func _step_pickup_vfx(delta: float) -> void:
+	if not is_instance_valid(_pickup_vfx):
+		return
+	_pickup_vfx_elapsed += delta
+	var u := clampf(_pickup_vfx_elapsed / PICKUP_VFX_DURATION, 0.0, 1.0)
+	var ease_u := 1.0 - pow(1.0 - u, 3.0)
+	var fade := clampf(1.0 - u, 0.0, 1.0)
+	if is_instance_valid(_pickup_vfx_ring):
+		var s := lerpf(1.0, 0.16, ease_u)
+		_pickup_vfx_ring.scale = Vector3(s, 1.0, s)
+		_pickup_vfx_ring.rotation.y = ease_u * 0.9
+	if _pickup_vfx_ring_mat != null:
+		_pickup_vfx_ring_mat.albedo_color.a = 0.85 * fade
+		_pickup_vfx_ring_mat.emission_energy_multiplier = 0.7 * fade
+	for i in _pickup_vfx_shards.size():
+		var shard := _pickup_vfx_shards[i]
+		if not is_instance_valid(shard):
+			continue
+		var angle := _pickup_vfx_shard_angles[i] + ease_u * 0.85
+		var radius := lerpf(0.42, 0.04, ease_u)
+		var h := lerpf(_pickup_vfx_shard_heights[i], 0.0, ease_u)
+		shard.position = Vector3(cos(angle) * radius, h, sin(angle) * radius)
+		shard.scale = Vector3.ONE * lerpf(1.0, 0.25, ease_u)
+		var smat := _pickup_vfx_shard_mats[i]
+		if smat != null:
+			smat.albedo_color.a = 0.95 * fade
+			smat.emission_energy_multiplier = 0.55 * fade
+	if _pickup_vfx_elapsed >= PICKUP_VFX_DURATION:
+		_clear_pickup_vfx()
+
+
+func _build_convergence_ring(outer_r: float, inner_r: float, half_h: float, sides: int, mat: Material) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	for i in sides:
+		var a0 := TAU * float(i) / float(sides)
+		var a1 := TAU * float(i + 1) / float(sides)
+		var d0 := Vector3(cos(a0), 0.0, sin(a0))
+		var d1 := Vector3(cos(a1), 0.0, sin(a1))
+		var o0t := d0 * outer_r + Vector3(0.0, half_h, 0.0)
+		var o1t := d1 * outer_r + Vector3(0.0, half_h, 0.0)
+		var i0t := d0 * inner_r + Vector3(0.0, half_h, 0.0)
+		var i1t := d1 * inner_r + Vector3(0.0, half_h, 0.0)
+		var o0b := d0 * outer_r - Vector3(0.0, half_h, 0.0)
+		var o1b := d1 * outer_r - Vector3(0.0, half_h, 0.0)
+		for v: Vector3 in [o0t, o1t, i1t, o0t, i1t, i0t, o0b, o1b, o1t, o0b, o1t, o0t]:
+			st.add_vertex(v)
+	st.generate_normals()
+	var inst := MeshInstance3D.new()
+	inst.mesh = st.commit()
+	inst.material_override = mat
+	return inst
+
+
+func _build_crystal_shard(radius: float, half_height: float, mat: Material) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var top := Vector3(0.0, half_height, 0.0)
+	var bot := Vector3(0.0, -half_height, 0.0)
+	var sides := 4
+	for i in sides:
+		var a0 := TAU * float(i) / float(sides)
+		var a1 := TAU * float(i + 1) / float(sides)
+		var p0 := Vector3(cos(a0) * radius, 0.0, sin(a0) * radius)
+		var p1 := Vector3(cos(a1) * radius, 0.0, sin(a1) * radius)
+		for v: Vector3 in [top, p1, p0, bot, p0, p1]:
+			st.add_vertex(v)
+	st.generate_normals()
+	var inst := MeshInstance3D.new()
+	inst.mesh = st.commit()
+	inst.material_override = mat
+	return inst
+
+
+func _block_unarmed_departure() -> void:
+	_armory_gate_notice_left = 2.8
+	if is_instance_valid(player):
+		player.cancel_forced_movement()
+		if player.position.z < _gate.position.z + 0.45:
+			player.position = Vector3(player.position.x, player.position.y, _gate.position.z + 0.45)
+			player.reset_physics_interpolation()
+		player.velocity.z = maxf(player.velocity.z, 0.0)
+	if is_instance_valid(_prompt) and is_instance_valid(_prompt_label):
+		_prompt_label.text = UNARMED_GATE_PROMPT
+		_prompt.visible = true
+	if is_instance_valid(_block_audio) and is_inside_tree():
+		_block_audio.play()
 
 
 func _physics_process(delta: float) -> void:
 	if _departing:
 		return
+	if _pending_pickup_vfx and not get_tree().paused:
+		_pending_pickup_vfx = false
+		_play_armory_pickup_feedback()
 	_elapsed += delta
+	_step_pickup_vfx(delta)
+	if _armory_gate_notice_left > 0.0:
+		_armory_gate_notice_left = maxf(0.0, _armory_gate_notice_left - delta)
 	_update_forge_visual()
 	_update_armory_visual()
 	_update_cabinet_visual()
@@ -415,15 +700,18 @@ func _physics_process(delta: float) -> void:
 
 	var point := player.position
 	if point.z < _gate.position.z - 0.7 and absf(point.x) < GATE_HALF_WIDTH:
-		_request_departure()
-		return
+		if not has_picked_weapon():
+			_block_unarmed_departure()
+		else:
+			_request_departure()
+			return
 
 	var target := _interaction_target()
-	_prompt.visible = target != null
+	_prompt.visible = target != null or _armory_gate_notice_left > 0.0
 	if target == _altar:
 		_prompt_label.text = "[ %s ] 皇冠锻造台" % KeyHint.of("interact")
 	elif target == _armory:
-		_prompt_label.text = "[ %s ] 武器军械架" % KeyHint.of("interact")
+		_prompt_label.text = ("[ %s ] 武器军械架" if armory_state == ArmoryState.ON_DISPLAY else "[ %s ] 武器军械架 · 更换武器") % KeyHint.of("interact")
 	elif target == _stele:
 		_prompt_label.text = "[ %s ] 心象档案与赐福图鉴" % KeyHint.of("interact")
 	elif target == _cabinet:
@@ -442,7 +730,9 @@ func _physics_process(delta: float) -> void:
 		else:
 			_prompt_label.text = "[ 锁定 ] 完美主义戒律祭坛 · 首次与傲慢和解通关后解锁"
 	elif target == _gate:
-		_prompt_label.text = "[ %s ] 穿过心智之门 · 开启挑战" % KeyHint.of("interact")
+		_prompt_label.text = UNARMED_GATE_PROMPT if not has_picked_weapon() else ("[ %s ] 穿过心智之门 · 开启挑战" % KeyHint.of("interact"))
+	elif _armory_gate_notice_left > 0.0:
+		_prompt_label.text = UNARMED_GATE_PROMPT
 
 
 func _refresh_edict_altar_visual() -> void:
@@ -490,11 +780,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		forge.setup(MetaProgression, player)
 		forge.closed.connect(_refresh_progression, CONNECT_ONE_SHOT)
 	elif target == _armory:
-		var armory := ARMORY.instantiate() as WeaponArmory
-		armory.name = "WeaponArmory"
-		add_child(armory)
-		armory.setup(MetaProgression, player)
-		armory.closed.connect(_refresh_progression, CONNECT_ONE_SHOT)
+		open_armory()
 	elif target == _stele:
 		_archive.setup(MetaProgression.archive_snapshot(), MetaProgression.discovered_boons)
 		_archive.try_open()
@@ -509,6 +795,29 @@ func _unhandled_input(event: InputEvent) -> void:
 			_prompt_label.text = "[ 锁定 ] 首次与傲慢和解通关后解锁完美主义戒律"
 	else:
 		_request_departure()
+
+
+func open_armory() -> WeaponArmory:
+	if is_instance_valid(_prompt):
+		_prompt.hide()
+	var armory := ARMORY.instantiate() as WeaponArmory
+	armory.name = "WeaponArmory"
+	add_child(armory)
+	armory.setup(MetaProgression, player)
+	armory.weapon_selected.connect(_on_armory_weapon_selected)
+	armory.closed.connect(_on_armory_closed, CONNECT_ONE_SHOT)
+	return armory
+
+
+func _on_armory_weapon_selected(_weapon_id: String, _aspect_id: String) -> void:
+	confirm_armory_pickup(true)
+
+
+func _on_armory_closed() -> void:
+	_refresh_progression()
+	if _pending_pickup_vfx and not get_tree().paused:
+		_pending_pickup_vfx = false
+		_play_armory_pickup_feedback()
 
 
 func open_edicts_panel() -> EdictsHeatUI:
@@ -537,6 +846,9 @@ func open_keepsake_cabinet() -> KeepsakeCabinetUI:
 
 func _request_departure() -> void:
 	if _departing:
+		return
+	if not has_picked_weapon():
+		_block_unarmed_departure()
 		return
 	_departing = true
 	_prompt.hide()

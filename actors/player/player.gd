@@ -23,6 +23,9 @@ var ads_sensitivity := 1.0
 ## A calm scene can keep locomotion and ShadowBody while holstering both weapons.
 @export var combat_enabled := true
 
+signal weapon_held_changed(held: bool)
+signal weapon_equipped(weapon_id: String, weapon_level: int, aspect_id: String, aspect_rank: int)
+
 ## Seed of the shake's own random generator: what the player sees must never
 ## draw from the global sequence (ADR 0005).
 const FEEL_SEED := 0x5A4E
@@ -55,6 +58,8 @@ var active_hammers: Array[String] = []
 var equipped_weapon_multipliers: Dictionary = {}
 var _base_weapon_data: WeaponData
 var _weapon_initialized := false
+var _weapon_held := true
+var _weapon_held_initialized := false
 
 ## Independent sources take the strongest field, never multiply. Weak handles
 ## also restore walking speed if a caster disappears during a scene change.
@@ -175,16 +180,47 @@ func _ready() -> void:
 		initial_weapon_level = maxi(MetaProgression.get_weapon_level(initial_weapon_id), WeaponCatalog.MIN_LEVEL)
 		initial_aspect_id = MetaProgression.get_equipped_aspect(initial_weapon_id)
 		initial_aspect_rank = MetaProgression.get_aspect_rank(initial_aspect_id)
+	_weapon_held = combat_enabled
 	equip_weapon(initial_weapon_id, initial_weapon_level, initial_aspect_id, initial_aspect_rank)
+	set_weapon_held(combat_enabled)
 	if not combat_enabled:
-		weapon.trigger_enabled = false
-		weapon.hide()
 		melee.deactivate()
 		melee.hide()
 		shield.set_process(false)
 		combat_traits.set_process(false)
+
+
+func is_weapon_held() -> bool:
+	return _weapon_held
+
+
+func set_weapon_held(held: bool) -> void:
+	var changed := _weapon_held_initialized and _weapon_held != held
+	var raised_from_unarmed := _weapon_held_initialized and not _weapon_held and held
+	_weapon_held = held
+	_weapon_held_initialized = true
+	if is_instance_valid(weapon):
+		weapon.visible = held
+		weapon.trigger_enabled = combat_enabled and held
+		if not held:
+			weapon.aiming = false
+			weapon.set_secondary_spin_held(false)
+			weapon.set_secondary_spin_blocked(true)
+			if weapon.is_reloading():
+				weapon._reload_left = 0.0
+		else:
+			weapon.set_secondary_spin_blocked(not combat_enabled)
+			if raised_from_unarmed and is_instance_valid(weapon._view):
+				var raise_base: Vector3 = weapon.data.hip_position if weapon.data != null else weapon._view_base
+				weapon._view_base = raise_base + Vector3(0.0, -0.09, 0.06)
+				weapon._view.position = weapon._view_base
+	if not combat_enabled and is_instance_valid(melee):
+		melee.deactivate()
+		melee.hide()
 	if _shadow_body is ProtagonistBody:
-		(_shadow_body as ProtagonistBody).set_armed(combat_enabled)
+		(_shadow_body as ProtagonistBody).set_armed(held)
+	if changed:
+		weapon_held_changed.emit(held)
 
 
 ## Dynamically equips a weapon from WeaponCatalog and injects its level multipliers.
@@ -224,6 +260,8 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1, aspect_id: String =
 	var initial_default_view := not _weapon_initialized and weapon_id == WeaponCatalog.DEFAULT_WEAPON_ID and current_matches_id
 	if same_weapon and equipped_weapon_level == resolved_level \
 			and equipped_aspect_id == resolved_aspect and equipped_aspect_rank == resolved_aspect_rank:
+		weapon.ammo_changed.emit(weapon.ammo, weapon.reserve)
+		weapon_equipped.emit(equipped_weapon_id, equipped_weapon_level, equipped_aspect_id, equipped_aspect_rank)
 		return true
 
 	var swapped_view := false
@@ -285,6 +323,9 @@ func equip_weapon(weapon_id: String, weapon_level: int = -1, aspect_id: String =
 	_sync_weapon_hammers()
 	_sync_weapon_boon_accent()
 	weapon.set_aspect(resolved_aspect, resolved_aspect_rank)
+	weapon.visible = _weapon_held
+	weapon.trigger_enabled = combat_enabled and _weapon_held
+	weapon_equipped.emit(equipped_weapon_id, equipped_weapon_level, equipped_aspect_id, equipped_aspect_rank)
 	return true
 
 
@@ -466,10 +507,10 @@ func _physics_process(delta: float) -> void:
 
 	# A dash drops the sights for its duration: holding aim through it does not
 	# keep the player scoped mid-dash. Reloading is left alone.
-	var aiming := combat_enabled and Input.is_action_pressed("aim") and not weapon.is_reloading() \
+	var aiming := combat_enabled and _weapon_held and Input.is_action_pressed("aim") and not weapon.is_reloading() \
 		and not dashing
 	weapon.aiming = aiming
-	weapon.set_secondary_spin_blocked(not combat_enabled or dashing)
+	weapon.set_secondary_spin_blocked(not combat_enabled or not _weapon_held or dashing)
 	var input := movement_input()
 	var direction := (transform.basis * Vector3(input.x, 0.0, input.y)).normalized()
 	var speed := jog_speed * stats.get_value(Stats.MOVE_SPEED) * stasis_multiplier() * realm_effects.move_multiplier \

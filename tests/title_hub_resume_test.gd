@@ -394,6 +394,7 @@ func _run() -> void:
 		and discovered_before == MetaProgression.discovered_boons
 		and hash_before == FileAccess.get_sha256(MetaProgression.save_path()))
 
+	hub.confirm_armory_pickup(false)
 	hub.player.recover_from_fall(Vector3(0, 0.02, 2.0))
 	hub.player.aim_at(hub.player.eye_position() + Vector3.FORWARD)
 	await _physics_frames()

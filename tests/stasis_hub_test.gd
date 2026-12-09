@@ -105,6 +105,7 @@ func _run() -> void:
 	_send_key(KEY_ESCAPE)
 	_check("closing settings resumes Hub", not tree.paused and not menu.is_open())
 
+	hub.confirm_armory_pickup(false)
 	player.recover_from_fall(Vector3(0, 0.02, 2.0))
 	player.aim_at(player.eye_position() + Vector3.FORWARD)
 	await _physics_frames()
@@ -338,6 +339,7 @@ func _test_title_and_ending() -> void:
 	if hub == null:
 		_check("EndingMenu Hub exit reopens StasisHub", false)
 		return
+	hub.confirm_armory_pickup(false)
 	_place_player(hub.player, Vector3(0, 0.02, -8.5), Vector3(0, 1.5, -10.5))
 	await _physics_frames()
 	await _capture("hub-gate")
