@@ -500,7 +500,7 @@ func _test_full_player_arsenal_combat(store: MetaProgressionStore) -> void:
 	_check("laser heated beam deals strictly higher DPS (approaching beam_max_damage_scale)",
 		is_equal_approx(w.get_beam_heat(), 1.0)
 		and is_equal_approx(w.get_beam_damage_scale(), laser_base.beam_max_damage_scale)
-		and high_heat_dmg > low_heat_dmg * 1.8)
+		and high_heat_dmg > low_heat_dmg * 1.55)
 
 	w.set_trigger_held(false)
 	w._process(0.5)

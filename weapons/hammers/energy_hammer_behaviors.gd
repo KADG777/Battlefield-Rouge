@@ -205,6 +205,10 @@ func blocks_overheat_lockout() -> bool:
 	return _has(GATLING_CRITICAL_MELT)
 
 
+func blocks_beam_overheat_lockout() -> bool:
+	return _has(LASER_HEAT_LOCK)
+
+
 func is_critical_melt_active() -> bool:
 	return weapon != null and _has(GATLING_CRITICAL_MELT) \
 		and weapon.overheat_heat >= CRITICAL_MELT_THRESHOLD - 0.0001
@@ -935,6 +939,7 @@ func _trigger_critical_implosion(center: Vector3) -> void:
 			weapon.hit_landed.emit(false, killed)
 
 	weapon.beam_heat = maxf(weapon.beam_heat - IMPLODE_HEAT_REDUCTION, 0.0)
+	weapon.beam_overheat_pressure = 0.0
 	EnergyHammerVfx.spawn_prism_implosion(weapon._effects_parent(), center, IMPLODE_RADIUS)
 	weapon.shake.emit(0.28, 0.018, 0.14)
 
