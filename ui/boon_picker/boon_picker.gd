@@ -1,12 +1,14 @@
 class_name BoonPicker
 extends RewardPicker
-## Paused reward presentation (V3 Honed Matte Obsidian Carved Crystal).
+## Hades-style 3-row horizontal Crystal boon picker with on-demand right-side mechanic glossary.
 ## The zone owns offer RNG and reroll currency.
 
 signal chosen(boon: BoonData)
 signal reroll_requested
 signal skipped
 signal renounced(reward: Dictionary)
+
+enum InspectSource { NONE, HOVER, KEYBOARD }
 
 class SelectionAudio extends AudioStreamPlayer:
 	func _exit_tree() -> void:
@@ -15,17 +17,27 @@ class SelectionAudio extends AudioStreamPlayer:
 
 const TEXT := CrystalStyle.TEXT_PRIMARY
 const MUTED := CrystalStyle.TEXT_SECONDARY
-const DESC_TEXT := Color("cbc9c1")
-const REPLACE_WELL_BG := Color(0.11, 0.045, 0.052, 0.96)
+const DESC_TEXT := Color("d6d3cb")
 const REPLACE_TEXT := Color("ebb2b4")
-const IDLE_HINT := "以心魔的力量改变你的枪、刃与步伐   ·   悬停卡片查看该领域机制"
-const PRIDE_IDLE_HINT := "皇冠中立律令不占用四心魔核心主动槽   ·   悬停卡片查看说明"
+const IDLE_HINT := "悬停或按方向键查看机制词条   ·   点击或按 1 / 2 / 3 直接装配"
+const PRIDE_IDLE_HINT := "皇冠中立律令不占用四心魔核心主动槽   ·   悬停查看细则"
 const PRIDE_QUOTES: Array[String] = [
 	"「节奏本身就是力量。选一条能让你走得更稳、更快的律令吧。」",
 	"「你的直觉已经很敏锐了——把多余的滞涩省下来，会更从容。」",
 	"「不必硬扛每一次消耗，精准的步调总能带你走得更远。」",
 	"「每一次收束动作，都是为了把精力留给真正重要的瞬间。」",
 ]
+
+const FRAME_W := 1300.0
+const FRAME_H := 696.0
+const LEFT_W := 804.0
+const GAP_W := 28.0
+const RIGHT_W := FRAME_W - LEFT_W - GAP_W
+const STAGE_TOP_BASE := 116.0
+const STAGE_TOP_PRIDE := 152.0
+const STAGE_H := 448.0
+const FOOTER_TOP := 592.0
+
 var manager: BoonManager
 var _selected := false
 var _pending: BoonData
@@ -43,12 +55,20 @@ var _title: Label
 var _pride_quote: Label
 var _mechanic: Label
 var _owned: Label
-var _choices: HBoxContainer
+var _choices: VBoxContainer
+var _mechanic_panel: PickerMechanicPanel
+var _header_box: VBoxContainer
+var _footer_box: VBoxContainer
 var _audio: AudioStreamPlayer
 var _previous_pause := false
 var _previous_mouse := Input.MOUSE_MODE_VISIBLE
 var _completed := false
 var _built := false
+
+var _inspect_source: InspectSource = InspectSource.NONE
+var _inspect_index: int = -1
+var _hovered_index: int = -1
+var _keyboard_nav_armed := false
 
 
 func prebuild_ui() -> void:
@@ -87,11 +107,11 @@ func _apply_renunciation_button_style(active_renounce: bool) -> void:
 	if not is_instance_valid(_continue):
 		return
 	if not active_renounce:
-		_continue.custom_minimum_size = Vector2(196, 46)
-		CrystalStyle.style_button(_continue, false, CrystalStyle.COLD_SLATE_RIM, 16)
+		_continue.custom_minimum_size = Vector2(196, 44)
+		CrystalStyle.style_button(_continue, false, CrystalStyle.COLD_SLATE_RIM, 15)
 		return
-	_continue.custom_minimum_size = Vector2(368, 46)
-	CrystalStyle.style_button(_continue, true, CrystalStyle.RIFT_CORE, 16)
+	_continue.custom_minimum_size = Vector2(364, 44)
+	CrystalStyle.style_button(_continue, true, CrystalStyle.RIFT_CORE, 15)
 	_continue.add_theme_color_override("font_color", CrystalStyle.RIFT_RIM.lerp(TEXT, 0.45))
 
 
@@ -106,11 +126,14 @@ func update_offer(boons: Array[BoonData], charges: int) -> void:
 	_tweens.clear()
 	_buttons.clear()
 	_slabs.clear()
+	_clear_inspect(true)
+	_hovered_index = -1
+	_keyboard_nav_armed = false
 	for child in _choices.get_children():
 		_choices.remove_child(child)
 		child.queue_free()
 	for i in _offered.size():
-		var button := _make_card(_offered[i], i)
+		var button := _make_row(_offered[i], i)
 		_choices.add_child(button)
 		_buttons.append(button)
 	var all_replace := _all_replacements()
@@ -140,8 +163,32 @@ func update_offer(boons: Array[BoonData], charges: int) -> void:
 		_notice.text = "按 1 / 2 / 3 选择   ·   R 重抽"
 	_refresh_owned()
 	_refresh_pride_header()
+	_sync_stage_offsets()
 	_reset_help()
 	_animate_cards.call_deferred()
+
+
+func is_mechanic_panel_visible() -> bool:
+	return is_instance_valid(_mechanic_panel) and _mechanic_panel.is_showing()
+
+
+func mechanic_panel() -> PickerMechanicPanel:
+	return _mechanic_panel
+
+
+func inspect_row(index: int, via_keyboard := false) -> void:
+	if index < 0 or index >= _offered.size():
+		_clear_inspect()
+		return
+	if via_keyboard:
+		_keyboard_nav_armed = true
+		if index < _buttons.size() and is_instance_valid(_buttons[index]):
+			_buttons[index].grab_focus()
+		_show_inspect(index, InspectSource.KEYBOARD)
+	else:
+		_hovered_index = index
+		_keyboard_nav_armed = false
+		_show_inspect(index, InspectSource.HOVER)
 
 
 func _is_pride_offer() -> bool:
@@ -167,6 +214,17 @@ func _refresh_pride_header() -> void:
 			_pride_quote.text = PRIDE_QUOTES[seed_idx]
 
 
+func _sync_stage_offsets() -> void:
+	var top := STAGE_TOP_PRIDE if (is_instance_valid(_pride_quote) and _pride_quote.visible) else STAGE_TOP_BASE
+	if is_instance_valid(_choices):
+		_choices.position = Vector2(0.0, top)
+		_choices.size = Vector2(LEFT_W, STAGE_H)
+	if is_instance_valid(_mechanic_panel):
+		_mechanic_panel.position = Vector2(LEFT_W + GAP_W, top)
+		_mechanic_panel.custom_minimum_size = Vector2(RIGHT_W, 0.0)
+		_mechanic_panel.size = Vector2(RIGHT_W, 0.0)
+
+
 func _build() -> void:
 	CrystalStyle.ensure_back_buffer_copy(self, 0)
 
@@ -182,281 +240,347 @@ func _build() -> void:
 	CrystalStyle.apply_theme(center)
 	add_child(center)
 
-	var box := VBoxContainer.new()
+	var box := Control.new()
 	box.name = "Box"
-	box.add_theme_constant_override("separation", 16)
+	box.custom_minimum_size = Vector2(FRAME_W, FRAME_H)
 	center.add_child(box)
 
-	var eyebrow_wrap := CenterContainer.new()
-	eyebrow_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(eyebrow_wrap)
-	_eyebrow = CrystalStyle.make_eyebrow("MIND FREAK   //   心魔馈赠", CrystalStyle.MUTED_BRONZE, 13)
-	eyebrow_wrap.add_child(_eyebrow)
+	# --- HEADER ---
+	_header_box = VBoxContainer.new()
+	_header_box.name = "Header"
+	_header_box.position = Vector2(0.0, 0.0)
+	_header_box.size = Vector2(FRAME_W, 112.0)
+	_header_box.add_theme_constant_override("separation", 6)
+	box.add_child(_header_box)
 
-	_title = CrystalStyle.make_etched_label("选择心魔的馈赠", 38, TEXT, 800, false, 3)
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_title)
+	var eyebrow_row := HBoxContainer.new()
+	eyebrow_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_header_box.add_child(eyebrow_row)
+	_eyebrow = CrystalStyle.make_eyebrow("MIND FREAK   //   心魔馈赠", CrystalStyle.MUTED_BRONZE, 12)
+	eyebrow_row.add_child(_eyebrow)
 
-	_pride_quote = CrystalStyle.make_etched_label("", 17, CrystalStyle.PRIDE_RIM, 600, false, 1)
+	var title_row := HBoxContainer.new()
+	title_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	title_row.add_theme_constant_override("separation", 18)
+	_header_box.add_child(title_row)
+
+	_title = CrystalStyle.make_etched_label("选择心魔的馈赠", 34, TEXT, 800, false, 2)
+	title_row.add_child(_title)
+
+	_mechanic = CrystalStyle.make_etched_label(IDLE_HINT, 13, MUTED, 500)
+	_mechanic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mechanic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_mechanic.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title_row.add_child(_mechanic)
+
+	_pride_quote = CrystalStyle.make_etched_label("", 15, CrystalStyle.PRIDE_RIM, 600, false, 1)
 	_pride_quote.name = "PrideQuote"
-	_pride_quote.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pride_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_pride_quote.add_theme_stylebox_override("normal",
-		CrystalStyle.make_recessed_stylebox(CrystalStyle.PRIDE_CORE, 20, 8, 2))
+	_pride_quote.add_theme_stylebox_override(
+		"normal",
+		CrystalStyle.make_recessed_stylebox(CrystalStyle.PRIDE_CORE, 14, 6, 2)
+	)
 	_pride_quote.hide()
-	box.add_child(_pride_quote)
+	_header_box.add_child(_pride_quote)
 
-	# 机制说明栏：悬停哪张卡就显示哪个领域的机制，放在标题与卡片之间且参与布局。
-	_mechanic = CrystalStyle.make_etched_label(IDLE_HINT, 15, MUTED, 500)
-	_mechanic.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_mechanic.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_mechanic.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_mechanic.custom_minimum_size = Vector2(0, 42)
-	_mechanic.add_theme_stylebox_override("normal",
-		CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 18, 8, 2))
-	box.add_child(_mechanic)
-
-	_choices = HBoxContainer.new()
+	# --- LEFT COLUMN: 3 HORIZONTAL CRYSTAL ROWS (keeps exact path Center/Box/Choices) ---
+	_choices = VBoxContainer.new()
 	_choices.name = "Choices"
-	_choices.alignment = BoxContainer.ALIGNMENT_CENTER
-	_choices.add_theme_constant_override("separation", 24)
+	_choices.position = Vector2(0.0, STAGE_TOP_BASE)
+	_choices.size = Vector2(LEFT_W, STAGE_H)
+	_choices.add_theme_constant_override("separation", 14)
 	box.add_child(_choices)
 
-	_owned = CrystalStyle.make_etched_label("", 15, MUTED, 600, true, 1)
-	_owned.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_owned.add_theme_stylebox_override("normal",
-		CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 16, 6, 2))
-	box.add_child(_owned)
+	# --- RIGHT COLUMN: ON-DEMAND MECHANIC GLOSSARY PANEL (hidden on open) ---
+	_mechanic_panel = PickerMechanicPanel.new()
+	_mechanic_panel.position = Vector2(LEFT_W + GAP_W, STAGE_TOP_BASE)
+	_mechanic_panel.custom_minimum_size = Vector2(RIGHT_W, 0.0)
+	box.add_child(_mechanic_panel)
+
+	# --- FOOTER ---
+	_footer_box = VBoxContainer.new()
+	_footer_box.name = "Footer"
+	_footer_box.position = Vector2(0.0, FOOTER_TOP)
+	_footer_box.size = Vector2(FRAME_W, 98.0)
+	_footer_box.add_theme_constant_override("separation", 10)
+	box.add_child(_footer_box)
+
+	_owned = CrystalStyle.make_etched_label("", 13, MUTED, 600, true, 1)
+	_owned.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_footer_box.add_child(_owned)
 
 	var footer_panel := PanelContainer.new()
 	footer_panel.name = "ActionBar"
-	footer_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	footer_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	CrystalStyle.attach_crystal_groove(footer_panel, {
 		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
-		"wall_width": 2.6,
-		"lip_accent": CrystalStyle.MUTED_SLATE_LIP,
-		"pad_x": 20.0,
-		"pad_y": 10.0,
+		"wall_width": 2.4,
+		"lip_accent": CrystalStyle.COLD_SLATE_RIM,
+		"pad_x": 16.0,
+		"pad_y": 8.0,
 	})
-	box.add_child(footer_panel)
+	_footer_box.add_child(footer_panel)
 
 	var footer := HBoxContainer.new()
-	footer.alignment = BoxContainer.ALIGNMENT_CENTER
-	footer.add_theme_constant_override("separation", 18)
+	footer.alignment = BoxContainer.ALIGNMENT_BEGIN
+	footer.add_theme_constant_override("separation", 14)
 	footer_panel.add_child(footer)
 
-	var keycap_pick := CrystalStyle.make_keycap("1-3", CrystalStyle.COLD_SLATE_RIM, 12)
-	footer.add_child(keycap_pick)
+	var key_badge := CrystalStyle.make_keycap("1-3", CrystalStyle.COLD_SLATE_RIM, 12)
+	footer.add_child(key_badge)
 
-	_notice = CrystalStyle.make_etched_label("", 15, MUTED, 600)
+	_notice = CrystalStyle.make_etched_label("按 1 / 2 / 3 选择   ·   R 重抽", 14, TEXT, 500)
+	_notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(_notice)
 
 	_reroll = Button.new()
 	_reroll.name = "Reroll"
-	_reroll.custom_minimum_size = Vector2(236, 44)
-	CrystalStyle.style_button(_reroll, false, CrystalStyle.MUTED_BRONZE, 16)
+	_reroll.custom_minimum_size = Vector2(216, 44)
+	CrystalStyle.style_button(_reroll, false, CrystalStyle.MUTED_BRONZE, 15)
 	_reroll.pressed.connect(_request_reroll)
+	_reroll.focus_entered.connect(_on_footer_focus_entered)
 	footer.add_child(_reroll)
 
 	_continue = Button.new()
 	_continue.name = "Continue"
 	_continue.text = "继续前进"
 	_continue.custom_minimum_size = Vector2(196, 44)
-	CrystalStyle.style_button(_continue, false, CrystalStyle.COLD_SLATE_RIM, 16)
+	CrystalStyle.style_button(_continue, false, CrystalStyle.COLD_SLATE_RIM, 15)
 	_continue.pressed.connect(_skip_empty)
-	footer.add_child(_continue)
+	_continue.focus_entered.connect(_on_footer_focus_entered)
 	_continue.hide()
+	footer.add_child(_continue)
 
 	_build_confirmation()
 	_audio = SelectionAudio.new()
 	_audio.stream = ProceduralAudio.generate("hit_tink")
-	_audio.volume_db = -13.0
+	_audio.volume_db = -8.0
 	add_child(_audio)
 
 
-func _make_card(data: BoonData, index: int) -> Button:
-	var is_pride := data.sin == BoonData.Sin.PRIDE
-	var is_dual := data.rarity == BoonData.Rarity.DUAL
+func _make_row(data: BoonData, index: int) -> Button:
+	var replaced := _replaced(data)
 	var accent := BoonPresentation.crystal_accent(data)
 	var rim := BoonPresentation.crystal_rim(data)
+	var border_accent := CrystalStyle.WARNING_CRIMSON if replaced != null else accent
+
 	var button := Button.new()
 	button.name = "Choice%d" % (index + 1)
-	var viewport := get_viewport().get_visible_rect().size
-	var card_height := clampf(viewport.y - 400.0, 412.0, 540.0)
-	button.custom_minimum_size = Vector2(clampf((viewport.x - 160.0) / 3.0, 290.0, 396.0), card_height)
+	button.flat = true
+	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
+		button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	button.custom_minimum_size = Vector2(LEFT_W, 128)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.focus_mode = Control.FOCUS_ALL
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.pressed.connect(_choose.bind(data))
 
-	var empty := StyleBoxEmpty.new()
-	for state in ["normal", "hover", "focus", "pressed", "disabled"]:
-		button.add_theme_stylebox_override(state, empty)
-
-	var slab := CrystalStyle.attach_crystal_card(button, accent, {
-		"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
-		"bevel_width": 5.0,
-		"shadow_pad": 14.0,
-		"crack_seed": 2.3 + float(index) * 1.9,
-		"accent_inlay_width": 3.0 if (is_pride or is_dual) else 2.5,
-		"inner_groove_alpha": 0.36,
-		"pad_x": 0.0,
-		"pad_y": 0.0,
+	var slab := CrystalStyle.attach_crystal_card(button, border_accent, {
+		"cuts": Vector4(10.0, 3.0, 10.0, 3.0),
+		"bevel_width": 4.0,
+		"shadow_pad": 10.0,
+		"crack_seed": 2.4 + float(index) * 3.1,
+		"accent_inlay_width": 3.0,
+		"inner_groove_alpha": 0.28,
+		"pad_x": 18.0,
+		"pad_y": 14.0,
 	})
-	CrystalStyle.bind_slab_hover(button, slab, 0.0, 0.42)
 	_slabs.append(slab)
 
-	button.pressed.connect(_choose.bind(data))
-	button.mouse_entered.connect(_hover_help.bind(data))
-	button.mouse_exited.connect(_reset_help)
-	button.button_down.connect(func(): button.scale = Vector2.ONE * 0.98)
-	button.button_up.connect(func(): button.scale = Vector2.ONE)
+	button.mouse_entered.connect(_on_row_mouse_entered.bind(index))
+	button.mouse_exited.connect(_on_row_mouse_exited.bind(index))
+	button.focus_entered.connect(_on_row_focus_entered.bind(index))
 
-	# Child 0 MUST remain the main VBoxContainer whose last child is the replacement/CTA Label
-	# (verified by tests/boon_picker_test.gd). `_CrystalSlabRect` uses show_behind_parent = true
-	# so it still renders beneath the button and content even at child index 1.
+	# Child 0 is VBoxContainer so tests inspecting button.get_children()[0].get_children().back()
+	# reliably read the replacement label when occupied.
 	var content := VBoxContainer.new()
-	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_theme_constant_override("separation", 10)
-	button.add_child(content)
-	button.move_child(content, 0)
+	content.name = "RowContent"
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	content.offset_left = 0
-	content.offset_right = 0
-	content.offset_top = 0
-	content.offset_bottom = 0
+	content.offset_left = 18
+	content.offset_top = 14
+	content.offset_right = -18
+	content.offset_bottom = -14
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_theme_constant_override("separation", 6)
+	button.add_child(content)
 
-	# Top restrained mineral rim strip
-	if is_pride:
-		var band := VBoxContainer.new()
-		band.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		band.add_theme_constant_override("separation", 0)
-		var top_bar := ColorRect.new()
-		top_bar.color = Color(CrystalStyle.PRIDE_RIM, 0.85)
-		top_bar.custom_minimum_size.y = 3
-		top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		band.add_child(top_bar)
-		var inlay := ColorRect.new()
-		inlay.color = Color(CrystalStyle.PRIDE_CORE, 0.55)
-		inlay.custom_minimum_size.y = 1
-		inlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		band.add_child(inlay)
-		content.add_child(band)
-	else:
-		var top_bar := ColorRect.new()
-		top_bar.color = Color(rim, 0.80)
-		top_bar.custom_minimum_size.y = 3
-		top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		content.add_child(top_bar)
+	var main_row := HBoxContainer.new()
+	main_row.name = "MainRow"
+	main_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	main_row.add_theme_constant_override("separation", 16)
+	content.add_child(main_row)
 
-	var body_margin := MarginContainer.new()
-	body_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_margin.add_theme_constant_override("margin_left", 22)
-	body_margin.add_theme_constant_override("margin_right", 22)
-	body_margin.add_theme_constant_override("margin_top", 12)
-	body_margin.add_theme_constant_override("margin_bottom", 8)
-	content.add_child(body_margin)
-
-	var body := VBoxContainer.new()
-	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	body.add_theme_constant_override("separation", 10)
-	body_margin.add_child(body)
-
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 8)
-	body.add_child(row)
-	var identity := CrystalStyle.make_etched_label(BoonPresentation.identity(data), 14, rim, 800, false, 1)
-	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(identity)
-
-	var rarity_color := MUTED
-	var rarity_border := CrystalStyle.MUTED_SLATE_LIP
-	if data.rarity == BoonData.Rarity.RARE:
-		rarity_color = CrystalStyle.sin_rim(CrystalStyle.SinKind.SORROW)
-		rarity_border = CrystalStyle.sin_accent(CrystalStyle.SinKind.SORROW)
-	elif data.rarity == BoonData.Rarity.EPIC:
-		rarity_color = CrystalStyle.MUTED_BRONZE_LIGHT
-		rarity_border = CrystalStyle.MUTED_BRONZE
-	elif data.rarity == BoonData.Rarity.DUAL:
-		rarity_color = CrystalStyle.DUAL_BRONZE_RIM
-		rarity_border = CrystalStyle.DUAL_BRONZE_CORE
-	var rarity_label := CrystalStyle.make_etched_label(BoonPresentation.RARITIES[data.rarity], 12, rarity_color, 700, true, 1)
-	rarity_label.add_theme_stylebox_override("normal", CrystalStyle.make_recessed_stylebox(rarity_border, 8, 2, 2))
-	row.add_child(rarity_label)
-
-	var keycap := CrystalStyle.make_keycap("%d" % (index + 1), rim, 12)
-	row.add_child(keycap)
-
-	# Physically carved recessed obsidian crystal well for the boon emblem
-	var icon_center := CenterContainer.new()
-	icon_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	body.add_child(icon_center)
+	# --- Left crystal groove emblem ---
 	var icon_frame := PanelContainer.new()
+	icon_frame.name = "IconGroove"
+	icon_frame.custom_minimum_size = Vector2(56, 56)
+	icon_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	CrystalStyle.attach_crystal_groove(icon_frame, {
-		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
-		"wall_width": 3.0,
-		"lip_accent": rim,
-		"pad_x": 10.0,
-		"pad_y": 10.0,
-	})
-	icon_center.add_child(icon_frame)
+	icon_frame.add_theme_stylebox_override(
+		"panel",
+		CrystalStyle.make_recessed_stylebox(accent, 9, 9, 2)
+	)
+	main_row.add_child(icon_frame)
+
 	var icon := TextureRect.new()
 	icon.texture = BoonPresentation.icon(data)
-	icon.custom_minimum_size = Vector2(56, 56)
+	icon.custom_minimum_size = Vector2(36, 36)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	icon_frame.add_child(icon)
 
-	var title := CrystalStyle.make_etched_label(data.name, 25, TEXT, 800, false, 1)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(title)
+	# --- Center: Title + inline meta tags + 1-line highlighted headline ---
+	var info := VBoxContainer.new()
+	info.name = "Info"
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_theme_constant_override("separation", 5)
+	main_row.add_child(info)
 
-	var slot_text := "◈  中立律令 · 不占核心槽" if is_pride else (("◆  " if data.core else "◇  ") + BoonPresentation.SLOT_NAMES[data.slot] + ("核心槽" if data.core else "特性"))
-	var slot_badge := CrystalStyle.make_etched_label(slot_text, 13, rim, 700)
-	slot_badge.add_theme_stylebox_override("normal", CrystalStyle.make_recessed_stylebox(accent, 10, 4, 2))
-	body.add_child(slot_badge)
+	var meta_row := HBoxContainer.new()
+	meta_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta_row.add_theme_constant_override("separation", 12)
+	info.add_child(meta_row)
 
-	body.add_child(CrystalStyle.make_divider(accent if (is_pride or is_dual) else CrystalStyle.DIVIDER_SLATE, 1))
+	var title_lbl := CrystalStyle.make_etched_label(data.name, 22, TEXT, 800, false, 1)
+	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta_row.add_child(title_lbl)
 
-	var description := CrystalStyle.make_etched_label(data.description, 16, DESC_TEXT, 500)
-	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	description.add_theme_constant_override("line_spacing", 5)
-	description.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(description)
+	var meta_parts := PackedStringArray([
+		BoonPresentation.identity(data),
+		BoonPresentation.SLOT_NAMES[data.slot],
+		BoonPresentation.RARITIES[data.rarity],
+	])
+	var meta_lbl := CrystalStyle.make_etched_label(" · ".join(meta_parts), 13, rim.lerp(MUTED, 0.28), 700)
+	meta_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	meta_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta_row.add_child(meta_lbl)
 
-	# Bottom recessed action bar (MUST remain the last direct child of `content` for test contract)
-	var old := _replaced(data)
-	var is_replace := old != null
-	var cta_text := "替换「%s」" % old.name if is_replace else ("[ %d ]   采纳律令  →" % (index + 1) if is_pride else "[ %d ]   接受馈赠  →" % (index + 1))
-	var cta_fg := REPLACE_TEXT if is_replace else (CrystalStyle.PRIDE_RIM if is_pride else TEXT)
-	var warning := CrystalStyle.make_etched_label(cta_text, 15, cta_fg, 700, false, 1)
-	warning.custom_minimum_size.y = 44
-	warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	warning.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var cta_box := CrystalStyle.make_recessed_stylebox(
-		CrystalStyle.WARNING_CRIMSON if is_replace else rim, 16, 10, 2)
-	if is_replace:
-		cta_box.bg_color = REPLACE_WELL_BG
-		cta_box.border_width_left = 4
-	warning.add_theme_stylebox_override("normal", cta_box)
-	content.add_child(warning)
+	var headline := PickerMechanicPanel.make_rich_label(15, DESC_TEXT)
+	headline.name = "Headline"
+	headline.text = MechanicGlossary.boon_headline_bbcode(data)
+	info.add_child(headline)
+
+	# --- Right lightweight keycap ---
+	var key_lbl := CrystalStyle.make_keycap("%d" % (index + 1), rim, 13)
+	key_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	main_row.add_child(key_lbl)
+
+	# Last child of RowContent: compact inline replacement line (hidden on normal cards)
+	var replace_lbl := CrystalStyle.make_etched_label(
+		("◆ 将替换现有核心：%s" % replaced.name) if replaced != null else "",
+		12,
+		REPLACE_TEXT,
+		700
+	)
+	replace_lbl.name = "ReplaceNote"
+	replace_lbl.visible = replaced != null
+	replace_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(replace_lbl)
+
+	# Keep slab behind RowContent so content stays child 0.
+	if is_instance_valid(slab) and slab.get_parent() == button:
+		button.move_child(content, 0)
+		slab.show_behind_parent = true
+
 	return button
+
+
+func _on_row_mouse_entered(index: int) -> void:
+	if _selected or _pending != null or index < 0 or index >= _offered.size():
+		return
+	_hovered_index = index
+	_keyboard_nav_armed = false
+	_show_inspect(index, InspectSource.HOVER)
+	if index < _buttons.size() and is_instance_valid(_buttons[index]) and not _buttons[index].disabled:
+		_buttons[index].grab_focus()
+
+
+func _on_row_mouse_exited(index: int) -> void:
+	if _hovered_index == index:
+		_hovered_index = -1
+	if _inspect_source == InspectSource.HOVER and _inspect_index == index:
+		if index < _buttons.size() and is_instance_valid(_buttons[index]) and _buttons[index].has_focus():
+			_buttons[index].release_focus()
+		_clear_inspect()
+
+
+func _on_footer_focus_entered() -> void:
+	if _selected or _pending != null:
+		return
+	_clear_inspect()
+
+
+func _on_row_focus_entered(index: int) -> void:
+	# Guard against initial grab_focus() on picker open: only pop up when user actively navigates.
+	if not _keyboard_nav_armed or _selected or _pending != null:
+		return
+	if index < 0 or index >= _offered.size():
+		return
+	_show_inspect(index, InspectSource.KEYBOARD)
+
+
+func _show_inspect(index: int, source: InspectSource) -> void:
+	if index < 0 or index >= _offered.size():
+		_clear_inspect()
+		return
+	_inspect_source = source
+	_inspect_index = index
+	_sync_row_visuals()
+	var data := _offered[index]
+	_hover_help(data)
+	if is_instance_valid(_mechanic_panel):
+		_mechanic_panel.show_payload(MechanicGlossary.build_boon_payload(data, _replaced(data)))
+
+
+func _clear_inspect(immediate := false) -> void:
+	_inspect_source = InspectSource.NONE
+	_inspect_index = -1
+	_sync_row_visuals()
+	_reset_help()
+	if is_instance_valid(_mechanic_panel):
+		_mechanic_panel.hide_panel(immediate)
+
+
+func _sync_row_visuals() -> void:
+	for i in _slabs.size():
+		var slab := _slabs[i]
+		if not is_instance_valid(slab):
+			continue
+		var boost := 0.48 if (_inspect_source != InspectSource.NONE and i == _inspect_index) else 0.0
+		CrystalStyle.update_slab_state(slab, boost)
+
+
+func _step_keyboard_focus(delta: int) -> void:
+	if _buttons.is_empty():
+		return
+	_keyboard_nav_armed = true
+	var target := 0
+	if _inspect_index >= 0 and _inspect_index < _buttons.size():
+		target = posmod(_inspect_index + delta, _buttons.size())
+	else:
+		target = 0 if delta > 0 else _buttons.size() - 1
+	_buttons[target].grab_focus()
+	_show_inspect(target, InspectSource.KEYBOARD)
 
 
 func _animate_cards() -> void:
 	for i in _buttons.size():
 		var button := _buttons[i]
 		button.pivot_offset = button.size * 0.5
-		button.scale = Vector2(0.92, 0.92)
+		button.scale = Vector2(0.96, 0.96)
 		button.modulate.a = 0.0
 		var tween := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 		_tweens.append(tween)
-		tween.tween_interval(i * 0.08)
+		tween.tween_interval(i * 0.06)
 		tween.set_parallel(true)
-		tween.tween_property(button, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
-		tween.tween_property(button, "modulate:a", 1.0, 0.20)
+		tween.tween_property(button, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+		tween.tween_property(button, "modulate:a", 1.0, 0.18)
+	# Grab focus for accessibility while _keyboard_nav_armed remains false so glossary stays hidden.
 	if not _buttons.is_empty():
 		_buttons[0].grab_focus()
 
@@ -563,6 +687,7 @@ func _choose(data: BoonData) -> void:
 		_accept(data)
 	elif old != null:
 		_pending = data
+		_clear_inspect(true)
 		_confirm_text.text = "「%s」将替换「%s」。旧槽位效果会移除；其余特性保留。" % [data.name, old.name]
 		_confirmation.show()
 		for button in _buttons:
@@ -595,7 +720,6 @@ func _accept(data: BoonData) -> void:
 	_completed = true
 	for button in _buttons:
 		button.disabled = true
-	# Keep the click sound alive while the selection layer closes.
 	remove_child(_audio)
 	manager.add_child(_audio)
 	_audio.play()
@@ -654,22 +778,84 @@ func _refresh_owned() -> void:
 	_owned.text = "    ·    ".join(parts)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo or _selected:
+func _focusable_controls() -> Array[Control]:
+	var out: Array[Control] = []
+	for btn in _buttons:
+		if is_instance_valid(btn) and btn.visible and not btn.disabled:
+			out.append(btn)
+	for footer_btn in [_reroll, _continue]:
+		if is_instance_valid(footer_btn) and footer_btn.visible and not footer_btn.disabled:
+			out.append(footer_btn)
+	return out
+
+
+func _input(event: InputEvent) -> void:
+	if _selected or _pending != null:
 		return
+	var is_tab := event.is_action_pressed("ui_focus_next") or event.is_action_pressed("ui_focus_prev")
+	var is_shift_tab := event.is_action_pressed("ui_focus_prev")
+	if event is InputEventKey and event.pressed and not event.echo:
+		var tab_ev := event as InputEventKey
+		if tab_ev.physical_keycode == KEY_TAB or tab_ev.keycode == KEY_TAB:
+			is_tab = true
+			is_shift_tab = tab_ev.shift_pressed
+	if is_tab:
+		_keyboard_nav_armed = true
+		if get_viewport().gui_get_focus_owner() == null:
+			var focusables := _focusable_controls()
+			if not focusables.is_empty():
+				var target := focusables[focusables.size() - 1] if is_shift_tab else focusables[0]
+				target.grab_focus()
+				get_viewport().set_input_as_handled()
+		return
+	if _buttons.is_empty():
+		return
+	if event.is_action_pressed("ui_down"):
+		_step_keyboard_focus(1)
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("ui_up"):
+		_step_keyboard_focus(-1)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var ke := event as InputEventKey
+		if ke.physical_keycode in [KEY_DOWN, KEY_S] or ke.keycode in [KEY_DOWN, KEY_S]:
+			_step_keyboard_focus(1)
+			get_viewport().set_input_as_handled()
+			return
+		if ke.physical_keycode in [KEY_UP, KEY_W] or ke.keycode in [KEY_UP, KEY_W]:
+			_step_keyboard_focus(-1)
+			get_viewport().set_input_as_handled()
+			return
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _selected:
+		return
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	var key_event := event as InputEventKey
+	var pk := key_event.physical_keycode
+	var kc := key_event.keycode
 	if _pending != null:
-		if event.physical_keycode == KEY_ESCAPE:
+		if pk == KEY_ESCAPE or kc == KEY_ESCAPE:
 			confirm_replacement(false)
 		get_viewport().set_input_as_handled()
 		return
-	var index: int = event.physical_keycode - KEY_1
+	var index: int = pk - KEY_1
+	if index < 0 or index >= _offered.size():
+		if pk >= KEY_KP_1 and pk <= KEY_KP_3:
+			index = pk - KEY_KP_1
+		elif kc >= KEY_1 and kc <= KEY_3:
+			index = kc - KEY_1
 	if index >= 0 and index < _offered.size():
 		_choose(_offered[index])
 		get_viewport().set_input_as_handled()
-	elif event.physical_keycode == KEY_R:
+	elif pk == KEY_R or kc == KEY_R:
 		_request_reroll()
 		get_viewport().set_input_as_handled()
-	elif event.physical_keycode == KEY_X:
+	elif pk == KEY_X or kc == KEY_X:
 		var renounce := _active_renunciation()
 		if not _offered.is_empty() and not renounce.is_empty() and int(renounce.get("rank", 0)) > 0:
 			_skip_empty()
@@ -685,7 +871,6 @@ func _exit_tree() -> void:
 
 
 func dismiss_for_transition() -> void:
-	# The incoming end screen/scene already owns the pause and mouse state.
 	_selected = true
 	_completed = true
 	if _pending != null and is_instance_valid(manager):

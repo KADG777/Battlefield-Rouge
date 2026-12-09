@@ -1,36 +1,50 @@
 class_name RiftPicker
 extends RewardPicker
-## V3 Honed Matte Obsidian Carved Crystal dual-segment 3-pick-1 UI for Subconscious Rift
-## (top segment: temporary curse + room countdown; bottom segment: permanent blessing).
+## Hades-style 3-row horizontal Crystal UI for Subconscious Rift contracts
+## with on-demand right-side mechanic glossary and curse/blessing breakdown.
 
 signal chosen(offer: Dictionary)
 signal reroll_requested
 
+enum InspectSource { NONE, HOVER, KEYBOARD }
+
 const RIFT_ICON: Texture2D = preload("res://assets/ui/boons/rift.svg")
 const RIFT_ACCENT := CrystalStyle.RIFT_CORE
 const RIFT_RIM := CrystalStyle.RIFT_RIM
-const BRONZE_RIM := CrystalStyle.MUTED_BRONZE_LIGHT
-const CURSE_BORDER := CrystalStyle.WARNING_CRIMSON
-const CURSE_BG := Color(0.11, 0.045, 0.052, 0.96)
-const CURSE_TEXT := Color("e2b0b6")
-const CURSE_NOTE := Color("94787e")
-const BLESSING_BG := CrystalStyle.GROOVE_FILL
 const TEXT_PRIMARY := CrystalStyle.TEXT_PRIMARY
+const TEXT_BODY := Color("d6d3cb")
 const TEXT_MUTED := CrystalStyle.TEXT_SECONDARY
+
+const FRAME_W := 1300.0
+const FRAME_H := 688.0
+const LEFT_W := 804.0
+const GAP_W := 28.0
+const RIGHT_W := FRAME_W - LEFT_W - GAP_W
+const STAGE_TOP := 118.0
+const STAGE_H := 448.0
+const FOOTER_TOP := 602.0
 
 var _offers: Array[Dictionary] = []
 var _rerolls_left := 0
 var _resolved := false
 var _previous_mouse_mode := Input.MOUSE_MODE_CAPTURED
 var _title_text := "潜意识裂隙  //  混沌契约"
-var _subtitle_text := "先承受临时失控诅咒，战斗清场归零后立即蜕变为永久底层赐福"
+var _subtitle_text := "先承临时诅咒，清场归零后蜕变为永久赐福   ·   悬停或方向键查看契约拆解"
 
 var _backdrop: ColorRect
 var _title_label: Label
 var _subtitle_label: Label
-var _cards_row: HBoxContainer
+var _cards_row: VBoxContainer
+var _mechanic_panel: PickerMechanicPanel
 var _reroll_button: Button
 var _card_buttons: Array[Button] = []
+var _slabs: Array[ColorRect] = []
+var _tweens: Array[Tween] = []
+
+var _inspect_source: InspectSource = InspectSource.NONE
+var _inspect_index: int = -1
+var _hovered_index: int = -1
+var _keyboard_nav_armed := false
 
 
 func _ready() -> void:
@@ -72,6 +86,29 @@ func offers_snapshot() -> Array[Dictionary]:
 	return copy
 
 
+func is_mechanic_panel_visible() -> bool:
+	return is_instance_valid(_mechanic_panel) and _mechanic_panel.is_showing()
+
+
+func mechanic_panel() -> PickerMechanicPanel:
+	return _mechanic_panel
+
+
+func inspect_row(index: int, via_keyboard := false) -> void:
+	if index < 0 or index >= _offers.size():
+		_clear_inspect()
+		return
+	if via_keyboard:
+		_keyboard_nav_armed = true
+		if index < _card_buttons.size() and is_instance_valid(_card_buttons[index]):
+			_card_buttons[index].grab_focus()
+		_show_inspect(index, InspectSource.KEYBOARD)
+	else:
+		_hovered_index = index
+		_keyboard_nav_armed = false
+		_show_inspect(index, InspectSource.HOVER)
+
+
 func choose_index(index: int) -> bool:
 	if _resolved or index < 0 or index >= _offers.size():
 		return false
@@ -83,6 +120,10 @@ func choose_index(index: int) -> bool:
 
 
 func close() -> void:
+	for tw in _tweens:
+		if tw.is_valid():
+			tw.kill()
+	_tweens.clear()
 	get_tree().paused = false
 	Input.mouse_mode = _previous_mouse_mode
 	queue_free()
@@ -94,24 +135,76 @@ func _request_reroll() -> void:
 	reroll_requested.emit()
 
 
+func _focusable_controls() -> Array[Control]:
+	var out: Array[Control] = []
+	for btn in _card_buttons:
+		if is_instance_valid(btn) and btn.visible and not btn.disabled:
+			out.append(btn)
+	if is_instance_valid(_reroll_button) and _reroll_button.visible and not _reroll_button.disabled:
+		out.append(_reroll_button)
+	return out
+
+
+func _input(event: InputEvent) -> void:
+	if _resolved:
+		return
+	var is_tab := event.is_action_pressed("ui_focus_next") or event.is_action_pressed("ui_focus_prev")
+	var is_shift_tab := event.is_action_pressed("ui_focus_prev")
+	if event is InputEventKey and event.pressed and not event.echo:
+		var tab_ev := event as InputEventKey
+		if tab_ev.physical_keycode == KEY_TAB or tab_ev.keycode == KEY_TAB:
+			is_tab = true
+			is_shift_tab = tab_ev.shift_pressed
+	if is_tab:
+		_keyboard_nav_armed = true
+		if get_viewport().gui_get_focus_owner() == null:
+			var focusables := _focusable_controls()
+			if not focusables.is_empty():
+				var target := focusables[focusables.size() - 1] if is_shift_tab else focusables[0]
+				target.grab_focus()
+				get_viewport().set_input_as_handled()
+		return
+	if _card_buttons.is_empty():
+		return
+	if event.is_action_pressed("ui_down"):
+		_step_keyboard_focus(1)
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("ui_up"):
+		_step_keyboard_focus(-1)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var ke := event as InputEventKey
+		if ke.physical_keycode in [KEY_DOWN, KEY_S] or ke.keycode in [KEY_DOWN, KEY_S]:
+			_step_keyboard_focus(1)
+			get_viewport().set_input_as_handled()
+			return
+		if ke.physical_keycode in [KEY_UP, KEY_W] or ke.keycode in [KEY_UP, KEY_W]:
+			_step_keyboard_focus(-1)
+			get_viewport().set_input_as_handled()
+			return
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if _resolved or not (event is InputEventKey) or not event.pressed or event.echo:
 		return
-	var key := (event as InputEventKey).keycode
-	match key:
-		KEY_1:
-			if choose_index(0):
-				get_viewport().set_input_as_handled()
-		KEY_2:
-			if choose_index(1):
-				get_viewport().set_input_as_handled()
-		KEY_3:
-			if choose_index(2):
-				get_viewport().set_input_as_handled()
-		KEY_R:
-			if _rerolls_left > 0:
-				_request_reroll()
-				get_viewport().set_input_as_handled()
+	var ke := event as InputEventKey
+	var kc := ke.keycode
+	var pk := ke.physical_keycode
+	if kc == KEY_1 or pk == KEY_1 or kc == KEY_KP_1 or pk == KEY_KP_1:
+		if choose_index(0):
+			get_viewport().set_input_as_handled()
+	elif kc == KEY_2 or pk == KEY_2 or kc == KEY_KP_2 or pk == KEY_KP_2:
+		if choose_index(1):
+			get_viewport().set_input_as_handled()
+	elif kc == KEY_3 or pk == KEY_3 or kc == KEY_KP_3 or pk == KEY_KP_3:
+		if choose_index(2):
+			get_viewport().set_input_as_handled()
+	elif kc == KEY_R or pk == KEY_R:
+		if _rerolls_left > 0:
+			_request_reroll()
+			get_viewport().set_input_as_handled()
 
 
 func _build_shell() -> void:
@@ -124,95 +217,104 @@ func _build_shell() -> void:
 	CrystalStyle.apply_theme(_backdrop)
 	add_child(_backdrop)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 44)
-	margin.add_theme_constant_override("margin_right", 44)
-	margin.add_theme_constant_override("margin_top", 28)
-	margin.add_theme_constant_override("margin_bottom", 24)
-	_backdrop.add_child(margin)
+	var center := CenterContainer.new()
+	center.name = "Center"
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_backdrop.add_child(center)
 
-	var layout := VBoxContainer.new()
-	layout.alignment = BoxContainer.ALIGNMENT_CENTER
-	layout.add_theme_constant_override("separation", 16)
-	margin.add_child(layout)
+	var box := Control.new()
+	box.name = "Box"
+	box.custom_minimum_size = Vector2(FRAME_W, FRAME_H)
+	center.add_child(box)
 
-	# Header plaque with recessed Rift crystal socket.
-	var eyebrow_wrap := CenterContainer.new()
-	eyebrow_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layout.add_child(eyebrow_wrap)
-	eyebrow_wrap.add_child(CrystalStyle.make_eyebrow("SUBCONSCIOUS RIFT   //   混沌契约", RIFT_ACCENT, 12))
+	# --- HEADER ---
+	var header := VBoxContainer.new()
+	header.name = "Header"
+	header.position = Vector2(0.0, 0.0)
+	header.size = Vector2(FRAME_W, 108.0)
+	header.add_theme_constant_override("separation", 6)
+	box.add_child(header)
 
-	var header_row := HBoxContainer.new()
-	header_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	header_row.add_theme_constant_override("separation", 14)
-	layout.add_child(header_row)
+	var eyebrow_row := HBoxContainer.new()
+	eyebrow_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(eyebrow_row)
+	eyebrow_row.add_child(CrystalStyle.make_eyebrow("SUBCONSCIOUS RIFT   //   混沌契约", RIFT_ACCENT, 12))
+
+	var title_row := HBoxContainer.new()
+	title_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	title_row.add_theme_constant_override("separation", 14)
+	header.add_child(title_row)
 
 	var sigil_well := PanelContainer.new()
-	sigil_well.custom_minimum_size = Vector2(52, 52)
-	CrystalStyle.attach_crystal_groove(sigil_well, {
-		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
-		"wall_width": 2.8,
-		"lip_accent": RIFT_RIM,
-		"pad_x": 8.0,
-		"pad_y": 8.0,
-	})
-	header_row.add_child(sigil_well)
+	sigil_well.custom_minimum_size = Vector2(44, 44)
+	sigil_well.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sigil_well.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(RIFT_ACCENT, 7, 7, 2))
+	title_row.add_child(sigil_well)
 
 	var sigil := TextureRect.new()
 	sigil.texture = RIFT_ICON
-	sigil.custom_minimum_size = Vector2(34, 34)
+	sigil.custom_minimum_size = Vector2(28, 28)
 	sigil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	sigil.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	sigil.modulate = RIFT_RIM
 	sigil_well.add_child(sigil)
 
-	var title_box := VBoxContainer.new()
-	title_box.add_theme_constant_override("separation", 4)
-	header_row.add_child(title_box)
+	var title_col := VBoxContainer.new()
+	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_col.add_theme_constant_override("separation", 2)
+	title_row.add_child(title_col)
 
-	_title_label = CrystalStyle.make_etched_label(_title_text, 28, TEXT_PRIMARY, 800, true, 2)
-	title_box.add_child(_title_label)
-	_subtitle_label = CrystalStyle.make_etched_label(_subtitle_text, 14, TEXT_MUTED, 500)
-	title_box.add_child(_subtitle_label)
+	_title_label = CrystalStyle.make_etched_label(_title_text, 28, TEXT_PRIMARY, 800, false, 2)
+	title_col.add_child(_title_label)
+	_subtitle_label = CrystalStyle.make_etched_label(_subtitle_text, 13, TEXT_MUTED, 500)
+	title_col.add_child(_subtitle_label)
 
-	layout.add_child(CrystalStyle.make_divider(RIFT_ACCENT, 1))
-
-	_cards_row = HBoxContainer.new()
+	# --- LEFT COLUMN: 3 HORIZONTAL RIFT ROWS ---
+	_cards_row = VBoxContainer.new()
 	_cards_row.name = "RiftCardsRow"
-	_cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_cards_row.add_theme_constant_override("separation", 22)
-	layout.add_child(_cards_row)
+	_cards_row.position = Vector2(0.0, STAGE_TOP)
+	_cards_row.size = Vector2(LEFT_W, STAGE_H)
+	_cards_row.add_theme_constant_override("separation", 14)
+	box.add_child(_cards_row)
 
-	# Bottom bar: recessed action well with Reroll + key hints.
+	# --- RIGHT COLUMN: ON-DEMAND MECHANIC GLOSSARY PANEL (hidden on open) ---
+	_mechanic_panel = PickerMechanicPanel.new()
+	_mechanic_panel.position = Vector2(LEFT_W + GAP_W, STAGE_TOP)
+	_mechanic_panel.custom_minimum_size = Vector2(RIGHT_W, 0.0)
+	box.add_child(_mechanic_panel)
+
+	# --- FOOTER ---
 	var footer_panel := PanelContainer.new()
 	footer_panel.name = "ActionBar"
-	footer_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	footer_panel.position = Vector2(0.0, FOOTER_TOP)
+	footer_panel.size = Vector2(FRAME_W, 64.0)
 	CrystalStyle.attach_crystal_groove(footer_panel, {
 		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
-		"wall_width": 2.6,
+		"wall_width": 2.4,
 		"lip_accent": CrystalStyle.MUTED_SLATE_LIP,
-		"pad_x": 20.0,
-		"pad_y": 10.0,
+		"pad_x": 18.0,
+		"pad_y": 8.0,
 	})
-	layout.add_child(footer_panel)
+	box.add_child(footer_panel)
 
 	var footer := HBoxContainer.new()
-	footer.alignment = BoxContainer.ALIGNMENT_CENTER
-	footer.add_theme_constant_override("separation", 18)
+	footer.alignment = BoxContainer.ALIGNMENT_BEGIN
+	footer.add_theme_constant_override("separation", 14)
 	footer_panel.add_child(footer)
-
-	_reroll_button = Button.new()
-	_reroll_button.name = "RerollButton"
-	_reroll_button.custom_minimum_size = Vector2(246, 40)
-	_reroll_button.pressed.connect(_request_reroll)
-	CrystalStyle.style_button(_reroll_button, false, CrystalStyle.MUTED_BRONZE, 15)
-	footer.add_child(_reroll_button)
 
 	footer.add_child(CrystalStyle.make_keycap("1-3", RIFT_RIM, 12))
 
-	var hint := CrystalStyle.make_etched_label("按键 [1] [2] [3] 选择契约  ·  [R] 重抽  ·  仅战斗房 / 中 Boss 房清场消耗诅咒房数", 13, TEXT_MUTED, 500)
+	var hint := CrystalStyle.make_etched_label("按 1 / 2 / 3 签下裂隙契约  ·  R 重抽  ·  商店 / 静息室 / 裂隙室不消耗倒计时", 14, TEXT_MUTED, 500)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(hint)
+
+	_reroll_button = Button.new()
+	_reroll_button.name = "RerollButton"
+	_reroll_button.custom_minimum_size = Vector2(246, 42)
+	_reroll_button.pressed.connect(_request_reroll)
+	_reroll_button.focus_entered.connect(_on_footer_focus_entered)
+	CrystalStyle.style_button(_reroll_button, false, CrystalStyle.MUTED_BRONZE, 15)
+	footer.add_child(_reroll_button)
 
 
 func _render_offers() -> void:
@@ -220,22 +322,34 @@ func _render_offers() -> void:
 		_title_label.text = _title_text
 	if is_instance_valid(_subtitle_label):
 		_subtitle_label.text = _subtitle_text
+	for tw in _tweens:
+		if tw.is_valid():
+			tw.kill()
+	_tweens.clear()
 	for child in _cards_row.get_children():
 		_cards_row.remove_child(child)
 		child.queue_free()
 	_card_buttons.clear()
 	_buttons.clear()
+	_slabs.clear()
+	_clear_inspect(true)
+	_hovered_index = -1
+	_keyboard_nav_armed = false
 
 	for i in _offers.size():
-		var card := _build_dual_card(i, _offers[i])
-		_cards_row.add_child(card)
+		var row := _build_rift_row(i, _offers[i])
+		_cards_row.add_child(row)
+		_card_buttons.append(row)
+		_buttons.append(row)
 
 	if is_instance_valid(_reroll_button):
 		_reroll_button.text = "重抽裂隙契约 [R] · 剩 %d 次" % _rerolls_left
 		_reroll_button.disabled = _rerolls_left <= 0
 
+	_animate_cards.call_deferred()
 
-func _build_dual_card(index: int, offer: Dictionary) -> Control:
+
+func _build_rift_row(index: int, offer: Dictionary) -> Button:
 	var c_id := String(offer.get("curse_id", ""))
 	var b_id := String(offer.get("blessing_id", ""))
 	var rooms := maxi(1, int(offer.get("rooms_left", 2)))
@@ -244,119 +358,193 @@ func _build_dual_card(index: int, offer: Dictionary) -> Control:
 	var b_spec := RiftManager.blessing_spec(b_id)
 	var raw_tier_col := RiftManager.tier_color(tier)
 	var tier_col := raw_tier_col.lerp(RIFT_ACCENT, 0.32)
-	var tier_rim := raw_tier_col.lerp(TEXT_PRIMARY, 0.25)
+	var tier_rim := raw_tier_col.lerp(TEXT_PRIMARY, 0.28)
 	var tier_txt := RiftManager.tier_name(tier)
 
-	var outer := PanelContainer.new()
-	outer.name = "RiftCard_%d" % index
-	outer.custom_minimum_size = Vector2(368, 476)
-	var slab := CrystalStyle.attach_crystal_card(outer, tier_col, {
-		"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
-		"bevel_width": 5.0,
-		"shadow_pad": 14.0,
-		"crack_seed": 5.3 + float(index) * 1.7,
-		"accent_inlay_width": 2.5,
-		"inner_groove_alpha": 0.36,
-		"pad_x": 16.0,
+	var btn := Button.new()
+	btn.name = "RiftCard_%d" % index
+	btn.flat = true
+	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
+		btn.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	btn.custom_minimum_size = Vector2(LEFT_W, 128)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.focus_mode = Control.FOCUS_ALL
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.pressed.connect(func() -> void: choose_index(index))
+
+	var slab := CrystalStyle.attach_crystal_card(btn, tier_col, {
+		"cuts": Vector4(10.0, 3.0, 10.0, 3.0),
+		"bevel_width": 4.0,
+		"shadow_pad": 10.0,
+		"crack_seed": 5.3 + float(index) * 1.9,
+		"accent_inlay_width": 3.0,
+		"inner_groove_alpha": 0.28,
+		"pad_x": 18.0,
 		"pad_y": 14.0,
 	})
+	_slabs.append(slab)
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
-	outer.add_child(vbox)
+	btn.mouse_entered.connect(_on_row_mouse_entered.bind(index))
+	btn.mouse_exited.connect(_on_row_mouse_exited.bind(index))
+	btn.focus_entered.connect(_on_row_focus_entered.bind(index))
 
-	# --- TOP SEGMENT: TEMPORARY CURSE (Recessed Crimson Obsidian Well) ---
-	var curse_panel := PanelContainer.new()
-	curse_panel.name = "CurseSegment"
-	curse_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var curse_style := CrystalStyle.make_recessed_stylebox(CURSE_BORDER, 14, 12, 2)
-	curse_style.bg_color = CURSE_BG
-	curse_panel.add_theme_stylebox_override("panel", curse_style)
-	vbox.add_child(curse_panel)
+	var main_row := HBoxContainer.new()
+	main_row.name = "RowContent"
+	main_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	main_row.offset_left = 18
+	main_row.offset_top = 14
+	main_row.offset_right = -18
+	main_row.offset_bottom = -14
+	main_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	main_row.add_theme_constant_override("separation", 16)
+	btn.add_child(main_row)
 
-	var curse_box := VBoxContainer.new()
-	curse_box.add_theme_constant_override("separation", 8)
-	curse_panel.add_child(curse_box)
+	# --- Left recessed Rift crystal groove ---
+	var icon_wrap := PanelContainer.new()
+	icon_wrap.custom_minimum_size = Vector2(56, 56)
+	icon_wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_wrap.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(tier_col, 9, 9, 2))
+	main_row.add_child(icon_wrap)
 
-	var curse_tag_row := HBoxContainer.new()
-	curse_tag_row.add_theme_constant_override("separation", 6)
-	curse_box.add_child(curse_tag_row)
-	var curse_tag := CrystalStyle.make_etched_label("◇ 临时失控诅咒", 12, CURSE_TEXT, 800, true, 1)
-	curse_tag_row.add_child(curse_tag)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	curse_tag_row.add_child(spacer)
-	var rooms_badge := CrystalStyle.make_etched_label("持续 %d 场战斗" % rooms, 12, Color("f0cbd0"), 800)
-	var rooms_box := CrystalStyle.make_recessed_stylebox(CURSE_BORDER, 8, 2, 2)
-	rooms_box.bg_color = Color(0.16, 0.055, 0.068, 0.96)
-	rooms_badge.add_theme_stylebox_override("normal", rooms_box)
-	curse_tag_row.add_child(rooms_badge)
+	var icon := TextureRect.new()
+	icon.texture = RIFT_ICON
+	icon.custom_minimum_size = Vector2(34, 34)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.modulate = tier_rim
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_wrap.add_child(icon)
 
-	var curse_title := CrystalStyle.make_etched_label(
-		"%s  %s" % [String(c_spec.get("icon", "⚡")), String(c_spec.get("name", c_id))],
-		21, Color("f2dfe2"), 800)
-	curse_box.add_child(curse_title)
+	# --- Center: Dual contract title + compact meta tags + 1-line highlighted trade-off ---
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_theme_constant_override("separation", 6)
+	main_row.add_child(info)
 
-	var curse_desc := CrystalStyle.make_etched_label(String(c_spec.get("description", "")), 14, CURSE_TEXT, 600)
-	curse_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	curse_box.add_child(curse_desc)
+	var meta_row := HBoxContainer.new()
+	meta_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta_row.add_theme_constant_override("separation", 12)
+	info.add_child(meta_row)
 
-	var curse_note := CrystalStyle.make_etched_label("商店 / 静息室 / 裂隙室不消耗倒计时", 11, CURSE_NOTE, 500)
-	curse_box.add_child(curse_note)
+	var c_name := String(c_spec.get("name", c_id))
+	var b_name := String(b_spec.get("name", b_id))
+	var title_lbl := CrystalStyle.make_etched_label("%s  →  %s" % [c_name, b_name], 21, TEXT_PRIMARY, 800, false, 1)
+	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta_row.add_child(title_lbl)
 
-	# --- MIDDLE CARVED TRANSFORMATION DIVIDER ---
-	var divider := PanelContainer.new()
-	divider.add_theme_stylebox_override("panel", CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 10, 5, 2))
-	vbox.add_child(divider)
-	var div_lbl := CrystalStyle.make_etched_label("── ◆  清场归零后永久蜕变  ◆ ──", 12, BRONZE_RIM, 800, true, 1)
-	div_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	divider.add_child(div_lbl)
+	var meta_lbl := CrystalStyle.make_etched_label(
+		"潜意识裂隙 · 失控 %d 场 · %s" % [rooms, tier_txt],
+		13,
+		tier_rim.lerp(TEXT_MUTED, 0.25),
+		700
+	)
+	meta_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	meta_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta_row.add_child(meta_lbl)
 
-	# --- BOTTOM SEGMENT: PERMANENT BLESSING (Recessed Obsidian Well) ---
-	var bless_panel := PanelContainer.new()
-	bless_panel.name = "BlessingSegment"
-	bless_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var bless_style := CrystalStyle.make_recessed_stylebox(tier_col, 14, 12, 2)
-	bless_style.bg_color = BLESSING_BG
-	bless_panel.add_theme_stylebox_override("panel", bless_style)
-	vbox.add_child(bless_panel)
+	var headline := PickerMechanicPanel.make_rich_label(15, TEXT_BODY)
+	headline.name = "Headline"
+	headline.text = MechanicGlossary.rift_headline_bbcode(offer)
+	info.add_child(headline)
 
-	var bless_box := VBoxContainer.new()
-	bless_box.add_theme_constant_override("separation", 8)
-	bless_panel.add_child(bless_box)
+	# --- Right lightweight keycap ---
+	var key_lbl := CrystalStyle.make_keycap("%d" % (index + 1), tier_rim, 13)
+	key_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	main_row.add_child(key_lbl)
 
-	var bless_tag_row := HBoxContainer.new()
-	bless_tag_row.add_theme_constant_override("separation", 6)
-	bless_box.add_child(bless_tag_row)
-	var bless_tag := CrystalStyle.make_etched_label("◆ 永久底层赐福", 12, RIFT_RIM, 800, true, 1)
-	bless_tag_row.add_child(bless_tag)
-	var b_spacer := Control.new()
-	b_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bless_tag_row.add_child(b_spacer)
-	var rarity_badge := CrystalStyle.make_etched_label(tier_txt, 12, tier_rim, 800)
-	rarity_badge.add_theme_stylebox_override("normal", CrystalStyle.make_recessed_stylebox(tier_col, 8, 2, 2))
-	bless_tag_row.add_child(rarity_badge)
-	bless_tag_row.add_child(CrystalStyle.make_keycap("%d" % (index + 1), tier_rim, 11))
+	if is_instance_valid(slab) and slab.get_parent() == btn:
+		btn.move_child(main_row, 0)
+		slab.show_behind_parent = true
 
-	var bless_title := CrystalStyle.make_etched_label(
-		"%s  %s" % [String(b_spec.get("icon", "✦")), String(b_spec.get("name", b_id))],
-		21, BRONZE_RIM if tier == RiftManager.TIER_LEGENDARY else TEXT_PRIMARY, 800)
-	bless_box.add_child(bless_title)
+	return btn
 
-	var bless_desc := CrystalStyle.make_etched_label(RiftManager.format_blessing_description(b_id, tier), 14, tier_rim, 600)
-	bless_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	bless_box.add_child(bless_desc)
 
-	# --- ACTION CTA (V3 Honed Matte Obsidian Button + Slab Hover Sync) ---
-	var cta := Button.new()
-	cta.name = "ChooseButton_%d" % index
-	cta.text = "[%d]  签订裂隙契约" % (index + 1)
-	cta.custom_minimum_size = Vector2(0, 42)
-	CrystalStyle.style_button(cta, true, tier_col, 15)
-	CrystalStyle.bind_slab_hover(cta, slab, 0.0, 0.42)
-	cta.pressed.connect(choose_index.bind(index))
-	vbox.add_child(cta)
-	_card_buttons.append(cta)
-	_buttons.append(cta)
+func _on_row_mouse_entered(index: int) -> void:
+	if _resolved or index < 0 or index >= _offers.size():
+		return
+	_hovered_index = index
+	_keyboard_nav_armed = false
+	_show_inspect(index, InspectSource.HOVER)
+	if index < _card_buttons.size() and is_instance_valid(_card_buttons[index]) and not _card_buttons[index].disabled:
+		_card_buttons[index].grab_focus()
 
-	return outer
+
+func _on_row_mouse_exited(index: int) -> void:
+	if _hovered_index == index:
+		_hovered_index = -1
+	if _inspect_source == InspectSource.HOVER and _inspect_index == index:
+		if index < _card_buttons.size() and is_instance_valid(_card_buttons[index]) and _card_buttons[index].has_focus():
+			_card_buttons[index].release_focus()
+		_clear_inspect()
+
+
+func _on_footer_focus_entered() -> void:
+	if _resolved:
+		return
+	_clear_inspect()
+
+
+func _on_row_focus_entered(index: int) -> void:
+	if not _keyboard_nav_armed or _resolved:
+		return
+	if index < 0 or index >= _offers.size():
+		return
+	_show_inspect(index, InspectSource.KEYBOARD)
+
+
+func _show_inspect(index: int, source: InspectSource) -> void:
+	if index < 0 or index >= _offers.size():
+		_clear_inspect()
+		return
+	_inspect_source = source
+	_inspect_index = index
+	_sync_row_visuals()
+	if is_instance_valid(_mechanic_panel):
+		_mechanic_panel.show_payload(MechanicGlossary.build_rift_payload(_offers[index]))
+
+
+func _clear_inspect(immediate := false) -> void:
+	_inspect_source = InspectSource.NONE
+	_inspect_index = -1
+	_sync_row_visuals()
+	if is_instance_valid(_mechanic_panel):
+		_mechanic_panel.hide_panel(immediate)
+
+
+func _sync_row_visuals() -> void:
+	for i in _slabs.size():
+		var slab := _slabs[i]
+		if not is_instance_valid(slab):
+			continue
+		var boost := 0.48 if (_inspect_source != InspectSource.NONE and i == _inspect_index) else 0.0
+		CrystalStyle.update_slab_state(slab, boost)
+
+
+func _step_keyboard_focus(delta: int) -> void:
+	if _card_buttons.is_empty():
+		return
+	_keyboard_nav_armed = true
+	var target := 0
+	if _inspect_index >= 0 and _inspect_index < _card_buttons.size():
+		target = posmod(_inspect_index + delta, _card_buttons.size())
+	else:
+		target = 0 if delta > 0 else _card_buttons.size() - 1
+	_card_buttons[target].grab_focus()
+	_show_inspect(target, InspectSource.KEYBOARD)
+
+
+func _animate_cards() -> void:
+	for i in _card_buttons.size():
+		var btn := _card_buttons[i]
+		if not is_instance_valid(btn):
+			continue
+		btn.modulate.a = 0.0
+		var tw := create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw.tween_interval(float(i) * 0.045)
+		tw.tween_property(btn, "modulate:a", 1.0, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_tweens.append(tw)

@@ -19,6 +19,7 @@ var gun_name := "黑晶手枪"
 
 var _thermal_visible := false
 var _thermal_frac := 0.0
+var _thermal_warning := 0.0
 var _overheated := false
 var _is_thermostat_aspect := false
 var _thermostat_in_zone := false
@@ -147,12 +148,15 @@ func _sync() -> void:
 	var snap: Dictionary = weapon.get_aspect_state()
 	_is_thermostat_aspect = str(snap.get("aspect_id", "")) == "gatling_thermostat"
 	_thermostat_in_zone = bool(snap.get("thermostat_in_zone", false))
-	if _weapon_id == &"gatling" or weapon.overheat_heat > 0.001 or _overheated:
-		_thermal_visible = true
-		_thermal_frac = clampf(weapon.overheat_heat, 0.0, 1.0)
-	elif _weapon_id == &"laser" or weapon.beam_heat > 0.001:
+	_thermal_warning = 0.0
+	var is_beam := _weapon_id == &"laser" or (weapon.data != null and weapon.data.is_beam)
+	if is_beam:
 		_thermal_visible = true
 		_thermal_frac = clampf(weapon.get_beam_heat(), 0.0, 1.0)
+		_thermal_warning = clampf(weapon.get_beam_overheat_pressure(), 0.0, 1.0)
+	elif _weapon_id == &"gatling" or weapon.overheat_heat > 0.001 or _overheated:
+		_thermal_visible = true
+		_thermal_frac = clampf(weapon.overheat_heat, 0.0, 1.0)
 	else:
 		_thermal_visible = false
 		_thermal_frac = 0.0
@@ -164,7 +168,9 @@ func _sync_visuals() -> void:
 	if not is_instance_valid(_slab):
 		return
 	CrystalStyle.sync_slab_rect(_slab, Rect2(Vector2.ZERO, size))
-	var slab_accent := CrystalStyle.HP_CRIMSON_CORE if (_overheated or ammo_low) else CrystalStyle.MUTED_BRONZE
+	var slab_accent := CrystalStyle.HP_CRIMSON_CORE if (_overheated or ammo_low) else (
+		CrystalStyle.MUTED_BRONZE.lerp(CrystalStyle.THERMAL_HOT_CORE, _thermal_warning)
+		if _thermal_warning > 0.01 else CrystalStyle.MUTED_BRONZE)
 	CrystalStyle.update_slab_state(_slab, 0.14 if _thermostat_in_zone else 0.0, 0.0, slab_accent)
 
 	var mono_heavy := EditorialStyle.font_mono(800)
@@ -230,13 +236,24 @@ func _sync_visuals() -> void:
 				CrystalStyle.MUTED_BRONZE_LIGHT, CrystalStyle.MUTED_BRONZE.darkened(0.45)
 			)
 		else:
-			var t_core := CrystalStyle.THERMAL_HOT_CORE if _overheated else (
-				CrystalStyle.THERMAL_SWEET_CORE if _thermostat_in_zone else CrystalStyle.THERMAL_COOL_CORE)
-			var t_edge := CrystalStyle.THERMAL_HOT_EDGE if _overheated else (
-				CrystalStyle.THERMAL_SWEET_EDGE if _thermostat_in_zone else CrystalStyle.THERMAL_COOL_EDGE)
+			var t_core := CrystalStyle.THERMAL_COOL_CORE
+			var t_edge := CrystalStyle.THERMAL_COOL_EDGE
+			var t_glow := 0.05
+			if _overheated:
+				t_core = CrystalStyle.THERMAL_HOT_CORE
+				t_edge = CrystalStyle.THERMAL_HOT_EDGE
+				t_glow = 0.26
+			elif _thermal_warning > 0.01:
+				var w_mix := clampf(0.35 + _thermal_warning * 0.65, 0.0, 1.0)
+				t_core = CrystalStyle.THERMAL_SWEET_CORE.lerp(CrystalStyle.THERMAL_HOT_CORE, w_mix)
+				t_edge = CrystalStyle.THERMAL_SWEET_EDGE.lerp(CrystalStyle.THERMAL_HOT_EDGE, w_mix)
+				t_glow = lerpf(0.10, 0.24, _thermal_warning)
+			elif _thermostat_in_zone:
+				t_core = CrystalStyle.THERMAL_SWEET_CORE
+				t_edge = CrystalStyle.THERMAL_SWEET_EDGE
+				t_glow = 0.26
 			CrystalStyle.sync_groove(
-				_sub_bar_groove, bar_rect, _thermal_frac, _thermal_frac,
-				0.26 if (_thermostat_in_zone or _overheated) else 0.05, t_core, t_edge
+				_sub_bar_groove, bar_rect, _thermal_frac, _thermal_frac, t_glow, t_core, t_edge
 			)
 
 
@@ -289,6 +306,9 @@ func _draw() -> void:
 	elif _overheated:
 		left_text = "过热冷却"
 		left_col = Color("d96b6f")
+	elif _thermal_visible and _thermal_warning > 0.01:
+		left_text = "%s · 高温预警" % gun_name
+		left_col = Color("e09158").lerp(Color("d96b6f"), _thermal_warning)
 	elif _thermal_visible and _is_thermostat_aspect and _thermostat_in_zone:
 		left_text = "%s · 恒温" % gun_name
 		left_col = CrystalStyle.MUTED_BRONZE_LIGHT
