@@ -95,31 +95,31 @@
 
 | 级别 | 改了哪些文件 | 跑哪些检查 |
 | --- | --- | --- |
-| docs | 只有 `*.md`、`docs/`、`.github/`、`.cursor/` | R1、R6 |
+| docs | 只有 `*.md`、`docs/`、`LICENSE*`、`.cursor/`、`.specs/`、`.audit/`、`.github/` 下的非工作流文件 | R1、R6 |
 | assets | `assets/`、`art_source/` | 再加 R2 |
 | map | `maps/`、`tools/gen_zones.py` | 再加 R5 |
-| code | 其他文件（`.gd`、场景、`.tres`、`project.godot` 等） | 再加 R3、R4 |
+| code | 其他文件（`.gd`、场景、`.tres`、`project.godot`、`.github/workflows/`、`tools/review/` 等） | 再加 R3、R4 |
 
 | 编号 | 检查 | 做法 |
 | --- | --- | --- |
 | R1 | 能否合并 | `git merge-tree` 和 `origin/main` 试合并 |
-| R2 | 导入 | `godot --headless --import`，出现报错行就失败 |
-| R3 | 无界面测试 | 逐个跑 `tests/*_test.tscn`，以退出码为准 |
+| R2 | 导入 | `godot --headless --import`，出现报错行就失败（CI 缓存 `.godot/` 供后续并行 job 复用） |
+| R3 | 无界面测试 | 由 `tools/review/run_tests.py` 并行执行 `tests/*_test.tscn`（每个进程隔离 `XDG_DATA_HOME`/`XDG_CONFIG_HOME`，CI 按 6 分片矩阵并行，以退出码为准） |
 | R4 | 可复现 | 在同一台虚拟机上分别跑 PR 和 `origin/main` 的 `fixture_test`（`--fixed-fps 60`），比较哈希。哈希和机器有关，所以不拿文档里的数字比 |
 | R5 | 地图是生成的 | 重新跑 `tools/gen_zones.py`，`maps/` 必须没有变化 |
-| R6 | 文件卫生 | `.uid` / `.import` 齐全，`ASSETS.md` 已登记，许可写清楚，没有本机路径和密钥；再按依赖规则做文本匹配提示（`WARN`） |
+| R6 | 文件卫生 | 全仓非忽略 `.gd` 的 `.gd.uid` 齐全（排除 `.audit/`、`.specs/` 等隐藏目录和 `.gdignore` 子树），新增素材 `.import` 与 `ASSETS.md` 登记齐全，许可写清楚，没有本机路径和密钥；再按依赖规则做文本匹配提示（`WARN`） |
 
 `FAIL` 是硬失败。`WARN` 是脚本的提示，HydrogenJr 要打开对应代码确认：确实违规就按第二节阻断，是误报就在审查里说明原因。
 
 ### CI 已覆盖、不评论清单
 
-`.github/workflows/pr-checks.yml`（PR Review Checks）在指向 `main` 的非草稿 PR 打开、更新、重开或转为 Ready for review 时运行 `tools/review/run_checks.sh`，出现任何 `FAIL` 就失败。下表各项由脚本机械校核：**本次已运行并通过**的，审查里不复述、不人工复核、不提意见；报 `FAIL` 的，引用 `FAIL` 行，按 B20 或对应 B 条款记一条 P0，不重复展开。
+`.github/workflows/pr-checks.yml`（PR Review Checks）在指向 `main` 的非草稿 PR 打开、更新、重开或转为 Ready for review（以及 `main` 分支 push / 手动 `workflow_dispatch`）时分层并行运行 `tools/review/run_checks.sh`（`preflight` → `import` → 6 分片 `tests` 与 `fixture` 并行 → `run_checks` 汇总门禁），出现任何 `FAIL` 就失败。下表各项由脚本机械校核：**本次已运行并通过**的，审查里不复述、不人工复核、不提意见；报 `FAIL` 的，引用 `FAIL` 行，按 B20 或对应 B 条款记一条 P0，不重复展开。
 
 | 已覆盖项 | 检查 | 对应条款 | 什么时候运行 |
 | --- | --- | --- | --- |
 | 和 `origin/main` 能干净合并 | R1 | B2 后半 | 所有级别 |
 | 没提交 `.godot/`、`export_presets.cfg`、压缩包（`.zip` `.rar` `.7z` `.unitypackage`）和 `third_party_sources/` | R6 | B8、B15 的这部分 | 所有级别 |
-| 新增 `.gd` 有 `.gd.uid`；新增 `assets/` 下的模型、贴图、音频、字体有 `.import` | R6 | B16 | 所有级别 |
+| 全仓非忽略 `.gd` 有 `.gd.uid`；新增 `assets/` 下的模型、贴图、音频、字体有 `.import` | R6 | B16 | 所有级别 |
 | 新增 `assets/` 下的贴图、音频、字体已在 `docs/ASSETS.md` 登记；`ASSETS.md` 新增行里没有“待确认”“待定”“未知”“TBD”“TODO”这类字样 | R6 | B5（模型除外）、B6 的这部分 | 所有级别 |
 | `docs/`、`tools/review/` 以外的新增行没有本机绝对路径和常见格式的密钥 | R6 | B15 的这部分 | 所有级别 |
 | Godot 导入没有报错行 | R2 | B20 | assets 及以上 |

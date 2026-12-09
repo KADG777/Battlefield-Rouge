@@ -24,5 +24,8 @@ ln -sf "$DIR/$FILE" "$BIN"
 "$BIN" --version
 
 # Warm .godot/ so the first review does not pay for the import.
-cd "$(git rev-parse --show-toplevel)"
-"$BIN" --headless --import --path . > /dev/null 2>&1 || true
+# CI sets GODOT_SKIP_IMPORT=1 because its dedicated import job runs R2 and caches .godot/.
+if [ "${GODOT_SKIP_IMPORT:-0}" != 1 ]; then
+	cd "$(git rev-parse --show-toplevel)"
+	"$BIN" --headless --import --path . > /dev/null 2>&1 || true
+fi

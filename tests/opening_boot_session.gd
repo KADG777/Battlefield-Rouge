@@ -75,11 +75,17 @@ func _run() -> void:
 		var stage_id := stage.get_instance_id()
 		check("exactly one actual realm is installed", stage == RunDirector.current_stage and get_tree().get_nodes_in_group("player").size() == 1)
 		check("opening preserves seed and initial shard/deprivation state", RunDirector.run_seed == seed_before and RunDirector.shards.is_empty() and RunDirector.deprivations.is_empty())
-		# 新一局进场会先给一次三选一：选掉它，战斗才会继续。
+		# 新一局进场先放置初始天赋球，交互选完核心卡后才开战（#388）。
+		check("a fresh run places an opening entry orb before spawning enemies",
+			stage.selection == null and stage.awaiting_entry_boon and stage.living_enemies() == 0
+			and is_instance_valid(stage.talent_orb) and stage.orb_role == RealmStage.OrbRole.ENTRY)
+		if is_instance_valid(stage.talent_orb):
+			stage.claim_talent()
+			for frame in 3: await get_tree().process_frame
 		check("a fresh run opens one core choice", is_instance_valid(stage.selection) and stage._reward_context == "enter")
 		if is_instance_valid(stage.selection):
 			stage.selection._choose(stage.selection._offered[0])
-		for frame in 3: await get_tree().process_frame
+		for frame in 4: await get_tree().process_frame
 		var actor: Player = stage.player
 		var ammo := actor.weapon.ammo
 		check("real pistol fires after the scene handoff", actor.weapon.try_fire() and actor.weapon.ammo == ammo - 1)
