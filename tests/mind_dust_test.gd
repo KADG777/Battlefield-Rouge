@@ -97,6 +97,7 @@ func _test_constants_and_wallet_api() -> void:
 func _test_combat_rewards_and_dedup() -> void:
 	RunDirector.randomize_realm_order = false
 	RunDirector.begin_run(4242)
+	var start_dust := MetaProgression.starting_mind_dust()
 	RunDirector.order.assign([0, 1, 2, 3])
 	RunDirector.floor_index = 0
 	RunDirector.room_index = RunDirector.ROOM_COMBAT_1
@@ -125,14 +126,14 @@ func _test_combat_rewards_and_dedup() -> void:
 	elite_enemy.apply_elite()
 
 	regular_enemy.health.apply_damage(99999.0, Hitbox.BodyPart.BODY, combat_stage.player, {"true_damage": true})
-	check("killing a non-elite enemy grants no Mind Dust", RunDirector.mind_dust == 0 and combat_log.is_empty())
+	check("killing a non-elite enemy grants no Mind Dust", RunDirector.mind_dust == start_dust and combat_log.is_empty())
 
 	elite_enemy.health.apply_damage(99999.0, Hitbox.BodyPart.BODY, combat_stage.player, {"true_damage": true})
 	check("killing a shielded elite grants exactly +15 Mind Dust and emits signal",
-		RunDirector.mind_dust == 15 and combat_log == [[15, 15]])
+		RunDirector.mind_dust == start_dust + 15 and combat_log == [[start_dust + 15, 15]])
 	# Re-firing enemy_defeated for the same actor must be ignored.
 	RunDirector._enemy_defeated(combat_stage, elite_enemy)
-	check("duplicate elite defeat event never double-pays", RunDirector.mind_dust == 15 and combat_log.size() == 1)
+	check("duplicate elite defeat event never double-pays", RunDirector.mind_dust == start_dust + 15 and combat_log.size() == 1)
 
 	# Clear every remaining enemy (and wave if any) until the room emits stage_cleared.
 	var guard := 0
@@ -146,9 +147,9 @@ func _test_combat_rewards_and_dedup() -> void:
 		await get_tree().process_frame
 
 	check("clearing an ordinary combat room grants exactly +30 Mind Dust",
-		combat_stage.cleared and RunDirector.mind_dust == 45 and combat_log == [[15, 15], [45, 30]])
+		combat_stage.cleared and RunDirector.mind_dust == start_dust + 45 and combat_log == [[start_dust + 15, 15], [start_dust + 45, 30]])
 	RunDirector._stage_cleared(combat_stage)
-	check("duplicate stage_cleared never double-pays", RunDirector.mind_dust == 45 and combat_log.size() == 2)
+	check("duplicate stage_cleared never double-pays", RunDirector.mind_dust == start_dust + 45 and combat_log.size() == 2)
 	combat_stage.queue_free()
 	await get_tree().process_frame
 
@@ -161,7 +162,7 @@ func _test_combat_rewards_and_dedup() -> void:
 	RunDirector.current_stage = rest_stage
 	rest_stage.cleared = true
 	RunDirector._stage_cleared(rest_stage)
-	check("rest sanctuary never awards Mind Dust", RunDirector.mind_dust == 45 and combat_log.size() == 2)
+	check("rest sanctuary never awards Mind Dust", RunDirector.mind_dust == start_dust + 45 and combat_log.size() == 2)
 	rest_stage.queue_free()
 	await get_tree().process_frame
 
@@ -184,16 +185,16 @@ func _test_combat_rewards_and_dedup() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	check("killing the realm boss grants exactly +80 Mind Dust once",
-		boss_stage.boss_defeated and RunDirector.mind_dust == 125 and combat_log == [[15, 15], [45, 30], [125, 80]])
+		boss_stage.boss_defeated and RunDirector.mind_dust == start_dust + 125 and combat_log == [[start_dust + 15, 15], [start_dust + 45, 30], [start_dust + 125, 80]])
 	# Simulate shard pickup triggering boss stage_cleared.
 	boss_stage._on_shard_collected(boss_stage.realm)
 	check("boss room shard clear does not also award +30 ordinary room dust",
-		boss_stage.cleared and RunDirector.mind_dust == 125 and combat_log.size() == 3)
+		boss_stage.cleared and RunDirector.mind_dust == start_dust + 125 and combat_log.size() == 3)
 	# Direct duplicate boss calls remain idempotent.
 	RunDirector._realm_defeated(boss_stage)
 	RunDirector._stage_cleared(boss_stage)
 	check("replayed boss settlement signals stay idempotent",
-		RunDirector.mind_dust == 125 and combat_log.size() == 3)
+		RunDirector.mind_dust == start_dust + 125 and combat_log.size() == 3)
 	boss_stage.queue_free()
 	await get_tree().process_frame
 
@@ -225,7 +226,7 @@ func _test_combat_rewards_and_dedup() -> void:
 	RunDirector.final_duel_defeated(fake_stage, fake_boss)
 	RunDirector.final_duel_defeated(fake_stage, fake_boss)
 	check("final duel boss defeat grants +80 once and deduplicates",
-		RunDirector.mind_dust == 205 and combat_log.back() == [205, 80] and combat_log.size() == 4)
+		RunDirector.mind_dust == start_dust + 205 and combat_log.back() == [start_dust + 205, 80] and combat_log.size() == 4)
 	fake_stage.queue_free()
 	fake_encounter.queue_free()
 	fake_boss.queue_free()
@@ -236,27 +237,29 @@ func _test_combat_rewards_and_dedup() -> void:
 
 func _test_snapshot_restore_and_reset_isolation() -> void:
 	RunDirector.begin_run(7777)
+	var start_dust := MetaProgression.starting_mind_dust()
+	var expected_dust := start_dust + 75
 	var shards_initial := MetaProgression.will_shards
 	RunDirector.order.assign([0, 1, 2, 3])
 	RunDirector.prepare_departure()
 	RunDirector.add_mind_dust(75)
 	var snap := RunDirector.snapshot()
-	check("snapshot serializes current mind_dust", int(snap.get("mind_dust", -1)) == 75)
+	check("snapshot serializes current mind_dust", int(snap.get("mind_dust", -1)) == expected_dust)
 
 	check("advance_room checkpoints mind_dust into MetaProgression.active_run",
-		RunDirector.advance_room() and int(MetaProgression.active_run.get("mind_dust", -1)) == 75)
+		RunDirector.advance_room() and int(MetaProgression.active_run.get("mind_dust", -1)) == expected_dust)
 
 	# Cold-reload from disk into a fresh MetaProgressionStore + fresh RunDirector instance.
 	var cold := MetaProgressionStore.new()
 	cold.override_path = MetaProgression.save_path()
 	add_child(cold)
 	check("cold store reloads mind_dust intact from disk",
-		cold.has_active_run() and int(cold.active_run.get("mind_dust", -1)) == 75)
+		cold.has_active_run() and int(cold.active_run.get("mind_dust", -1)) == expected_dust)
 
 	var restored = load("res://autoload/run_director.gd").new()
 	add_child(restored)
 	check("restore_snapshot restores mind_dust across rooms",
-		restored.restore_snapshot(cold.active_run) and restored.mind_dust == 75)
+		restored.restore_snapshot(cold.active_run) and restored.mind_dust == expected_dust)
 
 	# Legacy snapshot without mind_dust key defaults cleanly to 0.
 	var legacy_snap: Dictionary = cold.active_run.duplicate(true)
@@ -282,7 +285,7 @@ func _test_snapshot_restore_and_reset_isolation() -> void:
 	fake_root.free()
 	MetaProgression.active_run = cold.active_run.duplicate(true)
 	check("resume_run preserves mind_dust from active_run snapshot",
-		restored.resume_run(fake_packed) and restored.mind_dust == 75)
+		restored.resume_run(fake_packed) and restored.mind_dust == expected_dust)
 	if is_instance_valid(restored.current_stage):
 		restored.current_stage.queue_free()
 	restored.queue_free()
@@ -340,6 +343,7 @@ func _test_snapshot_restore_and_reset_isolation() -> void:
 func _test_hud_badge_and_pause_freeze() -> void:
 	# Test RealmHUD MindDustBadge.
 	RunDirector.begin_run(9901)
+	var start_dust := MetaProgression.starting_mind_dust()
 	var stage := (load("res://maps/realms/sloth_1.tscn") as PackedScene).instantiate() as RealmStage
 	stage.campaign = true
 	add_child(stage)
@@ -348,17 +352,17 @@ func _test_hud_badge_and_pause_freeze() -> void:
 	stage.player.set_process(false)
 	var realm_badge: MindDustBadge = stage.hud.mind_dust_badge
 	check("RealmHUD mounts MindDustBadge in top-right chrome",
-		is_instance_valid(realm_badge) and realm_badge.displayed_amount() == 0)
+		is_instance_valid(realm_badge) and realm_badge.displayed_amount() == start_dust)
 
 	RunDirector.add_mind_dust(RunDirector.DUST_ROOM_CLEAR)
 	check("RealmHUD badge updates amount and spawns +30 popup",
-		realm_badge.displayed_amount() == 30
+		realm_badge.displayed_amount() == start_dust + 30
 		and realm_badge.active_popup_count() == 1
 		and realm_badge.last_popup_text() == "+30")
 
 	RunDirector.add_mind_dust(RunDirector.DUST_ELITE_KILL)
 	check("RealmHUD badge stacks rapid +15 popup on a separate lane",
-		realm_badge.displayed_amount() == 45
+		realm_badge.displayed_amount() == start_dust + 45
 		and realm_badge.active_popup_count() == 2
 		and realm_badge.last_popup_text() == "+15")
 
@@ -375,7 +379,7 @@ func _test_hud_badge_and_pause_freeze() -> void:
 	# Unpaused fade-out completes cleanly.
 	realm_badge.step_animation(MindDustBadge.POPUP_DURATION + 0.1)
 	check("MindDustBadge floating popups fade out and clear cleanly",
-		realm_badge.active_popup_count() == 0 and realm_badge.displayed_amount() == 45)
+		realm_badge.active_popup_count() == 0 and realm_badge.displayed_amount() == start_dust + 45)
 
 	# Reset zeroes badge without spawning a misleading popup.
 	RunDirector.reset_run()

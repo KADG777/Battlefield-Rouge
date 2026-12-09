@@ -13,12 +13,22 @@ func frames(count: int) -> void:
 	for i in count: await get_tree().physics_frame
 
 func choose(stage: RealmStage) -> void:
-	if not is_instance_valid(stage.selection): return
-	var picker := stage.selection
-	if picker._offered.is_empty(): picker._skip_empty()
-	else:
-		picker._choose(picker._offered[0])
-		picker.confirm_replacement(true)
+	if is_instance_valid(stage.selection):
+		var picker := stage.selection
+		if picker._offered.is_empty(): picker._skip_empty()
+		else:
+			picker._choose(picker._offered[0])
+			picker.confirm_replacement(true)
+	elif is_instance_valid(stage.hammer_selection):
+		var hpicker := stage.hammer_selection
+		if not hpicker.has_method("choose_index") or not hpicker.call("choose_index", 0):
+			hpicker._skip_empty()
+	elif is_instance_valid(stage.resonance_selection):
+		var rpicker := stage.resonance_selection
+		if not rpicker._offered.is_empty():
+			rpicker._choose(rpicker._offered[0])
+		else:
+			rpicker._skip_empty()
 	await frames(2)
 
 func stop_attacks(stage: RealmStage) -> void:
@@ -39,11 +49,14 @@ func walk_to_gate(stage: RealmStage) -> void:
 	player._visual_kick = Vector2.ZERO
 	var route: Array[Vector2] = []
 	var realm := stage.geometry as FearRealm
-	if realm != null and realm.broken_crossing:
-		# Turn on the two causeways to stay on supported stone all the way around.
-		route.assign([Vector2(0, 10.25), Vector2(FearRealm.EAST_BRIDGE_X, 10.25),
-			Vector2(FearRealm.EAST_BRIDGE_X, -10.2), Vector2(0, -10.2)])
-	route.append(Vector2(stage.gate.position.x, stage.gate.position.z + 1.9))
+	if realm != null:
+		if realm.broken_crossing:
+			# Turn on the two causeways to stay on supported stone all the way around.
+			route.assign([Vector2(0, 10.25), Vector2(FearRealm.EAST_BRIDGE_X, 10.25),
+				Vector2(FearRealm.EAST_BRIDGE_X, -10.2), Vector2(0, -10.2)])
+		# Stay on the central bridge and rear stairs until reaching the wide exit landing.
+		route.append(Vector2(0.0, FearRealm.STAIR_END - 0.6))
+	route.append(Vector2(stage.gate.position.x, stage.gate.position.z + 1.4))
 	var starting_health := player.health.health
 	var reached := true
 	for target in route:
@@ -100,7 +113,7 @@ func _ready() -> void:
 	RunDirector.begin_run(19140)
 	check("explicit Fear diagnostic route keeps its focused order",RunDirector.order == [1,0,2,3] and RunDirector.scene_path().ends_with("fear_1.tscn"))
 	check("actual first Fear stage installs",RunDirector.install_stage(load(RunDirector.scene_path())) == OK)
-	for room in 4:
+	for room in 6:
 		await frames(8)
 		var stage := RunDirector.current_stage as RealmStage
 		if stage == null:
@@ -114,17 +127,30 @@ func _ready() -> void:
 			stage.player.health.health = stage.player.health.max_health * 0.5
 			stage.player.position = stage.geometry.call("rest_position")
 			check("Fear sanctuary restores the Player to full",stage.request_rest() and is_equal_approx(stage.player.health.health,stage.player.health.max_health))
+		elif stage.shop_room:
+			check("Fear shop stop arrives empty with doors open", stage.enemies.is_empty() and stage.exit_ready)
 		else:
-			for enemy in stage.enemies:
-				enemy.health.apply_damage(100000,Hitbox.BodyPart.BODY,stage.player,{"true_damage":true})
-			await frames(4)
+			var clear_guard := 0
+			while not stage.cleared and clear_guard < 12:
+				clear_guard += 1
+				for enemy in stage.enemies.duplicate():
+					if is_instance_valid(enemy) and not enemy.health.is_dead():
+						enemy.health.apply_damage(100000,Hitbox.BodyPart.BODY,stage.player,{"true_damage":true})
+				await frames(4)
 			if not stage.boss_room:
 				if stage.orb_pending():
 					stage.claim_talent()
 					for _f in 4:
 						await get_tree().physics_frame
-				check("clear offers reward before gate unlock",stage.cleared and is_instance_valid(stage.selection) and not stage.exit_ready)
-				await choose(stage)
+				var instant_reward := stage.room_reward in [
+					DoorRewardMarker.Reward.VITALITY,
+					DoorRewardMarker.Reward.MIND_DUST,
+					DoorRewardMarker.Reward.RIFT,
+					DoorRewardMarker.Reward.SHOP,
+				]
+				if not instant_reward:
+					check("clear offers reward before gate unlock",stage.cleared and (is_instance_valid(stage.selection) or is_instance_valid(stage.hammer_selection) or is_instance_valid(stage.resonance_selection)) and not stage.exit_ready)
+					await choose(stage)
 				check("all convex fragment shapes were prepared before combat",FearShatter._collision_shapes.size() == 56)
 				var bursts: Array[FearShatter] = []
 				for child in stage.get_children():

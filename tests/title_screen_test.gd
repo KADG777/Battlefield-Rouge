@@ -70,7 +70,7 @@ func _run() -> void:
 		not state.crown_hovering and not state.kintsugi and state.fracture_level == 3
 		and is_equal_approx(state.crown_emission, 0.5 * pow(2.4, 3))
 		and state.lit_realms == 3 and state.tagline == "在停摆的那一刻，醒来。")
-	_check("room summary uses checkpoint order and indices", _title._summary.text == "第 4 层 · 悲伤 房 2/3")
+	_check("room summary uses checkpoint order and indices", _title._summary.text == "第 4 层 · 悲伤 房 2/5")
 	_button("Primary").grab_focus()
 	await _capture("mid")
 
