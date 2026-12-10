@@ -21,26 +21,63 @@ class ShieldFeedback extends Control:
 	var counter_remaining := 0.0
 	var activation_remaining := 0.0
 	var _age := 0.0
+	var _hit_index := 0
+	var _impact_uv := Vector2(0.16, 0.44)
+	var _rect: ColorRect
+	var _mat: ShaderMaterial
+
+
+	func _ready() -> void:
+		_ensure_shader_rect()
+		_sync_shader()
+
+
+	func _ensure_shader_rect() -> void:
+		if _rect != null:
+			return
+		_rect = ColorRect.new()
+		_rect.name = "CrystalShieldShader"
+		_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_rect.color = Color(1.0, 1.0, 1.0, 1.0)
+		_mat = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SHIELD_CRYSTAL, {
+			"accent_color": PlayerShield.ACCENT,
+			"rim_highlight": Color("F0DFFF"),
+		})
+		_rect.material = _mat
+		add_child(_rect)
 
 
 	func activate() -> void:
+		_ensure_shader_rect()
 		active = true
 		charged = false
 		activation_remaining = 0.2
 		visible = true
+		_sync_shader()
 		queue_redraw()
 
 
 	func absorb(can_counter: bool) -> void:
+		_ensure_shader_rect()
 		impact_remaining = IMPACT_DURATION
 		charged = charged or can_counter
+		_hit_index += 1
+		var spots: Array[Vector2] = [
+			Vector2(0.14, 0.42), Vector2(0.86, 0.38), Vector2(0.24, 0.16),
+			Vector2(0.78, 0.78), Vector2(0.18, 0.74), Vector2(0.82, 0.20),
+		]
+		_impact_uv = spots[_hit_index % spots.size()]
+		_sync_shader()
 		queue_redraw()
 
 
 	func counter() -> void:
+		_ensure_shader_rect()
 		counter_remaining = COUNTER_DURATION
 		charged = false
 		visible = true
+		_sync_shader()
 		queue_redraw()
 
 
@@ -51,6 +88,7 @@ class ShieldFeedback extends Control:
 		counter_remaining = 0.0
 		activation_remaining = 0.0
 		visible = false
+		_sync_shader()
 		queue_redraw()
 
 
@@ -63,66 +101,27 @@ class ShieldFeedback extends Control:
 		if not active:
 			charged = false
 		visible = active or counter_remaining > 0.0
+		_sync_shader()
 		queue_redraw()
 
 
-	func _draw() -> void:
-		if size.x <= 0.0 or size.y <= 0.0:
+	func _sync_shader() -> void:
+		if _mat == null:
 			return
-		if active:
-			_draw_shield()
-		if counter_remaining > 0.0:
-			_draw_counter()
+		_mat.set_shader_parameter("style_mode", BoonVfxStyle.style_mode())
+		_mat.set_shader_parameter("active_amount", 1.0 if active else 0.0)
+		_mat.set_shader_parameter("impact_amount", clampf(impact_remaining / IMPACT_DURATION, 0.0, 1.0))
+		_mat.set_shader_parameter("charged_amount", 1.0 if charged else 0.0)
+		_mat.set_shader_parameter("raised_amount", clampf(activation_remaining / 0.2, 0.0, 1.0))
+		_mat.set_shader_parameter("counter_active", 1.0 if counter_remaining > 0.0 else 0.0)
+		_mat.set_shader_parameter("counter_progress", clampf(1.0 - counter_remaining / COUNTER_DURATION, 0.0, 1.0))
+		_mat.set_shader_parameter("age", _age)
+		_mat.set_shader_parameter("impact_uv", _impact_uv)
 
 
-	func _draw_shield() -> void:
-		var center := size * 0.5
-		var extent := size * 0.48
-		var outline := PackedVector2Array()
-		for point in [Vector2(-0.44, -0.94), Vector2(0.44, -0.94),
-				Vector2(0.92, -0.56), Vector2(0.92, 0.48), Vector2(0.45, 0.94),
-				Vector2(-0.45, 0.94), Vector2(-0.92, 0.48), Vector2(-0.92, -0.56)]:
-			outline.append(center + point * extent)
-		outline.append(outline[0])
-		var impact := impact_remaining / IMPACT_DURATION
-		var raised := activation_remaining / 0.2
-		var energy := 0.72 + (0.12 * sin(_age * 8.0) if charged else 0.0)
-		var light := Color("F0DFFF")
-		# Faceted glass between the two rims, rather than a full-screen wash.
-		for index in outline.size() - 1:
-			var inner_a := center + (outline[index] - center) * 0.94
-			var inner_b := center + (outline[index + 1] - center) * 0.94
-			draw_colored_polygon(PackedVector2Array([
-				outline[index], outline[index + 1], inner_b, inner_a]),
-				Color(PlayerShield.ACCENT, 0.15 + impact * 0.14))
-		draw_polyline(outline, Color(PlayerShield.ACCENT, 0.10 + impact * 0.12), 42.0, true)
-		draw_polyline(outline, Color("5D2A8C"), 16.0, true)
-		draw_polyline(outline, Color(PlayerShield.ACCENT, energy), 10.0 + raised * 5.0, true)
-		draw_polyline(outline, Color(light, 0.78 + impact * 0.22), 3.0 + impact * 3.0, true)
-		var inner := PackedVector2Array()
-		for point in outline:
-			inner.append(center + (point - center) * 0.94)
-		draw_polyline(inner, Color(PlayerShield.ACCENT, 0.35 + impact * 0.4), 3.0, true)
-
-
-	func _draw_counter() -> void:
-		var progress := 1.0 - counter_remaining / COUNTER_DURATION
-		_draw_wave(progress, 1.0)
-		if progress > 0.14:
-			_draw_wave(progress - 0.14, 0.45)
-
-
-	func _draw_wave(progress: float, strength: float) -> void:
-		var center := size * Vector2(0.5, 0.58)
-		var extent := size * Vector2(0.6, 0.65) * (0.1 + progress * 1.8)
-		var points := PackedVector2Array()
-		for index in 97:
-			var angle := TAU * float(index) / 96.0
-			points.append(center + Vector2(cos(angle), sin(angle)) * extent)
-		var alpha := strength * (1.0 - progress)
-		draw_polyline(points, Color(PlayerShield.ACCENT, alpha * 0.18), 38.0, true)
-		draw_polyline(points, Color(PlayerShield.ACCENT, alpha * 0.85), 12.0, true)
-		draw_polyline(points, Color("F0DFFF", alpha), 3.0, true)
+	func _draw() -> void:
+		_ensure_shader_rect()
+		_sync_shader()
 
 
 @export var stats: Stats

@@ -22,10 +22,12 @@ var _age := 0.0
 var _velocity := Vector3.ZERO
 var _grounded := false
 var _pulse_phase := 0.0
-var _core_mat: StandardMaterial3D
-var _ring_mat: StandardMaterial3D
+var _core_mat: ShaderMaterial
+var _ring_mat: ShaderMaterial
 var _ring_mesh_node: MeshInstance3D
 var _body_root: Node3D
+var _core_flash: MeshInstance3D
+var _core_flash_mat: ShaderMaterial
 
 
 func setup(p_origin: Vector3, p_velocity: Vector3, p_owner: Node, p_damage: float,
@@ -43,21 +45,33 @@ func setup(p_origin: Vector3, p_velocity: Vector3, p_owner: Node, p_damage: floa
 
 
 func _build_visual() -> void:
+	var p := WeaponVFXStyle.params()
+	var is_arc := WeaponVFXStyle.is_deadzone_arc()
 	_body_root = Node3D.new()
 	_body_root.name = "ObsidianCasing"
 	add_child(_body_root)
 
-	# Octagonal dark obsidian crystal casing body
+	# 1. Physical obsidian-crystal hexagonal mine housing with pulsing internal magma fractures
+	_core_mat = WeaponVFXStyle.make_crystal_shard_material(
+		Color(0.32, 0.82, 1.0) if is_arc else Color(1.0, 0.68, 0.24),
+		Color(1.0, 0.42, 0.12) if is_arc else Color(1.0, 0.72, 0.22),
+		Color(0.028, 0.030, 0.042, 1.0),
+		1.45
+	)
+	_core_mat.set_shader_parameter("vein_scale", 4.2)
+	_core_mat.set_shader_parameter("vein_width", 0.058)
+	_core_mat.set_shader_parameter("pulse_speed", 6.5)
+
 	var body_mesh := CylinderMesh.new()
 	body_mesh.top_radius = 0.16
-	body_mesh.bottom_radius = 0.22
-	body_mesh.height = 0.14
+	body_mesh.bottom_radius = 0.23
+	body_mesh.height = 0.13
 	body_mesh.radial_segments = 6
 	body_mesh.rings = 1
 	var body := MeshInstance3D.new()
 	body.mesh = body_mesh
-	body.position = Vector3(0.0, 0.07, 0.0)
-	body.material_override = EnergyHammerVfx._make_obsidian_mat(EnergyHammerVfx.MOLTEN_AMBER, 0.7)
+	body.position = Vector3(0.0, 0.065, 0.0)
+	body.material_override = _core_mat
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_body_root.add_child(body)
 
@@ -65,48 +79,59 @@ func _build_visual() -> void:
 	var collar_mesh := TorusMesh.new()
 	collar_mesh.inner_radius = 0.155
 	collar_mesh.outer_radius = 0.195
-	collar_mesh.rings = 6
-	collar_mesh.ring_segments = 4
+	collar_mesh.rings = 12
+	collar_mesh.ring_segments = 6
 	var collar := MeshInstance3D.new()
 	collar.mesh = collar_mesh
-	collar.position = Vector3(0.0, 0.12, 0.0)
-	collar.material_override = EnergyHammerVfx._make_gold_mat(0.85)
+	collar.position = Vector3(0.0, 0.115, 0.0)
+	collar.material_override = EnergyHammerVfx._make_gold_mat(0.75)
 	collar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_body_root.add_child(collar)
 
-	# Central glowing high-temp crystal core spire
-	_core_mat = EnergyHammerVfx._make_prism_mat(EnergyHammerVfx.MOLTEN_AMBER, EnergyHammerVfx.MOLTEN_CORE, 2.0, false)
+	# Central faceted high-temp crystal spire
 	var spire := MeshInstance3D.new()
-	spire.mesh = EnergyHammerVfx._octa_crystal_mesh(0.09, 0.22)
+	spire.mesh = WeaponVFXStyle.obsidian_shard_mesh(0)
 	spire.position = Vector3(0.0, 0.21, 0.0)
-	spire.material_override = _core_mat
+	spire.scale = Vector3(0.24, 0.34, 0.24)
+	spire.material_override = WeaponVFXStyle.make_crystal_shard_material(
+		Color(1.0, 0.86, 0.42),
+		Color(1.0, 0.94, 0.72),
+		Color(0.08, 0.04, 0.02, 1.0),
+		2.2
+	)
 	spire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_body_root.add_child(spire)
 
-	# Three radial molten crystal veins embedded in the obsidian shell
-	var vein_mesh := BoxMesh.new()
-	vein_mesh.size = Vector3(0.03, 0.05, 0.24)
-	for i in 3:
-		var vein := MeshInstance3D.new()
-		vein.mesh = vein_mesh
-		vein.position = Vector3(0.0, 0.13, 0.0)
-		vein.rotation.y = float(i) * (PI / 3.0)
-		vein.material_override = _core_mat
-		vein.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_body_root.add_child(vein)
+	# Soft pulsing HDR beacon glint above the core spire
+	_core_flash_mat = WeaponVFXStyle.make_impact_burst_material(
+		Color(1.0, 0.34, 0.10), Color(1.0, 0.76, 0.24), Color(1.0, 0.98, 0.90),
+		0.0, float(p["impact_hdr"]) * 0.75, true, 2.7
+	)
+	_core_flash_mat.set_shader_parameter("progress", 0.25)
+	_core_flash = MeshInstance3D.new()
+	_core_flash.mesh = WeaponVFXStyle.unit_quad_mesh()
+	_core_flash.material_override = _core_flash_mat
+	_core_flash.position = Vector3(0.0, 0.28, 0.0)
+	_core_flash.scale = Vector3.ONE * 0.34
+	_core_flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_body_root.add_child(_core_flash)
 
-	# Subtle razor-thin crystalline proximity perimeter halo
-	_ring_mat = EnergyHammerVfx._make_prism_mat(Color(0.95, 0.62, 0.22, 0.18), EnergyHammerVfx.BRUSHED_GOLD, 0.9, true)
-	var ring_mesh := TorusMesh.new()
-	ring_mesh.inner_radius = TRIGGER_RADIUS * 0.982
-	ring_mesh.outer_radius = TRIGGER_RADIUS
-	ring_mesh.rings = 12
-	ring_mesh.ring_segments = 3
+	# 2. Holographic shader radar & sonar scan perimeter halo (replaces polygonal torus!)
+	_ring_mat = ShaderMaterial.new()
+	_ring_mat.shader = WeaponVFXStyle.SH_SCORCH
+	_ring_mat.set_shader_parameter("mode", 1.0)
+	_ring_mat.set_shader_parameter("outer_ember", Color(1.0, 0.36, 0.10))
+	_ring_mat.set_shader_parameter("mid_ember", Color(1.0, 0.76, 0.26))
+	_ring_mat.set_shader_parameter("core_ember", Color(1.0, 0.96, 0.84))
+	_ring_mat.set_shader_parameter("prism_accent", Color(0.28, 0.86, 1.0))
+	_ring_mat.set_shader_parameter("hdr_peak", 6.2 * float(p["hdr_scale"]))
+	_ring_mat.set_shader_parameter("armed_amount", 0.35)
+
 	_ring_mesh_node = MeshInstance3D.new()
 	_ring_mesh_node.name = "ProximityHalo"
-	_ring_mesh_node.mesh = ring_mesh
-	_ring_mesh_node.position = Vector3(0.0, 0.03, 0.0)
-	_ring_mesh_node.scale = Vector3(1.0, 0.2, 1.0)
+	_ring_mesh_node.mesh = WeaponVFXStyle.unit_plane_mesh()
+	_ring_mesh_node.position = Vector3(0.0, 0.025, 0.0)
+	_ring_mesh_node.scale = Vector3(TRIGGER_RADIUS * 2.15, 1.0, TRIGGER_RADIUS * 2.15)
 	_ring_mesh_node.material_override = _ring_mat
 	_ring_mesh_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_ring_mesh_node)
@@ -131,9 +156,13 @@ func step(delta: float) -> void:
 		armed = true
 	_pulse_phase += delta * (6.0 if armed else 2.2)
 	if _core_mat != null:
-		_core_mat.emission_energy_multiplier = 1.6 + 0.8 * sin(_pulse_phase)
+		var pulse_e := (4.8 + 2.4 * sin(_pulse_phase)) * float(WeaponVFXStyle.params()["hdr_scale"])
+		_core_mat.set_shader_parameter("vein_energy", pulse_e)
+	if _core_flash_mat != null:
+		_core_flash_mat.set_shader_parameter("progress", 0.22 + 0.18 * (0.5 - 0.5 * sin(_pulse_phase)))
 	if _ring_mat != null:
-		_ring_mat.albedo_color.a = (0.16 + 0.06 * sin(_pulse_phase)) if armed else 0.08
+		_ring_mat.set_shader_parameter("armed_amount", 1.0 if armed else 0.35)
+		_ring_mat.set_shader_parameter("pulse_phase", _pulse_phase)
 	if armed and _has_enemy_in_radius(TRIGGER_RADIUS):
 		detonate()
 

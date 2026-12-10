@@ -19,8 +19,9 @@ var _obsidian_mesh: MeshInstance3D
 var _core_mesh: MeshInstance3D
 var _tether_mesh: MeshInstance3D
 var _tether_cyl: CylinderMesh
-var _core_mat: StandardMaterial3D
-var _tether_mat: StandardMaterial3D
+var _core_mat: ShaderMaterial
+var _tether_mat: ShaderMaterial
+var _halo_ring: MeshInstance3D
 var _time := 0.0
 var _dissolve_left := -1.0
 
@@ -52,52 +53,51 @@ func _ready() -> void:
 	hitbox.add_child(shape)
 	add_child(hitbox)
 
-	var obsidian_mat := StandardMaterial3D.new()
-	obsidian_mat.albedo_color = OBSIDIAN
-	obsidian_mat.metallic = 0.28
-	obsidian_mat.roughness = 0.64
-	obsidian_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	obsidian_mat.rim_enabled = true
-	obsidian_mat.rim = 0.55
-	obsidian_mat.rim_tint = 0.7
+	var surge := EnemyVfxStyle.preset_surge()
+	var obsidian_mat := EnemyVfxStyle.make_projectile_material(
+		3, Color(0.92, 0.78, 0.46), Color(1.0, 0.96, 0.88), float(orbit_index) * 0.7
+	)
 
-	_core_mat = StandardMaterial3D.new()
-	_core_mat.albedo_color = PLATINUM_GOLD
-	_core_mat.metallic = 0.68
-	_core_mat.roughness = 0.12
-	_core_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_core_mat.emission_enabled = true
-	_core_mat.emission = PLATINUM_GOLD
-	_core_mat.emission_energy_multiplier = 2.8
+	_core_mat = EnemyVfxStyle.make_shatter_material(
+		0, Color(0.06, 0.025, 0.004), Color(0.95, 0.62, 0.14), Color(1.0, 0.90, 0.56), float(orbit_index) * 0.5
+	)
+	_core_mat.set_shader_parameter("fracture_age", 0.22)
+	_core_mat.set_shader_parameter("detail_scale", 0.35)
 
 	_obsidian_mesh = MeshInstance3D.new()
-	_obsidian_mesh.mesh = ExtremeCrownAura._bipyramid_mesh(0.30, 1.15)
+	_obsidian_mesh.mesh = ExtremeCrownAura._bipyramid_mesh(0.32, 1.18)
 	_obsidian_mesh.material_override = obsidian_mat
 	_obsidian_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_obsidian_mesh)
 
 	_core_mesh = MeshInstance3D.new()
-	_core_mesh.mesh = ExtremeCrownAura._bipyramid_mesh(0.19, 1.38)
+	_core_mesh.mesh = ExtremeCrownAura._bipyramid_mesh(0.17, 1.44)
 	_core_mesh.material_override = _core_mat
 	_core_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_core_mesh)
 
-	_tether_mat = StandardMaterial3D.new()
-	_tether_mat.albedo_color = Color(0.92, 0.87, 0.74, 0.42)
-	_tether_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_tether_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_tether_mat.emission_enabled = true
-	_tether_mat.emission = PLATINUM_GOLD
-	_tether_mat.emission_energy_multiplier = 2.0
+	_halo_ring = MeshInstance3D.new()
+	_halo_ring.name = "ShardFiligreeRing"
+	_halo_ring.mesh = EnemyVfxStyle.carved_halo_mesh(0.38, 0.48, 0.055, 12)
+	_halo_ring.material_override = EnemyVfxStyle.make_status_material(
+		2, Color(0.96, 0.82, 0.48), Color(1.0, 0.97, 0.90), 0.95
+	)
+	_halo_ring.rotation_degrees = Vector3(18.0, 0.0, 14.0)
+	_halo_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_halo_ring)
+
+	_tether_mat = EnemyVfxStyle.make_trail_material(
+		4, Color(0.94, 0.78, 0.44), Color(1.0, 0.98, 0.92), float(orbit_index) * 0.4
+	)
 
 	_tether_cyl = CylinderMesh.new()
-	_tether_cyl.top_radius = 0.022
-	_tether_cyl.bottom_radius = 0.032
-	_tether_cyl.radial_segments = 6
+	_tether_cyl.top_radius = 0.042 if surge < 0.5 else 0.058
+	_tether_cyl.bottom_radius = 0.052 if surge < 0.5 else 0.072
+	_tether_cyl.radial_segments = 12
 	_tether_cyl.height = 1.0
 
 	_tether_mesh = MeshInstance3D.new()
-	_tether_mesh.mesh = _tether_cyl
+	_tether_mesh.mesh = EnemyVfxStyle.crossed_trail_mesh(0.16 if surge < 0.5 else 0.24, 1.0)
 	_tether_mesh.material_override = _tether_mat
 	_tether_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_tether_mesh.top_level = true
@@ -116,11 +116,11 @@ func update_tether(anchor_world: Vector3) -> void:
 	_tether_mesh.show()
 	_tether_cyl.height = dist
 	var axis := delta_vec / dist
-	var side := axis.cross(Vector3.FORWARD)
-	if side.length_squared() < 0.001:
-		side = axis.cross(Vector3.RIGHT)
-	side = side.normalized()
-	_tether_mesh.global_transform = Transform3D(Basis(side, axis, side.cross(axis).normalized()), (origin + anchor_world) * 0.5)
+	var up_ref := Vector3.UP if absf(axis.y) < 0.98 else Vector3.RIGHT
+	var x_axis := up_ref.cross(axis).normalized()
+	var y_axis := axis.cross(x_axis).normalized()
+	# crossed_trail_mesh extends along +Z from 0 to 1.0
+	_tether_mesh.global_transform = Transform3D(Basis(x_axis, y_axis, axis * dist), origin)
 
 
 func shatter(reason: StringName = &"direct") -> void:
@@ -134,7 +134,13 @@ func shatter(reason: StringName = &"direct") -> void:
 	if is_instance_valid(_tether_mesh):
 		_tether_mesh.hide()
 	if _core_mat != null:
-		_core_mat.emission_energy_multiplier = 6.5
+		_core_mat.set_shader_parameter("fracture_age", 0.0)
+		_core_mat.set_shader_parameter("preset_surge", 1.0)
+	if get_parent() != null:
+		EnemyVfxStyle.spawn_ground_ripple(
+			get_parent(), global_position, 1.5, 4,
+			Color(0.95, 0.80, 0.45), Color(1.0, 0.98, 0.92), Color(0.02, 0.02, 0.03), 0.45
+		)
 	_dissolve_left = 0.24
 	shattered.emit(self, reason)
 
@@ -165,6 +171,9 @@ func _process(delta: float) -> void:
 		_obsidian_mesh.rotation.y += delta * 1.4
 	if is_instance_valid(_core_mesh):
 		_core_mesh.rotation.y -= delta * 2.1
+	if is_instance_valid(_halo_ring):
+		_halo_ring.rotation.y += delta * 1.8
+		_halo_ring.rotation.z = 0.24 * sin(_time * 2.2 + float(orbit_index))
 	if _core_mat != null and is_instance_valid(health):
 		var dmg_ratio := 1.0 - clampf(health.health / maxf(health.max_health, 1.0), 0.0, 1.0)
-		_core_mat.emission_energy_multiplier = 2.2 + 0.55 * sin(_time * 4.0 + float(orbit_index)) + dmg_ratio * 2.2
+		_core_mat.set_shader_parameter("fracture_age", clampf(0.22 - dmg_ratio * 0.22, 0.0, 0.4))

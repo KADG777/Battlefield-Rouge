@@ -2,6 +2,7 @@ class_name WrathRicochet
 extends Projectile
 var bounces_left := 1
 var bounce_count := 0
+var _bolt_mesh: MeshInstance3D
 
 static func launch(parent: Node3D, from: Vector3, direction: Vector3, owner_node: Node, amount := 10.0, speed_value := 18.0) -> WrathRicochet:
 	var bullet := WrathRicochet.new()
@@ -20,9 +21,37 @@ static func launch(parent: Node3D, from: Vector3, direction: Vector3, owner_node
 	Events.projectile_registered.emit(bullet)
 	return bullet
 
+func _ready() -> void:
+	super._ready()
+	EnemyVfxStyle.strip_plastic_projectile_visuals(self, Color(1.0, 0.28, 0.06), 1.45, 2.8)
+	var surge := EnemyVfxStyle.preset_surge()
+	var t_scale := EnemyVfxStyle.trail_scale()
+
+	_bolt_mesh = MeshInstance3D.new()
+	_bolt_mesh.name = "VolcanicBoltCore"
+	_bolt_mesh.mesh = EnemyVfxStyle.crystal_bolt_mesh(0.115 if surge < 0.5 else 0.135, 0.42, 0.36, 6)
+	_bolt_mesh.material_override = EnemyVfxStyle.make_projectile_material(
+		2, Color(1.0, 0.24, 0.03), Color(1.0, 0.86, 0.42), 0.13
+	)
+	_bolt_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bolt_mesh.position.z = -0.18
+	add_child(_bolt_mesh)
+
+	var tail := MeshInstance3D.new()
+	tail.name = "EmberWake"
+	tail.mesh = EnemyVfxStyle.crossed_trail_mesh(0.28 * (1.0 + 0.38 * surge), 1.25 * t_scale)
+	tail.material_override = EnemyVfxStyle.make_trail_material(
+		2, Color(1.0, 0.20, 0.02), Color(1.0, 0.88, 0.45), 0.39
+	)
+	tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tail.position.z = 0.05
+	add_child(tail)
+
 func _physics_process(delta: float) -> void:
 	if boon_time_scale <= 0.0:
 		return
+	if is_instance_valid(_bolt_mesh):
+		_bolt_mesh.rotate_z(delta * 9.0 * boon_time_scale)
 	if bounces_left > 0:
 		var from := global_position
 		var direction := -global_basis.z
@@ -37,4 +66,9 @@ func _physics_process(delta: float) -> void:
 			look_at(global_position + direction, Vector3.UP if absf(direction.y) < 0.99 else Vector3.FORWARD)
 			bounces_left -= 1
 			bounce_count += 1
+			if get_parent() != null:
+				EnemyVfxStyle.spawn_ground_ripple(
+					get_parent(), hit.position, 0.85, 4,
+					Color(1.0, 0.22, 0.03), Color(1.0, 0.86, 0.42), Color(0.05, 0.015, 0.01), 0.32
+				)
 	super._physics_process(delta)

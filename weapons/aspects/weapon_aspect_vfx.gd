@@ -429,6 +429,7 @@ class ExpandingVFX extends Node3D:
 	var spin_y := 0.0
 	var materials: Array[StandardMaterial3D] = []
 	var base_alphas: Array[float] = []
+	var shader_materials: Array[ShaderMaterial] = []
 
 	func _process(delta: float) -> void:
 		if get_tree().paused:
@@ -445,6 +446,10 @@ class ExpandingVFX extends Node3D:
 			var m := materials[i]
 			if m != null:
 				m.albedo_color.a = base_alphas[i] * fade
+		for sm in shader_materials:
+			if sm != null:
+				sm.set_shader_parameter("progress", clampf(0.12 + t * 0.88, 0.0, 1.0))
+				sm.set_shader_parameter("opacity", fade)
 		if elapsed >= duration:
 			queue_free()
 
@@ -489,44 +494,63 @@ class CalibrationMarkVFX extends Node3D:
 static func spawn_stasis_shockwave(parent: Node, origin: Vector3, forward: Vector3, range_m: float = 3.0) -> Node3D:
 	if not is_instance_valid(parent):
 		return null
+	var p := WeaponVFXStyle.params()
 	var fx := ExpandingVFX.new()
 	fx.name = "ShotgunStasisWave"
 	fx.duration = 0.38
-	fx.start_scale = Vector3(0.28, 0.45, 0.28)
-	fx.end_scale = Vector3(1.15, 1.0, 1.15)
+	fx.start_scale = Vector3(0.65, 0.72, 0.65)
+	fx.end_scale = Vector3(1.45, 1.15, 1.45)
 	var flat_fwd := Vector3(forward.x, 0.0, forward.z)
 	if flat_fwd.length_squared() < 0.001:
 		flat_fwd = Vector3.FORWARD
 	flat_fwd = flat_fwd.normalized()
-	fx.drift_velocity = flat_fwd * (range_m * 1.65)
+	fx.drift_velocity = flat_fwd * (range_m * 1.45)
 
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.32, 0.78, 0.76, 0.72)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	fx.materials.append(mat)
-	fx.base_alphas.append(0.72)
+	# 1. Ground-hugging refracting stasis prism wave ring (replaces flat cyan paper triangles!)
+	var wave_mat := WeaponVFXStyle.make_impact_burst_material(
+		Color(0.16, 0.56, 0.96), Color(0.38, 0.92, 1.0), Color(0.95, 0.99, 1.0),
+		1.0, float(p["impact_hdr"]) * 0.95, false, 3.4
+	)
+	wave_mat.set_shader_parameter("progress", 0.24)
+	wave_mat.set_shader_parameter("ring_thickness", 0.16)
+	fx.shader_materials.append(wave_mat)
 
-	var edge_mat := StandardMaterial3D.new()
-	edge_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	edge_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	edge_mat.albedo_color = Color(0.76, 0.94, 0.92, 0.85)
-	edge_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	fx.materials.append(edge_mat)
-	fx.base_alphas.append(0.85)
+	var wave_disc := MeshInstance3D.new()
+	wave_disc.mesh = WeaponVFXStyle.unit_quad_mesh()
+	wave_disc.rotation.x = -PI * 0.5
+	wave_disc.position = Vector3(0.0, 0.08, -0.55)
+	wave_disc.scale = Vector3.ONE * 2.1
+	wave_disc.material_override = wave_mat
+	wave_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fx.add_child(wave_disc)
 
-	# 5 stepped faceted crystal chevron plates forming a forward refraction fan
+	# 2. Vertical refracting stasis crescent arc + cleaved obsidian-ice crystal blades
+	var shard_mat := WeaponVFXStyle.make_crystal_shard_material(
+		Color(0.34, 0.90, 1.0), Color(0.84, 0.98, 1.0), Color(0.03, 0.06, 0.10, 1.0), 1.45, "stasis_blade"
+	)
+	var streak_mat := WeaponVFXStyle.make_ballistic_material(
+		Color(0.32, 0.88, 1.0), float(p["impact_hdr"]) * 0.95, 0.0, 1.15, 0.72, "stasis_wake"
+	)
 	for i in 5:
-		var angle := lerpf(-0.68, 0.68, float(i) / 4.0)
-		var plate := MeshInstance3D.new()
-		var prism := PrismMesh.new()
-		prism.size = Vector3(0.42, 0.72, 0.07)
-		plate.mesh = prism
-		plate.material_override = edge_mat if (i == 2) else mat
-		plate.position = Vector3(sin(angle) * 1.25, 0.0, -cos(angle) * 1.25)
-		plate.rotation = Vector3(0.18, -angle, 0.0)
-		fx.add_child(plate)
+		var angle := lerpf(-0.62, 0.62, float(i) / 4.0)
+		var shard := MeshInstance3D.new()
+		shard.mesh = WeaponVFXStyle.obsidian_shard_mesh(i % 3)
+		shard.material_override = shard_mat
+		var h_mul := 1.0 - absf(float(i) - 2.0) * 0.16
+		shard.position = Vector3(sin(angle) * 1.15, 0.18 * h_mul, -cos(angle) * 1.15)
+		shard.rotation = Vector3(0.32, -angle, angle * 0.25)
+		shard.scale = Vector3(0.20, 0.62 * h_mul, 0.16)
+		shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fx.add_child(shard)
+
+		var wake := MeshInstance3D.new()
+		wake.mesh = WeaponVFXStyle.cross_streak_mesh()
+		wake.material_override = streak_mat
+		wake.position = shard.position + Vector3(0.0, 0.08, 0.28)
+		wake.rotation = Vector3(0.0, -angle, 0.0)
+		wake.scale = Vector3(0.14, 0.14, 0.85 * h_mul)
+		wake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fx.add_child(wake)
 
 	parent.add_child(fx)
 	fx.global_position = origin + flat_fwd * 0.55
@@ -537,59 +561,44 @@ static func spawn_stasis_shockwave(parent: Node, origin: Vector3, forward: Vecto
 static func spawn_tide_curtain(parent: Node, center: Vector3, radius_m: float = 6.0) -> Node3D:
 	if not is_instance_valid(parent):
 		return null
+	var p := WeaponVFXStyle.params()
 	var fx := ExpandingVFX.new()
 	fx.name = "GatlingTideCurtain"
 	fx.duration = 0.52
-	fx.start_scale = Vector3(0.18, 0.45, 0.18)
+	fx.start_scale = Vector3(0.32, 0.65, 0.32)
 	fx.end_scale = Vector3(radius_m, 1.0, radius_m)
 	fx.spin_y = 0.9
 
-	var water_mat := StandardMaterial3D.new()
-	water_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	water_mat.albedo_color = Color(0.18, 0.52, 0.88, 0.32)
-	water_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	fx.materials.append(water_mat)
-	fx.base_alphas.append(0.32)
+	var ring_mat := WeaponVFXStyle.make_impact_burst_material(
+		Color(0.14, 0.48, 0.96), Color(0.38, 0.88, 1.0), Color(0.95, 0.99, 1.0),
+		1.0, float(p["impact_hdr"]) * 0.95, false, 6.2
+	)
+	ring_mat.set_shader_parameter("progress", 0.18)
+	ring_mat.set_shader_parameter("ring_thickness", 0.14)
+	fx.shader_materials.append(ring_mat)
 
-	var crest_mat := StandardMaterial3D.new()
-	crest_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	crest_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	crest_mat.albedo_color = Color(0.62, 0.86, 1.0, 0.78)
-	crest_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	fx.materials.append(crest_mat)
-	fx.base_alphas.append(0.78)
+	var disc := MeshInstance3D.new()
+	disc.mesh = WeaponVFXStyle.unit_quad_mesh()
+	disc.rotation.x = -PI * 0.5
+	disc.position = Vector3(0.0, 0.06, 0.0)
+	disc.scale = Vector3.ONE * 2.15
+	disc.material_override = ring_mat
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fx.add_child(disc)
 
-	# Low-profile expanding sapphire crystalline shockwave curtain + concentric refraction ripples
+	var dome_mat := WeaponVFXStyle.make_impact_burst_material(
+		Color(0.14, 0.50, 0.96), Color(0.46, 0.90, 1.0), Color(0.96, 0.99, 1.0),
+		3.0, float(p["impact_hdr"]) * 0.72, false, 9.1
+	)
+	dome_mat.set_shader_parameter("progress", 0.16)
+	fx.shader_materials.append(dome_mat)
 	var wall := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 1.06
-	cyl.bottom_radius = 0.94
-	cyl.height = 0.34
-	cyl.radial_segments = 24
-	cyl.cap_top = false
-	cyl.cap_bottom = false
-	wall.mesh = cyl
-	wall.material_override = water_mat
-	wall.position = Vector3(0.0, 0.18, 0.0)
+	wall.mesh = WeaponVFXStyle.energy_dome_mesh()
+	wall.scale = Vector3(1.0, 0.38, 1.0)
+	wall.position = Vector3(0.0, 0.12, 0.0)
+	wall.material_override = dome_mat
+	wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	fx.add_child(wall)
-
-	# Double concentric faceted crystal refraction wave rings (outer crest + inner ripple)
-	for ring_spec in [[1.06, 0.34, 0.028], [0.94, 0.03, 0.055], [0.68, 0.05, 0.035]]:
-		var r_rad: float = float(ring_spec[0])
-		var r_y: float = float(ring_spec[1])
-		var r_thick: float = float(ring_spec[2])
-		var seg_len := 2.0 * r_rad * tan(PI / 24.0) * 1.04
-		for i in 24:
-			var angle := float(i) * TAU / 24.0
-			var seg := MeshInstance3D.new()
-			var box := BoxMesh.new()
-			box.size = Vector3(seg_len, 0.024, r_thick)
-			seg.mesh = box
-			seg.material_override = crest_mat
-			seg.position = Vector3(cos(angle) * r_rad, r_y, sin(angle) * r_rad)
-			seg.rotation.y = -angle + PI * 0.5
-			fx.add_child(seg)
 
 	parent.add_child(fx)
 	fx.global_position = center
@@ -599,31 +608,42 @@ static func spawn_tide_curtain(parent: Node, center: Vector3, radius_m: float = 
 static func spawn_ember_slam_blast(parent: Node, position: Vector3, radius_m: float = 4.2) -> Node3D:
 	if not is_instance_valid(parent):
 		return null
+	var p := WeaponVFXStyle.params()
 	var fx := ExpandingVFX.new()
 	fx.name = "RifleEmberSlamBlast"
 	fx.duration = 0.42
-	fx.start_scale = Vector3(0.22, 0.22, 0.22)
+	fx.start_scale = Vector3(0.42, 0.42, 0.42)
 	fx.end_scale = Vector3(radius_m, radius_m * 0.65, radius_m)
-	fx.spin_y = 1.6
+	fx.spin_y = 1.2
 
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.95, 0.36, 0.18, 0.78)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	fx.materials.append(mat)
-	fx.base_alphas.append(0.78)
+	var ring_mat := WeaponVFXStyle.make_impact_burst_material(
+		Color(1.0, 0.28, 0.08), Color(1.0, 0.72, 0.22), Color(1.0, 0.97, 0.88),
+		1.0, float(p["impact_hdr"]) * 1.15, false, 4.7
+	)
+	ring_mat.set_shader_parameter("progress", 0.16)
+	fx.shader_materials.append(ring_mat)
 
-	# 8 radial obsidian-ember crystal spikes + octagonal shock border
+	var disc := MeshInstance3D.new()
+	disc.mesh = WeaponVFXStyle.unit_quad_mesh()
+	disc.rotation.x = -PI * 0.5
+	disc.position = Vector3(0.0, 0.08, 0.0)
+	disc.scale = Vector3.ONE * 2.0
+	disc.material_override = ring_mat
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fx.add_child(disc)
+
+	var shard_mat := WeaponVFXStyle.make_crystal_shard_material(
+		Color(1.0, 0.44, 0.12), Color(1.0, 0.84, 0.34), Color(0.04, 0.025, 0.02, 1.0), 1.65, "ember_slam"
+	)
 	for i in 8:
 		var angle := float(i) * TAU / 8.0
 		var spike := MeshInstance3D.new()
-		var prism := PrismMesh.new()
-		prism.size = Vector3(0.24, 0.95, 0.12)
-		spike.mesh = prism
-		spike.material_override = mat
-		spike.position = Vector3(cos(angle) * 0.55, 0.25, sin(angle) * 0.55)
+		spike.mesh = WeaponVFXStyle.obsidian_shard_mesh(i % 3)
+		spike.material_override = shard_mat
+		spike.position = Vector3(cos(angle) * 0.52, 0.22, sin(angle) * 0.52)
 		spike.rotation = Vector3(0.55, -angle + PI * 0.5, 0.0)
+		spike.scale = Vector3(0.24, 0.72, 0.18)
+		spike.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		fx.add_child(spike)
 
 	parent.add_child(fx)

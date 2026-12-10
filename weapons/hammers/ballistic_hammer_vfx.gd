@@ -14,7 +14,8 @@ const MAX_ACTIVE_EFFECTS := 48
 static var _octahedron_mesh: ArrayMesh
 static var _diamond_rod_mesh: ArrayMesh
 static var _shard_prism_mesh: PrismMesh
-static var _obsidian_mat: StandardMaterial3D
+static var _obsidian_mat: ShaderMaterial
+static var _obsidian_preset_ver := -1
 static var _emissive_mats: Dictionary = {}
 static var _active_count := 0
 static var _fx_seq := 0
@@ -28,14 +29,16 @@ static func _ensure_shared() -> void:
 	if _shard_prism_mesh == null:
 		_shard_prism_mesh = PrismMesh.new()
 		_shard_prism_mesh.size = Vector3(0.08, 0.22, 0.05)
-	if _obsidian_mat == null:
-		_obsidian_mat = StandardMaterial3D.new()
-		_obsidian_mat.albedo_color = OBSIDIAN_COLOR
-		_obsidian_mat.metallic = 0.65
-		_obsidian_mat.roughness = 0.18
-		_obsidian_mat.emission_enabled = true
-		_obsidian_mat.emission = Color(0.06, 0.12, 0.20)
-		_obsidian_mat.emission_energy_multiplier = 0.7
+	var ver := WeaponVFXStyle.preset_version()
+	if _obsidian_mat == null or _obsidian_preset_ver != ver:
+		_obsidian_preset_ver = ver
+		_obsidian_mat = WeaponVFXStyle.make_crystal_shard_material(
+			Color(0.32, 0.80, 1.0),
+			Color(1.0, 0.72, 0.24),
+			OBSIDIAN_COLOR,
+			1.25,
+			"ballistic_obsidian"
+		)
 
 
 static func _emissive_material(color: Color, additive := false, energy := 2.6) -> StandardMaterial3D:
@@ -156,20 +159,24 @@ static func spawn_crystal_bolt(
 	parent.add_child(node)
 	node.global_transform = Transform3D(_safe_basis(dir), start + dir * (clamped_len * 0.5))
 
+	var p := WeaponVFXStyle.params()
 	var core := MeshInstance3D.new()
-	core.mesh = _diamond_rod_mesh
-	core.material_override = _emissive_material(color, true, 3.2)
+	core.mesh = WeaponVFXStyle.cross_streak_mesh()
+	core.material_override = WeaponVFXStyle.make_ballistic_material(
+		color, float(p["tracer_hdr"]) * 1.25, 0.0, 1.25, 0.72, "hammer_bolt"
+	)
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	core.scale = node.base_scale
+	core.scale = Vector3(width * 2.4, width * 2.4, clamped_len)
 	node.add_child(core)
 	node.core_mesh = core
+	node.base_scale = core.scale
 
 	var shell := MeshInstance3D.new()
 	shell.mesh = _diamond_rod_mesh
 	shell.material_override = _obsidian_mat
 	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shell.rotation.z = PI * 0.25
-	shell.scale = Vector3(width * 0.55, width * 0.55, clamped_len)
+	shell.scale = Vector3(width * 0.45, width * 0.45, clamped_len * 0.45)
 	node.add_child(shell)
 	node.shell_mesh = shell
 	return node
@@ -202,11 +209,15 @@ static func spawn_rail_spike(
 	parent.add_child(fx)
 	fx.global_transform = Transform3D(basis, start)
 
-	# Razor-faceted luminous diamond core.
-	var core_w := width * 0.52
+	var p := WeaponVFXStyle.params()
+	var ramp := WeaponVFXStyle.thermal_ramp_from_tint(accent)
+	# Volumetric HDR piercing rail beam with crackling kinetic arcs
+	var core_w := width * 2.2 * float(p["tracer_width_scale"])
 	var core := MeshInstance3D.new()
-	core.mesh = _diamond_rod_mesh
-	core.material_override = _emissive_material(accent, true, 4.2)
+	core.mesh = WeaponVFXStyle.cross_streak_mesh()
+	core.material_override = WeaponVFXStyle.make_ballistic_material(
+		accent, float(p["beam_hdr"]) * 1.15, 0.0, 1.65, 0.55, "rail_spike_core"
+	)
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	core.position = Vector3(0.0, 0.0, -clamped_len * 0.5)
 	core.scale = Vector3(core_w, core_w, clamped_len)
@@ -214,37 +225,40 @@ static func spawn_rail_spike(
 	fx.core_mesh = core
 	fx.core_base_scale = core.scale
 
-	# Dark obsidian faceted outer prism ribs for anti-plastic visual contrast.
+	# Helical prismatic plasma sheath around the rail shot
 	var outer := MeshInstance3D.new()
-	outer.mesh = _diamond_rod_mesh
-	outer.material_override = _obsidian_mat
+	outer.mesh = WeaponVFXStyle.beam_cylinder_mesh(12)
+	var sheath_mat := WeaponVFXStyle.make_beam_material(1.0, accent)
+	sheath_mat.set_shader_parameter("beam_length", clamped_len)
+	sheath_mat.set_shader_parameter("heat", 0.28 if accent == RAIL_CYAN else 0.72)
+	outer.material_override = sheath_mat
 	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	outer.position = Vector3(0.0, 0.0, -clamped_len * 0.5)
-	outer.rotation.z = PI * 0.25
-	outer.scale = Vector3(core_w * 1.35, core_w * 0.45, clamped_len)
+	outer.rotation.x = PI * 0.5
+	outer.scale = Vector3(width * 0.95, clamped_len, width * 0.95)
 	fx.add_child(outer)
 	fx.outer_mesh = outer
 	fx.outer_base_scale = outer.scale
 
-	# Angular crystal chevron rings spaced along the piercing trajectory.
-	var ring_count := clampi(int(clamped_len / 3.2), 3, 7)
-	var gold_mat := _emissive_material(GOLD_AMBER, true, 3.0)
+	# Sonic refracting prism rings spaced along the piercing trajectory
+	var ring_count := clampi(int(clamped_len / 2.6), 3, 7)
 	for r in ring_count:
 		var t := (float(r) + 0.5) / float(ring_count)
 		var ring_root := Node3D.new()
 		ring_root.position = Vector3(0.0, 0.0, -clamped_len * t)
-		ring_root.rotation.z = float(r) * 0.55
 		fx.add_child(ring_root)
-		for s in 4:
-			var ang := float(s) * PI * 0.5
-			var shard := MeshInstance3D.new()
-			shard.mesh = _octahedron_mesh
-			shard.material_override = gold_mat if s % 2 == 0 else _obsidian_mat
-			shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			shard.position = Vector3(cos(ang), sin(ang), 0.0) * (width * 2.4)
-			shard.rotation = Vector3(0.0, 0.0, ang)
-			shard.scale = Vector3(0.11, 0.26, 0.11)
-			ring_root.add_child(shard)
+		var sonic := MeshInstance3D.new()
+		sonic.mesh = WeaponVFXStyle.unit_quad_mesh()
+		var s_mat := WeaponVFXStyle.make_impact_burst_material(
+			ramp["outer"], ramp["mid"], ramp["core"], 1.0,
+			float(p["impact_hdr"]) * 0.9, false, float(r) * 3.1
+		)
+		s_mat.set_shader_parameter("progress", 0.22 + t * 0.22)
+		s_mat.set_shader_parameter("ring_thickness", 0.14)
+		sonic.material_override = s_mat
+		sonic.scale = Vector3.ONE * (width * 6.5)
+		sonic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring_root.add_child(sonic)
 		fx.chevron_rings.append(ring_root)
 
 	_spawn_light(parent, from + dir * minf(1.2, clamped_len * 0.5), accent, 4.5, 4.5, 0.14)
@@ -312,53 +326,70 @@ static func spawn_crystal_detonation(
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 0xC4757A1 + _fx_seq * 97
 
-	var shard_count := 22 if heavy else 14
-	var glow_mat := _emissive_material(accent, true, 4.0 if heavy else 3.2)
-	var secondary_mat := _emissive_material(RAIL_CYAN if accent != RAIL_CYAN else GOLD_AMBER, true, 2.8)
+	var p := WeaponVFXStyle.params()
+	var ramp := WeaponVFXStyle.thermal_ramp_from_tint(accent)
+	var shard_count := 18 if heavy else 12
+	var glow_shard_mat := WeaponVFXStyle.make_crystal_shard_material(
+		ramp["outer"], ramp["mid"], OBSIDIAN_COLOR, 1.8 if heavy else 1.4,
+		"det_shard_" + accent.to_html(false)
+	)
+	var spark_mat := WeaponVFXStyle.make_ballistic_material(
+		accent, float(p["impact_hdr"]) * 1.25, 0.0, 1.4, 0.62, "det_spark"
+	)
 	for i in shard_count:
 		var theta := rng.randf() * TAU
-		var elev := rng.randf_range(-0.32, 0.85)
+		var elev := rng.randf_range(-0.25, 0.85)
 		var dir := Vector3(cos(theta) * cos(elev), sin(elev), sin(theta) * cos(elev)).normalized()
 		var shard := MeshInstance3D.new()
-		shard.mesh = _octahedron_mesh if i % 3 != 0 else _shard_prism_mesh
-		if i % 3 == 0:
-			shard.material_override = _obsidian_mat
-		elif i % 3 == 1:
-			shard.material_override = glow_mat
+		if i % 3 == 2:
+			shard.mesh = WeaponVFXStyle.cross_streak_mesh()
+			shard.material_override = spark_mat
+			var s_len := rng.randf_range(0.32, 0.68) * (1.25 if heavy else 1.0)
+			shard.scale = Vector3(0.036, 0.036, s_len)
 		else:
-			shard.material_override = secondary_mat
+			shard.mesh = WeaponVFXStyle.obsidian_shard_mesh(i % 3)
+			shard.material_override = _obsidian_mat if (i % 3 == 0) else glow_shard_mat
+			var s := rng.randf_range(0.14, 0.30) * (1.2 if heavy else 1.0)
+			shard.scale = Vector3(s * 0.65, s * 1.45, s * 0.62)
 		shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var s := rng.randf_range(0.18, 0.42) * (1.3 if heavy else 1.0)
-		shard.scale = Vector3(s * 0.55, s * 1.85, s * 0.55)
 		shard.basis = _safe_basis(dir)
 		fx.add_child(shard)
 		fx.shards.append(shard)
 		fx.shard_dirs.append(dir)
-		fx.shard_speeds.append(rng.randf_range(radius * 2.1, radius * 3.8))
+		fx.shard_speeds.append(rng.randf_range(radius * 2.0, radius * 3.6))
 		fx.shard_spins.append(Vector3(rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0), rng.randf_range(-10.0, 10.0)))
 
-	# Angular 8-edge faceted fracture ring expanding to detonation radius.
+	# Shader-driven refracting prismatic shockwave ring (replaces blocky 8-rod ring!)
 	var ring_root := Node3D.new()
 	fx.add_child(ring_root)
 	fx.ring_root = ring_root
-	var ring_edges := 8
-	for e in ring_edges:
-		var ang := float(e) * TAU / float(ring_edges)
-		var seg := MeshInstance3D.new()
-		seg.mesh = _diamond_rod_mesh
-		seg.material_override = glow_mat if e % 2 == 0 else _obsidian_mat
-		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		seg.position = Vector3(cos(ang), 0.0, sin(ang)) * 0.55
-		seg.rotation = Vector3(0.0, -ang, 0.0)
-		seg.scale = Vector3(0.09 if heavy else 0.06, 0.14 if heavy else 0.09, 0.48)
-		ring_root.add_child(seg)
+	var ring_mat := WeaponVFXStyle.make_impact_burst_material(
+		ramp["outer"], ramp["mid"], ramp["core"], 1.0,
+		float(p["impact_hdr"]) * (1.25 if heavy else 1.0), false, fmod(float(_fx_seq) * 2.9, 48.0)
+	)
+	ring_mat.set_shader_parameter("progress", 0.14)
+	ring_mat.set_shader_parameter("ring_thickness", 0.14)
+	fx.ring_mat = ring_mat
+	var ring_quad := MeshInstance3D.new()
+	ring_quad.mesh = WeaponVFXStyle.unit_quad_mesh()
+	ring_quad.rotation.x = -PI * 0.5
+	ring_quad.scale = Vector3.ONE * (radius * 1.9)
+	ring_quad.material_override = ring_mat
+	ring_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring_root.add_child(ring_quad)
 
-	# Central jagged star-crystal core flash (octahedron cross, never a sphere).
+	# Central HDR star-burst flash + hollow Fresnel shock shell
+	var core_mat := WeaponVFXStyle.make_impact_burst_material(
+		ramp["outer"], ramp["mid"], ramp["core"], 0.0,
+		float(p["impact_hdr"]) * (1.45 if heavy else 1.15), true, fmod(float(_fx_seq) * 5.3, 48.0)
+	)
+	core_mat.set_shader_parameter("progress", 0.08)
+	fx.core_mat = core_mat
 	var core := MeshInstance3D.new()
-	core.mesh = _octahedron_mesh
-	core.material_override = glow_mat
+	core.mesh = WeaponVFXStyle.unit_quad_mesh()
+	core.material_override = core_mat
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	core.scale = Vector3.ONE * (0.65 if heavy else 0.42)
+	core.scale = Vector3.ONE * (radius * 1.05 if heavy else radius * 0.78)
 	fx.add_child(core)
 	fx.core_crystal = core
 
@@ -568,6 +599,8 @@ class _CrystalDetonationFx extends Node3D:
 	var shard_spins: Array[Vector3] = []
 	var ring_root: Node3D
 	var core_crystal: MeshInstance3D
+	var ring_mat: ShaderMaterial
+	var core_mat: ShaderMaterial
 	var _age := 0.0
 
 	func _ready() -> void:
@@ -585,15 +618,15 @@ class _CrystalDetonationFx extends Node3D:
 		if t >= 1.0:
 			queue_free()
 			return
-		var ease_out := 1.0 - pow(1.0 - t, 3.0)
+		if ring_mat != null:
+			ring_mat.set_shader_parameter("progress", clampf(0.14 + t * 0.86, 0.0, 1.0))
 		if is_instance_valid(ring_root):
-			var r_scale := maxf(ease_out * (max_radius / 0.55), 0.15)
-			ring_root.scale = Vector3(r_scale, maxf(1.0 - t, 0.05), r_scale)
-			ring_root.rotation.y += delta * 2.4
+			var r_scale := lerpf(0.65, 1.35, 1.0 - pow(1.0 - t, 2.5))
+			ring_root.scale = Vector3(r_scale, 1.0, r_scale)
+		if core_mat != null:
+			core_mat.set_shader_parameter("progress", clampf(t * 2.2, 0.0, 1.0))
 		if is_instance_valid(core_crystal):
-			var c_scale := maxf((1.0 - t * 1.45), 0.02) * (1.0 + t * 2.2)
-			core_crystal.scale = Vector3.ONE * c_scale
-			core_crystal.rotation += Vector3(4.0, 6.0, 3.0) * delta
+			core_crystal.visible = t < 0.55
 		for i in shards.size():
 			var shard := shards[i]
 			if not is_instance_valid(shard):

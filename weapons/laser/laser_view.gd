@@ -37,7 +37,7 @@ var _muzzle_light: OmniLight3D
 var _thermal_fx: Node3D
 var _thermal_light: OmniLight3D
 var _vent_plumes: Array[MeshInstance3D] = []
-var _vent_plume_mat: StandardMaterial3D
+var _vent_plume_mat: ShaderMaterial
 var _plume_sides: PackedFloat32Array = PackedFloat32Array()
 var _plume_z: PackedFloat32Array = PackedFloat32Array()
 
@@ -91,29 +91,29 @@ func _build_thermal_fx() -> void:
 	_thermal_light.visible = false
 	_thermal_fx.add_child(_thermal_light)
 
-	_vent_plume_mat = StandardMaterial3D.new()
-	_vent_plume_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_vent_plume_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_vent_plume_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_vent_plume_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_vent_plume_mat.albedo_color = Color(1.0, 0.42, 0.16, 0.55)
-	_vent_plume_mat.emission_enabled = true
-	_vent_plume_mat.emission = Color(1.0, 0.36, 0.14)
-	_vent_plume_mat.emission_energy_multiplier = 2.0
+	_vent_plume_mat = ShaderMaterial.new()
+	_vent_plume_mat.shader = WeaponVFXStyle.SH_HEAT
+	_vent_plume_mat.set_shader_parameter("tint_color", Color(1.0, 0.44, 0.14, 1.0))
+	_vent_plume_mat.set_shader_parameter("core_color", Color(1.0, 0.94, 0.78, 1.0))
+	_vent_plume_mat.set_shader_parameter("distortion_strength", 0.014)
+	_vent_plume_mat.set_shader_parameter("heat_intensity", 1.0)
+	_vent_plume_mat.set_shader_parameter("plume_speed", 5.2)
+	_vent_plume_mat.set_shader_parameter("glow_amount", 2.8)
 
-	var prism := PrismMesh.new()
-	prism.size = Vector3(0.012, 0.044, 0.012)
+	var plume_mesh := WeaponVFXStyle.muzzle_plume_mesh()
 	var z_slots := [-0.25, -0.325, -0.40]
 	var idx := 0
 	for side in [-1.0, 1.0]:
 		for z_pos in z_slots:
 			var plume := MeshInstance3D.new()
 			plume.name = "VentPlume_%d" % idx
-			plume.mesh = prism
+			plume.mesh = plume_mesh
 			plume.material_override = _vent_plume_mat
 			plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			plume.position = Vector3(side * 0.055, 0.082, z_pos)
-			plume.rotation = Vector3(0.0, 0.0, -side * 1.18)
+			plume.position = Vector3(side * 0.052, 0.084, z_pos)
+			# Point -Z outward-upward along the vent nozzle axis
+			var vent_dir := Vector3(side * 0.88, 0.48, -0.10).normalized()
+			plume.basis = Basis.looking_at(vent_dir, Vector3.UP)
 			plume.visible = false
 			_thermal_fx.add_child(plume)
 			_vent_plumes.append(plume)
@@ -231,10 +231,11 @@ func _apply_thermal_visuals() -> void:
 	var show_plumes := _thermal_overheated or _thermal_pressure > 0.25
 	var plume_strength := 1.0 if _thermal_overheated else clampf((_thermal_pressure - 0.25) / 0.75, 0.0, 1.0)
 	if _vent_plume_mat != null:
-		var p_col := amber.lerp(crimson, 0.82 if _thermal_overheated else plume_strength * 0.65)
-		_vent_plume_mat.albedo_color = Color(p_col.r, p_col.g, p_col.b, 0.28 + 0.42 * plume_strength)
-		_vent_plume_mat.emission = p_col
-		_vent_plume_mat.emission_energy_multiplier = 1.4 + 1.6 * plume_strength
+		var p_col := amber.lerp(crimson, 0.72 if _thermal_overheated else plume_strength * 0.55)
+		_vent_plume_mat.set_shader_parameter("tint_color", p_col)
+		_vent_plume_mat.set_shader_parameter("heat_intensity", 0.55 + 0.85 * plume_strength)
+		_vent_plume_mat.set_shader_parameter("distortion_strength", 0.008 + 0.014 * plume_strength)
+		_vent_plume_mat.set_shader_parameter("glow_amount", (2.2 + 2.8 * plume_strength) * float(WeaponVFXStyle.params()["hdr_scale"]))
 
 	for i in _vent_plumes.size():
 		var plume := _vent_plumes[i]
@@ -243,11 +244,11 @@ func _apply_thermal_visuals() -> void:
 			continue
 		var side := _plume_sides[i]
 		var phase := fposmod(_thermal_pulse_time * 3.8 + float(i) * 0.29, 1.0)
-		var reach := (0.012 + 0.014 * phase) * (0.65 + 0.35 * plume_strength)
+		var reach := (0.006 + 0.008 * phase) * (0.65 + 0.35 * plume_strength)
 		if side < 0.0:
-			reach = minf(reach, 0.022)
-		var lift := (0.008 + 0.012 * phase) * (0.65 + 0.35 * plume_strength)
-		plume.position = Vector3(side * (0.055 + reach), 0.082 + lift, _plume_z[i])
-		var width := 0.75 + 0.45 * (1.0 - phase) * plume_strength
-		var length := (0.65 + 0.75 * plume_strength) * (0.85 + 0.30 * sin(phase * PI))
-		plume.scale = Vector3(width, length, width)
+			reach = minf(reach, 0.016)
+		var lift := (0.004 + 0.008 * phase) * (0.65 + 0.35 * plume_strength)
+		plume.position = Vector3(side * (0.052 + reach), 0.084 + lift, _plume_z[i])
+		var width := 0.026 + 0.018 * plume_strength
+		var length := (0.055 + 0.065 * plume_strength) * (0.85 + 0.25 * sin(phase * PI))
+		plume.scale = Vector3(width, width, length)

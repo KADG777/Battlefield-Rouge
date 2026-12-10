@@ -15,21 +15,33 @@ func _ready() -> void:
 	if projectile != null and projectile.has_signal("impacted"):
 		projectile.connect("impacted", _on_impact)
 	if projectile != null:
+		var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
+		var crystal_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_CRYSTAL_PROJ, {
+			"obsidian_color": Color(0.025, 0.008, 0.048, 1.0),
+			"vein_color": PanicFlawStatus.COLOR,
+			"rim_color": Color(0.94, 0.80, 1.0, 1.0),
+			"vein_scale": 7.0,
+			"vein_width": 0.36,
+			"emission_strength": 3.0 if not is_prism else 4.0,
+			"roughness_val": 0.10,
+		})
+		var replaced_mesh := false
 		for node in projectile.get_children():
 			if node is MeshInstance3D:
-				var material := StandardMaterial3D.new()
-				material.albedo_color = PanicFlawStatus.COLOR
-				material.emission_enabled = true
-				material.emission = PanicFlawStatus.COLOR
-				material.emission_energy_multiplier = 3.0
-				var crystal := PrismMesh.new()
-				crystal.size = Vector3(0.13, 0.40, 0.13)
-				node.mesh = crystal
-				node.material_override = material
+				if not replaced_mesh:
+					node.mesh = BoonVfxStyle.faceted_crystal_mesh(0.11, 0.62, 6, false, 0.28)
+					node.material_override = crystal_mat
+					node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					replaced_mesh = true
+				else:
+					node.visible = false
 			elif node is OmniLight3D:
 				node.light_color = PanicFlawStatus.COLOR
 			elif node is Sprite3D:
-				node.modulate = PanicFlawStatus.COLOR
+				node.visible = false
+		var wake := BoonVfxStyle.build_wake_ribbon(1.15, 0.18, PanicFlawStatus.COLOR, 2.6 if not is_prism else 3.5)
+		wake.position = Vector3(0.0, 0.0, 0.14)
+		projectile.add_child(wake)
 
 
 func _physics_process(_delta: float) -> void:

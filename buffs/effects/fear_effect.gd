@@ -369,42 +369,44 @@ func _pick_shuttle_target(origin: Vector3, direction: Vector3, max_range: float,
 
 
 func _build_shuttle_vfx(origin: Vector3, direction: Vector3) -> Node3D:
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
+	var seed_val := fmod(absf(origin.x * 4.3 + origin.z * 2.9), 20.0)
 	var root := Node3D.new()
 	root.name = "FearPulseShuttle"
+
+	# Razor-faceted dark-violet obsidian prism lance.
 	var spear := MeshInstance3D.new()
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.02
-	cone.bottom_radius = 0.14
-	cone.height = 0.95
-	cone.radial_segments = 8
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.95, 0.72, 1.0, 1.0)
-	mat.emission_enabled = true
-	mat.emission = PanicFlawStatus.COLOR
-	mat.emission_energy_multiplier = 3.2
-	cone.material = mat
-	spear.mesh = cone
-	spear.rotation.x = -PI * 0.5
+	spear.mesh = BoonVfxStyle.faceted_crystal_mesh(0.16, 1.18, 6, false, 0.26)
+	var mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_CRYSTAL_PROJ, {
+		"time_offset": seed_val,
+		"obsidian_color": Color(0.025, 0.008, 0.045, 1.0),
+		"vein_color": PanicFlawStatus.COLOR,
+		"rim_color": Color(0.92, 0.78, 1.0, 1.0),
+		"vein_scale": 6.4,
+		"vein_width": 0.34,
+		"emission_strength": 2.8 if not is_prism else 3.8,
+		"roughness_val": 0.12,
+	})
+	spear.material_override = mat
 	spear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(spear)
-	var halo := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.18
-	torus.outer_radius = 0.26
-	var halo_mat := StandardMaterial3D.new()
-	halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	halo_mat.albedo_color = Color(PanicFlawStatus.COLOR, 0.85)
-	halo_mat.emission_enabled = true
-	halo_mat.emission = PanicFlawStatus.COLOR
-	halo_mat.emission_energy_multiplier = 2.4
-	torus.material = halo_mat
-	halo.mesh = torus
-	halo.rotation.x = PI * 0.5
-	halo.position.z = 0.18
-	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(halo)
+
+	# 3 canted satellite obsidian shards forming a sharp arrowhead collar.
+	for i in 3:
+		var ang := float(i) * TAU / 3.0 + 0.4
+		var wing := MeshInstance3D.new()
+		wing.mesh = BoonVfxStyle.faceted_crystal_mesh(0.055, 0.56, 4, false, 0.28)
+		wing.material_override = mat
+		wing.position = Vector3(cos(ang) * 0.21, sin(ang) * 0.21, 0.18)
+		wing.rotation = Vector3(sin(ang) * -0.18, cos(ang) * 0.18, ang)
+		wing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(wing)
+
+	# Shadow-rift haunting violet wake ribbon (razor-sharp silhouette, zero plastic sphere).
+	var wake := BoonVfxStyle.build_wake_ribbon(1.85, 0.30, PanicFlawStatus.COLOR, 2.4 if not is_prism else 3.0)
+	wake.position = Vector3(0.0, 0.0, 0.22)
+	root.add_child(wake)
+
 	manager.player.get_parent().add_child(root)
 	root.global_position = origin
 	if direction.length_squared() > 0.0001 and absf(direction.dot(Vector3.UP)) < 0.98:
@@ -516,24 +518,43 @@ func _apply_pulse_mark(target: Node3D, duration: float) -> void:
 
 
 func _build_mark_vfx(target: Node3D) -> Node3D:
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
 	var root := Node3D.new()
 	root.name = "FearPulseMark"
-	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.28
-	torus.outer_radius = 0.36
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.95, 0.7, 1.0, 0.95)
-	mat.emission_enabled = true
-	mat.emission = PanicFlawStatus.COLOR
-	mat.emission_energy_multiplier = 2.6
-	torus.material = mat
-	ring.mesh = torus
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(ring)
+	var shard_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_CRYSTAL_PROJ, {
+		"obsidian_color": Color(0.025, 0.008, 0.048, 1.0),
+		"vein_color": PanicFlawStatus.COLOR,
+		"rim_color": Color(0.95, 0.82, 1.0, 1.0),
+		"vein_scale": 6.0,
+		"vein_width": 0.34,
+		"emission_strength": 2.6 if not is_prism else 3.6,
+		"roughness_val": 0.12,
+	})
+	# 3 orbiting razor-faceted obsidian eye-crown fangs instead of a flat plastic donut.
+	for i in 3:
+		var ang := float(i) * TAU / 3.0
+		var fang := MeshInstance3D.new()
+		fang.mesh = BoonVfxStyle.faceted_crystal_mesh(0.072, 0.36, 5, true, 0.30)
+		fang.material_override = shard_mat
+		fang.position = Vector3(cos(ang) * 0.34, 0.05, sin(ang) * 0.34)
+		fang.rotation = Vector3(sin(ang) * -0.45, -ang, cos(ang) * 0.45)
+		fang.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(fang)
+	# Fine refractive runic reticle disc hovering beneath the shards.
+	var halo := MeshInstance3D.new()
+	halo.mesh = BoonVfxStyle.ground_quad(0.46)
+	halo.material_override = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_DUAL_VORTEX, {
+		"progress": 0.25,
+		"fade": 0.92,
+		"mode_pillar": 0.0,
+		"color_a": PanicFlawStatus.COLOR,
+		"color_b": Color(0.92, 0.72, 1.0, 1.0),
+		"intensity": 1.35 if not is_prism else 1.75,
+	})
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(halo)
 	target.add_child(root)
-	root.position = Vector3(0.0, 2.35, 0.0)
+	root.position = Vector3(0.0, 2.38, 0.0)
 	return root
 
 

@@ -1376,25 +1376,11 @@ func clear_world_freeze(source: StringName) -> void:
 		_refresh_projectile(entry)
 
 func feedback(position: Vector3, color: Color, radius: float = 0.5) -> void:
-	var node := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	mesh.radial_segments = 8
-	mesh.rings = 3
-	mesh.radius = maxf(radius, 0.01)
-	mesh.height = mesh.radius * 2.0
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = color
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mesh.material = material
-	node.mesh = mesh
-	player.get_parent().add_child(node)
-	node.global_position = position
-	_feedback.append(node)
-	var tween := node.create_tween()
-	tween.tween_property(node, "scale", Vector3.ONE * 1.35, 0.22)
-	tween.parallel().tween_property(material, "albedo_color:a", 0.0, 0.22)
-	tween.tween_callback(node.queue_free)
+	if player == null or player.get_parent() == null:
+		return
+	var node := BoonVfxStyle.spawn_volumetric_burst(player.get_parent(), position, color, maxf(radius, 0.08), 0.28, true)
+	if node != null:
+		_feedback.append(node)
 
 func _physics_process(delta: float) -> void:
 	if not _active or get_tree().paused:

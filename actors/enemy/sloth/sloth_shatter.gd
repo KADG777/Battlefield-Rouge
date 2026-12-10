@@ -56,11 +56,17 @@ static func prepare_templates() -> void:
 	library.free()
 
 
-func prepare(source: ShaderMaterial) -> void:
+func prepare(_source: ShaderMaterial) -> void:
 	if not fragments.is_empty():
 		return
 	prepare_templates()
-	_material = source.duplicate() as ShaderMaterial
+	_material = EnemyVfxStyle.make_shatter_material(
+		0,
+		Color(0.24, 0.11, 0.02),
+		Color(0.96, 0.56, 0.10),
+		Color(1.0, 0.88, 0.48),
+		0.23
+	)
 	for template in _templates:
 		var piece := MeshInstance3D.new()
 		piece.mesh = template.mesh
@@ -77,12 +83,8 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 	impact_point = point
 	impact_direction = direction.normalized() if direction.length_squared() > 0.001 else Vector3.FORWARD
 	prepare(visual.crystal_material())
-	var source := visual.crystal_material()
-	for parameter in ["base_color", "rim_color", "emission_color", "emission_strength", "rim_strength", "inner_glow", "spec_color", "roughness_value"]:
-		var val: Variant = source.get_shader_parameter(parameter)
-		if val != null:
-			_material.set_shader_parameter(parameter, val)
-	_material.set_shader_parameter("rim_strength", 0.22)
+	_material.set_shader_parameter("preset_surge", EnemyVfxStyle.preset_surge())
+	_material.set_shader_parameter("fracture_age", 0.0)
 	var poses := {}
 	var nearest := INF
 	for index in _templates.size():
@@ -121,6 +123,8 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 
 func _physics_process(delta: float) -> void:
 	elapsed += delta
+	if _material != null:
+		_material.set_shader_parameter("fracture_age", clampf(elapsed / 1.8, 0.0, 1.0))
 	for fragment in fragments:
 		var piece := fragment["node"] as MeshInstance3D
 		if elapsed < fragment["delay"]:

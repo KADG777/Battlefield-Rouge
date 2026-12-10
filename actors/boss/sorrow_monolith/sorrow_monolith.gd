@@ -282,21 +282,25 @@ func begin_move(kind: int) -> void:
 				radius = 2.4
 			Move.CRY:
 				radius = 5.0
-		tell = MeshInstance3D.new()
-		var mesh := CylinderMesh.new()
-		mesh.top_radius = radius
-		mesh.bottom_radius = radius
-		mesh.height = 0.035
-		mesh.radial_segments = 32
-		tell.mesh = mesh
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.14,0.68,0.83,0.3)
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		tell.material_override = mat
+		tell = _build_move_tell_visual(kind, radius)
 		get_parent().add_child(tell)
 		var center := global_position if kind in [Move.CRY,Move.TIDE] else locked_point
 		tell.global_position = Vector3(center.x,raised_water+0.06,center.z)
+
+func _build_move_tell_visual(kind: int, radius: float) -> MeshInstance3D:
+	var mark := MeshInstance3D.new()
+	mark.name = "AbyssalMoveTell"
+	var disc := PlaneMesh.new()
+	disc.size = Vector2(radius * 2.0, radius * 2.0)
+	mark.mesh = disc
+	var tint := Color(0.08, 0.54, 0.92) if kind == Move.CRY else Color(0.12, 0.68, 0.88)
+	var mat := EnemyVfxStyle.make_shockwave_material(
+		3, tint, Color(0.72, 0.95, 1.0), Color(0.006, 0.016, 0.036), float(kind) * 0.41
+	)
+	mat.set_shader_parameter("progress", 0.55)
+	mark.material_override = mat
+	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mark
 
 func _vortex_slots_needed() -> int:
 	return 2 if boss_phase >= 2 else 1
@@ -355,33 +359,41 @@ func _flank_vortex_point(primary: Vector3) -> Vector3:
 		return flank
 	return arena.resolve_whirlpool_point(flank,VORTEX_RADIUS,[primary])
 
-## A spinning ring plus three spokes: the torus alone reads as a static circle,
-## the spokes are what make the rotation visible while the water gathers.
+## Swirling abyssal vortex telegraph with fluid caustic currents and dark core pull.
+## Keeps root MeshInstance3D spinning via _spin_vortex_tells for visibility and tests.
 func _vortex_tell() -> MeshInstance3D:
+	var surge := EnemyVfxStyle.preset_surge()
 	var mark := MeshInstance3D.new()
-	var ring := TorusMesh.new()
-	ring.inner_radius = VORTEX_RADIUS-0.16
-	ring.outer_radius = VORTEX_RADIUS
-	ring.rings = 32
-	mark.mesh = ring
-	mark.material_override = _tell_material(Color(0.18,0.92,0.86,0.85))
-	var core := MeshInstance3D.new()
-	var disc := CylinderMesh.new()
-	disc.top_radius = SorrowRealm.WHIRLPOOL_CORE_RADIUS
-	disc.bottom_radius = SorrowRealm.WHIRLPOOL_CORE_RADIUS
-	disc.height = 0.03
-	disc.radial_segments = 24
-	core.mesh = disc
-	core.material_override = _tell_material(Color(0.16,0.13,0.42,0.7))
-	mark.add_child(core)
-	for index in 3:
-		var spoke := MeshInstance3D.new()
-		var bar := BoxMesh.new()
-		bar.size = Vector3(VORTEX_RADIUS*1.55,0.03,0.10)
-		spoke.mesh = bar
-		spoke.material_override = _tell_material(Color(0.22,0.95,0.90,0.8))
-		spoke.rotation.y = TAU*index/3.0
-		mark.add_child(spoke)
+	mark.name = "AbyssalVortexTell"
+	var disc := PlaneMesh.new()
+	disc.size = Vector2(VORTEX_RADIUS * 2.05, VORTEX_RADIUS * 2.05)
+	mark.mesh = disc
+	var mat := EnemyVfxStyle.make_shockwave_material(
+		3,
+		Color(0.10, 0.78, 0.86),
+		Color(0.76, 0.98, 1.0),
+		Color(0.004, 0.010, 0.026),
+		0.17
+	)
+	mark.material_override = mat
+	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	# Sculpted low-profile spiral crest ring above water surface so rotation reads in 3D
+	var crest := MeshInstance3D.new()
+	crest.name = "VortexSpiralCrest"
+	crest.mesh = EnemyVfxStyle.radial_wave_band_mesh(0.68, PI, 48, 4)
+	var crest_mat := EnemyVfxStyle.make_shockwave_material(
+		1,
+		Color(0.10, 0.72, 0.88),
+		Color(0.75, 0.96, 1.0),
+		Color(0.008, 0.022, 0.048),
+		0.52
+	)
+	crest_mat.set_shader_parameter("wave_radius", VORTEX_RADIUS)
+	crest.material_override = crest_mat
+	crest.scale = Vector3(VORTEX_RADIUS * 0.96, 0.55 if surge < 0.5 else 0.88, VORTEX_RADIUS * 0.96)
+	crest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mark.add_child(crest)
 	return mark
 
 func _tell_material(color: Color) -> StandardMaterial3D:
@@ -652,6 +664,12 @@ func _release_breach() -> void:
 	get_parent().add_child(splash)
 	splash.global_position = global_position
 	_owned.append(weakref(splash))
+	if get_parent() != null:
+		EnemyVfxStyle.spawn_ground_ripple(
+			get_parent(), Vector3(global_position.x, raised_water + 0.05, global_position.z),
+			BREACH_RADIUS * 1.35, 3,
+			Color(0.08, 0.56, 0.96), Color(0.74, 0.96, 1.0), Color(0.006, 0.016, 0.038), 0.72
+		)
 	var offset := target.global_position-global_position
 	var flat := Vector2(offset.x,offset.z)
 	if flat.length_squared() > BREACH_RADIUS*BREACH_RADIUS or target.global_position.y > raised_water+BREACH_HEIGHT:

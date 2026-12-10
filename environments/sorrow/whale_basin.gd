@@ -14,9 +14,18 @@ const FROST := Color("bdc9d2")
 var _flotsam: Array[Node3D] = []
 var _rest: Array[Transform3D] = []
 var _level := 0.14
+var _cliff_mat: ShaderMaterial
+
+
+func _is_boss_court() -> bool:
+	return true
+
 
 func _ready() -> void:
-	_stone.shader = STONE
+	_init_optics_materials()
+	_cliff_mat = MonumentOptics.make_sorrow_stone_material(style_preset["cliff"], false, 0.14)
+	_stone_surfaces.append(_cliff_mat)
+	_begin_aux_batches()
 	_cascades = Node3D.new()
 	add_child(_cascades)
 	var st := _batch()
@@ -26,6 +35,7 @@ func _ready() -> void:
 	_horizon(st)
 	st.generate_normals()
 	_install_mesh(self,"HalfPalace",st.commit(),_stone)
+	_commit_aux_batches("Palace")
 	_debris()
 
 func _batch() -> SurfaceTool:
@@ -51,16 +61,42 @@ func _rim(st: SurfaceTool) -> void:
 		for tier in 3:
 			var pos := mid+inner*(0.78+tier*0.79)+Vector3.UP*(0.57+tier*0.87)
 			_box(st,pos,Vector3(1.78,1.0,width*(1.06+tier*0.04)),NIGHT if tier==0 else SHALE,orient)
-			_box(st,pos+Vector3.UP*0.52,Vector3(1.82,0.09,width*(1.06+tier*0.04)),MARBLE,orient)
+			_box(_obs_st if tier==0 else st,pos+Vector3.UP*0.52,Vector3(1.82,0.09,width*(1.06+tier*0.04)),MARBLE,orient)
+			if tier == 2:
+				_box(_met_st,pos+Vector3.UP*0.59,Vector3(1.86,0.05,width*(1.06+tier*0.04)),BRONZE,orient)
 		if i%4==1 and (absf(mid.x)>9.0 or mid.z>0):
 			var foot := mid+inner*3.25
-			var h := 2.8+0.9*(i%3)
-			_pillar(st,foot+Vector3.UP*2.5,h,0.58,false)
+			var h := 3.4+1.1*(i%3)
+			_pillar(st,foot+Vector3.UP*2.5,h,0.60,false)
+			var motif: String = style_preset.get("motif", "basilica")
+			if motif == "prism" and absf(mid.x) > 13.0 and mid.z < 12.0:
+				var tilt := Basis.from_euler(Vector3(0.06, atan2(inner.x, inner.z), -signf(mid.x) * 0.22))
+				_prism_monolith(_acc_st, foot + Vector3.UP * 2.4 + inner * 3.8, 10.4 + float(i % 3) * 2.4, 0.92, tilt)
+			elif motif == "elegy" and absf(mid.x) > 12.0 and mid.z < 12.0:
+				var lean := Basis.from_euler(Vector3(0.0, atan2(inner.x, inner.z), -signf(mid.x) * 0.08))
+				var ob_base := foot + Vector3.UP * 6.8 + inner * 4.2
+				_box(st, ob_base, Vector3(1.85, 9.4, 1.65), NIGHT, lean)
+				_box(_obs_st, ob_base - inner * 0.78, Vector3(0.32, 7.6, 0.72), BASALT, lean)
+				_box(_acc_st, ob_base + Vector3.UP * 1.4, Vector3(1.98, 0.22, 1.78), BRONZE, lean)
+				_box(_acc_st, ob_base + Vector3.UP * 4.9, Vector3(1.35, 0.42, 1.22), BRONZE, lean)
+				if i in [25, 29, 41, 45]:
+					var brazier_pos := mid + inner * 2.1 + Vector3.UP * 3.45
+					_box(_acc_st, brazier_pos, Vector3(0.82, 0.36, 0.82), BRONZE)
+					_box(_ember_st, brazier_pos + Vector3.UP * 0.28, Vector3(0.42, 0.34, 0.42), Color("ffd07a"))
+					var bl := OmniLight3D.new()
+					bl.position = brazier_pos + Vector3.UP * 0.75 - inner * 0.8
+					bl.light_color = Color("ffb85c")
+					bl.light_energy = 1.65
+					bl.omni_range = 15.0
+					bl.omni_attenuation = 1.45
+					add_child(bl)
+					_motif_lights.append(bl)
 		if i%4==0 and mid.z>4 and absf(mid.x)>10:
 			_arch(st,mid+inner*3.85+Vector3.UP*5.0,atan2(inner.x,inner.z),3.0,2.5,0.6,1.35,9)
 
 func _pillar(st: SurfaceTool, foot: Vector3, height: float, radius: float, capital: bool) -> void:
-	_box(st,foot+Vector3.UP*0.25,Vector3(radius*2.9,0.5,radius*2.9),SHALE)
+	_box(_obs_st,foot+Vector3.UP*0.26,Vector3(radius*2.95,0.52,radius*2.95),SHALE)
+	_box(_met_st,foot+Vector3.UP*0.56,Vector3(radius*2.48,0.08,radius*2.48),BRONZE)
 	for i in 10:
 		var a := TAU*i/10
 		var b := TAU*(i+1)/10
@@ -69,11 +105,12 @@ func _pillar(st: SurfaceTool, foot: Vector3, height: float, radius: float, capit
 		var high_a := foot+Vector3(cos(a)*radius*0.84,height,sin(a)*radius*0.84)
 		var high_b := foot+Vector3(cos(b)*radius*0.84,height,sin(b)*radius*0.84)
 		_quad(st,low_a,high_a,high_b,low_b,MARBLE.darkened(0.06*(i%3)))
-	for h in [0.60,height*0.34,height*0.68,height-0.22]:
-		_box(st,foot+Vector3.UP*h,Vector3(radius*1.86,0.13,radius*1.86),SHALE)
+	for h in [0.66,height*0.34,height*0.68,height-0.22]:
+		_box(_met_st,foot+Vector3.UP*h,Vector3(radius*1.90,0.12,radius*1.90),SHALE)
 	if capital:
 		_box(st,foot+Vector3.UP*(height+0.24),Vector3(radius*2.8,0.53,radius*2.8),MARBLE)
-		_box(st,foot+Vector3.UP*(height+0.56),Vector3(radius*3.18,0.14,radius*3.18),FROST)
+		_box(_obs_st,foot+Vector3.UP*(height+0.56),Vector3(radius*3.18,0.16,radius*3.18),FROST)
+		_box(_met_st,foot+Vector3.UP*(height+0.67),Vector3(radius*3.26,0.06,radius*3.26),BRONZE)
 
 static func is_hall_opening(mid: Vector3) -> bool:
 	return mid.z < 0 and absf(mid.x) < HALL_HALF_WIDTH
@@ -93,20 +130,64 @@ func _palace(st: SurfaceTool) -> void:
 	_vault(st)
 	_box(st,Vector3(0,8.0,HALL_END-0.65),Vector3(32,16.0,1.3),NIGHT)
 	_arch(st,Vector3(0,10.6,HALL_END+0.35),0.0,6.8,7.0,0.8,0.65,19)
+	_arch(_obs_st,Vector3(0,10.6,HALL_END+0.52),0.0,6.45,6.65,0.28,0.34,19)
+	_arch(_met_st,Vector3(0,10.6,HALL_END+0.62),0.0,7.15,7.32,0.12,0.22,19)
 	for side: float in [-1.0,1.0]:
 		_pillar(st,Vector3(side*7.15,0,HALL_END+0.65),10.3,0.65,true)
 		_box(st,Vector3(side*10.48,6.8,HALL_END+0.09),Vector3(3.65,8.3,0.48),SHALE)
 		_arch(st,Vector3(side*10.48,10.85,HALL_END+0.37),0.0,1.83,2.1,0.32,0.55,11)
+		_arch(_met_st,Vector3(side*10.48,10.85,HALL_END+0.52),0.0,1.72,1.98,0.09,0.18,11)
 	# Cut stone steps disappear beneath the water before the raised seat.
 	for i in 7:
 		var height := 0.23+i*0.39
 		_box(st,Vector3(0,height*0.5,-38.8-i*0.84),Vector3(12.8-i*0.70,height,0.90),SHALE)
-		_box(st,Vector3(0,height+0.02,-38.42-i*0.84),Vector3(12.8-i*0.70,0.065,0.13),MARBLE)
+		_box(_obs_st,Vector3(0,height+0.015,-38.42-i*0.84),Vector3(12.8-i*0.70,0.06,0.16),MARBLE)
+		_box(_met_st,Vector3(0,height+0.048,-38.35-i*0.84),Vector3(12.8-i*0.70,0.025,0.04),BRONZE)
 	_box(st,Vector3(0,2.78,-43.58),Vector3(4.4,0.55,2.8),MARBLE)
-	_box(st,Vector3(0,3.43,-43.5),Vector3(2.30,0.82,1.95),SHALE)
+	_box(_obs_st,Vector3(0,3.07,-43.58),Vector3(4.46,0.06,2.86),BASALT)
+	_box(_obs_st,Vector3(0,3.43,-43.5),Vector3(2.30,0.82,1.95),SHALE)
 	_box(st,Vector3(0,5.33,-44.26),Vector3(2.25,4.18,0.40),MARBLE)
+	_box(_met_st,Vector3(0,5.35,-44.02),Vector3(1.55,3.70,0.08),BRONZE)
 	for side: float in [-1.0,1.0]:
 		_box(st,Vector3(side*1.25,4.04,-43.6),Vector3(0.44,1.50,1.84),MARBLE)
+		_box(_met_st,Vector3(side*1.25,4.82,-43.6),Vector3(0.48,0.07,1.88),BRONZE)
+
+	# Boss apse preset centerpiece motifs
+	var motif: String = style_preset.get("motif", "basilica")
+	if motif == "prism":
+		for side: float in [-1.0, 1.0]:
+			_prism_monolith(_acc_st, Vector3(side * 16.5, 4.5, -21.5), 16.5, 1.45,
+				Basis.from_euler(Vector3(0.10, side * 0.40, -side * 0.24)))
+			_prism_monolith(_acc_st, Vector3(side * 13.8, 12.2, -26.5), 11.2, 1.05,
+				Basis.from_euler(Vector3(-0.08, side * 0.25, -side * 0.30)))
+			_prism_shard(_acc_st, Vector3(side * 7.15, 12.8, HALL_END + 1.8), 3.6, 0.55, -side * 0.18)
+		_prism_shard(_acc_st, Vector3(0.0, 16.8, -28.0), 4.8, 0.65, 0.0)
+	elif motif == "elegy":
+		for side: float in [-1.0, 1.0]:
+			# Flanking antique-gold sanctuary braziers illuminating the sunken throne steps
+			for z_b in [-31.0, -38.2]:
+				var bp := Vector3(side * 8.2, 2.3 if z_b < -35.0 else 1.2, z_b)
+				_box(_obs_st, Vector3(bp.x, bp.y * 0.5, bp.z), Vector3(1.05, bp.y, 1.05), BASALT)
+				_box(_acc_st, bp + Vector3.UP * 0.22, Vector3(1.22, 0.32, 1.22), BRONZE)
+				_box(_ember_st, bp + Vector3.UP * 0.46, Vector3(0.55, 0.42, 0.55), Color("ffd07a"))
+				var bl := OmniLight3D.new()
+				bl.position = bp + Vector3(-side * 0.6, 1.25, 0.5)
+				bl.light_color = Color("ffb85e")
+				bl.light_energy = 1.85
+				bl.omni_range = 16.0
+				bl.omni_attenuation = 1.4
+				add_child(bl)
+				_motif_lights.append(bl)
+			# Hanging bronze-gold sanctuary censers from the front aisle arches
+			_hanging_censer(Vector3(side * PIER_X * 0.86, 8.2, -24.5), side, true)
+		# Gilded mourning halo arching behind the royal throne
+		_arch(_acc_st, Vector3(0.0, 5.4, -44.05), 0.0, 2.95, 2.95, 0.22, 0.20, 14)
+	else:
+		# S1: Stepped dark obsidian ceremonial buttress pylons & metallic rib accents framing the broken vault lip
+		for side: float in [-1.0, 1.0]:
+			_box(_obs_st, Vector3(side * 15.2, 6.2, -19.2), Vector3(1.9, 12.8, 2.2), BASALT)
+			_box(_met_st, Vector3(side * 15.2, 12.7, -19.2), Vector3(2.05, 0.16, 2.35), BRONZE)
+			_box(_met_st, Vector3(side * 14.2, 6.2, -19.2), Vector3(0.14, 11.4, 0.22), BRONZE)
 	# Ragged strips of the old canopy still hang behind the seat.
 	for side: float in [-1.0,1.0]:
 		var cx := side*5.1
@@ -142,9 +223,11 @@ func _vault(st: SurfaceTool) -> void:
 		_quad(st,near_a+skin_a,near_b+skin_b,near_b,near_a,MARBLE.darkened(0.12*(i%3)))
 	for z: float in [-23.8,-30.5,-37.2,-44.0]:
 		_arch(st,Vector3(0,11.05,z),0,16.2,9.54,0.72,1.02,23)
+		_arch(_met_st,Vector3(0,11.05,z),0,15.88,9.24,0.14,0.26,23)
+		_box(_obs_st,Vector3(0,20.68,z),Vector3(1.15,0.95,1.25),BASALT)
 
 func _backlight(st: SurfaceTool) -> void:
-	# A recessed lancet silhouettes the empty seat through the rain-dark aisles.
+	# A recessed cathedral lancet silhouettes the empty seat through the rain-dark aisles.
 	var glass := _batch()
 	var origin := Vector3(0,7.7,HALL_END+0.23)
 	for i in 10:
@@ -153,16 +236,16 @@ func _backlight(st: SurfaceTool) -> void:
 		var top0 := 8.0-0.43*x0*x0
 		var top1 := 8.0-0.43*x1*x1
 		_quad(glass,origin+Vector3(x0,0,0),origin+Vector3(x1,0,0),origin+Vector3(x1,top1,0),origin+Vector3(x0,top0,0),FROST)
-	var light_mat := StandardMaterial3D.new()
-	light_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	light_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	light_mat.albedo_color = Color("7996a8")
-	_install_mesh(self,"DrownedWindow",glass.commit(),light_mat)
+	glass.generate_normals()
+	var win := _install_mesh(self,"DrownedWindow",glass.commit(),_lancet_mat)
+	win.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for x: float in [-2.40,-1.24,0.0,1.24,2.40]:
 		var h := 8.0-0.43*x*x
-		_box(st,origin+Vector3(x,h*0.5,0.115),Vector3(0.15,h,0.20),NIGHT)
+		_box(_obs_st,origin+Vector3(x,h*0.5,0.115),Vector3(0.16,h,0.22),NIGHT)
+		_box(_met_st,origin+Vector3(x,h*0.5,0.24),Vector3(0.05,h,0.05),BRONZE)
 	for h: float in [1.8,4.4]:
-		_box(st,origin+Vector3(0,h,0.14),Vector3(6.15,0.13,0.21),NIGHT)
+		_box(_obs_st,origin+Vector3(0,h,0.14),Vector3(6.15,0.14,0.22),NIGHT)
+		_box(_met_st,origin+Vector3(0,h,0.26),Vector3(6.15,0.04,0.05),BRONZE)
 
 func _rockfall() -> void:
 	# Build irregular bedding planes, wedges and sheared undersides, separate from cut masonry.
@@ -183,11 +266,7 @@ func _rockfall() -> void:
 			_boulder(stone,Vector3(side*(15.1-0.9*i),15.0+1.3*i,-24.0-5.4*i),
 				Vector3(5.2,2.9,6.9),i*1.79+side,side*0.30)
 	stone.generate_normals()
-	var rock := StandardMaterial3D.new()
-	rock.vertex_color_use_as_albedo = true
-	rock.cull_mode = BaseMaterial3D.CULL_DISABLED
-	rock.roughness = 0.94
-	_install_mesh(self,"Rockfall",stone.commit(),rock)
+	_install_mesh(self,"Rockfall",stone.commit(),_cliff_mat)
 
 func _boulder(st: SurfaceTool, center: Vector3, extent: Vector3, seed_angle: float, tilt: float) -> void:
 	var rings: Array[PackedVector3Array] = []
@@ -204,11 +283,15 @@ func _boulder(st: SurfaceTool, center: Vector3, extent: Vector3, seed_angle: flo
 		var k := (j+1)%8
 		for tier in 3:
 			var tint := Color("333e4c").lerp(Color("657283"),0.15*tier+0.14*(1+sin(j+seed_angle)))
-			_quad(st,rings[tier][j],rings[tier+1][j],rings[tier+1][k],rings[tier][k],tint)
+			# Outward-facing CCW winding so cull_back renders solid wet volcanic strata
+			_quad(st,rings[tier][j],rings[tier][k],rings[tier+1][k],rings[tier+1][j],tint)
 		st.set_color(SHALE.srgb_to_linear())
+		st.set_uv(Vector2(0.0, 0.0))
 		st.add_vertex(rings[3][j])
-		st.add_vertex(center+rot*(Vector3.UP*extent.y*0.90))
+		st.set_uv(Vector2(1.0, 0.0))
 		st.add_vertex(rings[3][k])
+		st.set_uv(Vector2(0.5, 1.0))
+		st.add_vertex(center+rot*(Vector3.UP*extent.y*0.90))
 
 func _horizon(st: SurfaceTool) -> void:
 	for side: float in [-1.,1.]:
@@ -307,10 +390,11 @@ func _dress_platforms(platforms: Array[StaticBody3D], _finish: Material) -> void
 		sculpture.position.y = -deck.position.y
 
 func _face_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, tint: Color) -> void:
-	st.set_color(tint.srgb_to_linear())
-	st.add_vertex(a)
-	st.add_vertex(b)
-	st.add_vertex(c)
+	var col := tint.srgb_to_linear()
+	for p in [a, b, c]:
+		st.set_color(col)
+		st.set_uv(Vector2(p.x * 0.25, p.z * 0.25))
+		st.add_vertex(p)
 
 func _solid_piece(deck: StaticBody3D, corners: PackedVector3Array) -> void:
 	var shape := ConvexPolygonShape3D.new()
@@ -431,6 +515,7 @@ func _mosaic(st: SurfaceTool, deck: StaticBody3D) -> void:
 
 func set_water_height(value: float) -> void:
 	_level = value
+	super.set_water_height(value)
 
 func set_clock(seconds: float) -> void:
 	for i in _flotsam.size():

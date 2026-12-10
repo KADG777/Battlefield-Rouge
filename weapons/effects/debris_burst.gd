@@ -1,10 +1,8 @@
 class_name DebrisBurst
 extends Node3D
-## The extra bits of a bullet impact: blood droplets on a body, chips and a dust
-## puff on the world. Hand-integrated little billboards, not particle nodes: a
-## Godot particle node draws one number from the *global* random sequence when
-## it is constructed, which would shift the simulation's randomness (ADR 0005).
-## These use a private seeded generator and nothing else random.
+## Layered physical stone/obsidian chips, velocity-stretched HDR sparks, and
+## soft shader-driven dust wisps for bullet impacts and enemy shatters.
+## Uses private seeded RNG streams exclusively (ADR 0005 deterministic).
 
 const PUFF := preload("res://assets/vfx/puff.png")
 const SEED := 90210
@@ -16,8 +14,7 @@ const SPARK_SEED := 0x5A42
 static var alive := 0
 static var _rng := RandomNumberGenerator.new()
 static var _seeded := false
-static var _quad: QuadMesh
-static var _materials := {}
+static var _bit_counter := 0
 
 var _bits: Array[Dictionary] = []
 var _age := 0.0
@@ -41,60 +38,50 @@ static func spawn(parent: Node, point: Vector3, normal: Vector3, flesh: bool) ->
 	var burst := _begin(parent, point, 1.0, 0)
 	if flesh:
 		for i in 6:
-			burst._add_bit(normal, 55.0, 1.6, 4.8, 0.035, 9.0, 0.45, Color(0.7, 0.05, 0.04), false)
+			burst._add_bit(normal, 55.0, 1.6, 4.8, 0.045, 9.0, 0.45, Color(0.7, 0.08, 0.06), false)
 	else:
 		for i in 5:
-			burst._add_bit(normal, 70.0, 1.5, 4.2, 0.04, 12.0, 0.5, Color(0.24, 0.21, 0.18), false)
+			burst._add_bit(normal, 70.0, 1.5, 4.2, 0.055, 12.0, 0.5, Color(0.24, 0.21, 0.18), false)
 		for i in 3:
-			burst._add_bit(normal, 80.0, 0.2, 0.8, 0.2, -0.4, 0.6, Color(0.62, 0.57, 0.48, 0.5), true)
+			burst._add_bit(normal, 80.0, 0.2, 0.8, 0.28, -0.4, 0.6, Color(0.62, 0.57, 0.48, 0.48), true)
 	return burst
 
 
-## The bigger spray of a death: body-coloured chunks, a little darker blood and
-## a dust puff. `direction` is the way the body was pushed. Uses its own seeded
-## generator, so every death replays the same and the global sequence is untouched.
 static func spawn_death(parent: Node, point: Vector3, direction: Vector3,
 		p_scale := 1.0, p_seed := DEATH_SEED) -> DebrisBurst:
 	var burst := _begin(parent, point, p_scale, p_seed)
 	if burst == null:
 		return null
-	# Mostly a fountain around the body: chunks fly up and out, so the burst
-	# reads from the front instead of disappearing behind the corpse.
 	var spray := (Vector3.UP * 2.0 + direction).normalized()
 	for i in 22:
-		burst._add_scaled_bit(spray, 100.0, 2.0, 4.8, 0.14, 11.0, 0.6, Color(0.55, 0.06, 0.05), false)
+		burst._add_scaled_bit(spray, 100.0, 2.0, 4.8, 0.14, 11.0, 0.6, Color(0.55, 0.08, 0.08), false)
 	for i in 6:
-		burst._add_scaled_bit(spray, 120.0, 0.8, 2.6, 0.15, 9.0, 0.65, Color(0.3, 0.04, 0.04), false)
-	# A few pale cloth / skin bits, so the spray reads against a red hoodie.
+		burst._add_scaled_bit(spray, 120.0, 0.8, 2.6, 0.15, 9.0, 0.65, Color(0.22, 0.08, 0.12), false)
 	for i in 4:
-		burst._add_scaled_bit(spray, 110.0, 1.0, 2.8, 0.1, 10.0, 0.55, Color(0.55, 0.55, 0.58), false)
+		burst._add_scaled_bit(spray, 110.0, 1.0, 2.8, 0.11, 10.0, 0.55, Color(0.45, 0.78, 0.96), false)
 	for i in 4:
-		burst._add_scaled_bit(spray, 110.0, 0.9, 2.6, 0.1, 10.0, 0.55, Color(0.85, 0.68, 0.52), false)
+		burst._add_scaled_bit(spray, 110.0, 0.9, 2.6, 0.11, 10.0, 0.55, Color(0.95, 0.72, 0.34), false)
 	for i in 6:
-		burst._add_scaled_bit(spray, 80.0, 0.4, 1.3, 0.4, -0.3, 0.7, Color(0.5, 0.1, 0.08, 0.5), true)
+		burst._add_scaled_bit(spray, 80.0, 0.4, 1.3, 0.44, -0.3, 0.7, Color(0.45, 0.32, 0.36, 0.42), true)
 	return burst
 
 
-## A headshot's bright spark spray, with a few body bits. Private seeded
-## generator, like spawn_death().
 static func spawn_sparks(parent: Node, point: Vector3, direction: Vector3,
 		p_scale := 1.0, p_seed := SPARK_SEED) -> DebrisBurst:
 	var burst := _begin(parent, point, p_scale, p_seed)
 	if burst == null:
 		return null
 	for i in 8:
-		burst._add_scaled_bit(direction, 65.0, 2.0, 4.0, 0.02, 12.0, 0.28, Color(1.0, 0.82, 0.35), false)
+		burst._add_scaled_bit(direction, 65.0, 2.0, 4.0, 0.025, 12.0, 0.28, Color(1.0, 0.82, 0.35), false, true)
 	for i in 5:
-		burst._add_scaled_bit(direction, 55.0, 1.0, 2.5, 0.035, 10.0, 0.4, Color(0.6, 0.07, 0.05), false)
+		burst._add_scaled_bit(direction, 55.0, 1.0, 2.5, 0.042, 10.0, 0.4, Color(0.28, 0.55, 0.78), false, false)
 	return burst
 
 
-## How long this burst lives in seconds. For tests.
 func lifetime() -> float:
 	return _life
 
 
-## The velocities this burst was given, for the determinism test.
 func bit_velocities() -> PackedVector3Array:
 	var out := PackedVector3Array()
 	for bit in _bits:
@@ -103,6 +90,8 @@ func bit_velocities() -> PackedVector3Array:
 
 
 func _process(delta: float) -> void:
+	if get_tree().paused:
+		return
 	_age += delta
 	if _age >= _life:
 		queue_free()
@@ -113,10 +102,20 @@ func _process(delta: float) -> void:
 		node.position += bit.velocity * delta
 		var t := clampf(_age / bit.life, 0.0, 1.0)
 		if bit.dust:
-			node.scale = Vector3.ONE * bit.base * lerpf(1.0, 2.2, t)
-			node.transparency = t
+			node.scale = Vector3.ONE * bit.base * lerpf(0.85, 2.25, t)
+			if bit.mat != null:
+				(bit.mat as ShaderMaterial).set_shader_parameter("progress", t)
+		elif bit.spark:
+			var vel: Vector3 = bit.velocity
+			if vel.length_squared() > 0.01:
+				var d := vel.normalized()
+				var u := Vector3.UP if absf(d.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
+				node.basis = Basis.looking_at(d, u)
+			var s := maxf(1.0 - t * t, 0.04)
+			node.scale = Vector3(0.022 * s, 0.022 * s, bit.base * 1.15 * s)
 		else:
-			node.scale = Vector3.ONE * bit.base * (1.0 - t * t)
+			node.rotation += bit.spin * delta
+			node.scale = Vector3.ONE * bit.base * maxf(1.0 - t * t, 0.04)
 
 
 func _exit_tree() -> void:
@@ -124,37 +123,84 @@ func _exit_tree() -> void:
 
 
 func _add_bit(normal: Vector3, cone_degrees: float, speed_min: float, speed_max: float, size: float,
-		gravity: float, life: float, color: Color, dust: bool) -> void:
+		gravity: float, life: float, color: Color, dust: bool, is_spark: bool = false) -> void:
 	if normal.length_squared() < 0.0001:
 		normal = Vector3.UP
 	var rng := _local_rng if _local_rng != null else _rng
-	var node := MeshInstance3D.new()
-	node.mesh = _shared_quad()
-	node.material_override = _material(color, dust)
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# The quad is 0.1 m; `size` goes in through the scale, which _process then
-	# animates relative to this base.
-	node.scale = Vector3.ONE * size / 0.1
-	add_child(node)
+	_bit_counter += 1
+	var variant := _bit_counter % 3
+
+	# Keep exact 3 RNG draws in exact order so bit_velocities() determinism never shifts!
 	var cone := deg_to_rad(cone_degrees)
 	var side := normal.cross(Vector3.UP if absf(normal.dot(Vector3.UP)) < 0.99 else Vector3.RIGHT).normalized()
 	var direction := normal.rotated(side, rng.randf() * cone).rotated(normal, rng.randf() * TAU)
+	var velocity := direction * rng.randf_range(speed_min, speed_max)
+
+	var node := MeshInstance3D.new()
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var bit_mat: ShaderMaterial = null
+	var base_scale := size
+	var spin := Vector3.ZERO
+
+	if dust:
+		node.mesh = WeaponVFXStyle.unit_quad_mesh()
+		bit_mat = WeaponVFXStyle.make_impact_burst_material(
+			color.darkened(0.35), color, color.lightened(0.15), 2.0,
+			0.75 if not WeaponVFXStyle.is_deadzone_arc() else 0.95, true,
+			fmod(float(_bit_counter) * 3.7, 48.0)
+		)
+		bit_mat.set_shader_parameter("opacity", clampf(color.a, 0.18, 0.52))
+		bit_mat.set_shader_parameter("progress", 0.08)
+		node.material_override = bit_mat
+		base_scale = size * 1.6
+		node.scale = Vector3.ONE * base_scale
+	elif is_spark:
+		node.mesh = WeaponVFXStyle.cross_streak_mesh()
+		var p := WeaponVFXStyle.params()
+		node.material_override = WeaponVFXStyle.make_ballistic_material(
+			color, float(p["impact_hdr"]) * 1.1, 0.0, 1.1, 0.58, "debris_spark"
+		)
+		var d := velocity.normalized() if velocity.length_squared() > 0.001 else Vector3.UP
+		var u := Vector3.UP if absf(d.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
+		node.basis = Basis.looking_at(d, u)
+		base_scale = maxf(size * 11.0, 0.22)
+		node.scale = Vector3(0.022, 0.022, base_scale)
+	else:
+		node.mesh = WeaponVFXStyle.obsidian_shard_mesh(variant)
+		var is_stone := color.s < 0.35
+		var rim := Color(0.55, 0.48, 0.40) if is_stone else color.lightened(0.25)
+		var vein := Color(0.92, 0.56, 0.22) if is_stone else color.lightened(0.45)
+		var base := Color(0.14, 0.12, 0.11, 1.0) if is_stone else Color(0.035, 0.042, 0.062, 1.0)
+		node.material_override = WeaponVFXStyle.make_crystal_shard_material(
+			rim, vein, base, 0.55 if is_stone else 1.25,
+			"debris_chip_" + color.to_html(false)
+		)
+		base_scale = maxf(size * 1.85, 0.065)
+		node.scale = Vector3.ONE * base_scale
+		node.rotation = Vector3(float(variant) * 1.3, float(_bit_counter % 7) * 0.9, float(variant) * 0.8)
+		spin = Vector3(5.0 + float(variant) * 2.5, -6.5 + float(_bit_counter % 5) * 2.2, 4.2)
+
+	add_child(node)
 	_bits.append({
-		"node": node, "velocity": direction * rng.randf_range(speed_min, speed_max),
-		"gravity": gravity, "life": life, "dust": dust, "base": size / 0.1})
+		"node": node,
+		"velocity": velocity,
+		"gravity": gravity,
+		"life": life,
+		"dust": dust,
+		"spark": is_spark,
+		"base": base_scale,
+		"mat": bit_mat,
+		"spin": spin,
+	})
 	_life = maxf(_life, life)
 
 
-## Same as _add_bit(), with the burst's size multiplier applied to the chunk
-## size and speed. The directions stay identical for a given seed.
 func _add_scaled_bit(normal: Vector3, cone_degrees: float, speed_min: float, speed_max: float,
-		size: float, gravity: float, life: float, color: Color, dust: bool) -> void:
+		size: float, gravity: float, life: float, color: Color, dust: bool, is_spark: bool = false) -> void:
 	_add_bit(normal, cone_degrees, speed_min * scale_used, speed_max * scale_used,
-		size * scale_used, gravity, life, color, dust)
+		size * scale_used, gravity, life, color, dust, is_spark)
 
 
-## Creates a burst and, when `p_seed` is non-zero, gives it its own generator so
-## it replays identically and never draws from the shared sequence.
 static func _begin(parent: Node, point: Vector3, p_scale: float, p_seed: int) -> DebrisBurst:
 	if parent == null or alive >= MAX_ALIVE:
 		return null
@@ -168,23 +214,3 @@ static func _begin(parent: Node, point: Vector3, p_scale: float, p_seed: int) ->
 		burst._local_rng = RandomNumberGenerator.new()
 		burst._local_rng.seed = p_seed
 	return burst
-
-
-static func _shared_quad() -> QuadMesh:
-	if _quad == null:
-		_quad = QuadMesh.new()
-		_quad.size = Vector2.ONE * 0.1
-	return _quad
-
-
-static func _material(color: Color, dust: bool) -> StandardMaterial3D:
-	var key := "%s%s" % [color, dust]
-	if not _materials.has(key):
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		mat.albedo_texture = PUFF
-		mat.albedo_color = color
-		_materials[key] = mat
-	return _materials[key]

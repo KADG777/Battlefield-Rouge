@@ -960,39 +960,27 @@ func _ensure_elite_halo() -> void:
 	var halo := EliteHalo.new()
 	halo.name = "EliteHalo"
 	halo.host = self
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.42 if is_miniboss_elite else 0.30
-	ring.outer_radius = 0.56 if is_miniboss_elite else 0.42
-	ring.rings = 8 if is_miniboss_elite else 6
-	ring.ring_segments = 20 if is_miniboss_elite else 16
-	halo.mesh = ring
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color(1.0, 0.78, 0.28, 0.92) if is_miniboss_elite else Color(1.0, 0.85, 0.4, 0.85)
-	material.emission_enabled = true
-	material.emission = Color(1.0, 0.68, 0.20) if is_miniboss_elite else Color(1.0, 0.8, 0.35)
-	material.emission_energy_multiplier = 2.1 if is_miniboss_elite else 1.5
-	halo.material_override = material
+	halo.mesh = EnemyVfxStyle.carved_halo_mesh(
+		0.40 if is_miniboss_elite else 0.28,
+		0.56 if is_miniboss_elite else 0.41,
+		0.095 if is_miniboss_elite else 0.072,
+		16
+	)
+	halo.material_override = EnemyVfxStyle.make_status_material(
+		2,
+		Color(0.98, 0.70, 0.22) if is_miniboss_elite else Color(0.95, 0.78, 0.34),
+		Color(1.0, 0.94, 0.76),
+		1.0 if is_miniboss_elite else 0.85
+	)
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	halo.position = Vector3(0.0, eye_height + (0.78 if is_miniboss_elite else 0.55), 0.0)
 	if is_miniboss_elite:
 		var inner_ring := MeshInstance3D.new()
 		inner_ring.name = "MinibossInnerCrown"
-		var inner_mesh := TorusMesh.new()
-		inner_mesh.inner_radius = 0.26
-		inner_mesh.outer_radius = 0.35
-		inner_mesh.rings = 6
-		inner_mesh.ring_segments = 16
-		inner_ring.mesh = inner_mesh
-		var inner_mat := StandardMaterial3D.new()
-		inner_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		inner_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		inner_mat.albedo_color = Color(0.45, 0.95, 1.0, 0.92)
-		inner_mat.emission_enabled = true
-		inner_mat.emission = Color(0.40, 0.92, 1.0)
-		inner_mat.emission_energy_multiplier = 2.2
-		inner_ring.material_override = inner_mat
+		inner_ring.mesh = EnemyVfxStyle.carved_halo_mesh(0.22, 0.32, 0.075, 12)
+		inner_ring.material_override = EnemyVfxStyle.make_status_material(
+			2, Color(0.28, 0.86, 1.0), Color(0.84, 0.98, 1.0), 1.0
+		)
 		inner_ring.rotation_degrees = Vector3(26.0, 0.0, 18.0)
 		inner_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		halo.add_child(inner_ring)

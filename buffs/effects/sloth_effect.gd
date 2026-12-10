@@ -268,35 +268,60 @@ func _launch_pulse_orb(origin: Vector3, direction: Vector3) -> Node3D:
 
 
 func _build_amber_orb_vfx(origin: Vector3) -> Node3D:
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
+	var seed_val := fmod(absf(origin.x * 3.7 + origin.z * 4.1), 19.0)
 	var root := Node3D.new()
 	root.name = "SlothAmberOrb"
+
+	# Faceted dark-amber obsidian resin crystal core.
 	var core := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.24
-	sphere.height = 0.48
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(BoonPalette.COLORS[0], 0.92)
-	mat.emission_enabled = true
-	mat.emission = BoonPalette.COLORS[0]
-	mat.emission_energy_multiplier = 2.4
-	sphere.material = mat
-	core.mesh = sphere
+	core.mesh = BoonVfxStyle.faceted_crystal_mesh(0.24, 0.64, 8, true, 0.48)
+	var core_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_CRYSTAL_PROJ, {
+		"time_offset": seed_val,
+		"obsidian_color": Color(0.06, 0.03, 0.008, 1.0),
+		"vein_color": BoonPalette.COLORS[0],
+		"rim_color": Color(1.0, 0.95, 0.72, 1.0),
+		"vein_scale": 6.2,
+		"vein_width": 0.38,
+		"emission_strength": 2.6 if not is_prism else 3.5,
+		"roughness_val": 0.12,
+	})
+	core.material_override = core_mat
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(core)
-	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.28
-	torus.outer_radius = 0.36
-	var ring_mat := StandardMaterial3D.new()
-	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring_mat.albedo_color = Color(1.0, 0.88, 0.45, 0.78)
-	torus.material = ring_mat
-	ring.mesh = torus
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(ring)
+
+	# Refractive amber stasis aura shell around the flying crystal.
+	var aura := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.42
+	sphere.height = 0.84
+	sphere.radial_segments = 18
+	sphere.rings = 10
+	aura.mesh = sphere
+	aura.material_override = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SLOTH_STASIS, {
+		"progress": 0.65,
+		"fade": 0.92,
+		"mode_dome": 1.0,
+		"time_offset": seed_val,
+		"amber_deep": Color(0.28, 0.12, 0.015, 1.0),
+		"amber_gold": BoonPalette.COLORS[0],
+		"glint_color": Color(1.0, 0.94, 0.72, 1.0),
+		"intensity": 1.35 if not is_prism else 1.75,
+	})
+	aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(aura)
+
+	# 4 delicate orbiting golden astrolabe shard needles.
+	for i in 4:
+		var ang := float(i) * PI * 0.5
+		var needle := MeshInstance3D.new()
+		needle.mesh = BoonVfxStyle.faceted_crystal_mesh(0.042, 0.34, 4, false, 0.35)
+		needle.material_override = core_mat
+		needle.position = Vector3(cos(ang) * 0.36, 0.0, sin(ang) * 0.36)
+		needle.rotation = Vector3(0.35 * (1.0 if i % 2 == 0 else -1.0), -ang, 0.25)
+		needle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(needle)
+
 	manager.player.get_parent().add_child(root)
 	root.global_position = origin
 	return root
@@ -371,44 +396,51 @@ func _open_pulse_field(impact: Vector3) -> void:
 
 
 func _build_amber_field_vfx(center: Vector3, radius: float) -> Node3D:
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
+	var seed_val := fmod(absf(center.x * 2.7 + center.z * 6.3), 21.0)
 	var root := Node3D.new()
 	root.name = "SlothAmberField"
+
+	# Refractive amber stasis dome with grazing hexagonal crystal lattice & astrolabe clock band.
 	var dome := MeshInstance3D.new()
 	var sphere := SphereMesh.new()
 	sphere.radius = radius
-	sphere.height = radius * 2.0
-	sphere.radial_segments = 28
-	sphere.rings = 14
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = Color(BoonPalette.COLORS[0].r, BoonPalette.COLORS[0].g, BoonPalette.COLORS[0].b, 0.22)
-	mat.emission_enabled = true
-	mat.emission = BoonPalette.COLORS[0]
-	mat.emission_energy_multiplier = 1.2
-	sphere.material = mat
+	sphere.height = radius * 1.85
+	sphere.radial_segments = 36
+	sphere.rings = 18
+	var dome_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SLOTH_STASIS, {
+		"progress": 0.5,
+		"fade": 1.0,
+		"mode_dome": 1.0,
+		"time_offset": seed_val,
+		"amber_deep": Color(0.28, 0.12, 0.015, 1.0),
+		"amber_gold": BoonPalette.COLORS[0],
+		"glint_color": Color(1.0, 0.94, 0.74, 1.0),
+		"intensity": 1.18 if not is_prism else 1.50,
+	})
 	dome.mesh = sphere
+	dome.material_override = dome_mat
 	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(dome)
+
+	# Ground-hugging chrono-dial refraction membrane (replaces thick yellow TorusMesh).
 	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = maxf(0.1, radius - 0.14)
-	torus.outer_radius = radius
-	torus.rings = 28
-	torus.ring_segments = 12
-	var ring_mat := StandardMaterial3D.new()
-	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring_mat.albedo_color = Color(1.0, 0.86, 0.36, 0.9)
-	ring_mat.emission_enabled = true
-	ring_mat.emission = Color(1.0, 0.82, 0.28)
-	ring_mat.emission_energy_multiplier = 2.0
-	torus.material = ring_mat
-	ring.mesh = torus
-	ring.position.y = 0.06
+	ring.mesh = BoonVfxStyle.ground_quad(radius * 1.38)
+	var ring_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SLOTH_STASIS, {
+		"progress": 0.88,
+		"fade": 0.92,
+		"mode_dome": 0.0,
+		"time_offset": seed_val + 1.4,
+		"amber_deep": Color(0.26, 0.11, 0.015, 1.0),
+		"amber_gold": BoonPalette.COLORS[0],
+		"glint_color": Color(1.0, 0.95, 0.76, 1.0),
+		"intensity": 1.25 if not is_prism else 1.58,
+	})
+	ring.material_override = ring_mat
+	ring.position.y = 0.035
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(ring)
+
 	manager.player.get_parent().add_child(root)
 	root.global_position = center
 	return root
@@ -441,10 +473,10 @@ func _tick_pulse_fields(delta: float) -> void:
 		if is_instance_valid(field.node):
 			var frac := clampf(float(field.remaining) / maxf(float(field.duration), 0.1), 0.0, 1.0)
 			field.node.rotate_y(delta * 0.45)
-			if field.node.get_child_count() > 0:
-				var dome := field.node.get_child(0) as MeshInstance3D
-				if dome != null and dome.mesh is SphereMesh and dome.mesh.material is StandardMaterial3D:
-					(dome.mesh.material as StandardMaterial3D).albedo_color.a = 0.22 * minf(1.0, frac * 2.0)
+			var fade_val := minf(1.0, frac * 2.2)
+			for child in field.node.get_children():
+				if child is MeshInstance3D and child.material_override is ShaderMaterial:
+					(child.material_override as ShaderMaterial).set_shader_parameter("fade", fade_val)
 		if float(field.remaining) <= 0.0:
 			if is_instance_valid(field.node):
 				field.node.queue_free()

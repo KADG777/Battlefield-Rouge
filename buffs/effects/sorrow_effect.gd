@@ -238,14 +238,21 @@ func _play_tear_burst_fx(centre: Vector3, radius: float) -> void:
 	var parent := manager.player.get_parent()
 	if parent == null:
 		return
-	manager.feedback(centre, ErosionStatus.CYAN, 3.2)
-	for index in 4:
-		var delay := float(index) * 0.09
-		var ring_radius := radius * (0.85 + float(index) * 0.24)
-		var tint := Color(0.10, 0.55, 0.90, 0.95 - float(index) * 0.17)
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
+	BoonVfxStyle.spawn_volumetric_burst(parent, centre + Vector3.UP * 0.45, ErosionStatus.CYAN, maxf(1.4, radius * 0.65), 0.36, true)
+	SorrowWaterFx.pool(parent, Vector3(centre.x, centre.y, centre.z), radius * 1.15, 1.35)
+	BoonVfxParticles.spawn_burst(
+		parent, centre + Vector3.UP * 0.25, 24 if not is_prism else 34, 0.72,
+		radius * 0.85, radius * 2.2, 2.4, 5.2, 10.2, 0.068,
+		Color(0.84, 0.96, 1.0, 0.92), ErosionStatus.CYAN, 2.2 if not is_prism else 3.2,
+		centre.x + centre.z, radius * 0.28, 2.2, 2.3)
+	for index in 3:
+		var delay := float(index) * 0.085
+		var ring_radius := radius * (0.88 + float(index) * 0.28)
+		var tint := Color(0.10, 0.56, 0.94, 0.95 - float(index) * 0.16)
 		var timer := manager.player.get_tree().create_timer(delay)
 		timer.timeout.connect(func() -> void:
-			SorrowSplash.spawn_ring_at(parent, centre, ring_radius, 0.6, tint))
+			SorrowSplash.spawn_ring_at(parent, centre, ring_radius, 0.62, tint))
 
 
 
@@ -492,6 +499,13 @@ func _cast_dash_splash(ctx: Dictionary) -> void:
 	if radius <= 0.0 or ratio <= 0.0:
 		return
 	var landing: Vector3 = ctx.get("position", manager.player.global_position)
+	# Visual-only wet dash trail puddles & mist droplets from dash origin to landing point.
+	var parent := manager.player.get_parent()
+	if parent != null and _last_dash.distance_to(landing) > 0.6:
+		for step_i in 3:
+			var frac := float(step_i + 1) / 4.0
+			var trail_pt := _last_dash.lerp(landing, frac)
+			SorrowWaterFx.pool(parent, trail_pt, lerpf(0.85, 1.45, frac), lerpf(0.55, 0.95, frac))
 	SorrowSplash.burst(manager, {
 		"kind": &"dash",
 		"origin": landing,
@@ -677,76 +691,58 @@ func _apply_pulse_surge_sweep(wave: Dictionary, reach: float) -> void:
 
 
 func _build_pulse_surge_vfx(origin: Vector3, flat_dir: Vector3, half_angle_rad: float) -> Dictionary:
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
 	var root := Node3D.new()
 	root.name = "SorrowPulseSurge"
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var segments := 20
-	var inner_r := 0.22
-	var outer_r := 1.0
-	for i in segments:
-		var a0 := -half_angle_rad + (2.0 * half_angle_rad) * float(i) / float(segments)
-		var a1 := -half_angle_rad + (2.0 * half_angle_rad) * float(i + 1) / float(segments)
-		var p0i := Vector3(sin(a0) * inner_r, 0.04, -cos(a0) * inner_r)
-		var p0o := Vector3(sin(a0) * outer_r, 0.14, -cos(a0) * outer_r)
-		var p1i := Vector3(sin(a1) * inner_r, 0.04, -cos(a1) * inner_r)
-		var p1o := Vector3(sin(a1) * outer_r, 0.14, -cos(a1) * outer_r)
-		st.add_vertex(p0i)
-		st.add_vertex(p0o)
-		st.add_vertex(p1o)
-		st.add_vertex(p0i)
-		st.add_vertex(p1o)
-		st.add_vertex(p1i)
-	st.generate_normals()
+	var seed_val := fmod(absf(origin.x * 2.9 + origin.z * 4.7), 20.0)
+
+	# Ground-hugging sweeping fluid sheet with refractive caustics & foam streaks.
 	var fan_mesh := MeshInstance3D.new()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = Color(0.18, 0.72, 1.0, 0.52)
-	mat.emission_enabled = true
-	mat.emission = ErosionStatus.CYAN
-	mat.emission_energy_multiplier = 2.4
-	fan_mesh.mesh = st.commit()
+	fan_mesh.mesh = BoonVfxStyle.tidal_fan_sheet_mesh(half_angle_rad, 0.16, 1.0, 32)
+	var mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SORROW_CREST, {
+		"progress": 0.0,
+		"is_fan": 1.0,
+		"time_offset": seed_val,
+		"deep_color": Color(0.012, 0.10, 0.22, 1.0),
+		"mid_color": ErosionStatus.CYAN,
+		"crest_silver": Color(0.86, 0.97, 1.0, 1.0),
+		"curl_strength": 0.08,
+		"intensity": 1.15 if not is_prism else 1.32,
+	})
 	fan_mesh.material_override = mat
 	fan_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(fan_mesh)
 
-	var crest_st := SurfaceTool.new()
-	crest_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in segments:
-		var a0 := -half_angle_rad + (2.0 * half_angle_rad) * float(i) / float(segments)
-		var a1 := -half_angle_rad + (2.0 * half_angle_rad) * float(i + 1) / float(segments)
-		var b0 := Vector3(sin(a0) * 0.96, 0.0, -cos(a0) * 0.96)
-		var t0 := Vector3(sin(a0) * 1.02, 0.85, -cos(a0) * 1.02)
-		var b1 := Vector3(sin(a1) * 0.96, 0.0, -cos(a1) * 0.96)
-		var t1 := Vector3(sin(a1) * 1.02, 0.85, -cos(a1) * 1.02)
-		crest_st.add_vertex(b0)
-		crest_st.add_vertex(t0)
-		crest_st.add_vertex(t1)
-		crest_st.add_vertex(b0)
-		crest_st.add_vertex(t1)
-		crest_st.add_vertex(b1)
-	crest_st.generate_normals()
+	# 3D arched curling breaking wave crest lip at the leading edge of the fan.
 	var crest_mesh := MeshInstance3D.new()
-	var crest_mat := StandardMaterial3D.new()
-	crest_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	crest_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	crest_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	crest_mat.albedo_color = Color(0.55, 0.92, 1.0, 0.78)
-	crest_mat.emission_enabled = true
-	crest_mat.emission = Color(0.32, 0.84, 1.0)
-	crest_mat.emission_energy_multiplier = 3.0
-	crest_mesh.mesh = crest_st.commit()
+	crest_mesh.mesh = BoonVfxStyle.tidal_fan_crest_mesh(half_angle_rad, 1.0, 0.92, 36)
+	var crest_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SORROW_CREST, {
+		"progress": 0.0,
+		"is_fan": 1.0,
+		"time_offset": seed_val + 1.9,
+		"deep_color": Color(0.015, 0.14, 0.28, 1.0),
+		"mid_color": Color(0.18, 0.78, 1.0, 1.0),
+		"crest_silver": Color(0.92, 0.99, 1.0, 1.0),
+		"curl_strength": 0.34 if not is_prism else 0.42,
+		"intensity": 1.28 if not is_prism else 1.48,
+	})
 	crest_mesh.material_override = crest_mat
 	crest_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(crest_mesh)
 
-	manager.player.get_parent().add_child(root)
-	root.global_position = origin
+	var surge_parent := manager.player.get_parent()
+	surge_parent.add_child(root)
+	var surge_origin := Vector3(origin.x, BoonVfxStyle.surface_y(surge_parent, origin, 0.045), origin.z)
+	root.global_position = surge_origin
 	if flat_dir.length_squared() > 0.0001:
-		root.look_at(origin + flat_dir, Vector3.UP)
+		root.look_at(surge_origin + flat_dir, Vector3.UP)
 	root.scale = Vector3(1.6, 1.0, 1.6)
+	BoonVfxParticles.spawn_burst(
+		manager.player.get_parent(), origin + flat_dir * 1.4 + Vector3.UP * 0.3,
+		20 if not is_prism else 28, 0.55,
+		2.8, 6.2, 1.4, 3.6, 9.8, 0.058,
+		Color(0.84, 0.96, 1.0, 0.9), ErosionStatus.CYAN, 2.0 if not is_prism else 3.0,
+		seed_val, 0.5, 0.0, 2.2)
 	return {"node": root, "material": mat, "crest_material": crest_mat}
 
 
@@ -758,10 +754,13 @@ func _tick_pulse_waves(delta: float) -> void:
 		var current_reach := lerpf(1.6, float(wave.max_range), 1.0 - pow(1.0 - t, 2.0))
 		_apply_pulse_surge_sweep(wave, current_reach)
 		if is_instance_valid(wave.node):
-			(wave.node as Node3D).scale = Vector3(current_reach, 1.0 + 0.35 * sin(t * PI), current_reach)
-			var alpha := 1.0 - pow(t, 1.6)
-			(wave.material as StandardMaterial3D).albedo_color.a = 0.52 * alpha
-			(wave.crest_material as StandardMaterial3D).albedo_color.a = 0.78 * alpha
+			(wave.node as Node3D).scale = Vector3(current_reach, 0.85 + 0.55 * sin(t * PI), current_reach)
+			var mat := wave.material as ShaderMaterial
+			if mat != null:
+				mat.set_shader_parameter("progress", t)
+			var crest_mat := wave.crest_material as ShaderMaterial
+			if crest_mat != null:
+				crest_mat.set_shader_parameter("progress", t)
 		if t >= 1.0:
 			if is_instance_valid(wave.node):
 				(wave.node as Node3D).queue_free()

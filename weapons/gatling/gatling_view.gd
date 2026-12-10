@@ -25,7 +25,7 @@ var _muzzle_light: OmniLight3D
 var _thermal_fx: Node3D
 var _thermal_light: OmniLight3D
 var _thermal_core: MeshInstance3D
-var _thermal_core_mat: StandardMaterial3D
+var _thermal_core_mat: ShaderMaterial
 
 var _fire_kick_left := 0.0
 var _muzzle_light_left := 0.0
@@ -165,23 +165,19 @@ func _build_thermal_fx() -> void:
 	_thermal_light.visible = false
 	_thermal_fx.add_child(_thermal_light)
 
-	_thermal_core_mat = StandardMaterial3D.new()
-	_thermal_core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_thermal_core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_thermal_core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_thermal_core_mat.albedo_color = Color(1.0, 0.42, 0.14, 0.45)
-	_thermal_core_mat.emission_enabled = true
-	_thermal_core_mat.emission = Color(1.0, 0.36, 0.12)
-	_thermal_core_mat.emission_energy_multiplier = 1.8
+	_thermal_core_mat = WeaponVFXStyle.make_beam_material(1.0)
+	_thermal_core_mat.set_shader_parameter("beam_length", 1.8)
+	_thermal_core_mat.set_shader_parameter("hdr_peak", 6.2)
+	_thermal_core_mat.set_shader_parameter("soft_distance", 0.08)
 
-	var prism := PrismMesh.new()
-	prism.size = Vector3(0.020, 0.020, 0.24)
 	_thermal_core = MeshInstance3D.new()
 	_thermal_core.name = "ThermalCore"
-	_thermal_core.mesh = prism
+	_thermal_core.mesh = WeaponVFXStyle.beam_cylinder_mesh(12)
 	_thermal_core.material_override = _thermal_core_mat
 	_thermal_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_thermal_core.position = Vector3(0.0, -0.068, -0.54)
+	_thermal_core.rotation.x = PI * 0.5
+	_thermal_core.scale = Vector3(0.016, 0.28, 0.016)
 	_thermal_core.visible = false
 	_thermal_fx.add_child(_thermal_core)
 
@@ -281,11 +277,11 @@ func _apply_thermal_visuals() -> void:
 		_thermal_light.light_energy = (0.18 + 0.64 * spin_t) * (0.90 + 0.10 * spin_pulse)
 		if _thermal_core != null and _thermal_core_mat != null:
 			_thermal_core.visible = true
-			var radial_scale := lerpf(0.75, 1.15, spin_t)
-			_thermal_core.scale = Vector3(radial_scale, radial_scale, 1.0)
-			_thermal_core_mat.albedo_color = Color(spin_col.r, spin_col.g, spin_col.b, 0.14 + 0.28 * spin_t)
-			_thermal_core_mat.emission = spin_col
-			_thermal_core_mat.emission_energy_multiplier = 0.75 + 1.10 * spin_t + 0.18 * spin_pulse * spin_t
+			var radial_scale := lerpf(0.014, 0.022, spin_t)
+			_thermal_core.scale = Vector3(radial_scale, 0.28, radial_scale)
+			_thermal_core_mat.set_shader_parameter("heat", 0.0)
+			_thermal_core_mat.set_shader_parameter("opacity", 0.32 + 0.45 * spin_t)
+			_thermal_core_mat.set_shader_parameter("hdr_peak", 4.5 + 3.0 * spin_t + 0.8 * spin_pulse)
 		return
 
 	var amber := Color(0.92, 0.56, 0.18)
@@ -303,7 +299,8 @@ func _apply_thermal_visuals() -> void:
 
 	if _thermal_core != null and _thermal_core_mat != null:
 		_thermal_core.visible = true
-		_thermal_core.scale = Vector3.ONE
-		_thermal_core_mat.albedo_color = Color(col.r, col.g, col.b, 0.18 + 0.34 * heat_t)
-		_thermal_core_mat.emission = col
-		_thermal_core_mat.emission_energy_multiplier = 1.1 + 1.5 * heat_t + (0.6 * pulse if _thermal_overheated else 0.0)
+		var r_hot := lerpf(0.018, 0.028, heat_t)
+		_thermal_core.scale = Vector3(r_hot, 0.30, r_hot)
+		_thermal_core_mat.set_shader_parameter("heat", clampf(0.45 + 0.55 * heat_t, 0.0, 1.0))
+		_thermal_core_mat.set_shader_parameter("opacity", 0.48 + 0.45 * heat_t)
+		_thermal_core_mat.set_shader_parameter("hdr_peak", (5.5 + 4.5 * heat_t + (2.0 * pulse if _thermal_overheated else 0.0)) * float(WeaponVFXStyle.params()["hdr_scale"]))

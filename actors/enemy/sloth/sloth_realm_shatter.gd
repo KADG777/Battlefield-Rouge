@@ -1,14 +1,18 @@
 class_name SlothRealmShatter
 extends Node3D
 ## 56 authored crystal pieces become WORLD-colliding rigid bodies at the current pose.
+## Upgraded with translucent amber cleavage fracture & floating golden dust motes.
 const RESERVE_KEY := &"sloth_realm_prepared_shatter"
 static var _shapes: Dictionary = {}
 var pieces: Array[RigidBody3D] = []
 var elapsed := 0.0
 var started := false
 var _material: ShaderMaterial
+var _dust_plumes: Array[MeshInstance3D] = []
+var _dust_base_pos: Array[Vector3] = []
 var _retiring := false
 var _retire_queue: Array[RigidBody3D] = []
+var _lifetime := 2.4
 
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -40,11 +44,17 @@ func _discard_unused() -> void:
 	if not started:
 		queue_free()
 
-func prepare(source: ShaderMaterial) -> void:
+func prepare(_source: ShaderMaterial) -> void:
 	if not pieces.is_empty():
 		return
 	prepare_shapes()
-	_material = source.duplicate() as ShaderMaterial
+	_material = EnemyVfxStyle.make_shatter_material(
+		0,
+		Color(0.24, 0.11, 0.02),
+		Color(0.96, 0.56, 0.10),
+		Color(1.0, 0.88, 0.48),
+		0.09
+	)
 	for i in SlothShatter._templates.size():
 		var template: Dictionary = SlothShatter._templates[i]
 		var body := RigidBody3D.new()
@@ -69,12 +79,12 @@ func prepare(source: ShaderMaterial) -> void:
 
 func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 	prepare(visual.crystal_material())
-	var source := visual.crystal_material()
-	for parameter in ["base_color", "rim_color", "emission_color", "emission_strength", "rim_strength", "inner_glow", "spec_color", "roughness_value"]:
-		var val: Variant = source.get_shader_parameter(parameter)
-		if val != null:
-			_material.set_shader_parameter(parameter, val)
+	var surge := EnemyVfxStyle.preset_surge()
+	_lifetime = 2.2 * EnemyVfxStyle.debris_scale()
+	_material.set_shader_parameter("preset_surge", surge)
+	_material.set_shader_parameter("fracture_age", 0.0)
 	var poses := {}
+	var centroid := Vector3.ZERO
 	var dir := direction.normalized() if direction.length_squared() > 0.001 else Vector3.FORWARD
 	for i in SlothShatter._templates.size():
 		var template: Dictionary = SlothShatter._templates[i]
@@ -82,6 +92,7 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 		if not poses.has(bone):
 			poses[bone] = visual.skeleton.get_bone_global_pose(bone) * visual.skeleton.get_bone_global_rest(bone).affine_inverse() if bone >= 0 else Transform3D.IDENTITY
 		var xf: Transform3D = visual.model.global_transform * poses[bone] * (template.transform as Transform3D)
+		centroid += xf.origin
 		var body := pieces[i]
 		var mesh := body.get_child(0) as MeshInstance3D
 		var shape := body.get_child(1) as CollisionShape3D
@@ -89,19 +100,51 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 		mesh.scale = sc
 		shape.scale = sc
 		body.global_transform = Transform3D(xf.basis.orthonormalized(), xf.origin)
-		var scatter := Vector3(sin(i*2.4),0.7,cos(i*2.4))
-		body.linear_velocity = (xf.origin-point).normalized()*1.5 + dir*1.5 + scatter
-		body.angular_velocity = Vector3(cos(i),sin(i*2.2),0.7)*2.0
 		body.collision_mask = CollisionLayers.WORLD
 		body.freeze = false
 		body.sleeping = false
+		var scatter := Vector3(sin(i*2.4)*1.1, 0.95, cos(i*2.4)*1.1)
+		body.linear_velocity = (xf.origin-point).normalized()*(2.35 + 0.65 * surge) + dir*1.75 + scatter
+		body.angular_velocity = Vector3(cos(i),sin(i*2.2),0.7)*3.0
+
+	centroid /= maxf(float(SlothShatter._templates.size()), 1.0)
+	_spawn_amber_dust(centroid, surge)
 	started = true
 	show()
 	set_physics_process(true)
 
+func _spawn_amber_dust(origin: Vector3, surge: float) -> void:
+	var count := 5 if surge < 0.5 else 9
+	var silk_mat := EnemyVfxStyle.make_trail_material(
+		1, Color(0.92, 0.52, 0.08), Color(1.0, 0.86, 0.42), 0.15
+	)
+	for i in count:
+		var a := float(i) * TAU / float(count)
+		var r := 0.22 + 0.34 * fposmod(float(i) * 0.618, 1.0)
+		var pos := origin + Vector3(cos(a) * r, -0.15 + float(i % 3) * 0.22, sin(a) * r)
+		var mote := MeshInstance3D.new()
+		mote.mesh = EnemyVfxStyle.crossed_trail_mesh(0.22 if surge < 0.5 else 0.34, 0.55 if surge < 0.5 else 0.88)
+		mote.material_override = silk_mat
+		mote.rotation = Vector3(-0.45 - float(i % 3) * 0.15, a, 0.0)
+		mote.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mote)
+		mote.global_position = pos
+		_dust_plumes.append(mote)
+		_dust_base_pos.append(pos)
+
 func _physics_process(delta: float) -> void:
 	elapsed += delta
-	if elapsed < 2.4:
+	var age := clampf(elapsed / maxf(_lifetime, 0.01), 0.0, 1.0)
+	_material.set_shader_parameter("fracture_age", age)
+	for idx in _dust_plumes.size():
+		var mote := _dust_plumes[idx]
+		if not is_instance_valid(mote):
+			continue
+		mote.global_position = _dust_base_pos[idx] + Vector3(0.0, elapsed * (0.42 + float(idx % 3) * 0.16), 0.0)
+		var s := clampf(sin(minf(elapsed / 1.35, 1.0) * PI), 0.01, 1.0)
+		mote.scale = Vector3.ONE * s
+		mote.visible = elapsed < 1.4
+	if elapsed < _lifetime:
 		return
 	if not _retiring:
 		_retiring = true

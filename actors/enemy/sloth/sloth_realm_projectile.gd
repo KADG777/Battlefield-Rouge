@@ -8,6 +8,8 @@ var age := 0.0
 var released := false
 var warning_visible := true
 var _orb: MeshInstance3D
+var _orb_mat: ShaderMaterial
+var _shot_group: Node3D
 
 static func launch(parent: Node, origin: Vector3, direction: Vector3, shooter: Enemy,
 		amount: float, waiting: float, homing: Node3D = null) -> SlothRealmProjectile:
@@ -28,34 +30,66 @@ static func launch(parent: Node, origin: Vector3, direction: Vector3, shooter: E
 
 func _ready() -> void:
 	super._ready()
+	EnemyVfxStyle.strip_plastic_projectile_visuals(self, Color(1.0, 0.68, 0.22), 1.25, 2.5)
+	var surge := EnemyVfxStyle.preset_surge()
+	var t_scale := EnemyVfxStyle.trail_scale()
+
+	# Hovering viscous amber warning nucleus (bubbles + glowing resin meniscus)
 	_orb = MeshInstance3D.new()
+	_orb.name = "AmberResinNucleus"
 	var gem := SphereMesh.new()
-	gem.radius = 0.13
-	gem.height = 0.34
-	gem.radial_segments = 4
-	gem.rings = 2
+	gem.radius = 0.165 if surge < 0.5 else 0.19
+	gem.height = 0.38 if surge < 0.5 else 0.44
+	gem.radial_segments = 18
+	gem.rings = 10
 	_orb.mesh = gem
-	_orb.material_override = SlothAttack._material(Color(1,0.62,0.2,0.85))
+	_orb_mat = EnemyVfxStyle.make_projectile_material(
+		1, Color(0.96, 0.58, 0.12), Color(1.0, 0.88, 0.48), 0.31
+	)
+	_orb_mat.set_shader_parameter("charge_phase", 0.35)
+	_orb.material_override = _orb_mat
+	_orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_orb)
-	for child in get_children():
-		if child != _orb and child is Node3D:
-			child.hide()
+
+	# Released aerodynamic amber resin lance + golden silk wake
+	_shot_group = Node3D.new()
+	_shot_group.name = "AmberResinLance"
+	var body := MeshInstance3D.new()
+	body.mesh = EnemyVfxStyle.teardrop_mesh(0.15 if surge < 0.5 else 0.175, 0.60)
+	body.material_override = EnemyVfxStyle.make_projectile_material(
+		1, Color(1.0, 0.64, 0.14), Color(1.0, 0.90, 0.50), 0.57
+	)
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.position.z = -0.22
+	_shot_group.add_child(body)
+
+	var silk := MeshInstance3D.new()
+	silk.mesh = EnemyVfxStyle.crossed_trail_mesh(0.26 * (1.0 + 0.35 * surge), 1.15 * t_scale)
+	silk.material_override = EnemyVfxStyle.make_trail_material(
+		1, Color(0.95, 0.56, 0.10), Color(1.0, 0.90, 0.52), 0.43
+	)
+	silk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	silk.position.z = 0.05
+	_shot_group.add_child(silk)
+
+	add_child(_shot_group)
+	_shot_group.hide()
 
 func _physics_process(delta: float) -> void:
 	if boon_time_scale <= 0.0:
 		return
 	age += delta*boon_time_scale
 	if age < delay and not reflected:
+		var prog := clampf(age / maxf(delay, 0.01), 0.0, 1.0)
 		_orb.visible = warning_visible
-		_orb.rotation.y += delta*0.6
-		_orb.scale = Vector3.ONE*(0.65+age/maxf(delay,0.01)*0.35)
+		_orb.rotation.y += delta * (1.1 + prog * 2.0)
+		_orb.scale = Vector3.ONE * (0.68 + prog * 0.38)
+		_orb_mat.set_shader_parameter("charge_phase", prog)
 		return
 	if not released:
 		released = true
-		for child in get_children():
-			if child is Node3D:
-				child.show()
 		_orb.hide()
+		_shot_group.show()
 	if not reflected and is_instance_valid(homing_target) and age-delay < homing_time:
 		var desired := (homing_target.global_position+Vector3.UP*1.0-global_position).normalized()
 		var current := -global_basis.z

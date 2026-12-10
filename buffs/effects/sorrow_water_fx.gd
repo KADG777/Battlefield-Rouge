@@ -1,32 +1,37 @@
 class_name SorrowWaterFx
 extends MeshInstance3D
+## Organic wet-stone obsidian water puddle & refractive hydro-lance streak.
+
 var remaining := 1.0
 var lifetime := 1.0
-var _material: StandardMaterial3D
+var _shader_mat: ShaderMaterial
+var _is_streak := false
+var _seed := 0.0
 
 
 static func pool(parent: Node, origin: Vector3, radius: float, seconds: float) -> SorrowWaterFx:
 	var effect := SorrowWaterFx.new()
-	effect.remaining = seconds
-	effect.lifetime = seconds
-	var disk := CylinderMesh.new()
-	disk.top_radius = radius
-	disk.bottom_radius = radius
-	disk.height = 0.025
-	disk.radial_segments = 20
-	effect.mesh = disk
+	effect.name = "SorrowWaterPool"
+	effect.remaining = maxf(0.08, seconds)
+	effect.lifetime = effect.remaining
+	effect._is_streak = false
+	effect._seed = fmod(absf(origin.x * 4.3 + origin.z * 7.1 + radius), 23.0)
+	effect.mesh = BoonVfxStyle.ground_quad(radius * 1.56)
 	parent.add_child(effect)
-	effect.global_position = origin + Vector3.UP * 0.035
+	var pool_y := BoonVfxStyle.surface_y(parent, origin + Vector3.UP * 0.025, 0.022)
+	effect.global_position = Vector3(origin.x, pool_y, origin.z)
 	return effect
 
 
 static func streak(parent: Node, origin: Vector3, target: Vector3) -> SorrowWaterFx:
 	var effect := SorrowWaterFx.new()
-	effect.remaining = 0.12
-	effect.lifetime = 0.12
-	var spike := PrismMesh.new()
-	spike.size = Vector3(0.04, 0.06, origin.distance_to(target))
-	effect.mesh = spike
+	effect.name = "SorrowWaterStreak"
+	effect.remaining = 0.16
+	effect.lifetime = 0.16
+	effect._is_streak = true
+	effect._seed = fmod(absf(origin.x * 5.1 + target.z * 3.7), 19.0)
+	var dist := maxf(0.15, origin.distance_to(target))
+	effect.mesh = BoonVfxStyle.faceted_crystal_mesh(0.055, dist, 6, false, 0.35)
 	parent.add_child(effect)
 	effect.global_position = (origin + target) * 0.5
 	if origin.distance_squared_to(target) > 0.001:
@@ -35,19 +40,39 @@ static func streak(parent: Node, origin: Vector3, target: Vector3) -> SorrowWate
 
 
 func _ready() -> void:
-	_material = StandardMaterial3D.new()
-	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_material.albedo_color = Color(0.04, 0.35, 0.62, 0.55)
-	_material.emission_enabled = true
-	_material.emission = ErosionStatus.CYAN
-	_material.emission_energy_multiplier = 0.45
-	material_override = _material
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
+	if _is_streak:
+		_shader_mat = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_CRYSTAL_PROJ, {
+			"time_offset": _seed,
+			"obsidian_color": Color(0.015, 0.06, 0.14, 1.0),
+			"vein_color": ErosionStatus.CYAN,
+			"rim_color": Color(0.84, 0.97, 1.0, 1.0),
+			"vein_scale": 6.5,
+			"vein_width": 0.36,
+			"emission_strength": 2.6 if not is_prism else 3.5,
+		})
+	else:
+		_shader_mat = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SORROW_POOL, {
+			"fade": 1.0,
+			"seed_offset": _seed,
+			"pool_deep": Color(0.010, 0.085, 0.18, 1.0),
+			"pool_caustic": ErosionStatus.CYAN,
+			"intensity": 1.05 if not is_prism else 1.32,
+		})
+	material_override = _shader_mat
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _process(delta: float) -> void:
 	remaining -= delta
-	_material.albedo_color.a = 0.55 * clampf(remaining / lifetime, 0.0, 1.0)
+	var frac := clampf(remaining / maxf(lifetime, 0.01), 0.0, 1.0)
+	if _shader_mat != null:
+		if _is_streak:
+			_shader_mat.set_shader_parameter("dissolve", clampf(1.0 - frac, 0.0, 0.98))
+		else:
+			var elapsed_frac := 1.0 - frac
+			var fade_in := clampf(elapsed_frac * 9.0, 0.0, 1.0)
+			var fade_out := clampf(pow(frac, 0.72), 0.0, 1.0)
+			_shader_mat.set_shader_parameter("fade", fade_in * fade_out)
 	if remaining <= 0.0:
 		queue_free()

@@ -12,18 +12,37 @@ var _direction := Vector3.FORWARD
 
 
 func _ready() -> void:
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
 	var crystal := MeshInstance3D.new()
-	crystal.mesh = TearCrystal._crystal_mesh()
-	crystal.scale = Vector3(0.7, 1.8, 0.7)
-	crystal.rotation.x = PI * 0.5
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = ErosionStatus.CYAN
-	material.emission_enabled = true
-	material.emission = ErosionStatus.CYAN
-	material.emission_energy_multiplier = 1.4
-	crystal.material_override = material
+	crystal.name = "SorrowBladeCore"
+	crystal.mesh = BoonVfxStyle.faceted_crystal_mesh(0.16, 0.92, 6, false, 0.28)
+	var blade_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_CRYSTAL_PROJ, {
+		"obsidian_color": Color(0.012, 0.05, 0.12, 1.0),
+		"vein_color": ErosionStatus.CYAN,
+		"rim_color": Color(0.86, 0.98, 1.0, 1.0),
+		"vein_scale": 6.2,
+		"vein_width": 0.32,
+		"emission_strength": 2.4 if not is_prism else 3.3,
+		"roughness_val": 0.10,
+	})
+	crystal.material_override = blade_mat
+	crystal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(crystal)
+
+	# Swept hydro-obsidian side fins for razor-sharp silhouette in flight.
+	for side in [-1.0, 1.0]:
+		var fin := MeshInstance3D.new()
+		fin.mesh = BoonVfxStyle.faceted_crystal_mesh(0.065, 0.56, 4, false, 0.24)
+		fin.material_override = blade_mat
+		fin.position = Vector3(side * 0.13, 0.0, 0.14)
+		fin.rotation = Vector3(0.0, side * -0.26, side * 0.18)
+		fin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(fin)
+
+	# Trailing fluid-caustic wake ribbon.
+	var wake := BoonVfxStyle.build_wake_ribbon(1.35, 0.24, ErosionStatus.CYAN, 2.3 if not is_prism else 3.2)
+	wake.position = Vector3(0.0, 0.0, 0.18)
+	add_child(wake)
 	manager.register_projectile(self)
 
 

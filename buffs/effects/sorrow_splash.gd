@@ -110,29 +110,86 @@ static func _spawn_ring_tinted(parent: Node, origin: Vector3, radius: float, sec
 		tint: Color) -> void:
 	if not is_instance_valid(parent) or not parent.is_inside_tree():
 		return
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
+	var seed_val := fmod(absf(origin.x * 3.7 + origin.z * 5.3 + radius * 1.9), 25.0)
+	var deep := Color(tint.r * 0.14, tint.g * 0.24, tint.b * 0.34, 1.0)
+	var crest := Color(minf(1.0, tint.r + 0.14), minf(1.0, tint.g + 0.28), minf(1.0, tint.b + 0.12), 1.0)
+	var foam := Color(0.84, 0.96, 1.0, 1.0)
+
+	# Layer 1 (Ground): Polar-UV fluid refraction ripple disc with Voronoi caustics,
+	# screen-space stone refraction, foam crest erosion, and depth soft fade.
+	# Keeps MeshInstance3D + exact name "SorrowSplashRing" for test contracts.
 	var ring := MeshInstance3D.new()
 	ring.name = "SorrowSplashRing"
-	var torus := TorusMesh.new()
-	torus.inner_radius = radius * 0.90
-	torus.outer_radius = radius
-	torus.rings = 48
-	torus.ring_segments = 6
-	ring.mesh = torus
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = tint
-	mat.emission_enabled = true
-	mat.emission = Color(tint.r, tint.g, tint.b)
-	mat.emission_energy_multiplier = 0.7
-	ring.material_override = mat
+	ring.mesh = BoonVfxStyle.ground_quad(radius * 1.70)
+	var ripple_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SORROW_RIPPLE, {
+		"progress": 0.0,
+		"time_offset": seed_val,
+		"deep_color": deep,
+		"crest_color": crest,
+		"foam_color": foam,
+		"refraction_strength": 0.024 if not is_prism else 0.032,
+		"intensity": 1.06 if not is_prism else 1.16,
+	})
+	ring.material_override = ripple_mat
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	# Layer 2 (Mid): Non-uniform 3D curling breaking wave crest ribbon with Fresnel silver glint.
+	var crest_node := MeshInstance3D.new()
+	crest_node.name = "SorrowBreakingCrest"
+	var crest_h := clampf(radius * 0.22, 0.32, 0.78)
+	crest_node.mesh = BoonVfxStyle.breaking_crest_ring_mesh(radius * 0.96, crest_h, 52)
+	var crest_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SORROW_CREST, {
+		"progress": 0.0,
+		"time_offset": seed_val * 1.3,
+		"deep_color": deep,
+		"mid_color": crest,
+		"crest_silver": foam,
+		"curl_strength": 0.26 if not is_prism else 0.34,
+		"intensity": 1.12 if not is_prism else 1.24,
+	})
+	crest_node.material_override = crest_mat
+	crest_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	crest_node.scale = Vector3(0.22, 0.55, 0.22)
+	ring.add_child(crest_node)
+
 	parent.add_child(ring)
-	ring.global_position = origin
-	ring.scale = Vector3(0.25, 1.0, 0.25)
+	var ground_y := BoonVfxStyle.surface_y(parent, Vector3(origin.x, origin.y - 0.10, origin.z), 0.032)
+	ring.global_position = Vector3(origin.x, ground_y, origin.z)
+
 	var tween := ring.create_tween()
-	tween.tween_property(ring, "scale", Vector3.ONE, seconds) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tween.parallel().tween_property(mat, "albedo_color:a", 0.0, seconds) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_method(func(p: float) -> void:
+		if is_instance_valid(ripple_mat):
+			ripple_mat.set_shader_parameter("progress", p)
+		if is_instance_valid(crest_mat):
+			crest_mat.set_shader_parameter("progress", p)
+		if is_instance_valid(crest_node):
+			var r_exp := lerpf(0.18, 1.06, pow(p, 0.72))
+			var y_arc := 0.45 + 0.85 * sin(minf(1.0, p * 1.15) * PI)
+			crest_node.scale = Vector3(r_exp, y_arc, r_exp)
+			crest_node.rotation.y = p * (0.28 if not is_prism else 0.52),
+		0.0, 1.0, seconds)
 	tween.tween_callback(ring.queue_free)
+
+	# Layer 3 (Top): Velocity-driven ballistic translucent water droplets & crystal mist flecks.
+	var droplet_count := clampi(int(round(radius * 7.5)), 12, 26)
+	if is_prism:
+		droplet_count = mini(34, droplet_count + 6)
+	BoonVfxParticles.spawn_burst(
+		parent,
+		Vector3(origin.x, origin.y, origin.z),
+		droplet_count,
+		seconds * 1.15,
+		radius * 1.25,
+		radius * 2.55,
+		1.55,
+		3.65,
+		10.5,
+		clampf(radius * 0.026, 0.036, 0.072),
+		Color(0.78, 0.94, 1.0, 0.88),
+		crest,
+		1.45 if not is_prism else 2.25,
+		seed_val,
+		radius * 0.24,
+		0.0,
+		2.1)

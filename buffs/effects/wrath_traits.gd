@@ -129,29 +129,51 @@ func after_slam(ctx: Dictionary) -> void:
 			_rupturing = false
 
 func _ground_spike(point: Vector3) -> void:
-	var visual := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.0
-	mesh.bottom_radius = 0.55
-	mesh.height = 1.8
-	mesh.radial_segments = 6
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.04, 0.006, 0.004)
-	material.roughness = 0.22
-	material.emission_enabled = true
-	material.emission = WrathBoons.COLOR
-	material.emission_energy_multiplier = 0.8
-	mesh.material = material
-	visual.mesh = mesh
-	manager.player.get_parent().add_child(visual)
-	visual.global_position = point + Vector3.UP * 0.7
-	visual.scale.y = 0.05
-	var tween := visual.create_tween()
-	tween.tween_property(visual, "scale:y", 1.0, 0.12)
-	tween.tween_interval(0.25)
-	tween.tween_property(visual, "scale", Vector3.ZERO, 0.25)
-	tween.tween_callback(visual.queue_free)
-	_owned_nodes.append(visual)
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
+	var seed_val := fmod(absf(point.x * 3.7 + point.z * 6.1), 20.0)
+	var spire_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_CRYSTAL_PROJ, {
+		"time_offset": seed_val,
+		"obsidian_color": Color(0.025, 0.008, 0.008, 1.0),
+		"vein_color": Color(1.0, 0.24, 0.05, 1.0),
+		"rim_color": Color(1.0, 0.82, 0.38, 1.0),
+		"vein_scale": 4.2,
+		"vein_width": 0.30,
+		"emission_strength": 2.4 if not is_prism else 2.9,
+		"roughness_val": 0.20,
+	})
+	# Root MUST be a MeshInstance3D to satisfy wrath_traits_test ground-crystal visibility check.
+	var main_spire := MeshInstance3D.new()
+	main_spire.name = "WrathCataclysmSpire"
+	main_spire.mesh = BoonVfxStyle.faceted_crystal_mesh(0.38, 2.0, 6, true, 0.28)
+	main_spire.material_override = spire_mat
+	main_spire.rotation = Vector3(0.08, 0.35, -0.06)
+	main_spire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in 3:
+		var ang := float(i) * TAU / 3.0 + 0.5
+		var sub := MeshInstance3D.new()
+		sub.mesh = BoonVfxStyle.faceted_crystal_mesh(0.18, 1.15, 5, true, 0.30)
+		sub.material_override = spire_mat
+		sub.position = Vector3(cos(ang) * 0.38, -0.43, sin(ang) * 0.38)
+		sub.rotation = Vector3(sin(ang) * 0.38, ang, -cos(ang) * 0.38)
+		sub.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		main_spire.add_child(sub)
+	manager.player.get_parent().add_child(main_spire)
+	main_spire.global_position = point + Vector3.UP * 0.85
+	main_spire.scale = Vector3(1.0, 0.05, 1.0)
+	var tween := main_spire.create_tween()
+	tween.tween_property(main_spire, "scale:y", 1.0, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(0.26)
+	tween.tween_method(func(v: float) -> void:
+		if is_instance_valid(spire_mat):
+			spire_mat.set_shader_parameter("dissolve", v), 0.0, 1.0, 0.28)
+	tween.tween_callback(main_spire.queue_free)
+	_owned_nodes.append(main_spire)
+	BoonVfxParticles.spawn_burst(
+		manager.player.get_parent(), point + Vector3.UP * 0.25,
+		12 if not is_prism else 18, 0.55,
+		1.2, 3.2, 2.5, 5.4, 9.2, 0.052,
+		Color(1.0, 0.82, 0.36, 0.92), WrathBoons.COLOR, 2.4 if not is_prism else 3.0,
+		seed_val, 0.30, 0.0, 2.0)
 
 func cleanup() -> void:
 	for source in [&"wrath_retaliation", &"wrath_desperation", &"wrath_frenzy"]:

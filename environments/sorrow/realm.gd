@@ -122,6 +122,15 @@ func _ready() -> void:
 	for i in RIPPLE_CAPACITY:
 		_ripples.append(Vector4(0,0,-100,0))
 	water_material.set_shader_parameter("ripples",_ripples)
+	var preset := MonumentOptics.sorrow_style_preset("", boss_arena)
+	var wcfg: Dictionary = preset.get("water", {})
+	if not wcfg.is_empty():
+		water_material.set_shader_parameter("water_color", wcfg.get("water_color", Color("091520")))
+		water_material.set_shader_parameter("foam_color", wcfg.get("foam_color", Color("3b5d6e")))
+		water_material.set_shader_parameter("rim_emission_color", wcfg.get("rim_emission_color", Color("102c3d")))
+		water_material.set_shader_parameter("deep_glow_color", wcfg.get("deep_glow_color", Color("0c2030")))
+		water_material.set_shader_parameter("roughness_base", float(wcfg.get("roughness_base", 0.055)))
+		water_material.set_shader_parameter("micro_ripple_strength", float(wcfg.get("micro_ripple_strength", 0.015)))
 	water.material_override = water_material
 	add_child(water)
 	set_water_level(water_level)
@@ -131,48 +140,64 @@ func _ready() -> void:
 	splash.volume_db = SorrowSoundBank.MOTION_VOLUME_DB
 	splash.max_distance = 25
 	add_child(splash)
-	var preset := MonumentOptics.realm_preset("sorrow")
-	if not boss_arena:
-		var wall_mat := MonumentOptics.make_stone_material(preset["wall"], false)
-		var floor_mat := MonumentOptics.make_stone_material(preset["floor"], true)
-		var trim_mat := MonumentOptics.make_trim_material(preset["trim_color"])
-		var dark_mat := MonumentOptics.make_obsidian_material(preset["obsidian_color"])
-		if _court is PROCESSION_COURT:
-			MonumentOptics.apply_monument_override(floor_body,wall_mat,floor_mat,trim_mat,dark_mat)
-		else:
-			MonumentOptics.apply_monument_override(self,wall_mat,floor_mat,trim_mat,dark_mat)
+	var wall_mat := MonumentOptics.make_sorrow_stone_material(preset["wall"], false, water_level)
+	var floor_mat := MonumentOptics.make_stone_material(preset["floor"], true)
+	var trim_mat := MonumentOptics.make_trim_material(
+		preset["trim_color"],
+		float(preset.get("trim_roughness", 0.30)),
+		float(preset.get("trim_metallic", 0.86))
+	)
+	var dark_mat := MonumentOptics.make_obsidian_material(preset["obsidian_color"])
+	# Keep BasinFloor on canonical mind_monument_stone while all walls/courts/boss architecture use Sorrow Ultra-1
+	MonumentOptics.apply_monument_override(floor_body, wall_mat, floor_mat, trim_mat, dark_mat)
+	MonumentOptics.apply_monument_override(self, wall_mat, floor_mat, trim_mat, dark_mat)
 	var world := WorldEnvironment.new()
 	world.name = "SorrowEnvironment"
 	world.environment = preload("res://environments/default_env.tres").duplicate() as Environment
 	mirror_environment = world.environment
 	MonumentOptics.configure_environment(world.environment, preset["env"])
-	if boss_arena:
-		var sky_material := ShaderMaterial.new()
-		sky_material.shader = FLOODED_SKY
-		var storm := Sky.new()
-		storm.sky_material = sky_material
-		mirror_environment.sky = storm
-		mirror_environment.background_mode = Environment.BG_SKY
-		mirror_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		mirror_environment.ambient_light_color = Color("9aaec3")
-		mirror_environment.ambient_light_energy = 0.80
-		mirror_environment.fog_enabled = true
-		mirror_environment.fog_light_color = Color("596a80")
-		mirror_environment.fog_density = 0.0055
 	add_child(world)
 	var sun := DirectionalLight3D.new()
 	sun.name = "SorrowOvercastSun"
-	MonumentOptics.configure_sun(sun, preset["sun_rot"], preset["sun_color"], preset["sun_energy"])
-	if boss_arena:
-		sun.rotation_degrees = Vector3(-38,-38,0)
-		sun.light_color = Color("cbd9eb")
-		sun.light_energy = 0.95
+	MonumentOptics.configure_sun(sun, preset["sun_rot"], preset["sun_color"], preset["sun_energy"], 140.0 if boss_arena else 120.0)
 	add_child(sun)
-	MonumentOptics.add_volumetric_shaft(
-		self, Vector3(-7.0, 16.0, -15.0), Vector3(1.0, 0.0, 2.0),
-		Color("c2e5f5"), 10.5, 3.8, 48.0, 36.0, true
-	)
-	MonumentOptics.add_reflection_probe(self)
+	var shaft_col: Color = preset.get("shaft_color", Color("a6dcf2"))
+	var shaft_e: float = float(preset.get("shaft_energy", 10.0))
+	var shaft_fog: float = float(preset.get("shaft_fog", 3.4))
+	var apse_col: Color = preset.get("apse_light_color", shaft_col)
+	var apse_e: float = float(preset.get("apse_light_energy", 7.2))
+	if boss_arena:
+		# Sculpted cathedral apse light pouring through the drowned lancet onto the throne steps & pool axis
+		MonumentOptics.add_volumetric_shaft(
+			self, Vector3(0.0, 15.8, -44.8), Vector3(0.0, 1.2, -23.0),
+			apse_col, apse_e * 1.55, shaft_fog * 1.15, 62.0, 38.0, true
+		)
+		MonumentOptics.add_volumetric_shaft(
+			self, Vector3(-16.5, 22.0, -14.0), Vector3(4.0, 0.0, -28.0),
+			shaft_col, shaft_e * 0.85, shaft_fog * 0.62, 56.0, 36.0, false
+		)
+		# Soft overhead arena key so the 4 rising-tide refuge islands read crisply in combat
+		MonumentOptics.add_volumetric_shaft(
+			self, Vector3(0.0, 21.0, 3.0), Vector3(0.0, 0.0, -5.0),
+			shaft_col, 3.2, 0.32, 46.0, 56.0, false
+		)
+		var probe := MonumentOptics.add_reflection_probe(self, Vector3(68.0, 34.0, 92.0), Vector3(0.0, 10.0, -10.0), 0.52)
+		probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+		probe.box_projection = false
+		probe.enable_shadows = true
+	else:
+		MonumentOptics.add_volumetric_shaft(
+			self, Vector3(-15.5, 19.5, -14.0), Vector3(4.0, 0.0, -2.0),
+			shaft_col, shaft_e, shaft_fog, 54.0, 36.0, true
+		)
+		MonumentOptics.add_volumetric_shaft(
+			self, Vector3(0.0, 14.5, -28.5), Vector3(0.0, 1.2, -21.5),
+			apse_col, apse_e, shaft_fog * 0.62, 32.0, 34.0, false
+		)
+		var probe := MonumentOptics.add_reflection_probe(self, Vector3(56.0, 28.0, 68.0), Vector3(0.0, 8.0, -2.0), 0.52)
+		probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+		probe.box_projection = false
+		probe.enable_shadows = true
 	Events.enemy_registered.connect(_register_walker)
 	Events.gunshot.connect(_on_gunshot)
 	get_tree().node_added.connect(_on_node_added)
@@ -474,8 +499,8 @@ func set_water_level(value: float) -> void:
 	water_level = clampf(value,0.0,1.7)
 	if is_instance_valid(water):
 		water.position.y = water_level
-	if _court is WHALE_BASIN:
-		(_court as WHALE_BASIN).set_water_height(water_level)
+	if is_instance_valid(_court):
+		_court.set_water_height(water_level)
 	if _rain_motion != null:
 		_rain_motion.set_shader_parameter("water_level",water_level)
 
@@ -716,13 +741,17 @@ func _rain() -> void:
 		snow.scale_max = 1.4
 		rain.process_material = snow
 		var flake := SphereMesh.new()
-		flake.radius = 0.032
-		flake.height = 0.046
+		flake.radius = 0.011
+		flake.height = 0.022
 		flake.radial_segments = 4
 		flake.rings = 1
 		var frost := StandardMaterial3D.new()
 		frost.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		frost.albedo_color = Color("d4dfeb")
+		frost.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		frost.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		frost.distance_fade_min_distance = 4.5
+		frost.distance_fade_max_distance = 13.0
+		frost.albedo_color = Color(0.76, 0.84, 0.92, 0.30)
 		flake.material = frost
 		rain.draw_pass_1 = flake
 		rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

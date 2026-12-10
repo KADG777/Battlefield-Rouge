@@ -261,38 +261,55 @@ func _launch_pulse_bomb(origin: Vector3, direction: Vector3) -> Node3D:
 
 
 func _build_pulse_bomb_vfx(origin: Vector3) -> Node3D:
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
 	var root := Node3D.new()
 	root.name = "WrathPulseShrapnel"
+	var seed_val := fmod(absf(origin.x * 3.1 + origin.z * 5.7), 18.0)
+
+	# Cracked volcanic obsidian magma geode core (faceted icosa-crystal, never a smooth ball).
 	var core := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.22
-	sphere.height = 0.44
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.45, 0.14, 1.0)
-	mat.emission_enabled = true
-	mat.emission = COLOR
-	mat.emission_energy_multiplier = 3.0
-	sphere.material = mat
-	core.mesh = sphere
+	core.mesh = BoonVfxStyle.faceted_crystal_mesh(0.27, 0.58, 7, true, 0.48)
+	var core_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_CRYSTAL_PROJ, {
+		"time_offset": seed_val,
+		"obsidian_color": Color(0.032, 0.010, 0.008, 1.0),
+		"vein_color": Color(1.0, 0.28, 0.04, 1.0),
+		"rim_color": Color(1.0, 0.84, 0.38, 1.0),
+		"vein_scale": 6.8,
+		"vein_width": 0.40,
+		"emission_strength": 2.8 if not is_prism else 3.2,
+		"roughness_val": 0.22,
+	})
+	core.material_override = core_mat
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(core)
-	for i in 4:
+
+	# 6 jagged volcanic obsidian shrapnel plates orbiting the molten core.
+	var fin_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_CRYSTAL_PROJ, {
+		"time_offset": seed_val + 2.1,
+		"obsidian_color": Color(0.022, 0.007, 0.006, 1.0),
+		"vein_color": COLOR,
+		"rim_color": Color(1.0, 0.68, 0.22, 1.0),
+		"vein_scale": 5.2,
+		"vein_width": 0.28,
+		"emission_strength": 2.2 if not is_prism else 2.8,
+		"roughness_val": 0.18,
+	})
+	for i in 6:
 		var fin := MeshInstance3D.new()
-		var prism := PrismMesh.new()
-		prism.size = Vector3(0.14, 0.34, 0.14)
-		var fmat := StandardMaterial3D.new()
-		fmat.albedo_color = Color(0.14, 0.03, 0.02)
-		fmat.emission_enabled = true
-		fmat.emission = Color(1.0, 0.32, 0.08)
-		fmat.emission_energy_multiplier = 2.0
-		prism.material = fmat
-		fin.mesh = prism
-		var angle := float(i) * PI * 0.5
-		fin.position = Vector3(cos(angle) * 0.24, 0.0, sin(angle) * 0.24)
-		fin.rotation = Vector3(0.3, angle, 0.5)
+		fin.mesh = BoonVfxStyle.faceted_crystal_mesh(0.095, 0.54, 5, true, 0.34)
+		fin.material_override = fin_mat
+		var angle := float(i) * TAU / 6.0
+		var tilt_y := 0.12 if i % 2 == 0 else -0.12
+		fin.position = Vector3(cos(angle) * 0.30, tilt_y, sin(angle) * 0.30)
+		fin.rotation = Vector3(0.55 * (1.0 if i % 2 == 0 else -1.0), angle, 0.72)
 		fin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(fin)
+
+	# Fiery magma wake trail behind the flying volcanic bomb.
+	var wake := BoonVfxStyle.build_wake_ribbon(1.15, 0.28, Color(1.0, 0.32, 0.06), 2.2 if not is_prism else 2.6)
+	wake.position = Vector3(0.0, 0.0, 0.22)
+	root.add_child(wake)
+
 	manager.player.get_parent().add_child(root)
 	root.global_position = origin
 	return root
@@ -399,44 +416,60 @@ func _detonate_pulse_bomb(bomb: Dictionary, impact: Vector3) -> void:
 
 
 func _spawn_pulse_blast_vfx(center: Vector3, radius: float) -> void:
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
+	var seed_val := fmod(absf(center.x * 4.1 + center.z * 2.7), 20.0)
 	var root := Node3D.new()
 	root.name = "WrathPulseBlast"
-	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.86
-	torus.outer_radius = 1.0
-	var rmat := StandardMaterial3D.new()
-	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rmat.albedo_color = Color(1.0, 0.36, 0.1, 0.92)
-	rmat.emission_enabled = true
-	rmat.emission = COLOR
-	rmat.emission_energy_multiplier = 3.2
-	torus.material = rmat
-	ring.mesh = torus
-	ring.position.y = 0.15
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(ring)
+
+	# Ground-hugging magma shockwave & scorch caustic ripple disc.
+	var shock := MeshInstance3D.new()
+	shock.mesh = BoonVfxStyle.ground_quad(1.56)
+	var rmat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SORROW_RIPPLE, {
+		"progress": 0.0,
+		"time_offset": seed_val,
+		"deep_color": Color(0.16, 0.02, 0.01, 1.0),
+		"crest_color": Color(1.0, 0.30, 0.06, 1.0),
+		"foam_color": Color(1.0, 0.88, 0.45, 1.0),
+		"refraction_strength": 0.028 if not is_prism else 0.036,
+		"intensity": 1.22 if not is_prism else 1.28,
+	})
+	shock.material_override = rmat
+	shock.position.y = 0.04
+	shock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(shock)
+
+	# Eroding volumetric magma plasma blast dome with heat-haze distortion.
 	var flash := MeshInstance3D.new()
 	var sphere := SphereMesh.new()
-	sphere.radius = 1.0
-	sphere.height = 2.0
-	var smat := StandardMaterial3D.new()
-	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	smat.albedo_color = Color(1.0, 0.42, 0.12, 0.42)
-	smat.emission_enabled = true
-	smat.emission = Color(1.0, 0.3, 0.08)
-	smat.emission_energy_multiplier = 2.6
-	sphere.material = smat
+	sphere.radius = 0.88
+	sphere.height = 1.55
+	sphere.radial_segments = 28
+	sphere.rings = 16
+	var smat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_VOLUMETRIC_BLAST, {
+		"progress": 0.0,
+		"time_offset": seed_val + 1.5,
+		"core_color": Color(1.0, 0.22, 0.04, 1.0),
+		"hot_color": Color(1.0, 0.84, 0.36, 1.0),
+		"refraction_strength": 0.028 if not is_prism else 0.036,
+		"intensity": 1.38 if not is_prism else 1.48,
+	})
 	flash.mesh = sphere
+	flash.material_override = smat
 	flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(flash)
+
 	manager.player.get_parent().add_child(root)
 	root.global_position = center
-	root.scale = Vector3.ONE * 0.35
-	_pulse_vfx.append({"node": root, "elapsed": 0.0, "duration": 0.42, "radius": radius, "rmat": rmat, "smat": smat})
+	root.scale = Vector3(radius, radius * 0.58, radius)
+	_pulse_vfx.append({"node": root, "elapsed": 0.0, "duration": 0.48, "radius": radius, "rmat": rmat, "smat": smat, "flash": flash})
+
+	# Rising molten slag shards & incandescent ember rain.
+	BoonVfxParticles.spawn_burst(
+		manager.player.get_parent(), center + Vector3.UP * 0.22,
+		26 if not is_prism else 36, 0.78,
+		radius * 0.85, radius * 2.45, 2.6, 6.2, 6.8, 0.072,
+		Color(1.0, 0.82, 0.34, 0.95), COLOR, 2.8 if not is_prism else 3.8,
+		seed_val, radius * 0.22, 1.4, 2.2)
 
 
 func _tick_pulse_vfx(delta: float) -> void:
@@ -445,10 +478,16 @@ func _tick_pulse_vfx(delta: float) -> void:
 		item.elapsed = float(item.elapsed) + delta
 		var t := clampf(float(item.elapsed) / float(item.duration), 0.0, 1.0)
 		if is_instance_valid(item.node):
-			var s := lerpf(0.4, float(item.radius), 1.0 - pow(1.0 - t, 2.0))
-			(item.node as Node3D).scale = Vector3(s, maxf(0.4, s * 0.45), s)
-			(item.rmat as StandardMaterial3D).albedo_color.a = 0.92 * (1.0 - t)
-			(item.smat as StandardMaterial3D).albedo_color.a = 0.42 * (1.0 - t)
+			var rmat := item.rmat as ShaderMaterial
+			if rmat != null:
+				rmat.set_shader_parameter("progress", t)
+			var smat := item.smat as ShaderMaterial
+			if smat != null:
+				smat.set_shader_parameter("progress", t)
+			var flash := item.get("flash") as Node3D
+			if is_instance_valid(flash):
+				var dome_s := lerpf(0.26, 1.04, 1.0 - pow(1.0 - t, 2.2))
+				flash.scale = Vector3(dome_s, dome_s * 0.78, dome_s)
 		if t >= 1.0:
 			if is_instance_valid(item.node):
 				(item.node as Node3D).queue_free()

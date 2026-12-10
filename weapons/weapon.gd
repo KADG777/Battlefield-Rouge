@@ -130,13 +130,19 @@ var _beam_sway_time := 0.0
 var _beam_visual: Node3D
 var _beam_outer: MeshInstance3D
 var _beam_core: MeshInstance3D
+var _beam_arc: MeshInstance3D
 var _beam_hit_glow: MeshInstance3D
-var _beam_outer_mat: StandardMaterial3D
-var _beam_core_mat: StandardMaterial3D
-var _beam_hit_mat: StandardMaterial3D
+var _beam_hit_ring: MeshInstance3D
+var _beam_outer_mat: ShaderMaterial
+var _beam_core_mat: ShaderMaterial
+var _beam_arc_mat: ShaderMaterial
+var _beam_hit_mat: ShaderMaterial
+var _beam_hit_ring_mat: ShaderMaterial
+var _beam_preset_ver := -1
 var _melee_active := false
 var _view: Node3D
 var _muzzle: Node3D
+var _muzzle_rig: MuzzleFlashRig
 ## Optional `Muzzle/Flash` node in the view scene, shown for one frame per shot.
 var _flash: Node3D
 var _flash_left := 0.0
@@ -448,6 +454,7 @@ func bind_view(new_view: Node3D) -> void:
 		_spin_loop_sound = ProceduralAudio.generate("gatling_spin_loop")
 	if not is_instance_valid(_view):
 		_muzzle = null
+		_muzzle_rig = null
 		_flash = null
 		_barrel_cluster = null
 		return
@@ -455,6 +462,23 @@ func bind_view(new_view: Node3D) -> void:
 	_flash = _view.get_node_or_null("Muzzle/Flash") as Node3D
 	if _flash != null:
 		_flash.visible = false
+		# Keep _flash node state machine intact for legacy tests, while hiding legacy flat prism mesh
+		if _flash is MeshInstance3D:
+			(_flash as MeshInstance3D).mesh = null
+		for fc in _flash.get_children():
+			if fc is MeshInstance3D:
+				(fc as MeshInstance3D).visible = false
+	_muzzle_rig = null
+	if _muzzle != null:
+		var existing_rig := _muzzle.get_node_or_null("MuzzleFlashRig") as MuzzleFlashRig
+		if existing_rig != null:
+			_muzzle_rig = existing_rig
+		else:
+			_muzzle_rig = MuzzleFlashRig.new()
+			_muzzle_rig.name = "MuzzleFlashRig"
+			_muzzle.add_child(_muzzle_rig)
+		var wid := data.weapon_id if data != null else "obsidian_pistol"
+		_muzzle_rig.configure(wid)
 	_barrel_cluster = _view.find_child(BARREL_CLUSTER_NODE, true, false) as Node3D
 
 
@@ -852,6 +876,8 @@ func deactivate() -> void:
 	_spring.reset()
 	if is_instance_valid(_flash):
 		_flash.hide()
+	if is_instance_valid(_muzzle_rig):
+		_muzzle_rig.reset_immediate()
 	for voice in _shot_voices:
 		voice.stop()
 	if _low_ammo_voice != null:
@@ -938,6 +964,7 @@ func try_fire() -> bool:
 		_flash.rotation.z = _feel_rng.randf() * TAU
 		_flash.visible = true
 		_flash_left = 0.04
+	_trigger_muzzle_rig()
 	var recoil_scale := float(_shot_context.get("recoil_scale", 1.0))
 	if recoil_scale > 0.0:
 		_kick_view(recoil_scale)
@@ -1031,6 +1058,7 @@ func _fire_fan_shot() -> void:
 		_flash.rotation.z = _feel_rng.randf() * TAU
 		_flash.visible = true
 		_flash_left = 0.04
+	_trigger_muzzle_rig()
 	_kick_view(1.15)
 	if is_instance_valid(_view) and _view.has_method("kick_fire"):
 		_view.kick_fire()
@@ -1092,6 +1120,8 @@ func _finish_reload() -> void:
 	if _flash != null:
 		_flash.visible = true
 		_flash_left = SNAP_FLASH_TIME
+	if is_instance_valid(_muzzle_rig):
+		_muzzle_rig.trigger_shot(data.weapon_id if data != null else "obsidian_pistol", 0.0)
 	ammo_refilled.emit()
 	reload_finished.emit()
 	var reload_done_ctx := {"source": shooter, "weapon": self, "empty": _reload_empty, "ammo": ammo}
@@ -1369,6 +1399,8 @@ func _stop_beam() -> void:
 	_beam_sway_time = 0.0
 	if is_instance_valid(_beam_visual):
 		_beam_visual.visible = false
+	if is_instance_valid(_muzzle_rig):
+		_muzzle_rig.set_continuous_beam(false, 0.0)
 	if _energy_hammers != null:
 		_energy_hammers.on_beam_stopped()
 
@@ -1391,69 +1423,92 @@ func _cool_beam(delta: float) -> void:
 		_hammer(&"beam_cool", {"weapon": self, "delta": delta, "heat": beam_heat})
 
 
+func _trigger_muzzle_rig() -> void:
+	if not is_instance_valid(_muzzle_rig):
+		return
+	var wid := data.weapon_id if data != null else "obsidian_pistol"
+	var heat := beam_heat if (data != null and data.is_beam) else overheat_heat
+	var core := equipped_gun_core()
+	var override := Color(-1, 0, 0, 0)
+	if core != null:
+		override = Projectile.realm_tint(StringName(RunDirector.REALMS[core.sin]))
+	_muzzle_rig.trigger_shot(wid, heat, override)
+
+
+func trigger_muzzle_vfx_for_preview(weapon_id: String, heat: float = 0.0) -> void:
+	if is_instance_valid(_muzzle_rig):
+		_muzzle_rig.freeze_at_peak(weapon_id, heat)
+
+
 func _ensure_beam_visual() -> void:
+	var ver := WeaponVFXStyle.preset_version()
 	if is_instance_valid(_beam_visual):
+		if _beam_preset_ver != ver:
+			_apply_beam_preset_materials()
 		return
 	_beam_visual = Node3D.new()
 	_beam_visual.name = "BeamVisual"
 	_beam_visual.top_level = true
 
-	_beam_outer_mat = _make_beam_material(BEAM_COLOR_COLD)
-	var outer_mesh := CylinderMesh.new()
-	outer_mesh.top_radius = 1.0
-	outer_mesh.bottom_radius = 1.0
-	outer_mesh.height = 1.0
-	outer_mesh.radial_segments = 10
-	outer_mesh.rings = 1
-	outer_mesh.cap_top = false
-	outer_mesh.cap_bottom = false
-	outer_mesh.material = _beam_outer_mat
+	var cyl := WeaponVFXStyle.beam_cylinder_mesh(16)
 	_beam_outer = MeshInstance3D.new()
 	_beam_outer.name = "OuterGlow"
-	_beam_outer.mesh = outer_mesh
+	_beam_outer.mesh = cyl
 	_beam_outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_beam_visual.add_child(_beam_outer)
 
-	_beam_core_mat = _make_beam_material(Color.WHITE)
-	var core_mesh := CylinderMesh.new()
-	core_mesh.top_radius = 1.0
-	core_mesh.bottom_radius = 1.0
-	core_mesh.height = 1.0
-	core_mesh.radial_segments = 8
-	core_mesh.rings = 1
-	core_mesh.cap_top = false
-	core_mesh.cap_bottom = false
-	core_mesh.material = _beam_core_mat
 	_beam_core = MeshInstance3D.new()
 	_beam_core.name = "InnerCore"
-	_beam_core.mesh = core_mesh
+	_beam_core.mesh = cyl
 	_beam_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_beam_visual.add_child(_beam_core)
 
-	_beam_hit_mat = _make_beam_material(BEAM_COLOR_COLD)
-	var hit_mesh := SphereMesh.new()
-	hit_mesh.radius = 0.09
-	hit_mesh.height = 0.18
-	hit_mesh.radial_segments = 10
-	hit_mesh.rings = 6
-	hit_mesh.material = _beam_hit_mat
+	_beam_arc = MeshInstance3D.new()
+	_beam_arc.name = "ArcVeil"
+	_beam_arc.mesh = cyl
+	_beam_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beam_visual.add_child(_beam_arc)
+
 	_beam_hit_glow = MeshInstance3D.new()
 	_beam_hit_glow.name = "HitGlow"
-	_beam_hit_glow.mesh = hit_mesh
+	_beam_hit_glow.mesh = WeaponVFXStyle.unit_quad_mesh()
 	_beam_hit_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_beam_visual.add_child(_beam_hit_glow)
 
+	_beam_hit_ring = MeshInstance3D.new()
+	_beam_hit_ring.name = "HitRing"
+	_beam_hit_ring.mesh = WeaponVFXStyle.unit_quad_mesh()
+	_beam_hit_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beam_visual.add_child(_beam_hit_ring)
+
+	_apply_beam_preset_materials()
 	add_child(_beam_visual)
 
 
-func _make_beam_material(color: Color) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = color
-	return mat
+func _apply_beam_preset_materials() -> void:
+	_beam_preset_ver = WeaponVFXStyle.preset_version()
+	var p := WeaponVFXStyle.params()
+	_beam_core_mat = WeaponVFXStyle.make_beam_material(0.0)
+	_beam_outer_mat = WeaponVFXStyle.make_beam_material(1.0)
+	_beam_arc_mat = WeaponVFXStyle.make_beam_material(2.0)
+	_beam_core.material_override = _beam_core_mat
+	_beam_outer.material_override = _beam_outer_mat
+	_beam_arc.material_override = _beam_arc_mat
+
+	_beam_hit_mat = WeaponVFXStyle.make_impact_burst_material(
+		p["beam_cold_outer"], p["beam_cold_mid"], Color(1.0, 0.99, 0.96),
+		0.0, float(p["beam_hdr"]) * 1.15, true, 1.7
+	)
+	_beam_hit_mat.set_shader_parameter("progress", 0.12)
+	_beam_hit_glow.material_override = _beam_hit_mat
+
+	_beam_hit_ring_mat = WeaponVFXStyle.make_impact_burst_material(
+		p["beam_cold_outer"], p["beam_cold_mid"], Color(1.0, 0.99, 0.96),
+		1.0, float(p["beam_hdr"]) * 0.85, false, 4.3
+	)
+	_beam_hit_ring_mat.set_shader_parameter("progress", 0.34)
+	_beam_hit_ring_mat.set_shader_parameter("ring_thickness", 0.14)
+	_beam_hit_ring.material_override = _beam_hit_ring_mat
 
 
 func _update_beam_visual() -> void:
@@ -1468,25 +1523,58 @@ func _update_beam_visual() -> void:
 	var midpoint := (_beam_origin + _beam_end) * 0.5
 	_beam_visual.global_transform = Transform3D(Basis(axis_x, axis_y, axis_z), midpoint)
 
-	var outer_r := lerpf(0.035, 0.065, beam_heat)
-	var core_r := lerpf(0.014, 0.028, beam_heat)
-	_beam_outer.transform = Transform3D(Basis.from_scale(Vector3(outer_r, length, outer_r)), Vector3.ZERO)
+	var is_arc := WeaponVFXStyle.is_deadzone_arc()
+	var core_r := lerpf(0.013, 0.019, beam_heat) if is_arc else lerpf(0.014, 0.022, beam_heat)
+	var outer_r := lerpf(0.030, 0.044, beam_heat) if is_arc else lerpf(0.034, 0.050, beam_heat)
+	var arc_r := lerpf(0.050, 0.072, beam_heat) if is_arc else lerpf(0.054, 0.082, beam_heat)
 	_beam_core.transform = Transform3D(Basis.from_scale(Vector3(core_r, length, core_r)), Vector3.ZERO)
+	_beam_outer.transform = Transform3D(Basis.from_scale(Vector3(outer_r, length, outer_r)), Vector3.ZERO)
+	_beam_arc.transform = Transform3D(Basis.from_scale(Vector3(arc_r, length, arc_r)), Vector3.ZERO)
 
-	var cold := BEAM_COLOR_COLD
+	var p := WeaponVFXStyle.params()
+	var cold_out: Color = p["beam_cold_outer"]
+	var cold_mid: Color = p["beam_cold_mid"]
 	var core := equipped_gun_core()
 	if core != null:
 		var tint := Projectile.realm_tint(StringName(RunDirector.REALMS[core.sin]))
-		cold = Color(tint.r, tint.g, tint.b, BEAM_COLOR_COLD.a)
-	var outer_color := cold.lerp(BEAM_COLOR_HOT, beam_heat)
-	_beam_outer_mat.albedo_color = outer_color
-	_beam_core_mat.albedo_color = outer_color.lerp(Color(1.0, 0.98, 0.95, 1.0), 0.65)
-	_beam_hit_mat.albedo_color = outer_color.lerp(Color(1.0, 0.95, 0.85, 0.95), 0.35)
+		var ramp := WeaponVFXStyle.thermal_ramp_from_tint(tint)
+		cold_out = ramp["outer"]
+		cold_mid = ramp["mid"]
+	var hot_out: Color = p["beam_hot_outer"]
+	var hot_mid: Color = p["beam_hot_mid"]
+
+	for mat: ShaderMaterial in [_beam_core_mat, _beam_outer_mat, _beam_arc_mat]:
+		mat.set_shader_parameter("cold_outer", cold_out)
+		mat.set_shader_parameter("cold_mid", cold_mid)
+		mat.set_shader_parameter("hot_outer", hot_out)
+		mat.set_shader_parameter("hot_mid", hot_mid)
+		mat.set_shader_parameter("heat", beam_heat)
+		mat.set_shader_parameter("beam_length", length)
+	_beam_outer_mat.set_shader_parameter("opacity", 0.68 if is_arc else 0.90)
+	_beam_arc_mat.set_shader_parameter("opacity", 0.72 if is_arc else 0.78)
+
+	var cur_out := cold_out.lerp(hot_out, beam_heat)
+	var cur_mid := cold_mid.lerp(hot_mid, beam_heat)
+	_beam_hit_mat.set_shader_parameter("outer_color", cur_out)
+	_beam_hit_mat.set_shader_parameter("mid_color", cur_mid)
+	_beam_hit_mat.set_shader_parameter("hdr_peak", float(p["beam_hdr"]) * lerpf(1.0, 1.45, beam_heat))
+	_beam_hit_ring_mat.set_shader_parameter("outer_color", cur_out)
+	_beam_hit_ring_mat.set_shader_parameter("mid_color", cur_mid)
+	_beam_hit_ring_mat.set_shader_parameter("progress", clampf(0.28 + beam_heat * 0.24, 0.15, 0.72))
 
 	_beam_hit_glow.visible = _beam_hitting
+	_beam_hit_ring.visible = _beam_hitting
 	if _beam_hitting:
-		_beam_hit_glow.position = Vector3(0.0, length * 0.5, 0.0)
-		_beam_hit_glow.scale = Vector3.ONE * lerpf(0.8, 1.5, beam_heat)
+		var end_local := Vector3(0.0, length * 0.5, 0.0)
+		_beam_hit_glow.position = end_local
+		var glow_s := lerpf(0.38, 0.78, beam_heat) * (1.28 if is_arc else 1.0)
+		_beam_hit_glow.scale = Vector3.ONE * glow_s
+		_beam_hit_ring.position = end_local - Vector3(0.0, 0.03, 0.0)
+		_beam_hit_ring.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+		_beam_hit_ring.scale = Vector3.ONE * (glow_s * 1.45)
+
+	if is_instance_valid(_muzzle_rig):
+		_muzzle_rig.set_continuous_beam(true, beam_heat)
 	_beam_visual.visible = true
 
 

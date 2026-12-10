@@ -205,25 +205,94 @@ func _radial_spikes(center: Vector3, radius: float, damage: float, context: Dict
 	var child := _child_context(context)
 	child.damage_scaled = settled_damage
 	manager.aoe(center, radius, damage, child)
+	var parent := manager.player.get_parent()
+	if parent == null:
+		return
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
+	var seed_val := fmod(absf(center.x * 3.9 + center.z * 5.1), 22.0)
+	var ground_y := maxf(0.0, center.y - 0.55)
+	var col_a := Color("f26464")
+	var col_b := Color("b79aff")
+
+	# Central dual-color intertwined helical refraction dome-pillar + runic collapse ring.
+	var vortex_root := Node3D.new()
+	vortex_root.name = "DualHelicalVortex"
+	var pillar := MeshInstance3D.new()
+	pillar.mesh = BoonVfxStyle.helical_pillar_mesh(radius * 0.36, radius * 0.88, 4.2, 40)
+	var pillar_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_DUAL_VORTEX, {
+		"progress": 0.15,
+		"fade": 1.0,
+		"mode_pillar": 1.0,
+		"time_offset": seed_val,
+		"color_a": col_a,
+		"color_b": col_b,
+		"intensity": 1.25 if not is_prism else 1.36,
+	})
+	pillar.material_override = pillar_mat
+	pillar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vortex_root.add_child(pillar)
+
+	var collapse_disc := MeshInstance3D.new()
+	collapse_disc.mesh = BoonVfxStyle.ground_quad(radius * 1.40)
+	var disc_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_DUAL_VORTEX, {
+		"progress": 0.15,
+		"fade": 1.0,
+		"mode_pillar": 0.0,
+		"time_offset": seed_val + 1.2,
+		"color_a": col_a,
+		"color_b": col_b,
+		"intensity": 1.20 if not is_prism else 1.32,
+	})
+	collapse_disc.material_override = disc_mat
+	collapse_disc.position.y = 0.04
+	collapse_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vortex_root.add_child(collapse_disc)
+
+	# 8 angled razor-faceted obsidian-magma crystal spires erupting around the runic rim.
+	var spire_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_CRYSTAL_PROJ, {
+		"time_offset": seed_val,
+		"obsidian_color": Color(0.03, 0.008, 0.018, 1.0),
+		"vein_color": col_a,
+		"rim_color": col_b.lerp(Color.WHITE, 0.45),
+		"vein_scale": 5.2,
+		"vein_width": 0.32,
+		"emission_strength": 2.4 if not is_prism else 3.4,
+		"roughness_val": 0.16,
+	})
 	for i in 8:
-		var angle := i * TAU / 8.0
-		manager.feedback(center + Vector3(cos(angle), 0.0, sin(angle)) * radius * 0.6, Color("f26464"), 0.25)
-		var spike := MeshInstance3D.new()
-		var mesh := CylinderMesh.new()
-		mesh.top_radius = 0.0
-		mesh.bottom_radius = 0.2
-		mesh.height = 1.1
-		mesh.radial_segments = 4
-		var material := StandardMaterial3D.new()
-		material.albedo_color = Color("400e17")
-		material.emission_enabled = true
-		material.emission = Color("e84942")
-		material.emission_energy_multiplier = 0.3
-		mesh.material = material
-		spike.mesh = mesh
-		manager.player.get_parent().add_child(spike)
-		spike.global_position = center + Vector3(cos(angle) * radius * 0.6, -0.45, sin(angle) * radius * 0.6)
-		_pools.append({"node": spike, "remaining": 0.6})
+		var angle := float(i) * TAU / 8.0
+		var spire := MeshInstance3D.new()
+		var h := 1.45 if i % 2 == 0 else 1.05
+		spire.mesh = BoonVfxStyle.faceted_crystal_mesh(0.20 if i % 2 == 0 else 0.15, h, 5, true, 0.28)
+		spire.material_override = spire_mat
+		var r_pos := radius * (0.64 if i % 2 == 0 else 0.56)
+		spire.position = Vector3(cos(angle) * r_pos, h * 0.40, sin(angle) * r_pos)
+		spire.rotation = Vector3(sin(angle) * 0.30, -angle, -cos(angle) * 0.30)
+		spire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		vortex_root.add_child(spire)
+
+	parent.add_child(vortex_root)
+	vortex_root.global_position = Vector3(center.x, ground_y, center.z)
+	_pools.append({"node": vortex_root, "remaining": 0.65})
+
+	var tween := vortex_root.create_tween()
+	tween.tween_method(func(v: float) -> void:
+		if is_instance_valid(pillar_mat):
+			pillar_mat.set_shader_parameter("fade", 1.0 - pow(v, 1.6))
+			pillar_mat.set_shader_parameter("progress", v)
+		if is_instance_valid(disc_mat):
+			disc_mat.set_shader_parameter("fade", 1.0 - pow(v, 1.6))
+		if is_instance_valid(spire_mat) and v > 0.45:
+			spire_mat.set_shader_parameter("dissolve", clampf((v - 0.45) / 0.55, 0.0, 0.98)),
+		0.0, 1.0, 0.62)
+
+	# Swirling suspended crystal shard storm around the dual vortex.
+	BoonVfxParticles.spawn_burst(
+		parent, Vector3(center.x, ground_y + 0.35, center.z),
+		28 if not is_prism else 40, 0.78,
+		radius * 0.55, radius * 1.45, 2.2, 5.4, 2.2, 0.068,
+		col_b.lerp(Color.WHITE, 0.5), col_a, 2.6 if not is_prism else 3.6,
+		seed_val, radius * 0.38, 5.2, 2.2)
 
 
 func tick(delta: float) -> void:
@@ -302,8 +371,9 @@ func _tick_mire() -> void:
 			_mire_nodes.append(_disc(float(regions[i].radius), Color(0.06, 0.1, 0.16, 0.62)))
 		var node := _mire_nodes[i]
 		node.global_position = regions[i].center + Vector3.UP * 0.025
-		(node.mesh as CylinderMesh).top_radius = float(regions[i].radius)
-		(node.mesh as CylinderMesh).bottom_radius = float(regions[i].radius)
+		var target_r := float(regions[i].radius) * 1.42
+		if node.mesh is PlaneMesh:
+			(node.mesh as PlaneMesh).size = Vector2(target_r * 2.0, target_r * 2.0)
 	if regions.is_empty():
 		return
 	for enemy in manager.enemies():
@@ -315,25 +385,40 @@ func _tick_mire() -> void:
 
 
 func _disc(radius: float, color: Color) -> MeshInstance3D:
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
 	var node := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius
-	mesh.height = 0.035
-	mesh.radial_segments = 16
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = color
-	mesh.material = material
-	node.mesh = mesh
+	node.name = "DualRunicPool"
+	node.mesh = BoonVfxStyle.ground_quad(radius * 1.42)
+	# Derive complementary dual-boon colors from the pool tint:
+	# Violet-tinted panic pools pair Fear violet + Sorrow cyan; darker mire pairs Sorrow cyan + Sloth amber.
+	var is_panic := color.b > 0.25 and color.r > 0.12
+	var col_a := Color("b79aff") if is_panic else Color("69bfff")
+	var col_b := Color("69bfff") if is_panic else Color("efb853")
+	node.material_override = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_DUAL_VORTEX, {
+		"progress": 0.35,
+		"fade": 0.92,
+		"mode_pillar": 0.0,
+		"time_offset": radius * 2.3,
+		"color_a": col_a,
+		"color_b": col_b,
+		"intensity": 1.15 if not is_prism else 1.50,
+	})
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	manager.player.get_parent().add_child(node)
 	return node
 
 
 func _prismatic_feedback(position: Vector3) -> void:
-	for i in 4:
-		manager.feedback(position + Vector3(cos(i * PI * 0.5), 0.0, sin(i * PI * 0.5)) * 0.35, BoonPalette.COLORS[i], 0.16)
+	var parent := manager.player.get_parent()
+	if parent == null:
+		return
+	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
+	BoonVfxStyle.spawn_volumetric_burst(parent, position, Color("b79aff"), 0.85, 0.34, true)
+	BoonVfxParticles.spawn_burst(
+		parent, position, 18 if not is_prism else 26, 0.58,
+		1.4, 3.8, 1.6, 4.2, 4.5, 0.056,
+		Color(0.95, 0.92, 1.0, 0.95), Color("69bfff"), 2.6 if not is_prism else 3.6,
+		position.x + position.z, 0.22, 4.0, 2.0)
 
 
 func cleanup() -> void:

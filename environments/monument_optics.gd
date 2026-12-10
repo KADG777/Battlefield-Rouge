@@ -6,6 +6,12 @@ extends RefCounted
 
 const STONE_SHADER := preload("res://assets/materials/mind_monument_stone.gdshader")
 const SKY_SHADER := preload("res://assets/materials/mind_realm_sky.gdshader")
+const SORROW_STONE_SHADER := preload("res://assets/shaders/sorrow_monument_stone.gdshader")
+const SORROW_PRISM_SHADER := preload("res://assets/shaders/sorrow_prism_crystal.gdshader")
+const SORROW_LANCET_SHADER := preload("res://assets/shaders/sorrow_lancet_glass.gdshader")
+
+## Active default Sorrow architectural preset ("S1", "S2", or "S3").
+const SORROW_DEFAULT_STYLE := "S3"
 
 const PRESERVE_SHADERS := [
 	"castle_glass.gdshader",
@@ -21,7 +27,12 @@ const PRESERVE_SHADERS := [
 	"sloth_cloth.gdshader",
 	"obsidian_crystal.gdshader",
 	"obsidian_astrolabe_veil.gdshader",
+	"sorrow_monument_stone.gdshader",
+	"sorrow_prism_crystal.gdshader",
+	"sorrow_lancet_glass.gdshader",
 ]
+
+static var _sorrow_style_override := ""
 
 static var _normal_ref: WeakRef
 static var _height_ref: WeakRef
@@ -115,6 +126,75 @@ static func make_stone_material(cfg: Dictionary, is_floor := false) -> ShaderMat
 	mat.set_shader_parameter("inlay_metal", cfg.get("inlay_metal", Color("b89252")))
 	mat.set_shader_parameter("crystal_glint_color", cfg.get("crystal_glint_color", Color("ffe7c2")))
 	mat.set_shader_parameter("sun_direction", cfg.get("sun_direction", Vector3(-0.62, 0.27, -0.74)))
+	return mat
+
+static func set_sorrow_style_override(style_id: String) -> void:
+	_sorrow_style_override = style_id.strip_edges().to_upper()
+
+static func active_sorrow_style() -> String:
+	if _sorrow_style_override in ["S1", "S2", "S3"]:
+		return _sorrow_style_override
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--sorrow-style="):
+			var v := arg.trim_prefix("--sorrow-style=").strip_edges().to_upper()
+			if v in ["S1", "S2", "S3"]:
+				return v
+	var env_v := OS.get_environment("SORROW_STYLE").strip_edges().to_upper()
+	if env_v in ["S1", "S2", "S3"]:
+		return env_v
+	return SORROW_DEFAULT_STYLE
+
+static func make_sorrow_stone_material(cfg: Dictionary, is_floor := false, water_level := 0.14) -> ShaderMaterial:
+	var tex := _shared_textures()
+	var mat := ShaderMaterial.new()
+	mat.shader = SORROW_STONE_SHADER
+	mat.set_shader_parameter("is_floor", is_floor)
+	mat.set_shader_parameter("carved_frame_enabled", cfg.get("carved_frame_enabled", not is_floor))
+	mat.set_shader_parameter("court_inlay_enabled", cfg.get("court_inlay_enabled", is_floor))
+	mat.set_shader_parameter("use_vertex_tint", cfg.get("use_vertex_tint", true))
+	mat.set_shader_parameter("vertex_tint_strength", cfg.get("vertex_tint_strength", 0.50))
+	var default_crack := 0.44 if is_floor else 0.32
+	mat.set_shader_parameter("crack_density", cfg.get("crack_density", default_crack))
+	mat.set_shader_parameter("micro_normal_tex", tex["normal"])
+	mat.set_shader_parameter("micro_height_tex", tex["height"])
+	mat.set_shader_parameter("mineral_vein_tex", tex["vein"])
+	mat.set_shader_parameter("stone_albedo", cfg.get("stone_albedo", Color("6c7c88")))
+	mat.set_shader_parameter("dark_albedo", cfg.get("dark_albedo", Color("0c131c")))
+	mat.set_shader_parameter("inlay_metal", cfg.get("inlay_metal", Color("94b0bf")))
+	mat.set_shader_parameter("crystal_glint_color", cfg.get("crystal_glint_color", Color("c9ecff")))
+	mat.set_shader_parameter("sun_direction", cfg.get("sun_direction", Vector3(-0.48, 0.44, -0.76)))
+	mat.set_shader_parameter("water_level", water_level)
+	mat.set_shader_parameter("wetness", cfg.get("wetness", 1.0))
+	mat.set_shader_parameter("wet_band_height", cfg.get("wet_band_height", 0.95))
+	mat.set_shader_parameter("wet_roughness", cfg.get("wet_roughness", 0.11))
+	mat.set_shader_parameter("dry_roughness", cfg.get("dry_roughness", 0.83))
+	mat.set_shader_parameter("rain_streak_strength", cfg.get("rain_streak_strength", 0.62))
+	mat.set_shader_parameter("wet_tint", cfg.get("wet_tint", Color("2c3f4d")))
+	mat.set_shader_parameter("caustic_color", cfg.get("caustic_color", Color("6bb4cf")))
+	mat.set_shader_parameter("caustic_strength", cfg.get("caustic_strength", 0.24))
+	mat.set_shader_parameter("inlay_emission_strength", cfg.get("inlay_emission_strength", 0.0))
+	return mat
+
+static func make_sorrow_prism_material(cfg: Dictionary, water_level := 0.14) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = SORROW_PRISM_SHADER
+	mat.set_shader_parameter("crystal_albedo", cfg.get("crystal_albedo", Color("081224")))
+	mat.set_shader_parameter("inner_color", cfg.get("inner_color", Color("144478")))
+	mat.set_shader_parameter("glint_color", cfg.get("glint_color", Color("9ad4ff")))
+	mat.set_shader_parameter("rim_accent", cfg.get("rim_accent", Color("5c9fe0")))
+	mat.set_shader_parameter("water_level", water_level)
+	mat.set_shader_parameter("inner_energy", cfg.get("inner_energy", 0.58))
+	mat.set_shader_parameter("facet_edge_glow", cfg.get("facet_edge_glow", 0.26))
+	return mat
+
+static func make_sorrow_lancet_material(cfg: Dictionary) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = SORROW_LANCET_SHADER
+	mat.set_shader_parameter("glass_dark", cfg.get("glass_dark", Color("09121c")))
+	mat.set_shader_parameter("glass_glow", cfg.get("glass_glow", Color("7ab8d6")))
+	mat.set_shader_parameter("lead_color", cfg.get("lead_color", Color("090c11")))
+	mat.set_shader_parameter("glow_energy", cfg.get("glow_energy", 1.45))
+	mat.set_shader_parameter("diamond_scale", cfg.get("diamond_scale", 3.2))
 	return mat
 
 static func make_trim_material(albedo: Color, roughness := 0.42, metallic := 0.84) -> StandardMaterial3D:
@@ -401,34 +481,7 @@ static func realm_preset(realm_id: String) -> Dictionary:
 				"sun_rot": Vector3(-42.0, -32.0, 0.0), "sun_color": Color("ffd5ab"), "sun_energy": 1.65,
 			}
 		"sorrow":
-			return {
-				"wall": {
-					"stone_albedo": Color("8c9ba6"), "dark_albedo": Color("131b24"),
-					"inlay_metal": Color("7ea0b3"), "crystal_glint_color": Color("c9ecff"),
-					"sun_direction": Vector3(-0.48, 0.44, -0.76), "crack_density": 0.28,
-				},
-				"floor": {
-					"stone_albedo": Color("6b7c87"), "dark_albedo": Color("101821"),
-					"inlay_metal": Color("789aad"), "crystal_glint_color": Color("bde4fa"),
-					"sun_direction": Vector3(-0.48, 0.44, -0.76), "crack_density": 0.42,
-					"court_inlay_enabled": false,
-				},
-				"trim_color": Color("738d9c"),
-				"obsidian_color": Color("16202b"),
-				"env": {
-					"zenith_color": Color("1b3242"), "horizon_color": Color("7c95a3"),
-					"ground_color": Color("2b3e4a"), "sun_color": Color("d4eef7"),
-					"sun_dir": Vector3(-0.48, 0.44, -0.76), "sky_energy": 1.05,
-					"sun_halo_strength": 0.36, "sun_disk_strength": 2.0,
-					"ambient_light_energy": 0.88, "tonemap_exposure": 0.98, "glow_intensity": 0.24,
-					"ssr_enabled": true, "ssr_max_steps": 128, "ssr_fade_in": 0.1, "ssr_fade_out": 4.0,
-					"fog_light_color": Color("6b8391"), "fog_density": 0.0060,
-					"fog_aerial_perspective": 0.52, "fog_sky_affect": 0.26,
-					"volumetric_fog_density": 0.0072, "volumetric_fog_albedo": Color("9bb6c4"),
-					"volumetric_fog_anisotropy": 0.62,
-				},
-				"sun_rot": Vector3(-34.0, -34.0, 0.0), "sun_color": Color("d8eef7"), "sun_energy": 1.45,
-			}
+			return sorrow_style_preset("", false)
 		_:
 			# StasisHub / serene sanctuary
 			return {
@@ -457,4 +510,259 @@ static func realm_preset(realm_id: String) -> Dictionary:
 					"volumetric_fog_anisotropy": 0.65,
 				},
 				"sun_rot": Vector3(-24.0, -36.0, 0.0), "sun_color": Color("ffe0b5"), "sun_energy": 1.72,
+			}
+
+static func sorrow_style_preset(style_id: String = "", boss_arena: bool = false) -> Dictionary:
+	var sid := style_id.strip_edges().to_upper()
+	if sid not in ["S1", "S2", "S3"]:
+		sid = active_sorrow_style()
+	match sid:
+		"S2":
+			# S2: Sunken Prism Catacomb (Deep sapphire-obsidian prism monoliths & refracting arches)
+			return {
+				"style_id": "S2",
+				"motif": "prism",
+				"wall": {
+					"stone_albedo": Color("4e607a"), "dark_albedo": Color("080d1c"),
+					"inlay_metal": Color("7ca4d4"), "crystal_glint_color": Color("aedbff"),
+					"sun_direction": Vector3(0.76, 0.42, -0.49), "crack_density": 0.34,
+					"vertex_tint_strength": 0.38,
+					"wet_band_height": 0.74, "wet_roughness": 0.14, "dry_roughness": 0.87,
+					"rain_streak_strength": 0.48, "wet_tint": Color("1a3052"),
+					"caustic_color": Color("549be0"), "caustic_strength": 0.10,
+					"inlay_emission_strength": 0.0,
+				},
+				"floor": {
+					"stone_albedo": Color("3d4d66"), "dark_albedo": Color("070c18"),
+					"inlay_metal": Color("82ace0"), "crystal_glint_color": Color("b8e0ff"),
+					"sun_direction": Vector3(0.76, 0.42, -0.49), "crack_density": 0.44,
+					"vertex_tint_strength": 0.36, "court_inlay_enabled": true,
+					"wet_band_height": 0.88, "wet_roughness": 0.11, "dry_roughness": 0.81,
+					"rain_streak_strength": 0.45, "wet_tint": Color("182c4a"),
+					"caustic_color": Color("549be0"), "caustic_strength": 0.09,
+					"inlay_emission_strength": 0.0,
+				},
+				"cliff": {
+					"stone_albedo": Color("2a374f"), "dark_albedo": Color("060a16"),
+					"inlay_metal": Color("5c80b0"), "crystal_glint_color": Color("8cbdf5"),
+					"sun_direction": Vector3(0.76, 0.42, -0.49), "crack_density": 0.56,
+					"carved_frame_enabled": false, "vertex_tint_strength": 0.30,
+					"wet_band_height": 1.85, "wet_roughness": 0.14, "dry_roughness": 0.89,
+					"rain_streak_strength": 0.78, "wet_tint": Color("142440"),
+					"caustic_color": Color("488ed4"), "caustic_strength": 0.08,
+					"inlay_emission_strength": 0.0,
+				},
+				"trim_color": Color("587ca6"),
+				"trim_roughness": 0.38,
+				"trim_metallic": 0.84,
+				"obsidian_color": Color("091022"),
+				"prism": {
+					"crystal_albedo": Color("08132b"), "inner_color": Color("175496"),
+					"glint_color": Color("9ad2ff"), "rim_accent": Color("5ca0e8"),
+					"inner_energy": 0.60, "facet_edge_glow": 0.29,
+				},
+				"lancet": {
+					"glass_dark": Color("09162e"), "glass_glow": Color("6cb8f5"),
+					"lead_color": Color("060a14"), "glow_energy": 1.85 if boss_arena else 1.32,
+					"diamond_scale": 3.4,
+				},
+				"water": {
+					"water_color": Color("0b1933"), "foam_color": Color("3a6494"),
+					"rim_emission_color": Color("183d6e"), "deep_glow_color": Color("0f2242"),
+					"roughness_base": 0.050,
+					"micro_ripple_strength": 0.015,
+				},
+				"fall": {
+					"deep_color": Color("091830"), "spray_color": Color("5580ab"),
+					"mist_emission": Color("122c4d"),
+				},
+				"env": {
+					"zenith_color": Color("0b1836"), "horizon_color": Color("4b6b96"),
+					"ground_color": Color("152440"), "sun_color": Color("b8dcff"),
+					"sun_dir": Vector3(0.76, 0.42, -0.49), "sky_energy": 1.06 if boss_arena else 1.04,
+					"sun_halo_strength": 0.32, "sun_disk_strength": 0.45,
+					"ambient_light_energy": 0.92 if boss_arena else 0.88,
+					"tonemap_exposure": 1.05 if boss_arena else 1.00,
+					"glow_intensity": 0.22, "glow_bloom": 0.04, "glow_hdr_threshold": 1.24,
+					"ssr_enabled": true, "ssr_max_steps": 128, "ssr_fade_in": 0.1, "ssr_fade_out": 4.2,
+					"fog_light_color": Color("38547d"), "fog_density": 0.0046 if boss_arena else 0.0050,
+					"fog_aerial_perspective": 0.42, "fog_sky_affect": 0.22,
+					"fog_height": -2.5, "fog_height_density": 0.05,
+					"volumetric_fog_density": 0.0062 if boss_arena else 0.0066,
+					"volumetric_fog_albedo": Color("76a2d6"),
+					"volumetric_fog_emission": Color("0d1e3d"), "volumetric_fog_emission_energy": 0.09,
+					"volumetric_fog_anisotropy": 0.66,
+					"adjustment_contrast": 1.11, "adjustment_saturation": 1.05,
+				},
+				"sun_rot": Vector3(-32.0, 62.0, 0.0), "sun_color": Color("bfdfff"),
+				"sun_energy": 1.24 if boss_arena else 1.24,
+				"shaft_color": Color("7ec0ff"), "shaft_energy": 7.2, "shaft_fog": 3.0,
+				"apse_light_color": Color("78beff"), "apse_light_energy": 6.4 if boss_arena else 4.0,
+				"warm_votive_energy": 0.45,
+			}
+		"S3":
+			# S3: Rain-Worn Elegy Cloister (Cold dark charcoal wet basalt + oxidized antique gold + warm lantern chiaroscuro)
+			return {
+				"style_id": "S3",
+				"motif": "elegy",
+				"wall": {
+					"stone_albedo": Color("48515c"), "dark_albedo": Color("0b0e13"),
+					"inlay_metal": Color("c99f54"), "crystal_glint_color": Color("ffe0ab"),
+					"sun_direction": Vector3(-0.78, 0.38, -0.49), "crack_density": 0.36,
+					"vertex_tint_strength": 0.36,
+					"wet_band_height": 0.72, "wet_roughness": 0.14, "dry_roughness": 0.88,
+					"rain_streak_strength": 0.48, "wet_tint": Color("1e2730"),
+					"caustic_color": Color("b89660"), "caustic_strength": 0.08,
+					"inlay_emission_strength": 0.0,
+				},
+				"floor": {
+					"stone_albedo": Color("38404a"), "dark_albedo": Color("090c10"),
+					"inlay_metal": Color("cfa457"), "crystal_glint_color": Color("ffe2b0"),
+					"sun_direction": Vector3(-0.78, 0.38, -0.49), "crack_density": 0.46,
+					"vertex_tint_strength": 0.34, "court_inlay_enabled": true,
+					"wet_band_height": 0.88, "wet_roughness": 0.12, "dry_roughness": 0.82,
+					"rain_streak_strength": 0.46, "wet_tint": Color("1a222b"),
+					"caustic_color": Color("b08e5a"), "caustic_strength": 0.07,
+					"inlay_emission_strength": 0.0,
+				},
+				"cliff": {
+					"stone_albedo": Color("272d34"), "dark_albedo": Color("080b0e"),
+					"inlay_metal": Color("9c7c44"), "crystal_glint_color": Color("e6c48c"),
+					"sun_direction": Vector3(-0.78, 0.38, -0.49), "crack_density": 0.58,
+					"carved_frame_enabled": false, "vertex_tint_strength": 0.28,
+					"wet_band_height": 1.80, "wet_roughness": 0.15, "dry_roughness": 0.89,
+					"rain_streak_strength": 0.80, "wet_tint": Color("141a20"),
+					"caustic_color": Color("9c8052"), "caustic_strength": 0.06,
+					"inlay_emission_strength": 0.0,
+				},
+				"trim_color": Color("b38a46"),
+				"trim_roughness": 0.34,
+				"trim_metallic": 0.88,
+				"obsidian_color": Color("0d1015"),
+				"prism": {
+					"crystal_albedo": Color("14110b"), "inner_color": Color("6b4b18"),
+					"glint_color": Color("ffdfa8"), "rim_accent": Color("d9a955"),
+					"inner_energy": 0.38, "facet_edge_glow": 0.20,
+				},
+				"lancet": {
+					"glass_dark": Color("121820"), "glass_glow": Color("e8b666"),
+					"lead_color": Color("0a0c0f"), "glow_energy": 1.85 if boss_arena else 1.32,
+					"diamond_scale": 3.0,
+				},
+				"water": {
+					"water_color": Color("10202e"), "foam_color": Color("4f6875"),
+					"rim_emission_color": Color("284559"), "deep_glow_color": Color("122436"),
+					"roughness_base": 0.050,
+					"micro_ripple_strength": 0.015,
+				},
+				"fall": {
+					"deep_color": Color("101921"), "spray_color": Color("58646c"),
+					"mist_emission": Color("192229"),
+				},
+				"env": {
+					"zenith_color": Color("12243b"), "horizon_color": Color("526b82"),
+					"ground_color": Color("1c2a38"), "sun_color": Color("decbb4"),
+					"sun_dir": Vector3(-0.78, 0.38, -0.49), "sky_energy": 1.00 if boss_arena else 0.98,
+					"sun_halo_strength": 0.30, "sun_disk_strength": 0.42,
+					"ambient_light_energy": 0.88 if boss_arena else 0.84,
+					"tonemap_exposure": 1.05 if boss_arena else 1.00,
+					"glow_intensity": 0.22, "glow_bloom": 0.04, "glow_hdr_threshold": 1.24,
+					"ssr_enabled": true, "ssr_max_steps": 128, "ssr_fade_in": 0.1, "ssr_fade_out": 4.2,
+					"fog_light_color": Color("3f5261"), "fog_density": 0.0046 if boss_arena else 0.0050,
+					"fog_aerial_perspective": 0.44, "fog_sky_affect": 0.20,
+					"fog_height": -2.5, "fog_height_density": 0.05,
+					"volumetric_fog_density": 0.0060 if boss_arena else 0.0064,
+					"volumetric_fog_albedo": Color("a0a5ab"),
+					"volumetric_fog_emission": Color("141b24"), "volumetric_fog_emission_energy": 0.08,
+					"volumetric_fog_anisotropy": 0.66,
+					"adjustment_contrast": 1.12, "adjustment_saturation": 1.04,
+				},
+				"sun_rot": Vector3(-30.0, -64.0, 0.0), "sun_color": Color("c4d8e6"),
+				"sun_energy": 1.14 if boss_arena else 1.16,
+				"shaft_color": Color("ebc588"), "shaft_energy": 6.8, "shaft_fog": 2.9,
+				"apse_light_color": Color("f5be6b"), "apse_light_energy": 6.6 if boss_arena else 4.2,
+				"warm_votive_energy": 1.55,
+			}
+		_:
+			# S1: Tidal Obsidian Basilica (Canonical Ultra-1 wet slate, mirror obsidian, cold silver-bronze)
+			return {
+				"style_id": "S1",
+				"motif": "basilica",
+				"wall": {
+					"stone_albedo": Color("586976"), "dark_albedo": Color("0a111a"),
+					"inlay_metal": Color("8da8b8"), "crystal_glint_color": Color("c2e4fa"),
+					"sun_direction": Vector3(-0.76, 0.40, -0.51), "crack_density": 0.32,
+					"vertex_tint_strength": 0.38,
+					"wet_band_height": 0.72, "wet_roughness": 0.14, "dry_roughness": 0.87,
+					"rain_streak_strength": 0.46, "wet_tint": Color("1f3240"),
+					"caustic_color": Color("5ca8c4"), "caustic_strength": 0.09,
+					"inlay_emission_strength": 0.0,
+				},
+				"floor": {
+					"stone_albedo": Color("445460"), "dark_albedo": Color("080f17"),
+					"inlay_metal": Color("94b0bf"), "crystal_glint_color": Color("bce0f5"),
+					"sun_direction": Vector3(-0.76, 0.40, -0.51), "crack_density": 0.44,
+					"vertex_tint_strength": 0.36, "court_inlay_enabled": true,
+					"wet_band_height": 0.86, "wet_roughness": 0.11, "dry_roughness": 0.81,
+					"rain_streak_strength": 0.42, "wet_tint": Color("1b2c38"),
+					"caustic_color": Color("5ca8c4"), "caustic_strength": 0.08,
+					"inlay_emission_strength": 0.0,
+				},
+				"cliff": {
+					"stone_albedo": Color("2e3c47"), "dark_albedo": Color("070c14"),
+					"inlay_metal": Color("6c8696"), "crystal_glint_color": Color("9ac6de"),
+					"sun_direction": Vector3(-0.76, 0.40, -0.51), "crack_density": 0.56,
+					"carved_frame_enabled": false, "vertex_tint_strength": 0.30,
+					"wet_band_height": 1.85, "wet_roughness": 0.14, "dry_roughness": 0.89,
+					"rain_streak_strength": 0.78, "wet_tint": Color("162530"),
+					"caustic_color": Color("529ab5"), "caustic_strength": 0.07,
+					"inlay_emission_strength": 0.0,
+				},
+				"trim_color": Color("829dab"),
+				"trim_roughness": 0.32,
+				"trim_metallic": 0.86,
+				"obsidian_color": Color("0b121b"),
+				"prism": {
+					"crystal_albedo": Color("0a131c"), "inner_color": Color("1b3b4f"),
+					"glint_color": Color("b8e2f5"), "rim_accent": Color("75b1cc"),
+					"inner_energy": 0.38, "facet_edge_glow": 0.18,
+				},
+				"lancet": {
+					"glass_dark": Color("0b1824"), "glass_glow": Color("82c4e3"),
+					"lead_color": Color("070c12"), "glow_energy": 1.85 if boss_arena else 1.32,
+					"diamond_scale": 3.2,
+				},
+				"water": {
+					"water_color": Color("0c1b29"), "foam_color": Color("406578"),
+					"rim_emission_color": Color("173952"), "deep_glow_color": Color("0d202e"),
+					"roughness_base": 0.048,
+					"micro_ripple_strength": 0.015,
+				},
+				"fall": {
+					"deep_color": Color("0c1d29"), "spray_color": Color("5a7685"),
+					"mist_emission": Color("132a38"),
+				},
+				"env": {
+					"zenith_color": Color("102438"), "horizon_color": Color("5f7e91"),
+					"ground_color": Color("1b2d3b"), "sun_color": Color("cae6f5"),
+					"sun_dir": Vector3(-0.76, 0.40, -0.51), "sky_energy": 1.04 if boss_arena else 1.02,
+					"sun_halo_strength": 0.32, "sun_disk_strength": 0.45,
+					"ambient_light_energy": 0.92 if boss_arena else 0.88,
+					"tonemap_exposure": 1.05 if boss_arena else 1.00,
+					"glow_intensity": 0.21, "glow_bloom": 0.04, "glow_hdr_threshold": 1.24,
+					"ssr_enabled": true, "ssr_max_steps": 128, "ssr_fade_in": 0.1, "ssr_fade_out": 4.2,
+					"fog_light_color": Color("4a6678"), "fog_density": 0.0046 if boss_arena else 0.0050,
+					"fog_aerial_perspective": 0.44, "fog_sky_affect": 0.22,
+					"fog_height": -2.5, "fog_height_density": 0.05,
+					"volumetric_fog_density": 0.0060 if boss_arena else 0.0064,
+					"volumetric_fog_albedo": Color("8cb2c7"),
+					"volumetric_fog_emission": Color("0f2230"), "volumetric_fog_emission_energy": 0.08,
+					"volumetric_fog_anisotropy": 0.66,
+					"adjustment_contrast": 1.11, "adjustment_saturation": 1.03,
+				},
+				"sun_rot": Vector3(-32.0, -64.0, 0.0), "sun_color": Color("cfe8f5"),
+				"sun_energy": 1.24 if boss_arena else 1.26,
+				"shaft_color": Color("9ed6f0"), "shaft_energy": 7.2, "shaft_fog": 3.0,
+				"apse_light_color": Color("96d0eb"), "apse_light_energy": 6.4 if boss_arena else 4.0,
+				"warm_votive_energy": 0.55,
 			}

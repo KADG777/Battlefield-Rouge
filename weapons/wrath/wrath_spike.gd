@@ -26,22 +26,28 @@ static func launch(owner_manager: BoonManager, point: Vector3, forward: Vector3,
 	return spike
 
 func _ready() -> void:
-	var visual := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.0
-	mesh.bottom_radius = 0.09
-	mesh.height = 0.55
-	mesh.radial_segments = 5
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.045, 0.012, 0.012)
-	material.emission_enabled = true
-	material.emission = Color(0.9, 0.06, 0.02)
-	material.emission_energy_multiplier = 0.7
-	material.roughness = 0.25
-	mesh.material = material
-	visual.mesh = mesh
-	visual.rotation.x = PI * 0.5
-	add_child(visual)
+	var warhead := MeshInstance3D.new()
+	warhead.mesh = WeaponVFXStyle.crystal_warhead_mesh()
+	warhead.material_override = WeaponVFXStyle.make_crystal_shard_material(
+		Color(1.0, 0.42, 0.14),
+		Color(1.0, 0.78, 0.28),
+		Color(0.05, 0.014, 0.014, 1.0),
+		1.35,
+		"wrath_spike_head"
+	)
+	warhead.scale = Vector3(0.16, 0.16, 0.62)
+	warhead.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(warhead)
+
+	var wake := MeshInstance3D.new()
+	wake.mesh = WeaponVFXStyle.cross_streak_mesh()
+	wake.material_override = WeaponVFXStyle.make_ballistic_material(
+		Color(1.0, 0.30, 0.12), 10.5, 0.0, 1.35, 0.76, "wrath_spike_wake"
+	)
+	wake.scale = Vector3(0.22, 0.22, 0.95)
+	wake.position.z = 0.25
+	wake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(wake)
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(manager):

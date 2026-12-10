@@ -67,55 +67,73 @@ static func spawn(parent: Node, from: Vector3, direction: Vector3, p_source: Nod
 
 func _ready() -> void:
 	_tracer_length = maxf(TRACER_MIN_LENGTH, speed * TRACER_SECONDS)
-	var mesh := MeshInstance3D.new()
-	var capsule := CapsuleMesh.new()
-	capsule.radius = 0.045
-	capsule.height = _tracer_length
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = tint
-	mat.emission_enabled = true
-	mat.emission = tint
-	mat.emission_energy_multiplier = 4.0
-	capsule.material = mat
-	mesh.mesh = capsule
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Capsules stand along Y; lay it along -Z, the flight direction.
-	mesh.rotation.x = PI * 0.5
-	# The capsule is centred on the node origin, so half of this tracer would sit
-	# *behind* the spawn point (inside the gun/player). Push it forward by half a
-	# length so the visible round starts exactly at the muzzle.
-	mesh.position.z = -_tracer_length * 0.5
-	add_child(mesh)
+	var p := WeaponVFXStyle.params()
+	var ramp := WeaponVFXStyle.thermal_ramp_from_tint(tint)
+	var width_scale := float(p["tracer_width_scale"])
 
-	# A camera-facing glow, so the bullet reads clearly even when it flies
-	# straight at the player and the tracer is seen end-on.
-	var glow := Sprite3D.new()
-	var gradient := Gradient.new()
-	gradient.set_color(0, tint.lightened(0.5))
-	gradient.set_color(1, Color(tint.r, tint.g, tint.b, 0.0))
-	var texture := GradientTexture2D.new()
-	texture.gradient = gradient
-	texture.fill = GradientTexture2D.FILL_RADIAL
-	texture.fill_from = Vector2(0.5, 0.5)
-	texture.fill_to = Vector2(0.5, 0.0)
-	texture.width = 64
-	texture.height = 64
-	glow.texture = texture
-	glow.pixel_size = 0.5 / 64.0
-	glow.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	glow.shaded = false
-	glow.transparent = true
-	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Sit the glow on the tip of the round, not on the spawn point, so it leaves
-	# the camera's near field instead of washing the screen with tint colour.
-	glow.position.z = -_tracer_length
-	add_child(glow)
+	# 1. Faceted physical obsidian-crystal warhead at the leading tip (replaces plastic capsule)
+	var warhead := MeshInstance3D.new()
+	warhead.name = "CrystalWarhead"
+	warhead.mesh = WeaponVFXStyle.crystal_warhead_mesh()
+	warhead.material_override = WeaponVFXStyle.make_crystal_shard_material(
+		ramp["outer"], ramp["mid"], Color(0.032, 0.035, 0.052, 1.0), 1.35,
+		"proj_head_" + tint.to_html(false)
+	)
+	var head_len := clampf(_tracer_length * 0.28, 0.20, 0.42)
+	var head_rad := 0.078 * width_scale
+	warhead.scale = Vector3(head_rad, head_rad, head_len)
+	warhead.position.z = -_tracer_length + head_len * 0.35
+	warhead.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(warhead)
+
+	# 2. Volumetric plasma/prism energy wake with noise-dissolving tail & electric arcs
+	var wake := MeshInstance3D.new()
+	wake.name = "EnergyWake"
+	wake.mesh = WeaponVFXStyle.cross_streak_mesh()
+	wake.material_override = WeaponVFXStyle.make_ballistic_material(
+		tint, float(p["projectile_hdr"]), 0.0, 1.25, 0.78, "proj_wake"
+	)
+	var wake_w := 0.175 * width_scale
+	wake.scale = Vector3(wake_w, wake_w, _tracer_length)
+	wake.position.z = -_tracer_length * 0.5
+	wake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(wake)
+
+	# 3. Inner high-energy cylindrical plasma sheath hugging the front half of the round
+	var sheath := MeshInstance3D.new()
+	sheath.name = "CoreSheath"
+	sheath.mesh = WeaponVFXStyle.beam_cylinder_mesh(12)
+	sheath.material_override = WeaponVFXStyle.make_ballistic_material(
+		tint, float(p["projectile_hdr"]) * 1.15, 1.0, 0.9, 0.85, "proj_sheath"
+	)
+	sheath.rotation.x = PI * 0.5
+	var sheath_len := _tracer_length * 0.58
+	sheath.scale = Vector3(0.046 * width_scale, sheath_len, 0.046 * width_scale)
+	sheath.position.z = -_tracer_length + sheath_len * 0.52
+	sheath.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sheath)
+
+	# 4. Crisp anisotropic HDR star-glint at tip (reads end-on without washing screen as a blurry blob)
+	var glint := MeshInstance3D.new()
+	glint.name = "TipStarGlint"
+	glint.mesh = WeaponVFXStyle.unit_quad_mesh()
+	var glint_mat := WeaponVFXStyle.make_impact_burst_material(
+		ramp["outer"], ramp["mid"], ramp["core"], 0.0,
+		float(p["projectile_hdr"]) * 0.95, true, fmod(tint.h * 47.0, 32.0)
+	)
+	glint_mat.set_shader_parameter("progress", 0.14)
+	glint_mat.set_shader_parameter("soft_distance", 0.16)
+	glint.material_override = glint_mat
+	var glint_s := 0.34 * width_scale
+	glint.scale = Vector3.ONE * glint_s
+	glint.position.z = -_tracer_length
+	glint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(glint)
 
 	var light := OmniLight3D.new()
-	light.light_color = tint
-	light.light_energy = 1.0
-	light.omni_range = 1.4
+	light.light_color = ramp["mid"]
+	light.light_energy = 1.35 * float(p["hdr_scale"])
+	light.omni_range = 1.9
 	light.position.z = -_tracer_length
 	add_child(light)
 

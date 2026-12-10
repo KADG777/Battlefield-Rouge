@@ -20,6 +20,7 @@ const SCREEN_RADIUS := 8.13
 var archive := false
 var _solids: Array[StaticBody3D] = []
 var _wicks: SurfaceTool
+var _floor_st: SurfaceTool
 var _ring_footprints: Array[PackedVector2Array] = []
 
 func _ready() -> void:
@@ -31,6 +32,9 @@ func _ready() -> void:
 	lantern.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	lantern.vertex_color_use_as_albedo = true
 	lantern.cull_mode = BaseMaterial3D.CULL_DISABLED
+	lantern.emission_enabled = true
+	lantern.emission = Color("ffd58c")
+	lantern.emission_energy_multiplier = 2.4 if style_preset.get("motif", "basilica") == "elegy" else 1.4
 	_wicks.generate_normals()
 	var glow := _install_mesh(self,"VotiveWicks",_wicks.commit(),lantern)
 	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -41,15 +45,23 @@ func _build_broken_walkway(st: SurfaceTool) -> void:
 	var span := Basis(Vector3.UP,0.13 if archive else -0.2)
 	for bay in 8 if archive else 6:
 		var anchor := start+span*Vector3(bay*2.44,-bay*0.18,0)
-		_box(st,anchor,Vector3(2.46,0.63,3.6),INDIGO,span)
+		_box(st,anchor,Vector3(2.46,0.68,3.68),INDIGO,span)
+		_box(st,anchor+span*Vector3(0,-0.40,0),Vector3(2.42,0.24,1.35),BASALT,span)
 		for side: float in [-1.0,1.0]:
-			_box(st,anchor+span*Vector3(0,0.48,side*1.71),Vector3(2.44,0.35,0.34),MARBLE,span)
+			_box(st,anchor+span*Vector3(0,0.48,side*1.71),Vector3(2.44,0.36,0.36),MARBLE,span)
+			if _met_st != null:
+				_box(_met_st,anchor+span*Vector3(0,-0.32,side*1.82),Vector3(2.46,0.09,0.14),BRONZE,span)
 			if bay < 5:
-				_box(st,anchor+span*Vector3(0.73,0.83,side*1.64),Vector3(0.34,0.90,0.31),INDIGO,span)
-				_box(st,anchor+span*Vector3(0,1.27,side*1.64),Vector3(2.5,0.17,0.28),MARBLE,span)
-	# Hanging debris shows the break without taking space away from the fight.
-	_box(st,start+span*Vector3(18.4,-3.5,0.84),Vector3(1.98,0.35,2.36),INDIGO,
-		Basis.from_euler(Vector3(0.32,0.2,-0.46)))
+				_box(st,anchor+span*Vector3(0.73,0.83,side*1.64),Vector3(0.36,0.92,0.34),INDIGO,span)
+				_box(st,anchor+span*Vector3(0,1.27,side*1.64),Vector3(2.5,0.18,0.30),MARBLE,span)
+				if _met_st != null:
+					_box(_met_st,anchor+span*Vector3(0,1.39,side*1.64),Vector3(2.52,0.06,0.32),BRONZE,span)
+	# Fractured canted end slab anchored by a snapped obsidian support beam
+	var break_anchor := start+span*Vector3((7.6 if archive else 5.6)*2.44,-(7.6 if archive else 5.6)*0.18,0.2)
+	_box(st,break_anchor+Vector3(0.9,-0.55,0.2),Vector3(2.2,0.42,2.6),INDIGO,
+		span*Basis.from_euler(Vector3(0.18,0.08,-0.34)))
+	_box(st,break_anchor+Vector3(0.3,-0.82,0.1),Vector3(2.4,0.24,1.15),BASALT,
+		span*Basis.from_euler(Vector3(0.14,0.05,-0.28)))
 	for support: float in [-26.8,-21.8]:
 		_pier(st,Vector3(support,0,start.z-0.3),10.3,0.94)
 
@@ -79,15 +91,30 @@ func _build_memorial(st: SurfaceTool) -> void:
 			_pier(st,Vector3(x-side*0.94,4.27,-23.93),1.35,0.13)
 		_banner(st,Vector3(side*6.4,10.8,-23.63),0.0,3.1 if archive else 2.2)
 	if archive:
-		# The rear archive rises behind the departure arch like a second room.
+		# The rear archive rises behind the departure arch like a second cathedral nave.
 		_box(st,Vector3(0,8.0,-32.9),Vector3(25.8,17.6,1.9),INDIGO.darkened(0.31))
 		for x: float in [-10.3,-5.4,0.0,5.4,10.3]:
-			_box(st,Vector3(x,9.15,-31.81),Vector3(3.04,10.1,0.23),BASALT.darkened(0.57))
+			if _glass_st != null:
+				_quad(_glass_st,
+					Vector3(x-1.38,4.2,-31.82),Vector3(x+1.38,4.2,-31.82),
+					Vector3(x+1.38,14.2,-31.82),Vector3(x-1.38,14.2,-31.82),MARBLE)
+			else:
+				_box(st,Vector3(x,9.15,-31.81),Vector3(3.04,10.1,0.23),BASALT.darkened(0.57))
 			_arch(st,Vector3(x,14.17,-31.57),0.0,1.5,2.1,0.44,0.72,12)
-			_box(st,Vector3(x,9.65,-31.53),Vector3(0.17,10.8,0.19),MARBLE)
-		_box(st,Vector3(0,16.68,-31.7),Vector3(27.2,0.67,3.2),MARBLE)
+			if _met_st != null:
+				_arch(_met_st,Vector3(x,14.17,-31.22),0.0,1.42,2.02,0.10,0.18,12)
+				_box(_met_st,Vector3(x,9.65,-31.48),Vector3(0.14,10.8,0.16),BRONZE)
+			if _obs_st != null:
+				_box(_obs_st,Vector3(x,9.65,-31.60),Vector3(0.26,10.8,0.22),BASALT)
+		_box(st,Vector3(0,16.68,-31.7),Vector3(27.2,0.72,3.3),MARBLE)
+		if _met_st != null:
+			_box(_met_st,Vector3(0,17.08,-31.7),Vector3(27.4,0.12,3.4),BRONZE)
 
 func _build_routes() -> void:
+	_begin_aux_batches()
+	_floor_st = SurfaceTool.new()
+	_floor_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_floor_st.set_smooth_group(-1)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(-1)
@@ -102,6 +129,12 @@ func _build_routes() -> void:
 			_skiff(st,center,0.24*side+i*0.47)
 	st.generate_normals()
 	_install_mesh(self,"ProcessionStone",st.commit(),_stone)
+	_floor_st.generate_normals()
+	var flr_mesh := _floor_st.commit()
+	if flr_mesh != null and flr_mesh.get_surface_count() > 0:
+		_install_mesh(self,"ProcessionFloor",flr_mesh,_stone_floor)
+	_floor_st = null
+	_commit_aux_batches("Procession")
 
 func _build_vigil(st: SurfaceTool) -> void:
 	# Offset the two sides so the route opens in alternating pockets of cover.
@@ -147,26 +180,33 @@ func _ring_arc(st: SurfaceTool, body: StaticBody3D, from_deg: float, to_deg: flo
 		var c := _radial(end,OUTER_RADIUS,rise_b)
 		var d := _radial(end,INNER_RADIUS,rise_b)
 		var tint := INDIGO.lightened(0.17-0.027*(i%4))
-		_quad(st,a,b,c,d,tint)
+		var top_st := _floor_st if _floor_st != null else st
+		_quad(top_st,a,b,c,d,tint)
 		_quad(st,_under(a),a,d,_under(d),INDIGO)
 		_quad(st,_under(c),c,b,_under(b),INDIGO)
 		if i==0:
 			_quad(st,_under(b),b,a,_under(a),INDIGO)
 		if i==SECTIONS-1:
 			_quad(st,_under(d),d,c,_under(c),INDIGO)
-		if i>0:
-			_quad(st,a+Vector3.UP*0.009,b+Vector3.UP*0.009,
-				b.lerp(c,0.031)+Vector3.UP*0.009,a.lerp(d,0.031)+Vector3.UP*0.009,INDIGO)
-		# A thin surviving inlay follows the curve on the outer shoulder.
+		if i>0 and _obs_st != null:
+			_quad(_obs_st,a+Vector3.UP*0.009,b+Vector3.UP*0.009,
+				b.lerp(c,0.031)+Vector3.UP*0.009,a.lerp(d,0.031)+Vector3.UP*0.009,BASALT)
+		# A crisp obsidian & brushed metal inlay follows the curve on the outer shoulder.
 		var stripe_a := _radial(start,OUTER_RADIUS-0.29,rise_a+0.019)
 		var stripe_b := _radial(start,OUTER_RADIUS-0.12,rise_a+0.019)
 		var stripe_c := _radial(end,OUTER_RADIUS-0.12,rise_b+0.019)
 		var stripe_d := _radial(end,OUTER_RADIUS-0.29,rise_b+0.019)
-		_quad(st,stripe_a,stripe_b,stripe_c,stripe_d,PALE)
+		_quad(_obs_st if _obs_st != null else st,stripe_a,stripe_b,stripe_c,stripe_d,BASALT)
+		if _met_st != null:
+			var m_a := _radial(start,OUTER_RADIUS-0.34,rise_a+0.021)
+			var m_b := _radial(start,OUTER_RADIUS-0.30,rise_a+0.021)
+			var m_c := _radial(end,OUTER_RADIUS-0.30,rise_b+0.021)
+			var m_d := _radial(end,OUTER_RADIUS-0.34,rise_b+0.021)
+			_quad(_met_st,m_a,m_b,m_c,m_d,BRONZE)
 		if i%4!=1:
 			var lip_a := _radial(start,INNER_RADIUS-0.035,rise_a-0.13)
 			var lip_b := _radial(end,INNER_RADIUS-0.035,rise_b-0.13)
-			_quad(st,lip_a,lip_b,lip_b-Vector3.UP*0.092,lip_a-Vector3.UP*0.092,TARNISH)
+			_quad(_met_st if _met_st != null else st,lip_a,lip_b,lip_b-Vector3.UP*0.092,lip_a-Vector3.UP*0.092,TARNISH)
 		_ring_collision(body,[a,b,c,d])
 
 func _arc_height(index: int, length: int) -> float:
@@ -256,9 +296,11 @@ func _votive_screen(st: SurfaceTool, foot: Vector3, yaw: float, height: float) -
 	_box(st,center,panel,INDIGO,axis)
 	_solid(center,panel,axis,"VotiveScreen")
 	var frame := foot+axis*Vector3(0,height-0.40,0.255)
-	_box(st,frame,Vector3(1.18,0.48,0.07),BASALT,axis)
+	_box(_obs_st if _obs_st != null else st,frame,Vector3(1.18,0.48,0.07),BASALT,axis)
 	for side: float in [-1.0,1.0]:
 		_box(st,foot+axis*Vector3(side*0.84,height*0.53,0.28),Vector3(0.16,height*0.82,0.18),MARBLE,axis)
+		if _met_st != null:
+			_box(_met_st,foot+axis*Vector3(side*0.84,height*0.53,0.38),Vector3(0.05,height*0.76,0.04),BRONZE,axis)
 		var ridge := foot+axis*Vector3(side*0.49,height+0.12+side*0.06,0)
 		_box(st,ridge,Vector3(1.01,0.17,0.68),PALE,axis*Basis(Vector3.BACK,side*0.10))
 	_box(st,frame+axis*Vector3(-0.38,-0.31,0.18),Vector3(0.87,0.08,0.44),MARBLE,axis)
@@ -271,6 +313,8 @@ func _crescent_canopy(st: SurfaceTool) -> void:
 	for z: float in [-9.36,-11.1]:
 		var spring := Vector3(0,3.58,z)
 		_arch(st,spring,0.0,2.28,2.05,0.42,0.57,13)
+		if _met_st != null:
+			_arch(_met_st,spring+Vector3(0,0,0.06),0.0,2.18,1.96,0.09,0.16,13)
 		for side: float in [-1.0,1.0]:
 			var base := Vector3(side*2.50,0.74 if z> -10.0 else 0.0,z)
 			var height := spring.y-base.y
@@ -320,19 +364,28 @@ func _pew(st: SurfaceTool, center: Vector3, yaw: float) -> void:
 	_cover(st,center+axis*Vector3(0.27,1.02,-0.49),Vector3(2.66,0.69,0.38),axis)
 	for side: float in [-1.0,1.0]:
 		_box(st,center+axis*Vector3(side*1.40,0.76,0.09),Vector3(0.28,0.94,1.1),MARBLE,axis)
-	_box(st,center+axis*Vector3(0.55,0.886,0.28),Vector3(0.63,0.05,0.31),TARNISH,axis)
+		if _met_st != null:
+			_box(_met_st,center+axis*Vector3(side*1.40,1.25,0.09),Vector3(0.31,0.06,1.14),BRONZE,axis)
+	if _obs_st != null:
+		_box(_obs_st,center+axis*Vector3(0.0,0.87,0.12),Vector3(2.48,0.04,0.86),BASALT,axis)
+	_box(_met_st if _met_st != null else st,center+axis*Vector3(0.55,0.896,0.28),Vector3(0.63,0.05,0.31),TARNISH,axis)
 
 func _stele(st: SurfaceTool, center: Vector3, yaw: float, height: float) -> void:
 	var axis := Basis(Vector3.UP,yaw)
 	_cover(st,center+Vector3.UP*height*0.5,Vector3(1.53,height,0.84),axis)
-	_box(st,center+axis*Vector3(0,height*0.60,0.433),Vector3(1.09,height*0.49,0.10),
+	_box(_obs_st if _obs_st != null else st,center+axis*Vector3(0,height*0.60,0.433),Vector3(1.09,height*0.49,0.10),
 		INDIGO.darkened(0.48),axis)
 	for side: float in [-1.0,1.0]:
 		_box(st,center+axis*Vector3(side*0.63,height*0.52,0.46),Vector3(0.13,height*0.80,0.23),MARBLE,axis)
+		if _met_st != null:
+			_box(_met_st,center+axis*Vector3(side*0.63,height*0.52,0.58),Vector3(0.05,height*0.74,0.04),BRONZE,axis)
 	_box(st,center+Vector3.UP*(height+0.08),Vector3(1.66,0.21,0.99),MARBLE,axis*Basis(Vector3.BACK,0.09))
 
 func _pier(st: SurfaceTool, foot: Vector3, height: float, radius: float) -> void:
-	_box(st,foot+Vector3.UP*0.19,Vector3(radius*2.62,0.38,radius*2.62),INDIGO)
+	_box(_obs_st if _obs_st != null else st,foot+Vector3.UP*0.19,Vector3(radius*2.62,0.38,radius*2.62),INDIGO)
+	if _met_st != null:
+		_box(_met_st,foot+Vector3.UP*0.40,Vector3(radius*2.28,0.08,radius*2.28),BRONZE)
+		_box(_met_st,foot+Vector3.UP*(height-0.58),Vector3(radius*1.98,0.07,radius*1.98),BRONZE)
 	for i in 10:
 		var a := TAU*i/10.0
 		var b := TAU*(i+1)/10.0
@@ -398,9 +451,11 @@ func _vigil_statue(st: SurfaceTool, foot: Vector3, yaw: float, intact: bool) -> 
 		_candle(st,base+axis*Vector3(-0.63+i*0.28,0,0.60),0.20+0.10*i,i!=1)
 	var light := OmniLight3D.new()
 	light.position = base+axis*Vector3(0,0.46,0.86)
-	light.light_color = Color("dcc494")
-	light.light_energy = 0.48 if intact else 0.30
-	light.omni_range = 3.65
+	var is_elegy: bool = style_preset.get("motif", "basilica") == "elegy"
+	light.light_color = Color("ffb95c") if is_elegy else Color("e0c89a")
+	var base_e := 0.56 if intact else 0.36
+	light.light_energy = base_e * (2.0 if is_elegy else 1.15)
+	light.omni_range = 7.8 if is_elegy else 4.8
 	add_child(light)
 
 func _hood(st: SurfaceTool, center: Vector3, axis: Basis) -> void:

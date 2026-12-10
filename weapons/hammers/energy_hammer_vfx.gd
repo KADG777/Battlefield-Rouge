@@ -285,10 +285,10 @@ class PulseCannonMegaBeam extends Node3D:
 	var _mid: MeshInstance3D
 	var _core: MeshInstance3D
 	var _rings: Array[MeshInstance3D] = []
-	var _outer_mat: StandardMaterial3D
-	var _mid_mat: StandardMaterial3D
-	var _core_mat: StandardMaterial3D
-	var _ring_mat: StandardMaterial3D
+	var _outer_mat: ShaderMaterial
+	var _mid_mat: ShaderMaterial
+	var _core_mat: ShaderMaterial
+	var _ring_mats: Array[ShaderMaterial] = []
 	var _reflected := false
 
 	func setup(from: Vector3, to: Vector3, reflected := false) -> void:
@@ -300,28 +300,34 @@ class PulseCannonMegaBeam extends Node3D:
 		var axis_y := span / _length if span.length_squared() > 0.0001 else Vector3.FORWARD
 		global_transform = Transform3D(EnergyHammerVfx._align_y_basis(axis_y), (from + to) * 0.5)
 
-		var outer_col := PRISM_GOLD if reflected else PRISM_VIOLET
-		var mid_col := MIRROR_AQUA if reflected else PRISM_CYAN
-		_outer_mat = EnergyHammerVfx._make_prism_mat(outer_col, outer_col, 1.8, true)
-		_mid_mat = EnergyHammerVfx._make_prism_mat(mid_col, mid_col, 2.0, true)
-		_core_mat = EnergyHammerVfx._make_prism_mat(Color(1.0, 0.98, 0.92, 1.0), Color.WHITE, 2.5, true)
-		_ring_mat = EnergyHammerVfx._make_gold_mat(1.4)
+		var p := WeaponVFXStyle.params()
+		var tint := PRISM_GOLD if reflected else PRISM_CYAN
+		_core_mat = WeaponVFXStyle.make_beam_material(0.0, tint)
+		_mid_mat = WeaponVFXStyle.make_beam_material(1.0, tint)
+		_outer_mat = WeaponVFXStyle.make_beam_material(2.0, tint)
+		for m: ShaderMaterial in [_core_mat, _mid_mat, _outer_mat]:
+			m.set_shader_parameter("beam_length", _length)
+			m.set_shader_parameter("heat", 0.72 if reflected else 0.25)
+			m.set_shader_parameter("hdr_peak", float(p["beam_hdr"]) * 1.25)
 
-		_outer = _make_layer(6, _outer_mat)
-		_mid = _make_layer(3, _mid_mat)
-		_core = _make_layer(6, _core_mat)
+		_outer = _make_layer(16, _outer_mat)
+		_mid = _make_layer(16, _mid_mat)
+		_core = _make_layer(12, _core_mat)
 
+		var ramp := WeaponVFXStyle.thermal_ramp_from_tint(tint)
 		var ring_count := clampi(int(_length / 3.2), 2, 10)
-		var ring_mesh := TorusMesh.new()
-		ring_mesh.inner_radius = 0.22
-		ring_mesh.outer_radius = 0.27
-		ring_mesh.rings = 6
-		ring_mesh.ring_segments = 4
 		for i in ring_count:
 			var frac := (float(i) + 0.5) / float(ring_count)
+			var rmat := WeaponVFXStyle.make_impact_burst_material(
+				ramp["outer"], ramp["mid"], ramp["core"], 1.0,
+				float(p["impact_hdr"]) * 1.05, false, float(i) * 2.7
+			)
+			rmat.set_shader_parameter("progress", 0.22)
+			_ring_mats.append(rmat)
 			var ring := MeshInstance3D.new()
-			ring.mesh = ring_mesh
-			ring.material_override = _ring_mat
+			ring.mesh = WeaponVFXStyle.unit_quad_mesh()
+			ring.rotation.x = -PI * 0.5
+			ring.material_override = rmat
 			ring.position = Vector3(0.0, lerpf(-_length * 0.48, _length * 0.48, frac), 0.0)
 			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(ring)
@@ -331,7 +337,7 @@ class PulseCannonMegaBeam extends Node3D:
 
 	func _make_layer(sides: int, mat: Material) -> MeshInstance3D:
 		var mi := MeshInstance3D.new()
-		mi.mesh = EnergyHammerVfx._faceted_beam_mesh(sides, 1.0, 1.0)
+		mi.mesh = WeaponVFXStyle.beam_cylinder_mesh(sides)
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
@@ -339,16 +345,15 @@ class PulseCannonMegaBeam extends Node3D:
 
 	func _apply_scale(t: float) -> void:
 		var boost := 1.15 if _reflected else 1.0
-		var outer_r := 0.16 * boost * t
-		var mid_r := 0.088 * boost * t
-		var core_r := 0.042 * boost * t
+		var outer_r := 0.22 * boost * t
+		var mid_r := 0.115 * boost * t
+		var core_r := 0.048 * boost * t
 		_outer.transform = Transform3D(Basis.from_scale(Vector3(outer_r, _length, outer_r)), Vector3.ZERO)
 		_mid.transform = Transform3D(Basis(Vector3.UP, _age * 7.0).scaled(Vector3(mid_r, _length, mid_r)), Vector3.ZERO)
 		_core.transform = Transform3D(Basis.from_scale(Vector3(core_r, _length, core_r)), Vector3.ZERO)
 		for i in _rings.size():
-			var r_scale := lerpf(0.85, 1.85, 1.0 - t)
-			_rings[i].scale = Vector3(r_scale, 0.7, r_scale)
-			_rings[i].rotation.y = _age * (4.0 if i % 2 == 0 else -4.0)
+			var r_scale := lerpf(0.65, 1.85, 1.0 - t)
+			_rings[i].scale = Vector3.ONE * r_scale
 
 	func _process(delta: float) -> void:
 		if get_tree().paused:
@@ -357,11 +362,14 @@ class PulseCannonMegaBeam extends Node3D:
 		if _age >= LIFETIME:
 			queue_free()
 			return
-		var fade := clampf(1.0 - _age / LIFETIME, 0.0, 1.0)
+		var t := clampf(_age / LIFETIME, 0.0, 1.0)
+		var fade := 1.0 - t
 		_apply_scale(sqrt(fade))
-		_outer_mat.albedo_color.a = fade * 0.85
-		_mid_mat.albedo_color.a = fade * 0.92
-		_core_mat.albedo_color.a = fade
+		_outer_mat.set_shader_parameter("opacity", fade * 0.95)
+		_mid_mat.set_shader_parameter("opacity", fade)
+		_core_mat.set_shader_parameter("opacity", fade)
+		for rmat in _ring_mats:
+			rmat.set_shader_parameter("progress", clampf(0.18 + t * 0.82, 0.0, 1.0))
 
 
 class CriticalMeltCone extends Node3D:
@@ -478,57 +486,85 @@ class VentBlastShockwave extends Node3D:
 	var _core: MeshInstance3D
 	var _shards: Array[MeshInstance3D] = []
 	var _shard_dirs: Array[Vector3] = []
-	var _dome_mat: StandardMaterial3D
-	var _ring_mat: StandardMaterial3D
+	var _dome_mat: ShaderMaterial
+	var _ring_mat: ShaderMaterial
+	var _core_mat: ShaderMaterial
 
 	func setup(center: Vector3, radius: float, heat_ratio: float) -> void:
 		top_level = true
 		process_mode = Node.PROCESS_MODE_PAUSABLE
 		global_position = center
 		_radius = maxf(radius, 1.5)
+		var p := WeaponVFXStyle.params()
+		var is_arc := WeaponVFXStyle.is_deadzone_arc()
 
-		_dome_mat = EnergyHammerVfx._make_prism_mat(
-			Color(1.0, 0.46, 0.12, lerpf(0.32, 0.55, heat_ratio)), MOLTEN_AMBER, 1.8, true
+		var outer_c := Color(1.0, 0.28, 0.06) if heat_ratio > 0.45 else Color(0.24, 0.72, 1.0)
+		var mid_c := Color(1.0, 0.74, 0.22) if heat_ratio > 0.45 else Color(0.56, 0.92, 1.0)
+		var core_c := Color(1.0, 0.98, 0.92)
+		var hdr := float(p["impact_hdr"]) * lerpf(0.95, 1.35, heat_ratio)
+
+		# 1. Hollow Fresnel crystalline energy shock dome (replaces 8x4 orange plastic ball!)
+		_dome_mat = WeaponVFXStyle.make_impact_burst_material(
+			outer_c, mid_c, core_c, 3.0, hdr * 0.85, false, 1.8 + heat_ratio * 7.0
 		)
-		_ring_mat = EnergyHammerVfx._make_gold_mat(1.5)
-
-		var dome_mesh := SphereMesh.new()
-		dome_mesh.radius = 1.0
-		dome_mesh.height = 2.0
-		dome_mesh.radial_segments = 8
-		dome_mesh.rings = 4
+		_dome_mat.set_shader_parameter("progress", 0.14)
+		_dome_mat.set_shader_parameter("soft_distance", 0.55)
 		_dome = MeshInstance3D.new()
-		_dome.mesh = dome_mesh
+		_dome.mesh = WeaponVFXStyle.energy_dome_mesh()
 		_dome.material_override = _dome_mat
+		_dome.scale = Vector3.ONE * (_radius * 0.48)
 		_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_dome)
 
-		var ring_mesh := TorusMesh.new()
-		ring_mesh.inner_radius = 0.86
-		ring_mesh.outer_radius = 1.0
-		ring_mesh.rings = 8
-		ring_mesh.ring_segments = 4
+		# 2. Ground-aligned refracting chromatic shockwave ring (replaces blocky 8-gon torus!)
+		_ring_mat = WeaponVFXStyle.make_impact_burst_material(
+			outer_c, mid_c, core_c, 1.0, hdr * 1.1, false, 4.2
+		)
+		_ring_mat.set_shader_parameter("progress", 0.16)
+		_ring_mat.set_shader_parameter("ring_thickness", 0.14)
 		_ring = MeshInstance3D.new()
-		_ring.mesh = ring_mesh
+		_ring.mesh = WeaponVFXStyle.unit_quad_mesh()
+		_ring.rotation.x = -PI * 0.5
+		_ring.scale = Vector3.ONE * (_radius * 1.55)
 		_ring.material_override = _ring_mat
 		_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_ring)
 
+		# 3. Instantaneous incandescent star-flash core (replaces solid white cone!)
+		_core_mat = WeaponVFXStyle.make_impact_burst_material(
+			outer_c, mid_c, core_c, 0.0, hdr * 1.35, true, 8.5
+		)
+		_core_mat.set_shader_parameter("progress", 0.10)
 		_core = MeshInstance3D.new()
-		_core.mesh = EnergyHammerVfx._octa_crystal_mesh(0.55, 1.2)
-		_core.material_override = EnergyHammerVfx._make_prism_mat(MOLTEN_CORE, Color.WHITE, 2.2, true)
+		_core.mesh = WeaponVFXStyle.unit_quad_mesh()
+		_core.material_override = _core_mat
+		_core.scale = Vector3.ONE * (_radius * (0.92 if is_arc else 0.72))
 		_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_core)
 
-		var shard_mesh := EnergyHammerVfx._octa_crystal_mesh(0.09, 0.36)
-		var obsidian_mat := EnergyHammerVfx._make_obsidian_mat(MOLTEN_AMBER, 1.5)
-		for i in 10:
-			var angle := TAU * float(i) / 10.0
-			var elev := 0.25 + 0.35 * float(i % 3)
+		# 4. Physical cleaved obsidian shards & spark streaks radiating outward
+		var obsidian_mat := WeaponVFXStyle.make_crystal_shard_material(
+			outer_c, mid_c, OBSIDIAN_DARK, 1.5, "vent_shard"
+		)
+		var spark_mat := WeaponVFXStyle.make_ballistic_material(
+			mid_c, hdr * 1.15, 0.0, 1.35, 0.62, "vent_spark"
+		)
+		for i in 12:
+			var angle := TAU * float(i) / 12.0
+			var elev := 0.22 + 0.32 * float(i % 3)
 			var dir := Vector3(cos(angle), elev, sin(angle)).normalized()
 			var shard := MeshInstance3D.new()
-			shard.mesh = shard_mesh
-			shard.material_override = obsidian_mat if i % 2 == 0 else _ring_mat
+			if i % 2 == 0:
+				shard.mesh = WeaponVFXStyle.obsidian_shard_mesh(i % 3)
+				shard.material_override = obsidian_mat
+				shard.scale = Vector3(0.18, 0.36, 0.14)
+			else:
+				shard.mesh = WeaponVFXStyle.cross_streak_mesh()
+				shard.material_override = spark_mat
+				var u := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
+				shard.basis = Basis.looking_at(dir, u)
+				shard.scale = Vector3(0.042, 0.042, 0.62)
+			shard.position = dir * (_radius * 0.25)
 			shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(shard)
 			_shards.append(shard)
@@ -544,18 +580,24 @@ class VentBlastShockwave extends Node3D:
 		var t := clampf(_age / LIFETIME, 0.0, 1.0)
 		var ease_out := 1.0 - pow(1.0 - t, 3.0)
 		var fade := 1.0 - t
-		var cur_r := lerpf(0.35, _radius, ease_out)
+		var cur_r := lerpf(_radius * 0.42, _radius, ease_out)
 		_dome.scale = Vector3.ONE * cur_r
-		_dome.rotation.y = t * 2.4
-		_dome_mat.albedo_color.a = fade * 0.48
-		_ring.scale = Vector3(cur_r * 1.08, 0.35, cur_r * 1.08)
-		_ring.rotation.y = -t * 3.0
-		_core.scale = Vector3.ONE * lerpf(1.4, 0.1, t)
-		_core.rotation.y = t * 6.0
+		_dome.rotation.y = t * 1.8
+		_dome_mat.set_shader_parameter("progress", clampf(0.14 + t * 0.86, 0.0, 1.0))
+		_ring.scale = Vector3.ONE * (cur_r * 2.15)
+		_ring_mat.set_shader_parameter("progress", clampf(0.16 + t * 0.84, 0.0, 1.0))
+		_core.visible = t < 0.55
+		if _core.visible:
+			_core_mat.set_shader_parameter("progress", clampf(t * 2.0, 0.0, 1.0))
 		for i in _shards.size():
-			_shards[i].position = _shard_dirs[i] * (_radius * 0.95 * ease_out)
-			_shards[i].rotation = Vector3(t * 5.0, float(i), t * 3.0)
-			_shards[i].scale = Vector3.ONE * maxf(fade, 0.15)
+			_shards[i].position = _shard_dirs[i] * (_radius * 0.92 * ease_out)
+			if i % 2 == 0:
+				_shards[i].rotation = Vector3(t * 5.0, float(i), t * 3.0)
+				var s := maxf(fade, 0.12)
+				_shards[i].scale = Vector3(0.18 * s, 0.36 * s, 0.14 * s)
+			else:
+				var s := maxf(fade, 0.12)
+				_shards[i].scale = Vector3(0.042 * s, 0.042 * s, 0.62 * s)
 
 
 class PrismImplosionBurst extends Node3D:
@@ -566,45 +608,52 @@ class PrismImplosionBurst extends Node3D:
 	var _singularity: MeshInstance3D
 	var _shards: Array[MeshInstance3D] = []
 	var _dirs: Array[Vector3] = []
-	var _ring_mat: StandardMaterial3D
-	var _sing_mat: StandardMaterial3D
+	var _ring_mat: ShaderMaterial
+	var _sing_mat: ShaderMaterial
 
 	func setup(center: Vector3, radius: float) -> void:
 		top_level = true
 		process_mode = Node.PROCESS_MODE_PAUSABLE
 		global_position = center
 		_radius = maxf(radius, 1.5)
+		var p := WeaponVFXStyle.params()
 
-		_ring_mat = EnergyHammerVfx._make_prism_mat(PRISM_VIOLET, PRISM_CYAN, 2.0, true)
-		_sing_mat = EnergyHammerVfx._make_prism_mat(Color(0.95, 0.92, 1.0, 0.98), Color.WHITE, 2.4, true)
-
-		var torus := TorusMesh.new()
-		torus.inner_radius = 0.88
-		torus.outer_radius = 1.0
-		torus.rings = 6
-		torus.ring_segments = 4
+		_ring_mat = WeaponVFXStyle.make_impact_burst_material(
+			Color(0.56, 0.24, 1.0), PRISM_CYAN, Color(1.0, 0.99, 0.98),
+			1.0, float(p["impact_hdr"]) * 1.15, false, 3.3
+		)
+		_ring_mat.set_shader_parameter("progress", 0.22)
 		_ring = MeshInstance3D.new()
-		_ring.mesh = torus
+		_ring.mesh = WeaponVFXStyle.unit_quad_mesh()
+		_ring.rotation.x = -PI * 0.5
+		_ring.scale = Vector3.ONE * (_radius * 1.7)
 		_ring.material_override = _ring_mat
 		_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_ring)
 
+		_sing_mat = WeaponVFXStyle.make_impact_burst_material(
+			Color(0.62, 0.30, 1.0), PRISM_CYAN, Color(1.0, 0.99, 0.98),
+			0.0, float(p["impact_hdr"]) * 1.4, true, 7.2
+		)
+		_sing_mat.set_shader_parameter("progress", 0.10)
 		_singularity = MeshInstance3D.new()
-		_singularity.mesh = EnergyHammerVfx._octa_crystal_mesh(0.55, 1.15)
+		_singularity.mesh = WeaponVFXStyle.unit_quad_mesh()
+		_singularity.scale = Vector3.ONE * (_radius * 0.85)
 		_singularity.material_override = _sing_mat
 		_singularity.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_singularity)
 
-		var shard_mesh := EnergyHammerVfx._octa_crystal_mesh(0.08, 0.34)
-		var obs_mat := EnergyHammerVfx._make_obsidian_mat(PRISM_VIOLET, 1.8)
-		var gold_mat := EnergyHammerVfx._make_gold_mat(1.3)
+		var obs_mat := WeaponVFXStyle.make_crystal_shard_material(
+			PRISM_CYAN, Color(0.72, 0.42, 1.0), OBSIDIAN_DARK, 1.65, "implosion_shard"
+		)
 		for i in 12:
 			var a := TAU * float(i) / 12.0
 			var elev := -0.15 + 0.35 * float(i % 4)
 			var d := Vector3(cos(a), elev, sin(a)).normalized()
 			var shard := MeshInstance3D.new()
-			shard.mesh = shard_mesh
-			shard.material_override = obs_mat if i % 3 == 0 else (gold_mat if i % 3 == 1 else _ring_mat)
+			shard.mesh = WeaponVFXStyle.obsidian_shard_mesh(i % 3)
+			shard.material_override = obs_mat
+			shard.scale = Vector3(0.16, 0.34, 0.14)
 			shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(shard)
 			_shards.append(shard)
@@ -619,25 +668,22 @@ class PrismImplosionBurst extends Node3D:
 			return
 		var t := clampf(_age / LIFETIME, 0.0, 1.0)
 		var fade := 1.0 - t
-		# Brief inward snap (0..0.22) then outward shatter (0.22..1.0).
 		var r_now := lerpf(_radius * 0.85, 0.35, t / 0.22) if t < 0.22 else lerpf(0.35, _radius, (t - 0.22) / 0.78)
-		_ring.scale = Vector3(r_now, 0.3, r_now)
-		_ring.rotation.y = t * 5.0
-		_ring_mat.albedo_color.a = fade * 0.9
-		_singularity.scale = Vector3.ONE * (lerpf(1.6, 0.2, t))
-		_singularity.rotation = Vector3(t * 4.0, t * 7.0, 0.0)
-		_sing_mat.albedo_color.a = fade
+		_ring.scale = Vector3.ONE * (r_now * 2.1)
+		_ring_mat.set_shader_parameter("progress", clampf(t, 0.05, 1.0))
+		_sing_mat.set_shader_parameter("progress", clampf(t * 1.4, 0.0, 1.0))
 		for i in _shards.size():
 			_shards[i].position = _dirs[i] * r_now
 			_shards[i].rotation = Vector3(t * 6.0, float(i), t * 4.0)
-			_shards[i].scale = Vector3.ONE * maxf(fade, 0.15)
+			var s := maxf(fade, 0.15)
+			_shards[i].scale = Vector3(0.16 * s, 0.34 * s, 0.14 * s)
 
 
 class HeavyLanceStreak extends Node3D:
-	const LIFETIME := 0.14
+	const LIFETIME := 0.16
 	var _age := 0.0
-	var _outer_mat: StandardMaterial3D
-	var _core_mat: StandardMaterial3D
+	var _outer_mat: ShaderMaterial
+	var _core_mat: ShaderMaterial
 
 	func setup(from: Vector3, to: Vector3, outer_color: Color, core_color: Color, radius := 0.032) -> void:
 		top_level = true
@@ -645,21 +691,28 @@ class HeavyLanceStreak extends Node3D:
 		var span := to - from
 		var length := maxf(span.length(), 0.2)
 		var dir := span / length if span.length_squared() > 0.0001 else Vector3.FORWARD
-		global_transform = Transform3D(EnergyHammerVfx._align_y_basis(dir), (from + to) * 0.5)
+		var up := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
+		global_transform = Transform3D(Basis.looking_at(dir, up), (from + to) * 0.5)
+		var p := WeaponVFXStyle.params()
 
-		_outer_mat = EnergyHammerVfx._make_prism_mat(outer_color, outer_color, 1.5, true)
-		_core_mat = EnergyHammerVfx._make_prism_mat(core_color, core_color, 2.0, true)
+		_outer_mat = WeaponVFXStyle.make_ballistic_material(
+			outer_color, float(p["tracer_hdr"]) * 1.35, 0.0, 1.45, 0.65
+		)
+		_core_mat = WeaponVFXStyle.make_ballistic_material(
+			core_color, float(p["tracer_hdr"]) * 1.65, 1.0, 0.85, 0.55
+		)
 
 		var outer := MeshInstance3D.new()
-		outer.mesh = EnergyHammerVfx._faceted_beam_mesh(6, radius, radius * 0.7)
-		outer.scale = Vector3(1.0, length, 1.0)
+		outer.mesh = WeaponVFXStyle.cross_streak_mesh()
+		outer.scale = Vector3(radius * 4.5, radius * 4.5, length)
 		outer.material_override = _outer_mat
 		outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(outer)
 
 		var core := MeshInstance3D.new()
-		core.mesh = EnergyHammerVfx._faceted_beam_mesh(3, radius * 0.42, radius * 0.35)
-		core.scale = Vector3(1.0, length, 1.0)
+		core.mesh = WeaponVFXStyle.beam_cylinder_mesh(10)
+		core.rotation.x = PI * 0.5
+		core.scale = Vector3(radius * 0.72, length, radius * 0.72)
 		core.material_override = _core_mat
 		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(core)
@@ -672,8 +725,8 @@ class HeavyLanceStreak extends Node3D:
 			queue_free()
 			return
 		var fade := clampf(1.0 - _age / LIFETIME, 0.0, 1.0)
-		_outer_mat.albedo_color.a = fade * 0.85
-		_core_mat.albedo_color.a = fade
+		_outer_mat.set_shader_parameter("alpha_boost", fade * 1.1)
+		_core_mat.set_shader_parameter("alpha_boost", fade * 1.2)
 
 
 static func spawn_pulse_mega_beam(parent: Node, from: Vector3, to: Vector3, reflected := false) -> PulseCannonMegaBeam:

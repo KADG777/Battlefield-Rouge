@@ -1,11 +1,24 @@
 class_name CrystalBurst
 extends Node3D
-## Cosmetic GPU debris: bounded emitters, cached flat triangles, no gameplay RNG.
+## Cosmetic GPU debris: bounded emitters, cached 24-vertex faceted crystal shards,
+## shader-driven fracture shockwaves, zero gameplay RNG.
 const COLORS := [Color("e6a23a"), Color("a777ed"), Color("f14237"), Color("48bddd")]
+const BASE_COLORS := [
+	Color(0.20, 0.09, 0.015),
+	Color(0.03, 0.012, 0.06),
+	Color(0.05, 0.015, 0.012),
+	Color(0.012, 0.07, 0.14),
+]
+const RIM_COLORS := [
+	Color(1.0, 0.90, 0.52),
+	Color(0.90, 0.76, 1.0),
+	Color(1.0, 0.86, 0.42),
+	Color(0.76, 0.96, 1.0),
+]
 const MAX_ACTIVE := 48
 static var active := 0
 static var meshes: Dictionary = {}
-static var ring_mesh: TorusMesh
+static var ring_mesh: PlaneMesh
 
 class EmitterPool extends Node3D:
 	var ready_for_use := false
@@ -26,6 +39,7 @@ var sin_type := 0
 var kind: StringName = &"hit"
 var particles: GPUParticles3D
 var ring: MeshInstance3D
+var _ring_mat: ShaderMaterial
 var elapsed := 0.0
 var duration := 1.6
 var _counted := false
@@ -42,17 +56,14 @@ static func prepare(parent: Node) -> void:
 	parent.add_child(pool)
 	parent.set_meta("crystal_emitter_pool",pool)
 	if ring_mesh == null:
-		ring_mesh = TorusMesh.new()
-		ring_mesh.inner_radius = 0.94
-		ring_mesh.outer_radius = 1.0
-		ring_mesh.rings = 48
-		ring_mesh.ring_segments = 4
-	# Four transparent warm draws compile the same render pipeline as real rings.
+		ring_mesh = PlaneMesh.new()
+		ring_mesh.size = Vector2(2.0, 2.0)
+	# Four transparent warm draws compile the same render pipeline as real shockrings.
 	for sin in 4:
 		var warm_ring := MeshInstance3D.new()
 		warm_ring.mesh = ring_mesh
 		var warm_material := ring_material(sin)
-		warm_material.albedo_color.a = 0.0
+		warm_material.set_shader_parameter("progress", 0.99)
 		warm_ring.material_override = warm_material
 		pool.add_child(warm_ring)
 	for index in MAX_ACTIVE:
@@ -111,65 +122,78 @@ static func spawn(parent: Node, point: Vector3, sin: int, event: StringName = &"
 func _ready() -> void:
 	active += 1
 	_counted = true
+	var surge := EnemyVfxStyle.preset_surge()
 	duration = 2.0 if kind == &"wall_slam" else (2.2 if sin_type == 0 else 1.5)
 	particles.use_fixed_seed = true
 	particles.seed = 0xC1757A1 + sin_type
 	particles.name = "CrystalDebris"
-	particles.amount_ratio = 12.0/44.0 if kind == &"hit" else 1.0
+	particles.amount_ratio = (14.0/44.0 if surge < 0.5 else 22.0/44.0) if kind == &"hit" else 1.0
 	particles.one_shot = true
 	particles.explosiveness = 1.0
 	particles.lifetime = duration
 	particles.randomness = 0.35
 	particles.visibility_aabb = AABB(Vector3(-7,-5,-7),Vector3(14,12,14))
-	particles.draw_pass_1 = shard_mesh(sin_type)
+	var mesh := shard_mesh(sin_type)
+	var smat := mesh.surface_get_material(0) as ShaderMaterial
+	if smat != null:
+		smat.set_shader_parameter("preset_surge", surge)
+	particles.draw_pass_1 = mesh
 	var process := particles.process_material as ParticleProcessMaterial
 	process.color = Color.WHITE
-	process.scale_min = 0.035 if kind == &"hit" else 0.06
-	process.scale_max = 0.085 if kind == &"hit" else 0.16
+	var size_mult := 1.0 + 0.35 * surge
+	process.scale_min = (0.045 if kind == &"hit" else 0.075) * size_mult
+	process.scale_max = (0.105 if kind == &"hit" else 0.19) * size_mult
 	particles.show()
 	add_child(particles)
 	if kind != &"hit":
 		ring = MeshInstance3D.new()
+		ring.name = "FractureShockRing"
 		ring.mesh = ring_mesh
-		ring.material_override = ring_material(sin_type)
+		_ring_mat = ring_material(sin_type)
+		_ring_mat.set_shader_parameter("preset_surge", surge)
+		_ring_mat.set_shader_parameter("progress", 0.0)
+		ring.material_override = _ring_mat
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(ring)
 
-static func ring_material(sin: int) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = COLORS[sin]
-	material.emission_enabled = true
-	material.emission = COLORS[sin]
-	material.emission_energy_multiplier = 2.0
-	return material
+static func ring_material(sin: int) -> ShaderMaterial:
+	return EnemyVfxStyle.make_shockwave_material(
+		4,
+		COLORS[sin],
+		RIM_COLORS[sin],
+		BASE_COLORS[sin],
+		float(sin) * 0.37
+	)
 
 static func process_material(sin: int) -> ParticleProcessMaterial:
 	var process := ParticleProcessMaterial.new()
-	process.spread = 28.0 if sin == 1 else 100.0
-	process.initial_velocity_min = 0.8 if sin == 0 else 2.5
-	process.initial_velocity_max = [2.1,8.0,5.0,3.5][sin]
-	process.gravity = Vector3(0,-0.35 if sin == 0 else -6.0,0)
-	process.damping_min = 0.3
-	process.damping_max = 1.0
-	process.scale_min = 0.06
-	process.scale_max = 0.16
-	process.angular_velocity_min = -160.0
-	process.angular_velocity_max = 160.0
+	process.spread = 36.0 if sin == 1 else 108.0
+	process.initial_velocity_min = 1.0 if sin == 0 else 2.8
+	process.initial_velocity_max = [2.6, 8.6, 5.8, 4.2][sin]
+	process.gravity = Vector3(0, -0.35 if sin == 0 else (-2.2 if sin == 3 else -6.2), 0)
+	process.damping_min = 0.35
+	process.damping_max = 1.15
+	process.scale_min = 0.07
+	process.scale_max = 0.18
+	process.angular_velocity_min = -190.0
+	process.angular_velocity_max = 190.0
 	var fade := Gradient.new()
-	fade.set_color(0,Color.WHITE)
-	fade.set_color(1,Color(1,1,1,0))
+	fade.set_color(0, Color.WHITE)
+	fade.set_color(0.75, Color(1, 1, 1, 0.85))
+	fade.set_color(1, Color(1, 1, 1, 0))
 	var ramp := GradientTexture1D.new()
 	ramp.gradient = fade
 	process.color_ramp = ramp
 	return process
 
 
+## Preserves exact 24-vertex faceted crystal octahedron geometry required by
+## crystal_feedback_test while upgrading its surface to PBR cleavage optics.
 static func shard_mesh(sin: int) -> ArrayMesh:
 	if meshes.has(sin):
 		return meshes[sin]
-	var width := 0.38 if sin == 1 else 0.65
-	var height := 1.8 if sin == 1 else 1.0
+	var width := 0.38 if sin == 1 else (0.52 if sin == 3 else 0.62)
+	var height := 1.85 if sin == 1 else (1.35 if sin == 3 else 1.05)
 	var vertices := [Vector3(0,height,0),Vector3(width,0,0),Vector3(0,0,width),Vector3(-width,0,0),Vector3(0,0,-width),Vector3(0,-height*0.55,0)]
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -179,16 +203,12 @@ static func shard_mesh(sin: int) -> ArrayMesh:
 			surface.set_normal(normal)
 			surface.add_vertex(vertices[index])
 	var mesh := surface.commit()
-	var material := StandardMaterial3D.new()
-	material.albedo_color = COLORS[sin]
-	material.metallic = 0.45
-	material.roughness = 0.22
-	material.vertex_color_use_as_albedo = true
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.emission_enabled = true
-	material.emission = COLORS[sin]
-	material.emission_energy_multiplier = 0.65
-	mesh.surface_set_material(0,material)
+	var material := EnemyVfxStyle.make_shatter_material(
+		sin, BASE_COLORS[sin], COLORS[sin], RIM_COLORS[sin], float(sin) * 0.29
+	)
+	material.set_shader_parameter("fracture_age", 0.14)
+	material.set_shader_parameter("detail_scale", 0.25)
+	mesh.surface_set_material(0, material)
 	meshes[sin] = mesh
 	return mesh
 
@@ -196,10 +216,12 @@ func _process(delta: float) -> void:
 	if particles == null:
 		return
 	elapsed += delta
-	if is_instance_valid(ring):
-		var size_value := 0.65 if kind == &"wall_slam" else 0.2 + elapsed * (2.4 if sin_type == 3 else 3.5)
-		ring.scale = Vector3.ONE * size_value
-		(ring.material_override as StandardMaterial3D).albedo_color.a = maxf(0.0,1.0-elapsed/duration)
+	if is_instance_valid(ring) and _ring_mat != null:
+		var prog := clampf(elapsed / maxf(duration * 0.65, 0.15), 0.0, 1.0)
+		var surge := EnemyVfxStyle.preset_surge()
+		var base_scale := 1.45 if kind == &"wall_slam" else (1.85 if sin_type == 3 else 2.25)
+		ring.scale = Vector3.ONE * (base_scale * (1.0 + 0.32 * surge))
+		_ring_mat.set_shader_parameter("progress", prog)
 	if elapsed >= duration + 0.1:
 		particles.emitting = false
 		particles.hide()

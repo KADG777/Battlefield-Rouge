@@ -148,31 +148,42 @@ func _clear_freeze() -> void:
 func _spawn_crystal_shell() -> void:
 	if is_instance_valid(_shell_visual) or actor == null:
 		return
+	var surge := EnemyVfxStyle.preset_surge()
 	var root := Node3D.new()
 	root.name = "CrystalFreezeShell"
-	root.position = Vector3(0.0, 0.95, 0.0)
+	root.position = Vector3(0.0, 0.02, 0.0)
 
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.28, 0.68, 0.72, 0.36)
-	mat.emission_enabled = true
-	mat.emission = Color(0.32, 0.82, 0.80)
-	mat.emission_energy_multiplier = 1.4
-	mat.metallic = 0.25
-	mat.roughness = 0.18
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat := EnemyVfxStyle.make_status_material(
+		1, Color(0.18, 0.72, 0.80), Color(0.84, 0.98, 1.0), 1.0
+	)
 
-	# Faceted hexagonal crystal cage prisms (zero plastic spheres)
-	for i in 6:
+	# Asymmetric refractive frost-obsidian crystal spires erupting tightly around the frozen host
+	var count := 6 if surge < 0.5 else 9
+	for i in count:
 		var shard := MeshInstance3D.new()
-		var prism := PrismMesh.new()
-		prism.size = Vector3(0.26, 1.35 if i % 2 == 0 else 1.05, 0.14)
-		shard.mesh = prism
+		var h := (1.42 if i % 2 == 0 else 1.08) * (1.0 + 0.12 * surge)
+		shard.mesh = EnemyVfxStyle.crystal_spire_mesh(0.18 if i % 2 == 0 else 0.14, h, 5)
 		shard.material_override = mat
-		var angle := float(i) * TAU / 6.0
-		shard.position = Vector3(cos(angle) * 0.56, -0.08 if i % 2 == 0 else 0.06, sin(angle) * 0.56)
-		shard.rotation = Vector3(0.14 if i % 2 == 0 else -0.12, -angle + PI * 0.5, 0.18 if i % 2 == 0 else -0.18)
+		var angle := float(i) * TAU / float(count) + 0.2
+		var radial := 0.44 if i % 2 == 0 else 0.36
+		shard.position = Vector3(cos(angle) * radial, 0.0, sin(angle) * radial)
+		# Lean inward like locking crystal jaws encasing the enemy
+		var lean := -0.18 if i % 2 == 0 else 0.14
+		shard.rotation = Vector3(sin(angle) * lean, -angle, -cos(angle) * lean)
+		shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(shard)
+
+	# Frost-fractured stasis base glyph beneath the frozen enemy
+	var frost_base := MeshInstance3D.new()
+	var disc := PlaneMesh.new()
+	disc.size = Vector2(1.65, 1.65)
+	frost_base.mesh = disc
+	frost_base.material_override = EnemyVfxStyle.make_shockwave_material(
+		3, Color(0.18, 0.74, 0.82), Color(0.84, 0.98, 1.0), Color(0.01, 0.03, 0.04), 0.71
+	)
+	frost_base.position.y = 0.03
+	frost_base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(frost_base)
 
 	actor.add_child(root)
 	_shell_visual = root

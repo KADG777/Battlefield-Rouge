@@ -18,6 +18,16 @@ class ResinBall extends Projectile:
 		var glob := SlothMire.make_glob()
 		glob.scale = Vector3(1,1,1.25)
 		add_child(glob)
+		var surge := EnemyVfxStyle.preset_surge()
+		var silk := MeshInstance3D.new()
+		silk.name = "ResinSilkTrail"
+		silk.mesh = EnemyVfxStyle.crossed_trail_mesh(0.28 * (1.0 + 0.35 * surge), 1.05 * EnemyVfxStyle.trail_scale())
+		silk.material_override = EnemyVfxStyle.make_trail_material(
+			1, Color(0.92, 0.52, 0.08), Color(1.0, 0.88, 0.45), 0.23
+		)
+		silk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		silk.position.z = 0.14
+		add_child(silk)
 
 	func _physics_process(delta: float) -> void:
 		super._physics_process(delta)
@@ -232,26 +242,34 @@ func _on_died(source: Node) -> void:
 
 static func make_glob() -> Node3D:
 	var glob := Node3D.new()
-	var skin := StandardMaterial3D.new()
-	skin.albedo_color = RESIN
-	skin.roughness = 0.26
-	skin.emission_enabled = true
-	skin.emission = RESIN
-	skin.emission_energy_multiplier = 0.75
-	var core := StandardMaterial3D.new()
-	core.albedo_color = Color("6d401a")
-	for i in 5:
+	var surge := EnemyVfxStyle.preset_surge()
+	var resin_mat := EnemyVfxStyle.make_projectile_material(
+		1, Color(0.96, 0.56, 0.10), Color(1.0, 0.88, 0.46), 0.11
+	)
+	var nucleus_mat := EnemyVfxStyle.make_shatter_material(
+		0, Color(0.14, 0.05, 0.01), Color(1.0, 0.62, 0.12), Color(1.0, 0.90, 0.50), 0.35
+	)
+
+	var main_blob := MeshInstance3D.new()
+	main_blob.name = "AmberResinCore"
+	main_blob.mesh = EnemyVfxStyle.teardrop_mesh(0.24 if surge < 0.5 else 0.27, 0.56)
+	main_blob.material_override = resin_mat
+	main_blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	glob.add_child(main_blob)
+
+	# Orbiting viscous droplets & dark amber inclusions clinging to the main resin mass
+	for i in 4:
 		var piece := MeshInstance3D.new()
 		var mesh := SphereMesh.new()
-		mesh.radius = 0.22 if i == 0 else 0.085
-		mesh.height = mesh.radius * 2.0
-		mesh.radial_segments = 8
-		mesh.rings = 4
+		mesh.radius = 0.072 + (0.018 if i % 2 == 0 else 0.0)
+		mesh.height = mesh.radius * 2.35
+		mesh.radial_segments = 14
+		mesh.rings = 8
 		piece.mesh = mesh
-		piece.material_override = skin if i != 4 else core
-		if i > 0:
-			var angle := float(i) * TAU / 4.0
-			piece.position = Vector3(cos(angle) * 0.18,sin(angle) * 0.18,0.135)
+		piece.material_override = resin_mat if i < 3 else nucleus_mat
+		var angle := float(i) * TAU / 4.0 + 0.4
+		piece.position = Vector3(cos(angle) * 0.185, sin(angle) * 0.165, 0.11 + float(i % 2) * 0.05)
+		piece.rotation = Vector3(0.45, angle, 0.2)
 		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		glob.add_child(piece)
 	return glob
