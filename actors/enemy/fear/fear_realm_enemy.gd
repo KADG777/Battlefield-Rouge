@@ -34,11 +34,14 @@ var _line_material: StandardMaterial3D
 var _panic_effect_source: StringName
 var _impact_point := Vector3.INF
 var _impact_direction := Vector3.FORWARD
+var stealth_suppressed_left := 0.0
+var _drenched_halo: MeshInstance3D
 
 func _enter_tree() -> void:
 	($Model as FearRealmVisual).configure(variant)
 
 func _ready() -> void:
+	enemy_realm = &"fear"
 	enable_crystal_feedback(1)
 	visual = $Model as FearRealmVisual
 	collision_layer = CollisionLayers.ENEMIES
@@ -101,6 +104,12 @@ func _physics_process(delta: float) -> void:
 		return
 	delta *= boon_time_scale
 	_elapsed += delta
+	if stealth_suppressed_left > 0.0:
+		stealth_suppressed_left = maxf(0.0, stealth_suppressed_left - delta)
+		if is_instance_valid(_drenched_halo):
+			_drenched_halo.rotate_y(delta * 2.2)
+			if stealth_suppressed_left <= 0.0:
+				_drenched_halo.visible = false
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 	if state == State.FLEE:
@@ -197,7 +206,7 @@ func advance_attack(delta: float) -> void:
 		Variant.TREMBLER:
 			if attack_elapsed >= windup():
 				_fire(13.0, 32.0)
-				_finish_attack(2.4)
+				_finish_attack(1.85)
 		Variant.FALLER:
 			if attack_elapsed >= windup() and attack_elapsed < windup() + 0.38:
 				velocity.x = locked_direction.x * 16.0
@@ -209,7 +218,7 @@ func advance_attack(delta: float) -> void:
 			elif attack_elapsed >= windup() + 0.38:
 				if is_instance_valid(arena) and arena.has_method("flip_tile_near"):
 					arena.call("flip_tile_near", global_position)
-				_finish_attack(1.6)
+				_finish_attack(1.3)
 
 func windup() -> float:
 	return [1.6, 0.55, 0.65][variant] * effective_windup_scale()
@@ -294,8 +303,29 @@ func _apply_aim_panic() -> void:
 		"invert_controls": true,
 	})
 
+func is_fear_fragile_swarm() -> bool:
+	if variant == Variant.TREMBLER or variant == Variant.WATCHER:
+		return true
+	return health != null and health.max_health > 0.0 and (health.health <= 90.0 or health.health <= health.max_health * 0.45)
+
+
+func on_sorrow_chain_counter(_source: Node) -> void:
+	stealth_suppressed_left = maxf(stealth_suppressed_left, 1.8)
+	_impact_left = maxf(_impact_left, 0.45)
+	if not is_instance_valid(_drenched_halo):
+		_drenched_halo = MeshInstance3D.new()
+		_drenched_halo.name = "SorrowDrenchedRim"
+		_drenched_halo.mesh = EnemyVfxStyle.carved_halo_mesh(0.36, 0.54, 0.09, 14)
+		_drenched_halo.material_override = EnemyVfxStyle.make_status_material(
+			0, Color(0.10, 0.68, 1.0), Color(0.78, 0.98, 1.0), 1.3)
+		_drenched_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_drenched_halo.position = Vector3(0.0, 1.0, 0.0)
+		add_child(_drenched_halo)
+	_drenched_halo.visible = true
+
+
 func try_blink() -> bool:
-	if not is_instance_valid(target):
+	if stealth_suppressed_left > 0.0 or not is_instance_valid(target):
 		return false
 	var toward := target.global_position - global_position
 	toward.y = 0.0
@@ -336,7 +366,7 @@ func _on_damaged(_amount: float, _part: Hitbox.BodyPart, source: Node) -> void:
 			_impact_point = box.surface_point
 			_impact_direction = box.surface_direction
 			break
-	if variant == Variant.TREMBLER and not health.is_dead():
+	if variant == Variant.TREMBLER and not health.is_dead() and stealth_suppressed_left <= 0.0:
 		visual.spawn_ghost()
 
 func _on_died(_source: Node) -> void:
@@ -344,6 +374,10 @@ func _on_died(_source: Node) -> void:
 		return
 	state = State.DEAD
 	attack_elapsed = -1.0
+	stealth_suppressed_left = 0.0
+	if is_instance_valid(_drenched_halo):
+		_drenched_halo.queue_free()
+	_drenched_halo = null
 	_line.hide()
 	velocity = Vector3.ZERO
 	collision_layer = CollisionLayers.NONE

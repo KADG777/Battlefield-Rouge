@@ -13,6 +13,9 @@ const LINGER_RELEASE_TAIL := 0.10
 const LINGER_FORMATION_FORWARD := 0.45
 const FIELD_RADIUS := 3.2
 const FIELD_DURATION := 2.6
+const ANCHOR_PULSE_INTERVAL := 1.0
+const ANCHOR_PULSE_DAMAGE := 11.0
+const ANCHOR_PULSE_FIRST_DELAY := 0.35
 const WAVE_RADIUS := 7.0
 const WAVE_SPEED := 9.0
 const WAVE_DURATION := 0.95
@@ -26,6 +29,8 @@ var caster: SlothEnemy
 var target: CharacterBody3D
 var elapsed := 0.0
 var phase := 0
+var pulse_count := 0
+var _next_pulse_time := ANCHOR_PULSE_FIRST_DELAY
 var locked_direction := Vector3.FORWARD
 var field_center := Vector3.ZERO
 var _origin := Vector3.ZERO
@@ -50,7 +55,8 @@ static var _release_tone: AudioStreamWAV
 
 
 func warning_time() -> float:
-	return (LINGER_CHARGE_TIME if kind == 0 else 0.95) * (caster.boon_windup_scale if is_instance_valid(caster) else 1.0)
+	var base_linger := 1.55 if (is_instance_valid(caster) and caster.realm_encounter) else LINGER_CHARGE_TIME
+	return (base_linger if kind == 0 else 0.95) * (caster.boon_windup_scale if is_instance_valid(caster) else 1.0)
 
 
 func _ready() -> void:
@@ -170,6 +176,9 @@ func _physics_process(delta: float) -> void:
 			else:
 				_ring.scale = Vector3.ONE
 			_update_stasis()
+			while active_time >= _next_pulse_time and _next_pulse_time <= FIELD_DURATION:
+				_fire_anchor_pulse()
+				_next_pulse_time += ANCHOR_PULSE_INTERVAL
 			if active_time >= FIELD_DURATION:
 				_finish()
 		2:
@@ -200,6 +209,23 @@ func _update_stasis() -> void:
 		player.set_stasis_source(self, 0.75)
 	else:
 		player.clear_stasis_source(self)
+
+
+func _fire_anchor_pulse() -> void:
+	pulse_count += 1
+	if is_instance_valid(caster) and caster.get_parent() != null:
+		RealmCounterVfx.spawn_gravity_pulse(caster.get_parent(), field_center, FIELD_RADIUS)
+	if not (target is Player):
+		return
+	var player := target as Player
+	if not is_instance_valid(player.health) or player.health.is_dead():
+		return
+	var offset := player.global_position - field_center
+	if Vector2(offset.x, offset.z).length() <= FIELD_RADIUS \
+			and absf(offset.y) < 1.5 and _clear_path(field_center + Vector3.UP * 0.5,
+			player.global_position + Vector3.UP * 0.7):
+		player.health.apply_damage(ANCHOR_PULSE_DAMAGE * caster.realm_damage_scale,
+			Hitbox.BodyPart.BODY, caster, {"tag": &"sloth_gravity_pulse"})
 
 
 func _test_wave(radius: float) -> void:

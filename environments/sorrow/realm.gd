@@ -12,6 +12,11 @@ const WHIRLPOOL_LIMIT := int(WHIRLPOOL_DURATION / WHIRLPOOL_INTERVAL)
 const WHIRLPOOL_PULL_SPEED := 11.0
 const WHIRLPOOL_CORE_RADIUS := 0.80
 const WHIRLPOOL_JITTER := 0.35
+const WHIRLPOOL_CORE_TICK := 0.65
+const WHIRLPOOL_CORE_DAMAGE := 6.0
+const WHIRLPOOL_PULSE_INTERVAL := 3.0
+const WHIRLPOOL_PULSE_RADIUS := 1.65
+const WHIRLPOOL_PULSE_DAMAGE := 12.0
 ## Clear patches of water with enough room to form a full funnel.
 const WHIRLPOOL_SITES := [
 	Vector2(-14, 8), Vector2(-11, 15), Vector2(8, 8), Vector2(1, 10),
@@ -53,6 +58,10 @@ var _basin_floor_visual: MeshInstance3D
 var _whirlpool_rng: RandomNumberGenerator
 var _ambient_funnel_sites: Array = WHIRLPOOL_SITES
 var _whirlpools: Array[Vector4] = [] # x/z center, radius, birth time
+var _whirlpool_pulse_at: Array[float] = []
+var _whirlpool_core_timer := 0.0
+var whirlpool_pulse_count := 0
+var whirlpool_damage_ticks := 0
 var _next_whirlpool_at := 0.0
 ## Lifetime the shader and the current share. Boss skills shorten it per spawn.
 var _whirlpool_duration := WHIRLPOOL_DURATION
@@ -303,6 +312,8 @@ func start_whirlpools(run_seed: int, room_index: int) -> void:
 	_whirlpool_rng = RandomNumberGenerator.new()
 	_whirlpool_rng.seed = run_seed ^ ((room_index + 1) * 0x47B9A13D)
 	_whirlpools.clear()
+	_whirlpool_pulse_at.clear()
+	_whirlpool_core_timer = 0.0
 	var sites: Array = PROCESSION_COURT.ARCHIVE_SITES if ordinary_layout == 2 else WHIRLPOOL_SITES
 	_ambient_funnel_sites = sites
 	if _court is PROCESSION_COURT:
@@ -331,7 +342,10 @@ func _tick_whirlpools() -> void:
 		_whirlpool_rng.randf_range(-WHIRLPOOL_JITTER, WHIRLPOOL_JITTER))
 	if _whirlpools.size() == WHIRLPOOL_LIMIT:
 		_whirlpools.pop_front()
+		if not _whirlpool_pulse_at.is_empty():
+			_whirlpool_pulse_at.pop_front()
 	_whirlpools.append(Vector4(center.x, center.y, WHIRLPOOL_RADIUS, _next_whirlpool_at))
+	_whirlpool_pulse_at.append(_next_whirlpool_at + WHIRLPOOL_PULSE_INTERVAL)
 	_next_whirlpool_at += WHIRLPOOL_INTERVAL
 	_sync_whirlpools()
 
@@ -346,13 +360,68 @@ func _sync_whirlpools() -> void:
 ## them early while a nine-second funnel still clears on schedule.
 func _prune_whirlpools() -> void:
 	var live: Array[Vector4] = []
-	for funnel in _whirlpools:
+	var live_pulses: Array[float] = []
+	for i in _whirlpools.size():
+		var funnel := _whirlpools[i]
 		if clock - funnel.w < _whirlpool_duration:
 			live.append(funnel)
+			var next_pulse := _whirlpool_pulse_at[i] if i < _whirlpool_pulse_at.size() else funnel.w + WHIRLPOOL_PULSE_INTERVAL
+			live_pulses.append(next_pulse)
 	if live.size() == _whirlpools.size():
 		return
 	_whirlpools = live
+	_whirlpool_pulse_at = live_pulses
 	_sync_whirlpools()
+
+
+func _tick_whirlpool_hazard(delta: float) -> void:
+	if deprived or not is_inside_tree() or get_tree().paused or _whirlpools.is_empty():
+		_whirlpool_core_timer = 0.0
+		return
+	var player_alive := is_instance_valid(player) and is_instance_valid(player.health) and not player.health.is_dead()
+	var player_in_water := player_alive and is_over_water(player.global_position)
+	var player_local := to_local(player.global_position) if player_in_water else Vector3.ZERO
+	var in_any_core := false
+	var vfx_parent: Node = get_parent() if get_parent() != null else self
+
+	for i in _whirlpools.size():
+		var funnel := _whirlpools[i]
+		var age := clock - funnel.w
+		if age < 0.15 or age >= _whirlpool_duration:
+			continue
+		if player_in_water:
+			var dist := Vector2(player_local.x - funnel.x, player_local.z - funnel.y).length()
+			if dist <= WHIRLPOOL_CORE_RADIUS:
+				in_any_core = true
+		while i >= _whirlpool_pulse_at.size():
+			_whirlpool_pulse_at.append(funnel.w + WHIRLPOOL_PULSE_INTERVAL)
+		if clock + 0.00001 >= _whirlpool_pulse_at[i]:
+			_whirlpool_pulse_at[i] += WHIRLPOOL_PULSE_INTERVAL
+			whirlpool_pulse_count += 1
+			var center_world := to_global(Vector3(funnel.x, water_level, funnel.y))
+			var lifted := Vector3(center_world.x, BoonVfxStyle.surface_y(vfx_parent, center_world, 0.04), center_world.z)
+			EnemyVfxStyle.spawn_ground_ripple(
+				vfx_parent, lifted, WHIRLPOOL_PULSE_RADIUS * 1.15, 4,
+				Color(0.08, 0.58, 1.0), Color(0.82, 0.98, 1.0), Color(0.01, 0.03, 0.08), 0.65
+			)
+			if player_in_water and not player.health.dash_invulnerable:
+				var p_dist := Vector2(player_local.x - funnel.x, player_local.z - funnel.y).length()
+				if p_dist <= WHIRLPOOL_PULSE_RADIUS and player.global_position.y < global_position.y + water_level + 0.85:
+					player.health.apply_damage(WHIRLPOOL_PULSE_DAMAGE, Hitbox.BodyPart.BODY, self, {
+						"tag": &"sorrow_whirlpool_pulse",
+					})
+					whirlpool_damage_ticks += 1
+
+	if in_any_core and player_in_water and not player.health.dash_invulnerable:
+		_whirlpool_core_timer += delta
+		if _whirlpool_core_timer >= WHIRLPOOL_CORE_TICK:
+			_whirlpool_core_timer -= WHIRLPOOL_CORE_TICK
+			player.health.apply_damage(WHIRLPOOL_CORE_DAMAGE, Hitbox.BodyPart.BODY, self, {
+				"tag": &"sorrow_whirlpool_core",
+			})
+			whirlpool_damage_ticks += 1
+	else:
+		_whirlpool_core_timer = 0.0
 
 ## Picks the nearest open-water spot for a funnel: inside the basin, clear of
 ## the four dry platforms and of every other funnel. Returns Vector3.INF when
@@ -406,12 +475,15 @@ func spawn_whirlpool(world_point: Vector3, radius := WHIRLPOOL_RADIUS, duration 
 		water_material.set_shader_parameter("whirlpool_lifetime",_whirlpool_duration)
 		water_material.set_shader_parameter("whirlpool_depth",WHIRLPOOL_DEPTH)
 	_whirlpools.append(Vector4(local.x,local.z,radius,clock))
+	_whirlpool_pulse_at.append(clock + WHIRLPOOL_PULSE_INTERVAL)
 	_sync_whirlpools()
 	add_ripple(spot,1.8)
 	return spot
 
 func clear_whirlpools() -> void:
 	_whirlpools.clear()
+	_whirlpool_pulse_at.clear()
+	_whirlpool_core_timer = 0.0
 	_sync_whirlpools()
 
 func active_whirlpool_count() -> int:
@@ -646,6 +718,7 @@ func _physics_process(delta: float) -> void:
 	clock += delta
 	_tick_whirlpools()
 	_prune_whirlpools()
+	_tick_whirlpool_hazard(delta)
 	if is_instance_valid(_court):
 		_court.set_clock(clock)
 	water_material.set_shader_parameter("clock",clock)

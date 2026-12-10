@@ -122,6 +122,8 @@ func tick(delta: float) -> void:
 				continue
 			aura.touched[key] = true
 			manager.set_status(victim, ROOT, parameter(DASH, "root_duration", 1.0), 0.0)
+			if victim is Enemy:
+				(victim as Enemy).notify_sloth_slow_applied(&"sloth_boon", 0.0)
 			apply_latency(victim, DASH)
 		if float(aura.remaining) <= 0.0:
 			auras.remove_at(index)
@@ -155,6 +157,8 @@ func apply_latency(victim: Node3D, card := GUN, deep := false) -> LatencyStatus:
 		if deep:
 			existing.deepen()
 			manager.set_status(victim, STATUS, 0.0, existing.slow_factor)
+		if victim is Enemy:
+			(victim as Enemy).notify_sloth_slow_applied(&"sloth_boon", existing.slow_factor)
 		return existing
 	var clock := LatencyStatus.new()
 	clock.setup(victim, parameter(card, "latency_duration", 1.5), parameter(card, "burst_damage", 60.0), deep)
@@ -165,6 +169,8 @@ func apply_latency(victim: Node3D, card := GUN, deep := false) -> LatencyStatus:
 	clock.detonated.connect(_on_detonated)
 	_traits.prepare_clock(clock)
 	manager.set_status(victim, STATUS, 0.0, clock.slow_factor)
+	if victim is Enemy:
+		(victim as Enemy).notify_sloth_slow_applied(&"sloth_boon", clock.slow_factor)
 	return clock
 
 
@@ -459,6 +465,8 @@ func _apply_pulse_field_tick(field: Dictionary) -> void:
 		if horiz > radius or absf(offset.y) > radius + 1.5:
 			continue
 		manager.set_status(victim, PULSE_FIELD, 0.2, move_scale, time_scale, false)
+		if victim is Enemy:
+			(victim as Enemy).notify_sloth_slow_applied(&"sloth_boon", minf(move_scale, time_scale))
 		var key := victim.get_instance_id()
 		if not field.touched.has(key):
 			field.touched[key] = true

@@ -3,14 +3,29 @@ extends Enemy
 @export_enum("Corroder","Sunken","Mourner") var variant := 0
 @export var warnings_enabled := true
 @export var realm_damage_scale := 1.0
+const TIDAL_RADIUS := 5.4
+const TIDAL_CHARGE := 1.15
+const TIDAL_DAMAGE := 20.0
+const TIDAL_COOLDOWN := 3.8
+const SHEAR_SPEED := 20.0
+const SHEAR_DAMAGE := 14.0
+const SHEAR_FAN_DEGREES := [-13.0, 0.0, 13.0]
+
 var visual: SorrowVisual
 var arena: SorrowRealm
 var action_left := 1.0
 var action := 0 # 0 approach, 1 dive/charge, 2 surface tell, 3 recover
 var effect_key: StringName
+var _shear_effect_key: StringName
 var dives := 0
 var glob_count := 0
 var cries := 0
+var shear_count := 0
+var tidal_bursts := 0
+var tidal_cooldown := 0.0
+var _tidal_charge_total := TIDAL_CHARGE
+var _tidal_telegraph: Node3D
+var _cast_halo: MeshInstance3D
 var _owned: Array[WeakRef] = []
 
 func _enter_tree() -> void:
@@ -19,6 +34,7 @@ func _enter_tree() -> void:
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
 
 func _ready() -> void:
+	enemy_realm = &"sorrow"
 	SorrowCry.prepare()
 	enable_crystal_feedback(3)
 	visual = $Model as SorrowVisual
@@ -28,6 +44,7 @@ func _ready() -> void:
 	health.health = health.max_health
 	run_speed = [2.7,1.6,0.7][variant]
 	effect_key = StringName("sorrow_%d" % get_instance_id())
+	_shear_effect_key = StringName("sorrow_shear_%d" % get_instance_id())
 	health.damaged.connect(_on_damaged)
 	health.died.connect(_on_died)
 	_cache_hitboxes()
@@ -62,6 +79,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = _impact_velocity.z
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO,IMPACT_DECAY*delta)
 		_boon_move_and_slide()
+		_sync_tidal_telegraph()
 		return
 	var flat := (target.global_position-global_position)*Vector3(1,0,1)
 	var distance := flat.length()
@@ -71,25 +89,129 @@ func _physics_process(delta: float) -> void:
 	if variant == 0:
 		_corroding(distance,flat)
 	elif variant == 1:
-		_chase(flat,3.0)
-		if target is Player:
-			if distance < 6.5 and _line_clear(target.global_position+Vector3.UP):
-				(target as Player).set_realm_effect(effect_key,{"owner":self,"duration":0.25,"jump_multiplier":0.28,"dash_distance_multiplier":0.35,"move_multiplier":0.72})
-			else:
-				(target as Player).clear_realm_effect(effect_key)
+		_sunken_step(delta, distance, flat)
 	else:
-		if action == 1:
-			_stop()
-			if action_left <= 0:
-				release_cry()
-				action = 3
-				action_left = 4.0
-		else:
-			_chase(flat,13.0)
-			if action_left <= 0 and distance < 18 and _line_clear(target.global_position+Vector3.UP):
-				action = 1
-				action_left = 0.9*boon_windup_scale
+		_mourner_step(delta, distance, flat)
 	_boon_move_and_slide()
+
+
+func _sunken_step(delta: float, distance: float, flat: Vector3) -> void:
+	if target is Player:
+		if distance < 6.5 and _line_clear(target.global_position+Vector3.UP):
+			(target as Player).set_realm_effect(effect_key,{"owner":self,"duration":0.25,"jump_multiplier":0.28,"dash_distance_multiplier":0.35,"move_multiplier":0.72})
+		else:
+			(target as Player).clear_realm_effect(effect_key)
+	if action == 1:
+		_stop()
+		_sync_tidal_telegraph()
+		if is_instance_valid(_tidal_telegraph) and _tidal_telegraph.has_method("set_progress"):
+			var prog := 1.0 - clampf(action_left / maxf(_tidal_charge_total, 0.05), 0.0, 1.0)
+			_tidal_telegraph.call("set_progress", prog)
+		if action_left <= 0.0:
+			release_tidal_burst()
+			action = 3
+			tidal_cooldown = TIDAL_COOLDOWN
+			action_left = 0.65
+	else:
+		tidal_cooldown = maxf(0.0, tidal_cooldown - delta * effective_attack_scale())
+		_chase(flat, 3.0)
+		if distance < 9.5 and tidal_cooldown <= 0.0 and _line_clear(target.global_position + Vector3.UP):
+			action = 1
+			_tidal_charge_total = TIDAL_CHARGE * effective_windup_scale()
+			action_left = _tidal_charge_total
+			_clear_cast_vfx()
+			if warnings_enabled and get_parent() != null:
+				_tidal_telegraph = RealmCounterVfx.spawn_tidal_telegraph(
+					get_parent(), global_position, TIDAL_RADIUS, _tidal_charge_total)
+				if _tidal_telegraph != null:
+					_owned.append(weakref(_tidal_telegraph))
+
+
+func _mourner_step(delta: float, distance: float, flat: Vector3) -> void:
+	if action == 1:
+		_stop()
+		if is_instance_valid(_cast_halo):
+			_cast_halo.rotate_y(delta * 2.8)
+		if action_left <= 0.0:
+			_clear_cast_vfx()
+			release_cry()
+			action = 3
+			action_left = 3.4
+	else:
+		_chase(flat, 13.0)
+		if action_left <= 0.0 and distance < 18.0 and _line_clear(target.global_position + Vector3.UP):
+			action = 1
+			action_left = 1.05 * effective_windup_scale()
+			_spawn_mourner_cast_halo()
+
+
+func _spawn_mourner_cast_halo() -> void:
+	_clear_cast_vfx()
+	if not warnings_enabled:
+		return
+	_cast_halo = MeshInstance3D.new()
+	_cast_halo.name = "MournerCastHalo"
+	_cast_halo.mesh = EnemyVfxStyle.carved_halo_mesh(0.46, 0.70, 0.10, 16)
+	_cast_halo.material_override = EnemyVfxStyle.make_status_material(
+		0, Color(0.10, 0.64, 1.0), Color(0.80, 0.98, 1.0), 1.35)
+	_cast_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cast_halo.position = Vector3(0.0, 1.45, 0.0)
+	add_child(_cast_halo)
+
+
+func _clear_cast_vfx() -> void:
+	if is_instance_valid(_tidal_telegraph):
+		if _tidal_telegraph.has_method("cancel"):
+			_tidal_telegraph.call("cancel")
+		else:
+			_tidal_telegraph.queue_free()
+	_tidal_telegraph = null
+	if is_instance_valid(_cast_halo):
+		_cast_halo.queue_free()
+	_cast_halo = null
+
+
+func release_tidal_burst() -> void:
+	_clear_cast_vfx()
+	tidal_bursts += 1
+	if get_parent() != null:
+		RealmCounterVfx.spawn_tidal_eruption(get_parent(), global_position, TIDAL_RADIUS)
+	if not is_instance_valid(target):
+		return
+	var offset := target.global_position - global_position
+	var flat_dist := Vector2(offset.x, offset.z).length()
+	if flat_dist <= TIDAL_RADIUS and offset.y < 1.15 and _line_clear(target.global_position + Vector3.UP):
+		var th: Health = target.get("health") as Health
+		if th != null and not th.is_dead():
+			th.apply_damage(TIDAL_DAMAGE * realm_damage_scale, Hitbox.BodyPart.BODY, self, {
+				"tag": &"sorrow_tidal_burst",
+			})
+		if target is Player and flat_dist > 0.35:
+			var pull_dir := Vector3(-offset.x, 0.0, -offset.z).normalized()
+			(target as Player).apply_external_impulse(pull_dir, 8.5, 0.32)
+
+
+func _sync_tidal_telegraph() -> void:
+	if variant != 1 or not is_instance_valid(_tidal_telegraph) or get_parent() == null:
+		return
+	var y := BoonVfxStyle.surface_y(get_parent(), global_position, 0.04)
+	_tidal_telegraph.global_position = Vector3(global_position.x, y, global_position.z)
+
+
+func is_casting_channel() -> bool:
+	return not is_boss and (variant == 1 or variant == 2) and action == 1
+
+
+func interrupt_cast_by_fear(_ctx: Dictionary) -> bool:
+	if not is_casting_channel():
+		return false
+	_clear_cast_vfx()
+	action = 3
+	action_left = 2.2
+	tidal_cooldown = maxf(tidal_cooldown, 2.4)
+	_impact_left = maxf(_impact_left, 0.9)
+	counter_interrupt_count += 1
+	return true
 
 func _chase(flat: Vector3, stop_distance: float) -> void:
 	if flat.length() < stop_distance:
@@ -115,9 +237,10 @@ func _corroding(distance: float, flat: Vector3) -> void:
 	elif action == 2:
 		_stop()
 		if action_left <= 0:
+			_clear_cast_vfx()
 			spit()
 			action = 3
-			action_left = 4.0
+			action_left = 3.1
 
 func start_dive() -> void:
 	if state == State.DEAD:
@@ -151,20 +274,32 @@ func resurface() -> void:
 	_set_hitboxes_layer(CollisionLayers.HITBOXES)
 	dives += 1
 	action = 2
-	action_left = 0.65*boon_windup_scale
+	action_left = 0.55 * effective_windup_scale()
+	if warnings_enabled and get_parent() != null:
+		_clear_cast_vfx()
+		_tidal_telegraph = RealmCounterVfx.spawn_tidal_telegraph(
+			get_parent(), global_position, 2.1, action_left)
+		if _tidal_telegraph != null:
+			_owned.append(weakref(_tidal_telegraph))
 	if is_instance_valid(arena):
 		arena.add_ripple(global_position)
 
 func spit() -> void:
 	if not is_instance_valid(target):
 		return
+	var ambush_bonus := 0.0
+	var to_self := (global_position - target.global_position) * Vector3(1.0, 0.0, 1.0)
+	var player_forward := (-target.global_basis.z) * Vector3(1.0, 0.0, 1.0)
+	if to_self.length_squared() > 0.001 and player_forward.length_squared() > 0.001:
+		if to_self.normalized().dot(player_forward.normalized()) < -0.15:
+			ambush_bonus = 4.0 * realm_damage_scale
 	var bullet := SorrowGlob.new()
 	bullet.source = self
 	bullet.caster_ref = weakref(self)
 	bullet.effect_target = target as Player
 	bullet.effect_key = effect_key
-	bullet.damage = 10*realm_damage_scale
-	bullet.speed = 11
+	bullet.damage = 22.0 * realm_damage_scale + ambush_bonus
+	bullet.speed = 17.5
 	bullet.max_distance = 28
 	bullet.exclude = _hitbox_rids.duplicate()
 	get_parent().add_child(bullet)
@@ -180,9 +315,32 @@ func release_cry() -> void:
 	pulse.source = self
 	pulse.target = target as Player
 	pulse.effect_key = effect_key
+	pulse.damage = 12.0 * realm_damage_scale
 	get_parent().add_child(pulse)
 	pulse.global_position = global_position
 	_owned.append(weakref(pulse))
+	if is_instance_valid(target) and get_parent() != null:
+		var origin := global_position + Vector3.UP * 1.2
+		var aim := (target.global_position + Vector3.UP * 1.05 - origin)
+		if aim.length_squared() > 0.001:
+			var base_dir := aim.normalized()
+			for deg: float in SHEAR_FAN_DEGREES:
+				var dir := base_dir.rotated(Vector3.UP, deg_to_rad(deg)).normalized()
+				var blade := SorrowWaterShear.new()
+				blade.source = self
+				blade.caster_ref = weakref(self)
+				blade.effect_target = target as Player
+				blade.effect_key = _shear_effect_key
+				blade.damage = SHEAR_DAMAGE * realm_damage_scale
+				blade.speed = SHEAR_SPEED
+				blade.max_distance = 32.0
+				blade.exclude = _hitbox_rids.duplicate()
+				get_parent().add_child(blade)
+				blade.global_position = origin
+				blade.look_at(origin + dir, Vector3.UP)
+				_owned.append(weakref(blade))
+				Events.projectile_registered.emit(blade)
+				shear_count += 1
 
 func _line_clear(point: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(global_position+Vector3.UP,point,CollisionLayers.WORLD)).is_empty()
@@ -204,8 +362,10 @@ func _on_died(_source: Node) -> void:
 	Events.enemy_killed.emit(self)
 
 func _clear_owned() -> void:
+	_clear_cast_vfx()
 	if is_instance_valid(target) and target is Player:
 		(target as Player).clear_realm_effect(effect_key)
+		(target as Player).clear_realm_effect(_shear_effect_key)
 	for ref in _owned:
 		var node := ref.get_ref() as Node
 		if is_instance_valid(node):

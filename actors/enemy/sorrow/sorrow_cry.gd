@@ -3,6 +3,7 @@ extends Node3D
 var source: Enemy
 var target: Player
 var effect_key: StringName
+var damage := 0.0
 var radius := 0.0
 var hit_player := false
 var ring: MeshInstance3D
@@ -104,6 +105,8 @@ func _physics_process(delta: float) -> void:
 			if get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
 				hit_player = true
 				target.set_realm_effect(effect_key,{"owner":source,"duration":3.0,"reload_multiplier":0.4,"cooldown_multiplier":2.0,"monochrome":1.0})
+				if damage > 0.0 and is_instance_valid(target.health) and not target.health.is_dead():
+					target.health.apply_damage(damage, Hitbox.BodyPart.BODY, source, {"tag": &"sorrow_cry"})
 	if radius > 18:
 		queue_free()
 

@@ -62,6 +62,9 @@ var _rush_elapsed := 0.0
 ## 本轮 5 连发还剩几发。
 var _burst_left := 0
 var _frenzy_hit_left := 0.0
+var charge_damage_damp_left := 0.0
+var charge_damage_damp_scale := 1.0
+var sloth_brakes := 0
 
 func _enter_tree() -> void:
 	($Model as WrathVisual).kind = variant
@@ -69,6 +72,7 @@ func _enter_tree() -> void:
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
 
 func _ready() -> void:
+	enemy_realm = &"wrath"
 	enable_crystal_feedback(2)
 	visual = $Model as WrathVisual
 	# 血量：穿刺者降到 90（躯干 3 枪、爆头 2 枪），其余沿用上游基准。
@@ -121,6 +125,14 @@ func _physics_process(delta: float) -> void:
 		_tick_pressure(delta)
 	if _frenzy_hit_left > 0.0:
 		_frenzy_hit_left = maxf(_frenzy_hit_left - delta, 0.0)
+	if charge_damage_damp_left > 0.0:
+		charge_damage_damp_left = maxf(0.0, charge_damage_damp_left - delta)
+		if charge_damage_damp_left <= 0.0:
+			charge_damage_damp_scale = 1.0
+	if is_charging_attack() and _sloth_interrupt_cooldown <= 0.0:
+		var slow_eff := minf(boon_movement_scale, effective_external_slow_scale())
+		if slow_eff < 0.85 or has_node("LatencyStatus"):
+			notify_sloth_slow_applied(&"sloth_slow_zone", slow_eff)
 	if attack_phase != Attack.RUSH:
 		_face(flat, delta)
 	var pressure_visual := pressure / 100.0
@@ -166,7 +178,8 @@ func _physics_process(delta: float) -> void:
 			_contact_hit = true
 			var hp := target.get_node_or_null("Health") as Health
 			if hp != null:
-				hp.apply_damage((22.0 if variant == Variant.PIERCER else 13.0) * realm_damage_scale, Hitbox.BodyPart.BODY, self, {"tag": &"wrath_contact"})
+				var damp := charge_damage_damp_scale if charge_damage_damp_left > 0.0 else 1.0
+				hp.apply_damage((22.0 if variant == Variant.PIERCER else 13.0) * realm_damage_scale * damp, Hitbox.BodyPart.BODY, self, {"tag": &"wrath_contact"})
 			if target.has_method("apply_external_impulse"):
 				target.call("apply_external_impulse", locked_direction, 8.0, 0.18)
 		if attack_left <= 0:
@@ -200,6 +213,30 @@ func _pursue(flat: Vector3, speed: float) -> void:
 ## 追击速度：穿刺者每层狂怒再快一点，其它变体保持原速。
 func chase_speed() -> float:
 	return run_speed + (frenzy * FRENZY_CHASE if variant == Variant.PIERCER else 0.0)
+
+
+func is_charging_attack() -> bool:
+	return not is_boss and (variant == Variant.PIERCER or variant == Variant.AGGRESSOR) \
+		and (attack_phase == Attack.RUSH or attack_phase == Attack.WINDUP)
+
+
+func interrupt_charge_by_sloth(_source_tag: StringName, _slow_scale: float) -> bool:
+	if not is_charging_attack():
+		return false
+	attack_phase = Attack.RECOVER
+	attack_left = 1.35
+	velocity.x = 0.0
+	velocity.z = 0.0
+	frenzy = 0
+	_rush_elapsed = 0.0
+	_contact_hit = false
+	charge_damage_damp_left = 2.8
+	charge_damage_damp_scale = 0.50
+	apply_counter_vulnerability(3.5, 0.30, &"sloth_counters_wrath")
+	sloth_brakes += 1
+	counter_interrupt_count += 1
+	RealmCounterVfx.spawn_counter_burst(get_parent(), global_position, &"sloth_vs_wrath", "克制刹停 +30%易伤")
+	return true
 
 func _process_reader(delta: float, flat: Vector3) -> void:
 	attack_left -= delta * effective_attack_scale()

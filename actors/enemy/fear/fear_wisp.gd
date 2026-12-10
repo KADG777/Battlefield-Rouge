@@ -1,7 +1,7 @@
 class_name FearWisp
 extends Enemy
 ## Short-lived, shootable flying summon. Never awards kills or gates room clear.
-const SPEED := 7.0
+const SPEED := 8.0
 const TRIGGER_RANGE := 1.8
 const WINDUP := 0.55
 const LIFETIME := 8.0
@@ -14,11 +14,15 @@ var hits := 0
 var locked_direction := Vector3.FORWARD
 var visual: FearWispVisual
 var dormant := false
+var rally_left := 0.0
+var _rally_speed_mult := 1.0
+var _rally_trigger_range := TRIGGER_RANGE
 
 static func prepare_visuals() -> void:
 	FearWispVisual.prepare()
 
 func _ready() -> void:
+	enemy_realm = &"fear"
 	prepare_visuals()
 	health.max_health = 18.0*realm_hp_scale
 	health.health = health.max_health
@@ -68,6 +72,16 @@ func _target_alive() -> bool:
 func _sight() -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(global_position,_target_point(),CollisionLayers.WORLD)).is_empty()
 
+func is_fear_fragile_swarm() -> bool:
+	return true
+
+
+func command_rally(speed_mult: float, trigger_boost: float, duration := 2.4) -> void:
+	rally_left = maxf(rally_left, duration)
+	_rally_speed_mult = maxf(_rally_speed_mult, speed_mult)
+	_rally_trigger_range = maxf(_rally_trigger_range, trigger_boost)
+
+
 func _physics_process(delta: float) -> void:
 	if state == State.DEAD or boon_stunned or boon_time_scale <= 0.0: return
 	if not _owner_alive() or not _target_alive():
@@ -75,6 +89,11 @@ func _physics_process(delta: float) -> void:
 		return
 	delta *= boon_time_scale
 	elapsed += delta
+	if rally_left > 0.0:
+		rally_left = maxf(0.0, rally_left - delta)
+		if rally_left <= 0.0:
+			_rally_speed_mult = 1.0
+			_rally_trigger_range = TRIGGER_RANGE
 	if elapsed >= LIFETIME:
 		dismiss()
 		return
@@ -82,8 +101,10 @@ func _physics_process(delta: float) -> void:
 	var offset := _target_point()-global_position
 	_face(offset,delta)
 	if attack_elapsed < 0:
-		velocity = offset.normalized()*run_speed
-		if offset.length() <= TRIGGER_RANGE and _sight():
+		var move_speed := run_speed * (_rally_speed_mult if rally_left > 0.0 else 1.0)
+		var trigger_dist := _rally_trigger_range if rally_left > 0.0 else TRIGGER_RANGE
+		velocity = offset.normalized()*move_speed
+		if offset.length() <= trigger_dist and _sight():
 			attack_elapsed = 0.0
 			locked_direction = offset.normalized()
 	else:
@@ -102,7 +123,8 @@ func _physics_process(delta: float) -> void:
 		var closest := Geometry3D.get_closest_point_to_segment(_target_point(),before,global_position)
 		if closest.distance_to(_target_point()) < 0.85 and _sight():
 			hits += 1
-			(target.get_node("Health") as Health).apply_damage(8.0*realm_damage_scale,Hitbox.BodyPart.BODY,self)
+			var lunge_damage := 10.0 if rally_left > 0.0 else 8.0
+			(target.get_node("Health") as Health).apply_damage(lunge_damage*realm_damage_scale,Hitbox.BodyPart.BODY,self)
 			dismiss()
 		elif attack_elapsed >= windup_time+0.25: dismiss()
 

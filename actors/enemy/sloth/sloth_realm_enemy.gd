@@ -6,13 +6,21 @@ enum Variant { LAGGARD, ANCHOR, RETREATER }
 @export var warnings_enabled := true
 @export var opening_delay := 0.7
 const ANCHOR_RADIUS := 8.0
+const ANCHOR_BASTION_RADIUS := 8.5
+const ANCHOR_BASTION_REDUCTION := 0.30
+const ANCHOR_SELF_BASTION := 0.20
+const ANCHOR_PULSE_INTERVAL := 1.1
+const ANCHOR_PULSE_DAMAGE := 11.0
 var realm_damage_scale := 1.0
 var visual: SlothRealmVisual
 var cooldown_left := 0.0
 var cast_left := 0.0
 var retreat_left := 0.0
 var shots_fired := 0
+var pulse_count := 0
 var anchor_active := false
+var _anchor_pulse_left := ANCHOR_PULSE_INTERVAL
+var _bastion_allies: Dictionary = {}
 var _effect_source: StringName
 var _field: MeshInstance3D
 var _locked_point := Vector3.ZERO
@@ -23,6 +31,7 @@ func _enter_tree() -> void:
 	($Model as SlothRealmVisual).configure(variant)
 
 func _ready() -> void:
+	enemy_realm = &"sloth"
 	SlothAttack.prepare_audio()
 	enable_crystal_feedback(0)
 	visual = $Model
@@ -90,7 +99,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_stop()
 	if variant == Variant.ANCHOR:
-		_update_anchor()
+		_update_anchor(delta)
 		_boon_move_and_slide()
 		return
 	if cast_left > 0.0:
@@ -121,7 +130,7 @@ func start_volley() -> bool:
 		return false
 	cast_left = 1.2
 	_locked_point = _target_point()
-	cooldown_left = 4.0
+	cooldown_left = 2.6
 	return true
 
 func _release_volley() -> void:
@@ -143,20 +152,76 @@ func _release_retaliation() -> void:
 	shots_fired += 1
 	cooldown_left = 1.15 if retreat_left > 0.0 else 3.0
 
-func _update_anchor() -> void:
+func _update_anchor(delta: float = 0.0) -> void:
+	_update_bastion_aura()
 	var offset := target.global_position-global_position
 	anchor_active = cooldown_left <= 0.0 and Vector2(offset.x,offset.z).length() <= ANCHOR_RADIUS \
 		and absf(offset.y)<2.2 and clear_path(_eye(),_target_point())
 	if is_instance_valid(_field):
 		_field.visible = warnings_enabled
 		_field.scale = Vector3.ONE*(1.0 if cooldown_left<=0.0 else 0.95)
-	if anchor_active and target.has_method("set_realm_effect"):
-		target.call("set_realm_effect",_effect_source,{"dash_blocked":true,"move_multiplier":0.55})
+	if anchor_active:
+		if bastion_stripped_left <= 0.0:
+			set_bastion_source(self, ANCHOR_SELF_BASTION)
+		if target.has_method("set_realm_effect"):
+			target.call("set_realm_effect",_effect_source,{"dash_blocked":true,"move_multiplier":0.55})
+		_anchor_pulse_left -= delta * effective_attack_scale()
+		if _anchor_pulse_left <= 0.0:
+			_anchor_pulse_left = ANCHOR_PULSE_INTERVAL
+			pulse_count += 1
+			if get_parent() != null:
+				RealmCounterVfx.spawn_gravity_pulse(get_parent(), global_position, ANCHOR_RADIUS)
+			var th: Health = target.get("health") as Health
+			if th != null and not th.is_dead():
+				th.apply_damage(ANCHOR_PULSE_DAMAGE * realm_damage_scale, Hitbox.BodyPart.BODY, self, {
+					"tag": &"sloth_gravity_pulse",
+				})
 	else:
-		_clear_anchor()
+		clear_bastion_source(self)
+		_anchor_pulse_left = ANCHOR_PULSE_INTERVAL
+		if is_instance_valid(target) and target.has_method("clear_realm_effect"):
+			target.call("clear_realm_effect",_effect_source)
+
+func _update_bastion_aura() -> void:
+	if state in [State.DEAD, State.FLEE] or get_parent() == null:
+		_clear_bastion_aura()
+		return
+	var active_ids: Dictionary = {}
+	for child in get_parent().get_children():
+		if not (child is Enemy) or child == self:
+			continue
+		var sibling := child as Enemy
+		if sibling.enemy_realm != &"sloth" or sibling.state in [State.DEAD, State.FLEE]:
+			continue
+		if sibling.health != null and sibling.health.is_dead():
+			continue
+		if sibling.global_position.distance_to(global_position) <= ANCHOR_BASTION_RADIUS:
+			var id := sibling.get_instance_id()
+			active_ids[id] = true
+			_bastion_allies[id] = weakref(sibling)
+			sibling.set_bastion_source(self, ANCHOR_BASTION_REDUCTION)
+	for id in _bastion_allies.keys():
+		if active_ids.has(id):
+			continue
+		var wref: WeakRef = _bastion_allies[id]
+		var ally := wref.get_ref() as Enemy if wref != null else null
+		if is_instance_valid(ally):
+			ally.clear_bastion_source(self)
+		_bastion_allies.erase(id)
+
+func _clear_bastion_aura() -> void:
+	clear_bastion_source(self)
+	for id in _bastion_allies.keys():
+		var wref: WeakRef = _bastion_allies[id]
+		var ally := wref.get_ref() as Enemy if wref != null else null
+		if is_instance_valid(ally):
+			ally.clear_bastion_source(self)
+	_bastion_allies.clear()
 
 func _clear_anchor() -> void:
 	anchor_active = false
+	_anchor_pulse_left = ANCHOR_PULSE_INTERVAL
+	_clear_bastion_aura()
 	if is_instance_valid(target) and target.has_method("clear_realm_effect"):
 		target.call("clear_realm_effect",_effect_source)
 

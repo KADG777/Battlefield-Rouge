@@ -223,9 +223,36 @@ const MINIBOSS_ELITE_MULTIPLIER := 1.6
 const MINIBOSS_MODEL_SCALE := 1.28
 const MINIBOSS_TEMPO_BONUS := 1.15
 
+class CounterStatusDriver extends Node:
+	var host: Enemy
+
+	func _init() -> void:
+		process_mode = Node.PROCESS_MODE_PAUSABLE
+
+	func _physics_process(delta: float) -> void:
+		if not is_instance_valid(host):
+			return
+		host._tick_counter_status(delta)
+
+
+var enemy_realm: StringName = &""
+var counter_vulnerable_left := 0.0
+var counter_vulnerable_bonus := 0.0
+var bastion_armor_reduction := 0.0
+var _bastion_sources: Dictionary = {} # instance_id -> {ref: WeakRef, reduction: float}
+var bastion_stripped_left := 0.0
+var bastion_break_bonus := 0.0
+var _sloth_interrupt_cooldown := 0.0
+var counter_interrupt_count := 0
+var counter_trigger_log: Array[Dictionary] = []
+var _bastion_halo: MeshInstance3D
+var _counter_driver: CounterStatusDriver
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_READY:
 		ensure_hit_reaction()
+		_ensure_counter_driver()
 		if not is_equal_approx(realm_tempo_scale, 1.0):
 			set_realm_tempo(realm_tempo_scale)
 		if not is_equal_approx(edict_haste_scale, 1.0):
@@ -325,6 +352,8 @@ func apply_impact(direction: Vector3, force: float, stagger: float) -> void:
 	if not ordinary_impacts_enabled:
 		return
 	apply_fragment_impact(direction, force, stagger)
+	if enemy_realm == &"sloth" and force >= 6.0 and bastion_armor_reduction > 0.0:
+		strip_bastion_armor(null, false)
 
 
 func set_ordinary_impacts_enabled(enabled: bool) -> void:
@@ -724,6 +753,11 @@ func _on_died(_source: Node) -> void:
 	if is_instance_valid(_elite_halo):
 		_elite_halo.queue_free()
 	_elite_halo = null
+	_bastion_sources.clear()
+	bastion_armor_reduction = 0.0
+	if is_instance_valid(_bastion_halo):
+		_bastion_halo.queue_free()
+	_bastion_halo = null
 	_anim.play("Death")
 	Events.enemy_killed.emit(self)
 
@@ -1029,6 +1063,8 @@ func set_external_slow(source: StringName, scale: float) -> void:
 		_external_slow_sources.erase(source)
 	else:
 		_external_slow_sources[source] = clamped
+		if clamped < 0.85:
+			notify_sloth_slow_applied(source, clamped)
 
 
 func clear_external_slow(source: StringName) -> void:
@@ -1193,6 +1229,209 @@ func _crystal_damage(context: Dictionary) -> void:
 	var point: Vector3 = global_position + Vector3.UP * eye_height * 0.6 if killed else context.get("position",global_position+Vector3.UP)
 	if CrystalBurst.spawn(get_parent(),point,sin_type,&"death" if killed else &"hit",context.get("direction",Vector3.UP)) != null:
 		crystal_bursts += 1
+
+
+func _ensure_counter_driver() -> void:
+	if not is_instance_valid(_counter_driver):
+		var existing := get_node_or_null("CounterStatusDriver") as CounterStatusDriver
+		if existing != null:
+			_counter_driver = existing
+		else:
+			_counter_driver = CounterStatusDriver.new()
+			_counter_driver.name = "CounterStatusDriver"
+			_counter_driver.host = self
+			add_child(_counter_driver)
+	var h: Health = health if health != null else get_node_or_null("Health") as Health
+	if h != null and not h.before_damage.is_connected(_on_counter_before_damage):
+		h.before_damage.connect(_on_counter_before_damage)
+
+
+func _tick_counter_status(delta: float) -> void:
+	var h: Health = health if health != null else get_node_or_null("Health") as Health
+	if state == State.DEAD or state == State.FLEE or (h != null and h.is_dead()):
+		if not _bastion_sources.is_empty() or bastion_armor_reduction > 0.0:
+			_bastion_sources.clear()
+			bastion_armor_reduction = 0.0
+		if is_instance_valid(_bastion_halo):
+			_bastion_halo.visible = false
+		return
+
+	var step := delta * maxf(boon_time_scale, 0.0)
+	if counter_vulnerable_left > 0.0:
+		counter_vulnerable_left = maxf(0.0, counter_vulnerable_left - step)
+		if counter_vulnerable_left <= 0.0:
+			counter_vulnerable_bonus = 0.0
+	if bastion_stripped_left > 0.0:
+		bastion_stripped_left = maxf(0.0, bastion_stripped_left - step)
+		if bastion_stripped_left <= 0.0:
+			bastion_break_bonus = 0.0
+			_recompute_bastion_armor()
+	if _sloth_interrupt_cooldown > 0.0:
+		_sloth_interrupt_cooldown = maxf(0.0, _sloth_interrupt_cooldown - step)
+
+	var pruned := false
+	for id in _bastion_sources.keys():
+		var entry: Dictionary = _bastion_sources[id]
+		var wref: WeakRef = entry.get("ref")
+		var src: Object = wref.get_ref() as Object if wref != null else null
+		if src == null or not is_instance_valid(src):
+			_bastion_sources.erase(id)
+			pruned = true
+		elif src is Enemy:
+			var se := src as Enemy
+			var sh: Health = se.health if se.health != null else se.get_node_or_null("Health") as Health
+			if se.state == State.DEAD or se.state == State.FLEE or (sh != null and sh.is_dead()):
+				_bastion_sources.erase(id)
+				pruned = true
+	if pruned:
+		_recompute_bastion_armor()
+
+	_update_bastion_halo(step)
+
+
+func _update_bastion_halo(step: float) -> void:
+	var active := bastion_armor_reduction > 0.0 and bastion_stripped_left <= 0.0
+	if active:
+		if not is_instance_valid(_bastion_halo):
+			_bastion_halo = RealmCounterVfx.build_bastion_halo()
+			add_child(_bastion_halo)
+		_bastion_halo.visible = true
+		if not boon_stunned and step > 0.0:
+			_bastion_halo.rotate_y(step * 1.4)
+			var mat := _bastion_halo.material_override as ShaderMaterial
+			if mat != null:
+				var cur_age: Variant = mat.get_shader_parameter("age")
+				mat.set_shader_parameter("age", (float(cur_age) if cur_age != null else 0.0) + step)
+	elif is_instance_valid(_bastion_halo):
+		_bastion_halo.visible = false
+
+
+func _on_counter_before_damage(ctx: Dictionary) -> void:
+	if bool(ctx.get("cancelled", false)):
+		return
+	var is_true_dmg := bool(ctx.get("true_damage", false))
+	if bastion_armor_reduction > 0.0 and bastion_stripped_left <= 0.0 and not is_true_dmg:
+		ctx.damage = float(ctx.damage) * (1.0 - bastion_armor_reduction)
+		ctx["bastion_mitigated"] = true
+	if counter_vulnerable_left > 0.0 and counter_vulnerable_bonus > 0.0:
+		ctx.damage = float(ctx.damage) * (1.0 + counter_vulnerable_bonus)
+		ctx["counter_vulnerable_applied"] = true
+	if bastion_stripped_left > 0.0 and bastion_break_bonus > 0.0 and ctx.get("tag", &"") != &"wrath_bastion_break":
+		ctx.damage = float(ctx.damage) * (1.0 + bastion_break_bonus)
+		ctx["bastion_break_applied"] = true
+	if enemy_realm == &"sorrow" and is_casting_channel() and not is_true_dmg:
+		var is_crit_or_weakpoint := bool(ctx.get("critical", false)) \
+			or bool(ctx.get("fear_critical", false)) \
+			or int(ctx.get("fear_flaw", -1)) >= 0 \
+			or int(ctx.get("body_part", Hitbox.BodyPart.BODY)) == Hitbox.BodyPart.HEAD
+		if is_crit_or_weakpoint and not bool(ctx.get("fear_counter_applied", false)):
+			if interrupt_cast_by_fear(ctx):
+				ctx.damage = float(ctx.damage) * 1.35
+				ctx["counter_trigger"] = &"fear_counters_sorrow"
+				ctx["fear_counter_applied"] = true
+				counter_trigger_log.append({
+					"counter": &"fear_counters_sorrow",
+					"source": ctx.get("source"),
+					"bonus": 0.35,
+				})
+				RealmCounterVfx.spawn_counter_burst(get_parent(), global_position, &"fear_vs_sorrow", "破招打断 +35%")
+
+
+func is_charging_attack() -> bool:
+	return false
+
+
+func is_casting_channel() -> bool:
+	return false
+
+
+func is_fear_fragile_swarm() -> bool:
+	return false
+
+
+func apply_counter_vulnerability(duration: float, bonus: float, tag: StringName = &"") -> void:
+	if duration <= 0.0 or bonus <= 0.0:
+		return
+	counter_vulnerable_left = maxf(counter_vulnerable_left, duration)
+	counter_vulnerable_bonus = maxf(counter_vulnerable_bonus, bonus)
+	if tag != &"":
+		counter_trigger_log.append({"counter": tag, "bonus": bonus, "duration": duration})
+
+
+func set_bastion_source(source: Object, reduction: float) -> void:
+	if is_boss or source == null or not is_instance_valid(source):
+		return
+	var clamped := clampf(reduction, 0.0, 0.75)
+	var id := source.get_instance_id()
+	if clamped <= 0.0:
+		_bastion_sources.erase(id)
+	else:
+		_bastion_sources[id] = {"ref": weakref(source), "reduction": clamped}
+	_recompute_bastion_armor()
+
+
+func clear_bastion_source(source: Object) -> void:
+	if source == null:
+		return
+	var id := source.get_instance_id()
+	if _bastion_sources.erase(id):
+		_recompute_bastion_armor()
+
+
+func _recompute_bastion_armor() -> void:
+	if bastion_stripped_left > 0.0:
+		bastion_armor_reduction = 0.0
+		return
+	var best := 0.0
+	for entry in _bastion_sources.values():
+		best = maxf(best, float(entry.get("reduction", 0.0)))
+	bastion_armor_reduction = best
+
+
+func strip_bastion_armor(attacker: Node, wall_slammed := false) -> bool:
+	if is_boss or bastion_stripped_left > 0.0 or bastion_armor_reduction <= 0.0:
+		return false
+	_bastion_sources.clear()
+	bastion_armor_reduction = 0.0
+	bastion_stripped_left = 3.5
+	bastion_break_bonus = 0.25
+	if is_instance_valid(_bastion_halo):
+		_bastion_halo.visible = false
+	var bonus_damage := 24.0 if wall_slammed else 18.0
+	counter_trigger_log.append({
+		"counter": &"wrath_counters_sloth",
+		"attacker": attacker,
+		"wall_slammed": wall_slammed,
+		"bonus_damage": bonus_damage,
+	})
+	var h: Health = health if health != null else get_node_or_null("Health") as Health
+	if h != null and not h.is_dead():
+		h.apply_damage(bonus_damage, Hitbox.BodyPart.BODY, attacker, {
+			"tag": &"wrath_bastion_break",
+			"true_damage": true,
+			"proc_depth": 2,
+		})
+	RealmCounterVfx.spawn_counter_burst(get_parent(), global_position, &"wrath_vs_sloth", "破阵剥甲 +25%")
+	return true
+
+
+func notify_sloth_slow_applied(source_tag: StringName, slow_scale: float) -> bool:
+	if is_boss or enemy_realm != &"wrath" or not is_charging_attack() or _sloth_interrupt_cooldown > 0.0:
+		return false
+	_sloth_interrupt_cooldown = 0.6
+	return interrupt_charge_by_sloth(source_tag, slow_scale)
+
+
+func interrupt_charge_by_sloth(_source_tag: StringName, _slow_scale: float) -> bool:
+	return false
+
+
+func interrupt_cast_by_fear(_ctx: Dictionary) -> bool:
+	return false
+
+
+func on_sorrow_chain_counter(_source: Node) -> void:
+	pass
 
 
 ## Presentation-only crystal ring. Realm subclasses own their death callbacks,

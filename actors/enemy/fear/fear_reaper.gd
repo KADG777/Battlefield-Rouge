@@ -3,8 +3,8 @@ extends Enemy
 ## Summons are temporary threats: the room counts their master, not the wisps.
 const WISP := preload("res://actors/enemy/fear/fear_wisp.tscn")
 const MAX_WISPS := 3
-const SUMMON_WINDUP := 1.2
-const SUMMON_COOLDOWN := 5.5
+const SUMMON_WINDUP := 0.95
+const SUMMON_COOLDOWN := 3.8
 const SCYTHE_WINDUP := 0.9
 const SCYTHE_RANGE := 3.1
 @export var realm_damage_scale := 1.0
@@ -20,6 +20,7 @@ var _stock: Array[FearWisp] = []
 var _warm_frames := 0
 
 func _ready() -> void:
+	enemy_realm = &"fear"
 	visual = $Model as FearReaperVisual
 	health.max_health = 140.0
 	health.health = health.max_health
@@ -130,7 +131,7 @@ func _summon() -> void:
 	wisps.clear()
 	for wisp in live: wisps.append(weakref(wisp))
 	for slot in MAX_WISPS-live.size():
-		var offset := Vector3((slot-1)*0.75,1.4,-0.65)
+		var offset := Vector3((float(slot) - 1.5) * 0.65, 1.4, -0.65)
 		var point := global_transform*offset
 		var query := PhysicsShapeQueryParameters3D.new()
 		var sphere := SphereShape3D.new()
@@ -146,6 +147,8 @@ func _summon() -> void:
 	summons_cast += 1
 
 func _scythe_strike() -> void:
+	for wisp in living_wisps():
+		wisp.command_rally(1.25, 3.4)
 	if _distance_to_target() <= SCYTHE_RANGE and _sight() and absf(target.global_position.y-global_position.y) < 2.0:
 		scythe_hits += 1
 		(target.get_node("Health") as Health).apply_damage(16.0*realm_damage_scale,Hitbox.BodyPart.BODY,self)

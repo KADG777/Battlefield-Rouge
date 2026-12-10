@@ -7,6 +7,10 @@ enum Kind { LINGERER, ANCHOR, RECLUSE }
 @export_enum("Lingerer", "Anchor", "Recluse") var kind: int = Kind.LINGERER
 ## A short authored offset keeps the larger opening wave from casting in unison.
 @export_range(0.0, 2.0) var opening_delay := 0.25
+const ANCHOR_BASTION_RADIUS := 8.5
+const ANCHOR_BASTION_REDUCTION := 0.30
+const ANCHOR_SELF_BASTION := 0.20
+
 var realm_encounter := false
 var realm_damage_scale := 1.0
 var warnings_enabled := true
@@ -17,6 +21,7 @@ var _exposed_left := 0.0
 var last_hit_point := Vector3.INF
 var last_hit_direction := Vector3.ZERO
 var cloak_recover_left := 0.0
+var _bastion_allies: Dictionary = {}
 @export_range(0.0, 1.0) var evade_chance := 0.30
 @export_range(0.1, 10.0) var evade_cooldown := 2.5
 var evade_cooldown_left := 0.0
@@ -33,6 +38,7 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	enemy_realm = &"sloth"
 	SlothAttack.prepare_audio()
 	Events.enemy_registered.emit(self)
 	visual = $Model as SlothVisual
@@ -78,6 +84,7 @@ func begin_hunt() -> void:
 
 func begin_retreat(goal: Vector3, timeout: float) -> void:
 	_cancel_attack()
+	_clear_bastion_aura()
 	super.begin_retreat(goal, timeout)
 
 
@@ -122,6 +129,8 @@ func _physics_process(delta: float) -> void:
 	_seek_retry = maxf(0.0, _seek_retry - delta)
 	_exposed_left = maxf(0.0, _exposed_left - delta)
 	_face(_target_point() - global_position, delta)
+	if kind == Kind.ANCHOR:
+		_update_bastion_aura()
 	if is_instance_valid(active_attack):
 		visual.set_cast(clampf(active_attack.elapsed / active_attack.warning_time(), 0.0, 1.0))
 		_boon_move_and_slide()
@@ -138,7 +147,7 @@ func _physics_process(delta: float) -> void:
 			if _firing_board != null:
 				_firing_board.claim(self, firing_position)
 		state = State.ENGAGE
-		if cooldown_left <= 0.0 and cloak_recover_left <= 0.0:
+		if cooldown_left <= 0.0 and cloak_recover_left <= 0.0 and _exposed_left <= 0.0:
 			cast_attack()
 	elif state == State.SEEK and kind == Kind.LINGERER:
 		_process_seek(delta)
@@ -169,7 +178,7 @@ func _can_fight_here() -> bool:
 
 func cast_attack() -> bool:
 	if state == State.DEAD or state == State.FLEE or not is_instance_valid(target) \
-			or is_instance_valid(active_attack) or cloak_recover_left > 0.0:
+			or is_instance_valid(active_attack) or cloak_recover_left > 0.0 or _exposed_left > 0.0:
 		return false
 	active_attack = SlothAttack.new()
 	active_attack.caster = self
@@ -177,15 +186,15 @@ func cast_attack() -> bool:
 	active_attack.kind = kind
 	# Owned by the caster, while the telegraph uses locked world coordinates.
 	add_child(active_attack)
-	cooldown_left = [3.6, 4.4, 3.6][kind]
+	cooldown_left = [2.3, 3.2, 2.4][kind]
 	visual.play_motion("cast" if kind == Kind.LINGERER or (realm_encounter and kind == Kind.ANCHOR) else "EnterCower")
 	return true
 
 
 func attack_finished() -> void:
 	active_attack = null
-	cloak_recover_left = 1.0 if kind == Kind.LINGERER else 0.0
-	_exposed_left = 1.6 if kind == Kind.RECLUSE else 0.0
+	cloak_recover_left = (0.7 if realm_encounter else 1.0) if kind == Kind.LINGERER else 0.0
+	_exposed_left = (1.35 if realm_encounter else 1.6) if kind == Kind.RECLUSE else 0.0
 	visual.set_cast(0.0)
 	set_core_exposed(_exposed_left > 0.0 or cloak_recover_left > 0.0)
 
@@ -228,6 +237,7 @@ func _on_damaged(_amount: float, _part: Hitbox.BodyPart, source: Node) -> void:
 
 func _on_died(_source: Node) -> void:
 	_cancel_attack()
+	_clear_bastion_aura()
 	_leave_cover()
 	_release_firing_position()
 	state = State.DEAD
@@ -240,6 +250,51 @@ func _on_died(_source: Node) -> void:
 
 func _exit_tree() -> void:
 	_cancel_attack()
+	_clear_bastion_aura()
+
+
+func _update_bastion_aura() -> void:
+	var in_combat := state in [State.CHASE, State.ENGAGE] or is_instance_valid(active_attack)
+	if not in_combat or get_parent() == null:
+		_clear_bastion_aura()
+		return
+	var field_up := is_instance_valid(active_attack) and active_attack.phase == 1
+	if field_up and bastion_stripped_left <= 0.0:
+		set_bastion_source(self, ANCHOR_SELF_BASTION)
+	else:
+		clear_bastion_source(self)
+	var active_ids: Dictionary = {}
+	for child in get_parent().get_children():
+		if not (child is Enemy) or child == self:
+			continue
+		var sibling := child as Enemy
+		if sibling.enemy_realm != &"sloth" or sibling.state in [State.DEAD, State.FLEE]:
+			continue
+		if sibling.health != null and sibling.health.is_dead():
+			continue
+		if sibling.global_position.distance_to(global_position) <= ANCHOR_BASTION_RADIUS:
+			var id := sibling.get_instance_id()
+			active_ids[id] = true
+			_bastion_allies[id] = weakref(sibling)
+			sibling.set_bastion_source(self, ANCHOR_BASTION_REDUCTION)
+	for id in _bastion_allies.keys():
+		if active_ids.has(id):
+			continue
+		var wref: WeakRef = _bastion_allies[id]
+		var ally := wref.get_ref() as Enemy if wref != null else null
+		if is_instance_valid(ally):
+			ally.clear_bastion_source(self)
+		_bastion_allies.erase(id)
+
+
+func _clear_bastion_aura() -> void:
+	clear_bastion_source(self)
+	for id in _bastion_allies.keys():
+		var wref: WeakRef = _bastion_allies[id]
+		var ally := wref.get_ref() as Enemy if wref != null else null
+		if is_instance_valid(ally):
+			ally.clear_bastion_source(self)
+	_bastion_allies.clear()
 
 
 func try_cloak_evade() -> bool:

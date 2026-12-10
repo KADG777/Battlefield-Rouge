@@ -118,8 +118,11 @@ func set_flaw_area_multiplier(target: Node3D, source: StringName, multiplier: fl
 func _before_hit(context: Dictionary) -> void:
 	# Derived attacks may copy a parent context. A facet belongs to this contact,
 	# never to the parent hit that caused an explosion or damage-over-time tick.
+	var is_detonation: bool = StringName(context.get("tag", &"")) == &"fear_detonation" and bool(context.get("critical", false))
 	for key in ["fear_flaw", "fear_flaw_position", "fear_critical", "fear_execution"]:
 		context.erase(key)
+	if is_detonation:
+		context["fear_critical"] = true
 	var target := context.get("target") as Node3D
 	if not manager.is_enemy(target):
 		return
@@ -281,7 +284,7 @@ func detonate_all_flaws(context: Dictionary = {}) -> void:
 			continue
 		var hit := context.duplicate()
 		hit.merge({"kind": &"proc", "tag": &"fear_detonation", "proc_depth": 1}, false)
-		hit.merge({"position": entry.point, "fear_flaw": entry.index, "critical": true, "critical_multiplier": 1.0, "damage_scaled": false}, true)
+		hit.merge({"position": entry.point, "fear_flaw": entry.index, "critical": true, "fear_critical": true, "critical_multiplier": 1.0, "damage_scaled": false}, true)
 		manager.apply_damage(target, _parameter(BLADE, "detonation_damage", 35.0), hit)
 
 

@@ -46,6 +46,7 @@ class HomingOrb extends Node3D:
 		queue_free()
 
 func _ready() -> void:
+	enemy_realm = &"sloth"
 	health.max_health = BASE_HEALTH
 	health.health = BASE_HEALTH
 	health.damaged.connect(func(_amount: float, _part: Hitbox.BodyPart, _source: Node) -> void:

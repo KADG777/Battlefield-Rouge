@@ -102,6 +102,9 @@ func knock(enemy: Node, direction: Vector3, strength: float, context: Dictionary
 	var force := BASE_FORCE * maxf(strength, 1.0)
 	if "is_boss" in enemy and enemy.is_boss:
 		force *= traits.elite_force_scale()
+	if enemy is Enemy and (enemy as Enemy).enemy_realm == &"sloth" \
+			and (strength >= 4.0 or force >= 4.0) and (enemy as Enemy).bastion_armor_reduction > 0.0:
+		(enemy as Enemy).strip_bastion_armor(manager.player, false)
 	var ctx := context.duplicate()
 	ctx.proc_depth = int(context.get("proc_depth", 0)) + 1
 	status.legendary = manager.has(WrathTraits.LEGENDARY)
@@ -153,6 +156,8 @@ func _wall_slam(ctx: Dictionary) -> void:
 	ctx.damage = damage
 	ctx.proc_depth = depth
 	traits.before_slam(ctx)
+	if enemy is Enemy and (enemy as Enemy).enemy_realm == &"sloth":
+		(enemy as Enemy).strip_bastion_armor(manager.player, true)
 	# The target itself receives a full body hit; nearby unique Health owners
 	# are resolved through the same wall-aware query as other boons.
 	manager.apply_damage(enemy, damage, {"tag": &"wrath_slam", "proc_depth": depth})

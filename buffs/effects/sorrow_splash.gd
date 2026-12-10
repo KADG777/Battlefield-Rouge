@@ -62,25 +62,56 @@ static func burst(manager: BoonManager, ctx: Dictionary, radius: float, ratio: f
 			_last_fire.clear()
 		_last_fire[key] = now
 	var centre := origin + Vector3.UP * 0.9
+	var has_fear := (source is Enemy and (source as Enemy).enemy_realm == &"fear")
+	if not has_fear:
+		for candidate: Node3D in manager.enemies():
+			if not is_instance_valid(candidate) or (is_instance_valid(source) and candidate == source) or already.has(candidate):
+				continue
+			if candidate is Enemy and (candidate as Enemy).enemy_realm == &"fear" and candidate.global_position.distance_to(centre) <= radius:
+				has_fear = true
+				break
+	var effective_radius := radius * 1.45 if has_fear else radius
+	var next_chain_radius := maxf(chain_radius, radius) if (has_fear and not is_chain) else chain_radius
+	var effective_chain_depth := (maxi(chain_depth, 0) + 1) if (has_fear and not is_chain) else chain_depth
 	var parent := manager.player.get_parent()
 	if parent != null:
-		SorrowWaterFx.pool(parent, origin, radius, 0.45)
+		SorrowWaterFx.pool(parent, origin, effective_radius, 0.45)
 		_spawn_ring(parent, Vector3(origin.x, origin.y + 0.18, origin.z),
-			radius * RING_SCALE, 0.5)
+			effective_radius * RING_SCALE, 0.5)
 	var amount := dealt * ratio
+	var spawned_counter_burst := false
 	for enemy: Node3D in manager.enemies():
 		if not is_instance_valid(enemy) or (is_instance_valid(source) and enemy == source) or already.has(enemy):
 			continue
-		if enemy.global_position.distance_to(centre) > radius:
+		if enemy.global_position.distance_to(centre) > effective_radius:
 			continue
-		manager.apply_damage(enemy, amount, {"tag": tag, "proc_depth": 2})
+		var hit_amount := amount
+		if enemy is Enemy and (enemy as Enemy).enemy_realm == &"fear":
+			var fear_enemy := enemy as Enemy
+			var fear_health := manager.health_of(fear_enemy)
+			var is_fragile := fear_enemy.is_fear_fragile_swarm() \
+				or (fear_enemy is FearWisp) \
+				or (fear_health != null and fear_health.health <= 90.0)
+			if is_fragile:
+				hit_amount *= 1.60
+				fear_enemy.on_sorrow_chain_counter(manager.player)
+				fear_enemy.counter_trigger_log.append({
+					"counter": &"sorrow_counters_fear",
+					"source": manager.player,
+					"bonus": 0.60,
+				})
+				if not spawned_counter_burst and parent != null:
+					spawned_counter_burst = true
+					RealmCounterVfx.spawn_counter_burst(parent, origin, &"sorrow_vs_fear", "潮涌清场 +60%")
+		manager.apply_damage(enemy, hit_amount, {"tag": tag, "proc_depth": 2})
 		hit_list.append(enemy)
 		if hit_list.size() >= MAX_TARGETS:
 			break
 	# 连锁：每个被打中的敌人以自己为中心再炸一次（不会回头打已经中过的人）。
-	if chain_radius > 0.0 and chain_depth > 0 and not hit_list.is_empty():
+	if next_chain_radius > 0.0 and effective_chain_depth > 0 and not hit_list.is_empty():
 		var seen: Array[Node3D] = already.duplicate()
-		seen.append(source)
+		if is_instance_valid(source):
+			seen.append(source)
 		seen.append_array(hit_list)
 		for enemy: Node3D in hit_list:
 			if not is_instance_valid(enemy):
@@ -90,8 +121,8 @@ static func burst(manager: BoonManager, ctx: Dictionary, radius: float, ratio: f
 			if alive == null or alive.is_dead():
 				continue
 			burst(manager, {"target": enemy, "dealt": dealt, "proc_depth": 0},
-				chain_radius, ratio * chain_ratio, tag,
-				chain_radius, chain_depth - 1, chain_ratio, seen, true)
+				next_chain_radius, ratio * chain_ratio, tag,
+				next_chain_radius, effective_chain_depth - 1, chain_ratio, seen, true)
 	return hit_list
 
 
