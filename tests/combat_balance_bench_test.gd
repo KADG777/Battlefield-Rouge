@@ -213,62 +213,67 @@ func _run_suite() -> void:
 		and is_equal_approx(dr4, 0.50) and is_equal_approx(dr100, 0.75),
 		"dr=[%.2f, %.2f, %.2f, %.2f]" % [dr0, dr1, dr4, dr100]
 	)
-	var ehp_base := Stats.effective_health(100.0, 50.0, 0.0)
-	var ehp_a1 := Stats.effective_health(100.0, 50.0, 1.0)
-	var ehp_a4 := Stats.effective_health(100.0, 50.0, 4.0)
+	var ehp_base := Stats.effective_health(100.0, 0.0, 0.0)
+	var ehp_a1 := Stats.effective_health(100.0, 0.0, 1.0)
+	var ehp_a4 := Stats.effective_health(100.0, 0.0, 4.0)
+	var ehp_boon_sh := Stats.effective_health(100.0, 35.0, 4.0)
 	_check(
-		"P2 Player EHP helper: armor 0->150, 1->187.5, 4->300",
-		is_equal_approx(ehp_base, 150.0) and is_equal_approx(ehp_a1, 187.5) and is_equal_approx(ehp_a4, 300.0),
-		"ehp=[%.1f, %.1f, %.1f]" % [ehp_base, ehp_a1, ehp_a4]
+		"P2 Player EHP helper (no 50 base shield): armor 0->100, 1->125, 4->200, +35 boon shield->270",
+		is_equal_approx(ehp_base, 100.0) and is_equal_approx(ehp_a1, 125.0)
+		and is_equal_approx(ehp_a4, 200.0) and is_equal_approx(ehp_boon_sh, 270.0),
+		"ehp=[%.1f, %.1f, %.1f, %.1f]" % [ehp_base, ehp_a1, ehp_a4, ehp_boon_sh]
 	)
 
 	_check(
-		"P2 Player starts with 50 persistent shield (15/s regen, 4.0s delay)",
-		is_equal_approx(player.health.max_shield, 50.0)
-		and is_equal_approx(player.health.shield_points, 50.0)
-		and is_equal_approx(player.health.shield_regeneration_rate, 15.0)
-		and is_equal_approx(player.health.shield_regeneration_delay, 4.0),
+		"P2 Player starts with zero passive base shield and zero auto-regen (1A)",
+		is_zero_approx(player.health.max_shield)
+		and is_zero_approx(player.health.shield_points)
+		and is_zero_approx(player.health.shield_regeneration_rate)
+		and is_zero_approx(player.health.shield_regeneration_delay),
 		"shield=%.1f/%.1f rate=%.1f delay=%.1f" % [
 			player.health.shield_points, player.health.max_shield,
 			player.health.shield_regeneration_rate, player.health.shield_regeneration_delay
 		]
 	)
 
-	# Shield absorbs hit first, does not damage HP
+	# Without base shield, incoming damage hits HP directly and never auto-regenerates shield
 	var hp_start := player.health.health
 	player.health.apply_damage(30.0, Hitbox.BodyPart.BODY, null)
 	_check(
-		"P2 Persistent shield absorbs 30 incoming damage before HP",
-		is_equal_approx(player.health.shield_points, 20.0) and is_equal_approx(player.health.health, hp_start),
+		"P2 Incoming 30 damage hits HP directly with no base shield buffer",
+		is_zero_approx(player.health.shield_points) and is_equal_approx(player.health.health, hp_start - 30.0),
 		"shield=%.1f hp=%.1f" % [player.health.shield_points, player.health.health]
 	)
 
-	# Regen delay (4.0s) then regen at 15/s
-	player.health._physics_process(3.5)
-	var mid_delay_shield := player.health.shield_points
-	player.health._physics_process(0.5)
-	var end_delay_shield := player.health.shield_points
-	player.health._physics_process(1.0)
-	var after_1s_regen := player.health.shield_points
+	player.health._physics_process(5.0)
 	_check(
-		"P2 Shield holds during 4.0s delay then regenerates at 15/s",
-		is_equal_approx(mid_delay_shield, 20.0)
-		and is_equal_approx(end_delay_shield, 20.0)
-		and is_equal_approx(after_1s_regen, 35.0),
-		"at3.5s=%.1f at4.0s=%.1f at5.0s=%.1f" % [mid_delay_shield, end_delay_shield, after_1s_regen]
+		"P2 No passive shield regeneration occurs after 5.0s out of combat",
+		is_zero_approx(player.health.shield_points) and is_zero_approx(player.health.max_shield),
+		"shield=%.1f" % player.health.shield_points
 	)
 
-	# Refill shield then test Armor DR live on Health
-	player.health._physics_process(2.0)
+	# Armor DR reduces incoming HP damage directly, and independent boon shield absorbs after armor DR
+	player.health.health = player.health.max_health
 	player.stats.set_modifier(&"bench_armor", {Stats.ARMOR: {"add": 4.0}})
-	var shield_before_armor := player.health.shield_points
+	var hp_before_armor := player.health.health
 	player.health.apply_damage(40.0, Hitbox.BodyPart.BODY, null)
 	_check(
-		"P2 Armor=4 reduces 40 damage by 50% to 20 before shield absorption",
-		is_equal_approx(shield_before_armor - player.health.shield_points, 20.0)
+		"P2 Armor=4 reduces 40 damage by 50% to 20 on HP directly",
+		is_equal_approx(hp_before_armor - player.health.health, 20.0)
 		and is_equal_approx(float(player.health.last_damage_context.get("armor_reduction", 0.0)), 0.50),
-		"shield_lost=%.1f dr=%.2f" % [shield_before_armor - player.health.shield_points, float(player.health.last_damage_context.get("armor_reduction", 0.0))]
+		"hp_lost=%.1f dr=%.2f" % [hp_before_armor - player.health.health, float(player.health.last_damage_context.get("armor_reduction", 0.0))]
 	)
+	player.boons.grant_shield(35.0)
+	var hp_with_boon_sh := player.health.health
+	player.health.apply_damage(40.0, Hitbox.BodyPart.BODY, null)
+	_check(
+		"P2 Independent boon shield absorbs post-armor damage (40 -> 20 absorbed, 15 left)",
+		is_equal_approx(player.health.health, hp_with_boon_sh)
+		and is_equal_approx(player.boons.shield_amount, 15.0),
+		"hp=%.1f boon_shield=%.1f" % [player.health.health, player.boons.shield_amount]
+	)
+	player.boons.shield_amount = 0.0
+	player.boons.shield_peak = 0.0
 	_check(
 		"P2 Flinch immunity contract preserved: Stats.ARMOR > 0 when armored",
 		player.stats.get_value(Stats.ARMOR) > 0.0
@@ -279,26 +284,28 @@ func _run_suite() -> void:
 		is_equal_approx(player.stats.get_value(Stats.ARMOR), 0.0)
 	)
 
-	# Bypassed by true_damage and unbuffered
-	player.health.grant_shield(50.0)
+	# Bypassed by true_damage and unbuffered (using independent boon shield)
+	player.boons.grant_shield(35.0)
 	var hp_pre_true := player.health.health
-	var sh_pre_true := player.health.shield_points
+	var sh_pre_true := player.boons.shield_amount
 	player.health.apply_true_damage(12.0, null)
 	_check(
-		"P2 true_damage bypasses persistent shield",
-		is_equal_approx(player.health.health, hp_pre_true - 12.0) and is_equal_approx(player.health.shield_points, sh_pre_true),
-		"hp=%.1f shield=%.1f" % [player.health.health, player.health.shield_points]
+		"P2 true_damage bypasses independent boon shield",
+		is_equal_approx(player.health.health, hp_pre_true - 12.0) and is_equal_approx(player.boons.shield_amount, sh_pre_true),
+		"hp=%.1f boon_shield=%.1f" % [player.health.health, player.boons.shield_amount]
 	)
 	player.health.unbuffered = true
 	var hp_pre_unbuf := player.health.health
-	var sh_pre_unbuf := player.health.shield_points
+	var sh_pre_unbuf := player.boons.shield_amount
 	player.health.apply_damage(10.0, Hitbox.BodyPart.BODY, null)
 	_check(
-		"P2 unbuffered bypasses persistent shield",
-		is_equal_approx(player.health.health, hp_pre_unbuf - 10.0) and is_equal_approx(player.health.shield_points, sh_pre_unbuf),
-		"hp=%.1f shield=%.1f" % [player.health.health, player.health.shield_points]
+		"P2 unbuffered bypasses independent boon shield",
+		is_equal_approx(player.health.health, hp_pre_unbuf - 10.0) and is_equal_approx(player.boons.shield_amount, sh_pre_unbuf),
+		"hp=%.1f boon_shield=%.1f" % [player.health.health, player.boons.shield_amount]
 	)
 	player.health.unbuffered = false
+	player.boons.shield_amount = 0.0
+	player.boons.shield_peak = 0.0
 	player.health.health = player.health.max_health
 
 	# ------------------------------------------------------------------
@@ -524,15 +531,19 @@ func _run_suite() -> void:
 		and is_equal_approx(float(player.boons.scaled_stat_modifiers(pride_probe, 1)[Stats.DAMAGE]["mul"]), 1.20)
 	)
 
-	# Depth 0..3 HP curve & Weapon Lv1->5 scaling
+	# Depth 0..3 HP/DMG/TEMPO curves & Weapon Lv1->5 scaling (2A)
 	var hp_scales := [RunDirector.hp_scale(0), RunDirector.hp_scale(1), RunDirector.hp_scale(2), RunDirector.hp_scale(3)]
+	var dmg_scales := [RunDirector.damage_scale(0), RunDirector.damage_scale(1), RunDirector.damage_scale(2), RunDirector.damage_scale(3)]
+	var tempo_scales := [RunDirector.tempo_scale(0, []), RunDirector.tempo_scale(1, []), RunDirector.tempo_scale(2, []), RunDirector.tempo_scale(3, [])]
 	var lv5_pistol := WeaponCatalog.level_spec("obsidian_pistol", 5)
 	_check(
-		"P4 Depth 0->3 HP scales [1.00, 1.30, 1.68, 2.15] & Weapon Lv5 damage_mul = 1.70",
-		is_equal_approx(hp_scales[0], 1.00) and is_equal_approx(hp_scales[1], 1.30)
-		and is_equal_approx(hp_scales[2], 1.68) and is_equal_approx(hp_scales[3], 2.15)
+		"P4 Depth 0->3 2A scales HP[1.20..2.05] DMG[1.25..2.05] TEMPO[1.12..1.52] & Weapon Lv5 = 1.70",
+		is_equal_approx(hp_scales[0], 1.20) and is_equal_approx(hp_scales[1], 1.48)
+		and is_equal_approx(hp_scales[2], 1.78) and is_equal_approx(hp_scales[3], 2.05)
+		and is_equal_approx(dmg_scales[0], 1.25) and is_equal_approx(dmg_scales[3], 2.05)
+		and is_equal_approx(tempo_scales[0], 1.12) and is_equal_approx(tempo_scales[3], 1.52)
 		and is_equal_approx(lv5_pistol.damage_mul, 1.70),
-		"hp_scales=%s lv5_dmg=%.2f" % [str(hp_scales), lv5_pistol.damage_mul]
+		"hp=%s dmg=%s tempo=%s" % [str(hp_scales), str(dmg_scales), str(tempo_scales)]
 	)
 
 	# Late-game TTK bounds: Depth-3 trash (215 HP) with Lv5 0-boon weapon must not be a bullet sponge (< 1.2s)
@@ -562,7 +573,7 @@ func _run_suite() -> void:
 	# ------------------------------------------------------------------
 	print("")
 	print("=== COMBAT BALANCE BENCHMARK: BEFORE vs AFTER (5 WEAPONS x DEPTH 0..3) ===")
-	print("Weapon            | Lv1 DPS (Bef->Aft) | Lv5 DPS (Bef->Aft) | WP Mult | D0 Trash(100) | D1 Trash(130) | D2 Trash(168) | D3 Trash(215) | D3 Boss(4730, Lv5)")
+	print("Weapon            | Lv1 DPS (Bef->Aft) | Lv5 DPS (Bef->Aft) | WP Mult | D0 Trash(120) | D1 Trash(148) | D2 Trash(178) | D3 Trash(205) | D3 Boss(4510, Lv5)")
 	print("------------------+--------------------+--------------------+---------+---------------+---------------+---------------+---------------+-------------------")
 	for id in WEAPON_IDS:
 		var wdata := _load_weapon(id)
@@ -587,12 +598,13 @@ func _run_suite() -> void:
 		(BASE_BOSS_HP * RunDirector.hp_scale(3)) / fan_lv5
 	])
 	print("")
-	print("=== PLAYER DEFENSIVE EHP (HP=100, Persistent Shield 0->50, Armor DR) ===")
-	print("Armor | DR    | Before EHP (Sh=0, DR=0%) | After EHP (Sh=50, DR active)")
-	print("------+-------+--------------------------+-----------------------------")
+	print("=== PLAYER DEFENSIVE EHP (HP=100, No 50 Base Shield, Optional +35 Boon Shield, Armor DR) ===")
+	print("Armor | DR    | Bare EHP (HP=100) | With +35 Boon Shield EHP")
+	print("------+-------+-------------------+-------------------------")
 	for a in [0.0, 1.0, 2.0, 4.0, 8.0, 12.0]:
 		var dr := Stats.armor_damage_reduction(a)
-		var ehp := Stats.effective_health(100.0, 50.0, a)
-		print(" %4.1f | %4.1f%% |          %6.1f          |            %6.1f" % [a, dr * 100.0, 100.0, ehp])
+		var ehp_bare := Stats.effective_health(100.0, 0.0, a)
+		var ehp_sh := Stats.effective_health(100.0, 35.0, a)
+		print(" %4.1f | %4.1f%% |       %6.1f      |         %6.1f" % [a, dr * 100.0, ehp_bare, ehp_sh])
 	print("==========================================================================")
 	print("")

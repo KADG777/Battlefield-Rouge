@@ -226,17 +226,17 @@ func _run_reinforcement_trigger() -> void:
 		var waves: Array = []
 		deep.wave_spawned.connect(func(_s: RealmStage, wave: int, total: int) -> void:
 			waves.append([wave, total]))
-		check("depth 4 sorrow room 2 opens with six of fifteen enemies",
-			deep.enemies.size() == 6 and deep.total_waves() == 3
-			and deep.remaining_encounter_enemies() == 15)
-		await _kill_live(deep, 4)
+		check("depth 4 sorrow room 2 opens with five of thirteen enemies",
+			deep.enemies.size() == 5 and deep.total_waves() == 3
+			and deep.remaining_encounter_enemies() == 13)
+		await _kill_live(deep, 3)
 		await _frames(3)
-		check("depth 4 room 2 reaches its second wave with five living",
-			deep.current_wave() == 2 and deep.living_enemies() == 7)
+		check("depth 4 room 2 reaches its second wave with six living",
+			deep.current_wave() == 2 and deep.living_enemies() == 6)
 		await _settle()
 		check("the HUD counts the second of three waves",
-			deep.hud._objective.text == "第 2/3 波 · 剩余 11")
-		await _kill_live(deep, 5)
+			deep.hud._objective.text == "第 2/3 波 · 剩余 10")
+		await _kill_live(deep, 4)
 		await _frames(3)
 		check("depth 4 room 2 reaches its third and final wave",
 			deep.current_wave() == 3 and deep.living_enemies() == 6 and not deep.has_pending_waves())

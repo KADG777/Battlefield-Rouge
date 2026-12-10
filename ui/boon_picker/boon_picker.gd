@@ -449,11 +449,15 @@ func _make_row(data: BoonData, index: int) -> Button:
 	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	meta_row.add_child(title_lbl)
 
+	var is_resonance := BoonOffers.is_resonance_offer(data)
 	var meta_parts := PackedStringArray([
 		BoonPresentation.identity(data),
 		BoonPresentation.SLOT_NAMES[data.slot],
 		BoonPresentation.RARITIES[data.rarity],
 	])
+	if is_resonance and manager != null:
+		var cur_lv := manager.get_boon_level(data.id)
+		meta_parts.append("共振强化 Lv.%d → Lv.%d" % [cur_lv, mini(cur_lv + 1, BoonManager.POM_MAX_LEVEL)])
 	var meta_lbl := CrystalStyle.make_etched_label(" · ".join(meta_parts), 13, rim.lerp(MUTED, 0.28), 700)
 	meta_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	meta_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -663,7 +667,7 @@ func _reset_help() -> void:
 
 
 func _replaced(data: BoonData) -> BoonData:
-	if manager == null or not data.core:
+	if manager == null or not data.core or BoonOffers.is_resonance_offer(data):
 		return null
 	var old: BoonData = manager.slots[data.slot].data
 	return old if old != null and old.id != data.id else null
@@ -680,7 +684,15 @@ func _all_replacements() -> bool:
 
 
 func _choose(data: BoonData) -> void:
-	if _selected or _pending != null or not _offered.has(data) or manager == null or not manager.can_equip(data):
+	if _selected or _pending != null or not _offered.has(data) or manager == null:
+		return
+	if BoonOffers.is_resonance_offer(data):
+		var held := manager.get_boon(data.id)
+		if held != null and manager.is_boon_upgradeable(held):
+			manager.upgrade_boon(data.id, 1)
+			_accept(data)
+		return
+	if not manager.can_equip(data):
 		return
 	var old := _replaced(data)
 	if manager.request_equip(data):

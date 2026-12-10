@@ -50,7 +50,7 @@ func tick(delta: float) -> void:
 				"mul": 1.0 - minf(0.18, charged * value(MERCY, "splash_reduction", 0.06))}})
 		var capacity := value(MERCY, "shield_cap", 35.0)
 		if manager.shield_amount < capacity:
-			manager.grant_shield(minf(capacity - manager.shield_amount, delta * value(MERCY, "shield_regen", 2.0)))
+			manager.grant_shield(minf(capacity - manager.shield_amount, delta * value(MERCY, "shield_regen", 2.0)), 0.0, capacity)
 	else:
 		manager.remove_modifier(&"sorrow_mercy")
 		_mercy_count = -1

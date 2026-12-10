@@ -34,9 +34,9 @@ func _ready()->void:
 	check("same seed reproduces exact order",RunDirector.order==first)
 	RunDirector.begin_run(91234)
 	check("ordinary room cannot trigger boss deprivation",not RunDirector.defeat_realm(RunDirector.current_realm()))
-	check("early floors already raise health and damage on separate curves",is_equal_approx(RunDirector.hp_scale(1),1.30) and is_equal_approx(RunDirector.damage_scale(1),1.15))
-	check("scalar difficulty stays the damage multiplier",is_equal_approx(RunDirector.difficulty(3),1.50) and is_equal_approx(RunDirector.damage_scale(3),1.50))
-	check("lost Sloth adds exactly one tempo step",is_equal_approx(RunDirector.tempo_scale(3,[]),1.28) and is_equal_approx(RunDirector.tempo_scale(3,[0]),1.40) and is_equal_approx(RunDirector.tempo_scale(0,[0]),1.12))
+	check("early floors already raise health and damage on separate curves",is_equal_approx(RunDirector.hp_scale(1),1.48) and is_equal_approx(RunDirector.damage_scale(1),1.50))
+	check("scalar difficulty stays the damage multiplier",is_equal_approx(RunDirector.difficulty(3),2.05) and is_equal_approx(RunDirector.damage_scale(3),2.05))
+	check("lost Sloth adds exactly one tempo step",is_equal_approx(RunDirector.tempo_scale(3,[]),1.52) and is_equal_approx(RunDirector.tempo_scale(3,[0]),1.64) and is_equal_approx(RunDirector.tempo_scale(0,[0]),1.24))
 	var canonical:=RunDirector.difficulty_profile()
 	RunDirector.order.assign([3,2,1,0])
 	check("depth scaling never depends on realm identity",RunDirector.difficulty_profile()==canonical)
@@ -44,9 +44,9 @@ func _ready()->void:
 	var levels: Array[int] = []
 	var listener:=func(count:int):levels.append(count)
 	Events.sin_defeated.connect(listener)
-	var hp_curve:= [1.0,1.30,1.68,2.15]
-	var damage_curve:=[1.0,1.15,1.32,1.50]
-	var tempo_curve:= [1.0,1.08,1.18,1.28]
+	var hp_curve:= [1.20,1.48,1.78,2.05]
+	var damage_curve:=[1.25,1.50,1.78,2.05]
+	var tempo_curve:= [1.12,1.24,1.38,1.52]
 	for depth in 4:
 		var profile:=RunDirector.difficulty_profile()
 		var haste:=0.12 if RunDirector.deprivations.has(0) else 0.0
@@ -69,7 +69,7 @@ func _ready()->void:
 		RunDirector.shards.append(realm)
 		check("collected core opens next realm",RunDirector.advance_room())
 	check("fracture signal exactly follows four unique defeats",levels==[1,2,3,4])
-	check("all four losses still cap tempo at one point four",is_equal_approx(RunDirector.tempo_scale(3,RunDirector.deprivations),1.40))
+	check("all four losses still cap tempo at depth3 plus sloth haste",is_equal_approx(RunDirector.tempo_scale(3,RunDirector.deprivations),1.64))
 	check("fourth boss routes into real threshold scene",RunDirector.scene_path()==RunDirector.THRESHOLD and ResourceLoader.exists(RunDirector.scene_path()))
 	check("all deprivations remain cumulative",RunDirector.deprivations.size()==4 and RunDirector.shards.size()==4)
 	check("the fifth-floor return corridor writes a resumable checkpoint",MetaProgression.has_active_run() and int(MetaProgression.active_run.get("floor_index",-1))==4 and int(MetaProgression.active_run.get("room_index",-1))==0 and MetaProgression.active_run.get("defeated",[]).size()==4 and MetaProgression.active_run.get("shards",[]).size()==4)

@@ -21,6 +21,9 @@ var health_number := 0
 var warning := false
 var shield_visible := false
 var shield_fraction := 0.0
+var shield_amount := 0.0
+var shield_max := 0.0
+var shield_source: StringName = &""
 var shield_counter_mode := false
 var dash_charges := 0
 var dash_max_charges := 0
@@ -69,20 +72,48 @@ func advance(delta: float) -> void:
 	shield_visible = shield != null and shield.is_active()
 	shield_counter_mode = shield != null and shield.is_counter_mode()
 	shield_fraction = 0.0
+	shield_amount = 0.0
+	shield_max = 0.0
+	shield_source = &""
 	if shield_visible:
+		shield_source = &"active"
 		if shield_counter_mode:
 			shield_fraction = 1.0 - shield.charge_fraction()
+			shield_max = shield.capacity()
+			shield_amount = maxf(0.0, shield_max - shield.absorbed_damage())
 		else:
 			var duration := maxf(player.stats.get_value(Stats.SHIELD_DURATION), 0.01)
 			shield_fraction = clampf(shield.active_remaining / duration, 0.0, 1.0)
-	if not shield_visible and health.max_shield > 0.0 and not health.unbuffered and health.shield_points > 0.0:
-		shield_visible = true
-		shield_counter_mode = false
-		shield_fraction = clampf(health.shield_points / health.max_shield, 0.0, 1.0)
-	if not shield_visible and player.fragments != null and player.fragments.has_shard(PsycheFragments.SORROW):
-		shield_visible = player.fragments.barrier > 0.0
-		shield_counter_mode = false
-		shield_fraction = player.fragments.barrier / PsycheFragments.TENDERNESS_CAPACITY
+	if not shield_visible:
+		var boon_sh := 0.0
+		var boon_cap := 0.0
+		if player.boons != null and not health.unbuffered and player.boons.shield_amount > 0.05:
+			boon_sh = player.boons.shield_amount
+			boon_cap = player.boons.shield_display_max()
+		var frag_sh := 0.0
+		var frag_cap := 0.0
+		if player.fragments != null and player.fragments.has_shard(PsycheFragments.SORROW) and player.fragments.barrier > 0.05:
+			frag_sh = player.fragments.barrier
+			frag_cap = PsycheFragments.TENDERNESS_CAPACITY
+		var intrinsic_sh := 0.0
+		var intrinsic_cap := 0.0
+		if health.max_shield > 0.0 and not health.unbuffered and health.shield_points > 0.05:
+			intrinsic_sh = health.shield_points
+			intrinsic_cap = health.max_shield
+		var total_sh := boon_sh + frag_sh + intrinsic_sh
+		if total_sh > 0.05:
+			var total_cap := maxf(boon_cap + frag_cap + intrinsic_cap, total_sh)
+			shield_visible = true
+			shield_counter_mode = false
+			shield_amount = total_sh
+			shield_max = total_cap
+			shield_fraction = clampf(total_sh / maxf(total_cap, 1.0), 0.0, 1.0)
+			if boon_sh > 0.05:
+				shield_source = &"boon"
+			elif frag_sh > 0.05:
+				shield_source = &"fragment"
+			else:
+				shield_source = &"intrinsic"
 
 	dash_charges = player.dash_charges()
 	dash_max_charges = player.dash_max_charges()
@@ -226,9 +257,12 @@ func _sync_visuals() -> void:
 		var sh_core := CrystalStyle.COUNTER_BRONZE_CORE if shield_counter_mode else CrystalStyle.SHIELD_STEEL_CORE
 		var sh_edge := CrystalStyle.COUNTER_BRONZE_EDGE if shield_counter_mode else CrystalStyle.SHIELD_STEEL_EDGE
 		var sh_frac := clampf(shield_fraction, 0.0, 1.0)
+		var sh_rect: Rect2 = m["shield_rect"]
+		if shield_amount > 0.05 and shield_source != &"active":
+			sh_rect = Rect2(sh_rect.position, Vector2(maxf(sh_rect.size.x - 42.0, 48.0), sh_rect.size.y))
 		CrystalStyle.sync_groove(
 			_shield_groove,
-			m["shield_rect"],
+			sh_rect,
 			sh_frac,
 			sh_frac,
 			0.18,
@@ -290,6 +324,16 @@ func _draw() -> void:
 		self, mono_sub, Vector2(17.0, size.y - 14.0),
 		"HP / %d" % int(roundf(max_health)), 11, CrystalStyle.TEXT_SECONDARY
 	)
+
+	# Restrained temporary/boon shield readout aligned cleanly right of shield groove
+	if shield_visible and shield_amount > 0.05 and shield_source != &"active":
+		var sh_rect: Rect2 = m["shield_rect"]
+		var sh_text := "+%d" % ceili(shield_amount)
+		var sh_col := CrystalStyle.SHIELD_STEEL_CORE.lerp(CrystalStyle.TEXT_PRIMARY, 0.55)
+		CrystalStyle.draw_engraved_text(
+			self, mono_sub, Vector2(sh_rect.position.x + sh_rect.size.x - 36.0, sh_rect.position.y + sh_rect.size.y - 0.5),
+			sh_text, 10, sh_col
+		)
 
 	# Etched SHIFT caption aligned cleanly left of dash grooves
 	if dash_max_charges > 0:

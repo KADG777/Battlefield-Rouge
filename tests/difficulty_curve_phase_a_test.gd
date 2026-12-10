@@ -7,9 +7,9 @@ extends Node3D
 ##
 ## godot --headless --path . res://tests/difficulty_curve_phase_a_test.tscn
 
-const HP_CURVE: Array[float] = [1.0, 1.30, 1.68, 2.15]
-const DAMAGE_CURVE: Array[float] = [1.0, 1.15, 1.32, 1.50]
-const TEMPO_CURVE: Array[float] = [1.0, 1.08, 1.18, 1.28]
+const HP_CURVE: Array[float] = [1.20, 1.48, 1.78, 2.05]
+const DAMAGE_CURVE: Array[float] = [1.25, 1.50, 1.78, 2.05]
+const TEMPO_CURVE: Array[float] = [1.12, 1.24, 1.38, 1.52]
 const SLOTH_HASTE := 0.12
 const SEED := 261005
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
@@ -212,10 +212,11 @@ func _run_sloth_haste() -> RealmStage:
 		check("production fear room owns a real watcher",false)
 		return calm
 	var calm_cycle := await _measure_watcher_cycle(calm_watcher)
+	var calm_eff_tempo := calm_watcher.realm_tempo_scale * (calm_watcher.elite_tempo_scale if calm_watcher.is_elite else 1.0)
 	check("depth 2 without Sloth keeps tempo %.2f" % calm_watcher.realm_tempo_scale,
 		is_equal_approx(calm_watcher.realm_tempo_scale,TEMPO_CURVE[1]))
 	check("unhasted watcher windup matches its authored 1.6 s at 1/tempo (%d frames)" % calm_cycle.windup,
-		absf(float(calm_cycle.windup)-60.0*1.6/calm_watcher.realm_tempo_scale)<=4.0)
+		absf(float(calm_cycle.windup)-60.0*1.6/calm_eff_tempo)<=4.0)
 
 	var hasted := await _install_run_room(1,[0],1)
 	var hasted_watcher := await _prepare_watcher(hasted)
@@ -237,8 +238,9 @@ func _run_sloth_haste() -> RealmStage:
 	var windup_ratio := float(calm_cycle.windup)/float(hasted_cycle.windup)
 	check("the lost-Sloth windup ratio is one tempo step, not tempo² (%.3f)" % windup_ratio,
 		absf(windup_ratio-expected_ratio)<0.06 and windup_ratio<1.19)
+	var hasted_eff_tempo := hasted_watcher.realm_tempo_scale * (hasted_watcher.elite_tempo_scale if hasted_watcher.is_elite else 1.0)
 	check("hasted watcher windup stays at 1/tempo, not 1/tempo² (%d frames)" % hasted_cycle.windup,
-		absf(float(hasted_cycle.windup)-60.0*1.6/hasted_watcher.realm_tempo_scale)<=4.0)
+		absf(float(hasted_cycle.windup)-60.0*1.6/hasted_eff_tempo)<=4.0)
 	return hasted
 
 
@@ -248,32 +250,33 @@ func _run_boon_orthogonality(hasted_fear: RealmStage) -> void:
 		check("the hasted production room still owns its watcher",false)
 		return
 	var tempo := watcher.realm_tempo_scale
+	var eff_tempo := tempo * (watcher.elite_tempo_scale if watcher.is_elite else 1.0)
 
 	hasted_fear.player.boons.set_status(watcher,&"phase_a_slow",60.0,1.0,1.0,false,1.0,false,0.6)
 	check("boon slow composes with realm tempo instead of replacing it",
 		is_equal_approx(watcher.realm_tempo_scale,tempo)
-		and is_equal_approx(watcher.effective_attack_scale(),0.6*tempo))
+		and is_equal_approx(watcher.effective_attack_scale(),0.6*eff_tempo))
 	hasted_fear.player.boons.clear_status(watcher,&"phase_a_slow")
 	check("clearing the slow restores the full realm cadence",
 		is_equal_approx(watcher.realm_tempo_scale,tempo)
-		and is_equal_approx(watcher.effective_attack_scale(),tempo))
+		and is_equal_approx(watcher.effective_attack_scale(),eff_tempo))
 
 	hasted_fear.player.boons.set_status(watcher,&"phase_a_windup",60.0,1.0,1.0,false,1.3)
 	check("plain-delta watcher exposes boon-only windup over a single tempo",
 		is_equal_approx(watcher.boon_windup_scale,1.3)
-		and is_equal_approx(watcher.windup(),1.6*1.3/tempo))
+		and is_equal_approx(watcher.windup(),1.6*1.3/eff_tempo))
 	var plain_with_boon := await _measure_watcher_windup(watcher)
 	hasted_fear.player.boons.clear_status(watcher,&"phase_a_windup")
 	check("clearing the watcher boon keeps realm tempo and restores one compression",
 		is_equal_approx(watcher.realm_tempo_scale,tempo)
 		and is_equal_approx(watcher.boon_windup_scale,1.0)
-		and is_equal_approx(watcher.windup(),1.6/tempo))
+		and is_equal_approx(watcher.windup(),1.6/eff_tempo))
 	var plain_without := await _measure_watcher_windup(watcher)
 	check("plain-delta windup expands by exactly the boon factor (%d vs %d frames)" % [plain_with_boon,plain_without],
 		plain_with_boon>0 and plain_without>0
 		and absf(float(plain_with_boon)/float(plain_without)-1.3)<0.09)
-	check("plain-delta windup keeps a single 1/tempo compression (%d vs %.1f frames)" % [plain_without,60.0*1.6/tempo],
-		absf(float(plain_without)-60.0*1.6/tempo)<=4.0)
+	check("plain-delta windup keeps a single 1/tempo compression (%d vs %.1f frames)" % [plain_without,60.0*1.6/eff_tempo],
+		absf(float(plain_without)-60.0*1.6/eff_tempo)<=4.0)
 
 	var summoner := _find_watcher(hasted_fear)
 	var wisp := WISP_SCENE.instantiate()

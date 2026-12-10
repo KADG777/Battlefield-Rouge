@@ -34,6 +34,7 @@ const DEFAULT_HEADSHOT_MULTIPLIER := 1.5
 @export var healing_multiplier := 1.0
 
 var shield_points := 0.0
+var _last_stats_max_shield := 0.0
 var _shield_recovery_left := 0.0
 var _shield_regen_blockers: Dictionary = {}
 var shield_regeneration_blocked: bool:
@@ -69,7 +70,8 @@ var _damage_resolution_depth := 0
 func _ready() -> void:
 	if stats != null:
 		max_health = stats.get_value(Stats.MAX_HEALTH)
-		max_shield = maxf(stats.get_value(Stats.MAX_SHIELD), 0.0)
+		_last_stats_max_shield = maxf(stats.get_value(Stats.MAX_SHIELD), 0.0)
+		max_shield = _last_stats_max_shield
 		shield_regeneration_rate = maxf(stats.get_value(Stats.SHIELD_REGEN_RATE), 0.0)
 		shield_regeneration_delay = maxf(stats.get_value(Stats.SHIELD_REGEN_DELAY), 0.0)
 		stats.changed.connect(_on_stats_changed)
@@ -187,18 +189,20 @@ func _on_stats_changed() -> void:
 	var new_max := stats.get_value(Stats.MAX_HEALTH)
 	health = clampf(health + new_max - max_health, 0.0, new_max)
 	max_health = new_max
-	var new_max_shield := maxf(stats.get_value(Stats.MAX_SHIELD), 0.0)
-	var shield_delta := new_max_shield - max_shield
-	max_shield = new_max_shield
+	var new_stats_max_shield := maxf(stats.get_value(Stats.MAX_SHIELD), 0.0)
+	var shield_delta := new_stats_max_shield - _last_stats_max_shield
 	shield_regeneration_rate = maxf(stats.get_value(Stats.SHIELD_REGEN_RATE), 0.0)
 	shield_regeneration_delay = maxf(stats.get_value(Stats.SHIELD_REGEN_DELAY), 0.0)
-	var prev_shield := shield_points
-	if shield_delta > 0.0:
-		shield_points = minf(shield_points + shield_delta, max_shield)
-	else:
-		shield_points = minf(shield_points, max_shield)
-	if not is_equal_approx(shield_points, prev_shield):
-		shield_changed.emit(shield_points)
+	if not is_equal_approx(shield_delta, 0.0):
+		_last_stats_max_shield = new_stats_max_shield
+		max_shield = maxf(max_shield + shield_delta, 0.0)
+		var prev_shield := shield_points
+		if shield_delta > 0.0:
+			shield_points = minf(shield_points + shield_delta, max_shield)
+		else:
+			shield_points = minf(shield_points, max_shield)
+		if not is_equal_approx(shield_points, prev_shield):
+			shield_changed.emit(shield_points)
 
 
 func heal(amount: float) -> float:

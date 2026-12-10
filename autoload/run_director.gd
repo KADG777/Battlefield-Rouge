@@ -126,9 +126,9 @@ var inter_floor_hook: Callable = Callable()
 ## Depth scaling is a three-axis vector and never depends on realm identity:
 ## health climbs fastest, damage stays fair, and tempo tightens the enemy
 ## attack cadence. Only the depth and the lost realms may change it.
-const HP_SCALES := [1.0, 1.30, 1.68, 2.15]
-const DAMAGE_SCALES := [1.0, 1.15, 1.32, 1.50]
-const TEMPO_SCALES := [1.0, 1.08, 1.18, 1.28]
+const HP_SCALES := [1.20, 1.48, 1.78, 2.05]
+const DAMAGE_SCALES := [1.25, 1.50, 1.78, 2.05]
+const TEMPO_SCALES := [1.12, 1.24, 1.38, 1.52]
 ## Losing Sloth deprives the run of rest: every later room runs faster.
 const SLOTH_HASTE := 0.12
 var run_id := ""

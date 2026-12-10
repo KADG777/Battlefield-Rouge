@@ -57,11 +57,12 @@ func _ready() -> void:
 	var lingerer := room.enemies[0] as SlothEnemy
 	var anchor := room.enemies[1] as SlothEnemy
 	var recluse := room.enemies[2] as SlothEnemy
+	var mire_first := room.enemies[3] as SlothMire
 	var mage := room.enemies[-1] as SlothChargeMage
-	check("first room contains a Lingerer, an Anchor, a Recluse and a Charge Mage",
-		room.enemies.size() == 4 and lingerer.kind == SlothEnemy.Kind.LINGERER and anchor.kind == SlothEnemy.Kind.ANCHOR
-		and recluse.kind == SlothEnemy.Kind.RECLUSE and is_instance_valid(mage))
-	check("all four enemies count towards clearing the room", room.living_enemies() == 4)
+	check("first room contains a Lingerer, an Anchor, a Recluse, a Mire Husk and a Charge Mage",
+		room.enemies.size() == 5 and lingerer.kind == SlothEnemy.Kind.LINGERER and anchor.kind == SlothEnemy.Kind.ANCHOR
+		and recluse.kind == SlothEnemy.Kind.RECLUSE and is_instance_valid(mire_first) and is_instance_valid(mage))
+	check("all five enemies count towards clearing the room", room.living_enemies() == 5)
 	check("staff has an authored physical tip attached to the hand",lingerer.visual.staff_tip != null and lingerer.visual._outfit.find_child("LingererStaff",true,false) != null)
 	var scenery := room.geometry.get_node("SuspendedClockwork")
 	check("overhead scenery adds no physical obstacles",scenery.find_children("*","PhysicsBody3D",true,false).is_empty())

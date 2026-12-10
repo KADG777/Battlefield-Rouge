@@ -31,9 +31,9 @@ func _ready() -> void:
 	get_tree().quit(1 if failures else 0)
 
 func _check_tables() -> void:
-	var expected := [[[4],[6]],[[5],[5,4]],[[5,4],[6,5]],[[6,5],[6,5,4]]]
-	var sloth_expected := [[[4],[4,3]],[[5],[4,3]],[[4,3],[5,4]],[[5,4],[7,6]]]
-	var elites := [[[0],[0]],[[0],[0,1]],[[1,0],[1,1]],[[1,1],[1,1,1]]]
+	var expected := [[[5],[4,4]],[[4,4],[5,4]],[[5,4],[5,5]],[[5,5],[5,4,4]]]
+	var sloth_expected := [[[5],[4,4]],[[5,3],[5,4]],[[5,4],[5,4]],[[5,4],[6,5]]]
+	var elites := [[[0],[0,0]],[[0,1],[1,1]],[[1,1],[1,1]],[[1,1],[1,1,1]]]
 	var table_ok := true
 	var elite_ok := true
 	var signature_ok := true
@@ -215,19 +215,19 @@ func _check_wrath_multi_wave() -> Array[Vector3]:
 func _check_fear_signatures() -> void:
 	var stage := _make_stage("res://maps/realms/fear_2.tscn",2,1.85,1.32,1.18)
 	await frames(4)
-	check("fear wave one embeds the reaper within six total",stage.enemies.size() == 6 and stage.enemies[5] is FearReaper and stage.remaining_encounter_enemies() == 11)
+	check("fear wave one embeds the reaper within five total",stage.enemies.size() == 5 and stage.enemies[4] is FearReaper and stage.remaining_encounter_enemies() == 10)
 	# 恐惧的精英现在优先落在凝视者身上（它是唯一会放反向操作的单位），
 	# 所以不再固定在尾部那只——这一波只要"精英恰好一只、且不是死神"。
 	var fear_elites := 0
-	for index in 5:
+	for index in 4:
 		if stage.enemies[index].is_elite:
 			fear_elites += 1
 	check("fear wave one has exactly one elite among the regulars, never the reaper",
-		fear_elites == 1 and not (stage.enemies[5] as FearReaper).is_elite)
-	for index in 4:
+		fear_elites == 1 and not (stage.enemies[4] as FearReaper).is_elite)
+	for index in 3:
 		_kill(stage,stage.enemies[index])
 	await frames(3)
-	check("fear wave two adds a flank reaper within five total",stage.enemies.size() == 11 and stage.enemies[10] is FearReaper and stage.living_enemies() == 7)
+	check("fear wave two adds a flank reaper within five total",stage.enemies.size() == 10 and stage.enemies[9] is FearReaper and stage.living_enemies() == 7)
 	var reapers := 0
 	var elites := 0
 	for actor in stage.enemies:
@@ -240,8 +240,8 @@ func _check_fear_signatures() -> void:
 func _check_sloth_depth_zero() -> void:
 	var stage := _make_stage("res://maps/realms/sloth_1.tscn",0,1.0,1.0,1.0)
 	await frames(4)
-	check("depth zero Sloth opens with three guardians and a charge mage",
-		stage.enemies.size() == 4 and stage.enemies[3] is SlothChargeMage
+	check("depth zero Sloth opens with three guardians, mire husk, and charge mage",
+		stage.enemies.size() == 5 and stage.enemies[3] is SlothMire and stage.enemies[4] is SlothChargeMage
 		and stage.total_waves() == 1 and not stage.has_pending_waves())
 	check("depth zero fields no elites",not stage.enemies[0].is_elite)
 	for actor in stage.enemies.duplicate():
@@ -262,10 +262,10 @@ func _check_sloth_counterweight_waves() -> void:
 	for actor in stage.enemies:
 		actor.set_physics_process(false)
 	await frames(4)
-	check("direct Sloth room two opens with four enemies and three reinforcements pending",
+	check("direct Sloth room two opens with four enemies and four reinforcements pending",
 		stage.living_enemies() == 4 and stage.total_waves() == 2
 		and stage.enemies[2] is SlothMire and stage.enemies[3] is SlothChargeMage
-		and stage.current_wave() == 1 and stage.remaining_encounter_enemies() == 7)
+		and stage.current_wave() == 1 and stage.remaining_encounter_enemies() == 8)
 	_kill(stage, stage.enemies[0])
 	await frames(4)
 	check("three survivors hold the second wave and the door stays closed",
@@ -275,12 +275,13 @@ func _check_sloth_counterweight_waves() -> void:
 	await frames(4)
 	var rear := (stage.geometry as SlothRealm).rear_spawn_points()
 	var arriving := stage.enemies.slice(4)
-	check("two survivors call three distinct reinforcements behind the service walk",
-		stage.current_wave() == 2 and stage.living_enemies() == 5 and arriving.size() == 3
+	check("two survivors call four distinct reinforcements behind the service walk",
+		stage.current_wave() == 2 and stage.living_enemies() == 6 and arriving.size() == 4
 		and arriving.all(func(enemy: Enemy) -> bool: return rear.has(enemy.position))
 		and arriving[0].position != arriving[1].position
 		and arriving[0].position != arriving[2].position
-		and arriving[1].position != arriving[2].position)
+		and arriving[1].position != arriving[2].position
+		and arriving[0].position != arriving[3].position)
 	check("entering wave two keeps the door and orb locked",
 		not stage.exit_ready and not stage.orb_pending())
 	for actor in stage.enemies:

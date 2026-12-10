@@ -2,7 +2,61 @@ class_name BoonOffers
 extends RefCounted
 ## Uses a zone-owned independent stream; inspecting UI never consumes combat RNG.
 
+const MAX_GOD_POOL := 3
+const WEIGHT_SCALE := 4
+const OWNED_SIN_AFFINITY_WEIGHT := 7
+const RESONANCE_FALLBACK_META := &"resonance_fallback"
+
 static var _rarity_variants: Dictionary = {}
+
+
+static func owned_core_sins(manager: BoonManager) -> Array[int]:
+	var sins: Array[int] = []
+	if manager == null:
+		return sins
+	for slot in BoonData.CORE_SLOTS:
+		var card: BoonData = manager.slots[slot].data
+		if card != null and card.core and BoonData.is_core_sin(card.sin) and not sins.has(card.sin):
+			sins.append(card.sin)
+	return sins
+
+
+static func all_core_slots_filled(manager: BoonManager) -> bool:
+	if manager == null:
+		return false
+	for slot in BoonData.CORE_SLOTS:
+		if manager.slots[slot].data == null:
+			return false
+	return true
+
+
+static func is_god_pool_locked(manager: BoonManager) -> bool:
+	return owned_core_sins(manager).size() >= MAX_GOD_POOL
+
+
+static func is_resonance_offer(card: BoonData) -> bool:
+	return card != null and bool(card.get_meta(RESONANCE_FALLBACK_META, false))
+
+
+static func as_resonance_offer(card: BoonData) -> BoonData:
+	if card == null:
+		return null
+	var clone := card.duplicate(false) as BoonData
+	clone.set_meta(RESONANCE_FALLBACK_META, true)
+	return clone
+
+
+static func _is_card_in_owned_sins(card: BoonData, owned_sins: Array[int]) -> bool:
+	if card == null:
+		return false
+	if card.rarity == BoonData.Rarity.DUAL:
+		if card.required_sins.is_empty():
+			return false
+		for req_sin in card.required_sins:
+			if not owned_sins.has(int(req_sin)):
+				return false
+		return true
+	return owned_sins.has(card.sin)
 
 
 static func with_rarity(card: BoonData, rarity: int) -> BoonData:
@@ -141,18 +195,43 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 			if result.size() >= count:
 				break
 		return _apply_rolled_rarities(result, rng, rare_epic_bonus)
+	var owned_sins := owned_core_sins(manager)
+	var slots_full := all_core_slots_filled(manager)
+	var pool_locked := owned_sins.size() >= MAX_GOD_POOL
+	var scoped_eligible: Array[BoonData] = []
+	for card in all_eligible:
+		if slots_full:
+			if _would_replace(card, manager) or not _is_card_in_owned_sins(card, owned_sins):
+				continue
+		elif pool_locked:
+			if not _is_card_in_owned_sins(card, owned_sins):
+				continue
+		scoped_eligible.append(card)
+	var effective_filter := sin_filter
+	if effective_filter >= 0 and (slots_full or pool_locked) and not owned_sins.has(effective_filter):
+		effective_filter = -1
+	candidates.clear()
+	var secondary_pool: Array[BoonData] = []
+	for card in scoped_eligible:
+		var matches_filter := effective_filter < 0 or card.sin == effective_filter \
+			or (card.rarity == BoonData.Rarity.DUAL and card.required_sins.has(effective_filter))
+		if matches_filter:
+			candidates.append(card)
+		else:
+			secondary_pool.append(card)
 	if min_rarity > BoonData.Rarity.COMMON:
 		var elevated: Array[BoonData] = []
 		for card in candidates:
 			if card.rarity >= min_rarity:
 				elevated.append(card)
-		if elevated.size() < count and sin_filter >= 0:
-			for card in all_eligible:
+		if elevated.size() < count and effective_filter >= 0:
+			for card in secondary_pool:
 				if card.rarity >= min_rarity and not elevated.has(card):
 					elevated.append(card)
 		if elevated.is_empty():
 			return result
 		candidates = elevated
+		secondary_pool.clear()
 	var prev_ids := _id_set(previous)
 	var fresh: Array[BoonData] = []
 	for card in candidates:
@@ -161,35 +240,77 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 	# Avoid an identical re-offer when the eligible pool has enough alternatives.
 	if fresh.size() >= count:
 		candidates = fresh
-	# 分层：一轮最多给一张"会替换现有构筑"的核心卡，其余名额留给特性。
-	# 这样既不会三张全替换，又保证玩家每轮都能看到一次换系的机会。
-	var swaps: Array[BoonData] = []
-	var frees: Array[BoonData] = []
-	for card in candidates:
-		if _would_replace(card, manager):
-			swaps.append(card)
-		else:
-			frees.append(card)
 	var epic_mult := maxi(epic_weight_multiplier, 1)
-	if not swaps.is_empty() and not frees.is_empty():
-		var first := _draw(swaps, rng, 1, manager, epic_mult, extra_rare_epic_bonus)
-		result.append_array(first)
-		# 已经给出过的替换卡要从池里拿掉，否则特性不够时补位会把它再抽一次。
-		for card in first:
-			swaps.erase(card)
-		if result.size() < count:
-			result.append_array(_draw(frees, rng, count - result.size(), manager, epic_mult, extra_rare_epic_bonus))
-		if result.size() < count:
-			result.append_array(_draw(swaps, rng, count - result.size(), manager, epic_mult, extra_rare_epic_bonus))
-	else:
-		result.append_array(_draw(candidates, rng, count, manager, epic_mult, extra_rare_epic_bonus))
+	if slots_full:
+		result.append_array(_draw(candidates, rng, count, manager, epic_mult, extra_rare_epic_bonus, 0))
+		if result.size() < count and not secondary_pool.is_empty():
+			var topup_pool: Array[BoonData] = []
+			var picked_ids := _id_set(result)
+			for card in secondary_pool:
+				if not picked_ids.has(card.id):
+					topup_pool.append(card)
+			var fresh_topup: Array[BoonData] = []
+			for card in topup_pool:
+				if not prev_ids.has(card.id):
+					fresh_topup.append(card)
+			if fresh_topup.size() >= count - result.size():
+				topup_pool = fresh_topup
+			result.append_array(_draw(topup_pool, rng, count - result.size(), manager, epic_mult, extra_rare_epic_bonus, 0))
+		result = _apply_rolled_rarities(result, rng, rare_epic_bonus)
+		if result.size() < count and min_rarity == BoonData.Rarity.COMMON and manager != null:
+			result.append_array(_resonance_fallback(manager, rng, count - result.size(), owned_sins, result, previous))
+		return result
+	result.append_array(_draw(candidates, rng, count, manager, epic_mult, extra_rare_epic_bonus, 1))
+	if result.size() < count and pool_locked and not secondary_pool.is_empty():
+		var topup_pool: Array[BoonData] = []
+		var picked_ids := _id_set(result)
+		var existing_swaps := 0
+		for card in result:
+			if _would_replace(card, manager):
+				existing_swaps += 1
+		for card in secondary_pool:
+			if not picked_ids.has(card.id):
+				topup_pool.append(card)
+		result.append_array(_draw(topup_pool, rng, count - result.size(), manager, epic_mult, extra_rare_epic_bonus, maxi(0, 1 - existing_swaps)))
 	return _apply_rolled_rarities(result, rng, rare_epic_bonus)
+
+
+static func _resonance_fallback(manager: BoonManager, rng: RandomNumberGenerator, needed: int,
+		owned_sins: Array[int], existing: Array[BoonData], previous: Array[BoonData]) -> Array[BoonData]:
+	var fallback: Array[BoonData] = []
+	if manager == null or needed <= 0:
+		return fallback
+	var existing_ids := _id_set(existing)
+	var eligible_upgrades: Array[BoonData] = []
+	for card in manager.upgradeable_boons():
+		if existing_ids.has(card.id):
+			continue
+		if _is_card_in_owned_sins(card, owned_sins):
+			eligible_upgrades.append(card)
+	if eligible_upgrades.is_empty():
+		return fallback
+	var prev_ids := _id_set(previous)
+	var fresh: Array[BoonData] = []
+	for card in eligible_upgrades:
+		if not prev_ids.has(card.id):
+			fresh.append(card)
+	var pool: Array[BoonData] = fresh if fresh.size() >= needed else eligible_upgrades
+	var remaining: Array[BoonData] = pool.duplicate()
+	var target := mini(needed, remaining.size())
+	for i in target:
+		var pick_idx := rng.randi_range(i, remaining.size() - 1) if rng != null else i
+		var tmp: BoonData = remaining[i]
+		remaining[i] = remaining[pick_idx]
+		remaining[pick_idx] = tmp
+		fallback.append(as_resonance_offer(remaining[i]))
+	return fallback
 
 
 ## 加权不放回抽样。每张卡的权重由 _weight 决定，绝不给零权重卡机会。
 ## 当 R7-A（律令精选）、R7-B（双生共鸣）或心锚信物激活时，按目标组出现率增幅进行高精度整数重加权。
 static func _draw(pool: Array[BoonData], rng: RandomNumberGenerator, count: int,
-		manager: BoonManager, epic_weight_multiplier: int = 1, extra_rare_epic_bonus: float = 0.0) -> Array[BoonData]:
+		manager: BoonManager, epic_weight_multiplier: int = 1, extra_rare_epic_bonus: float = 0.0,
+		max_swaps: int = -1) -> Array[BoonData]:
 	var picked: Array[BoonData] = []
 	if count <= 0:
 		return picked
@@ -199,7 +320,15 @@ static func _draw(pool: Array[BoonData], rng: RandomNumberGenerator, count: int,
 		var mirror_bonus: Dictionary = manager.mirror_rarity_bonuses()
 		rare_epic_bonus += maxf(0.0, float(mirror_bonus.get("rare_epic", 0.0)))
 		dual_leg_bonus = maxf(0.0, float(mirror_bonus.get("dual_legendary", 0.0)))
-	var remaining := pool.duplicate()
+	var remaining: Array[BoonData] = []
+	remaining.assign(pool)
+	var swaps_drawn := 0
+	if max_swaps == 0 and manager != null:
+		var no_swaps: Array[BoonData] = []
+		for card in remaining:
+			if not _would_replace(card, manager):
+				no_swaps.append(card)
+		remaining = no_swaps
 	while picked.size() < count and not remaining.is_empty():
 		var weights := _effective_weights(remaining, manager, epic_weight_multiplier, rare_epic_bonus, dual_leg_bonus)
 		var total := 0
@@ -214,8 +343,18 @@ static func _draw(pool: Array[BoonData], rng: RandomNumberGenerator, count: int,
 			if roll <= 0:
 				chosen = i
 				break
-		picked.append(remaining[chosen])
+		var chosen_card: BoonData = remaining[chosen]
+		picked.append(chosen_card)
 		remaining.remove_at(chosen)
+		if max_swaps > 0 and manager != null and _would_replace(chosen_card, manager):
+			swaps_drawn += 1
+			if swaps_drawn >= max_swaps:
+				var filtered_remaining: Array[BoonData] = []
+				for card in remaining:
+					if not _would_replace(card, manager):
+						filtered_remaining.append(card)
+				if filtered_remaining.size() >= count - picked.size():
+					remaining = filtered_remaining
 	return picked
 
 
@@ -264,21 +403,28 @@ static func _reweight_group(pool: Array[BoonData], base_weights: Array[int],
 
 ## 这张卡装上会顶掉现有核心吗？是的话它属于"替换卡"那一档。
 static func _would_replace(card: BoonData, manager: BoonManager) -> bool:
-	return manager != null and card.core and card.rarity != BoonData.Rarity.DUAL \
-		and manager.slots[card.slot].data != null
+	return manager != null and card != null and card.core and card.rarity != BoonData.Rarity.DUAL \
+		and not is_resonance_offer(card) and manager.slots[card.slot].data != null
 
 
-## 替换卡内部再分轻重：没投资过的领域优先出现，玩家才看得到转系入口；
-## 已经投资过的系只是补位，避免每轮都劝人拆掉自己刚建的构筑。
+## Hades-style owned-sin affinity weight:
+## Owned core sins receive 1.75x weight (7/4) over unowned sins (4/4 = 1.0x).
+## When a core slot is already occupied (before all 4 slots are full), swaps
+## take half weight so open-slot cores and owned-sin traits dominate the pool.
 static func _weight(card: BoonData, manager: BoonManager = null, epic_weight_multiplier: int = 1) -> int:
 	var base: int = [6, 4, 2, 1, 1][card.rarity]
 	if card.rarity == BoonData.Rarity.EPIC and epic_weight_multiplier > 1:
 		base *= epic_weight_multiplier
-	if manager == null or not card.core or card.rarity == BoonData.Rarity.DUAL:
+	if manager == null:
 		return base
-	if manager.slots[card.slot].data != null:
-		return base * 2 if not manager.has_sin_core(card.sin) else base
-	return base
+	var owned_sins := owned_core_sins(manager)
+	var mult := WEIGHT_SCALE
+	if not owned_sins.is_empty() and _is_card_in_owned_sins(card, owned_sins):
+		mult = OWNED_SIN_AFFINITY_WEIGHT
+	var weighted := base * mult
+	if _would_replace(card, manager):
+		return maxi(1, int(weighted / 2))
+	return weighted
 
 
 ## Picks up to `count` distinct upgradeable boons from the player's current loadout.

@@ -217,6 +217,7 @@ var traits: Array[BoonData] = []
 var boon_levels: Dictionary = {}
 var boon_rarities: Dictionary = {}
 var shield_amount := 0.0
+var shield_peak := 0.0
 var pulse_cooldown_remaining := 0.0
 var pulse_cooldown_duration := 0.0
 var _pending: BoonData
@@ -1220,13 +1221,22 @@ func aoe(center: Vector3, radius: float, amount: float, context: Dictionary = {}
 	for target in targets_in_radius(center, radius):
 		apply_damage(target, amount, context)
 
-func grant_shield(amount: float, duration: float = 0.0) -> void:
+func grant_shield(amount: float, duration: float = 0.0, capacity_hint: float = 0.0) -> void:
 	shield_amount += maxf(amount, 0.0)
+	shield_peak = maxf(maxf(shield_peak, shield_amount), maxf(capacity_hint, 0.0))
 	_shield_left = maxf(_shield_left, duration) if duration > 0.0 else -1.0
+
+func shield_display_max() -> float:
+	if shield_amount <= 0.0:
+		return 0.0
+	return maxf(shield_peak, shield_amount)
 
 func _absorb(amount: float) -> float:
 	var absorbed := minf(amount, shield_amount)
 	shield_amount -= absorbed
+	if shield_amount <= 0.001:
+		shield_amount = 0.0
+		shield_peak = 0.0
 	return amount - absorbed
 
 func set_modifier(source: StringName, modifiers: Dictionary, duration: float = 0.0) -> void:
@@ -1410,6 +1420,7 @@ func _physics_process(delta: float) -> void:
 		_shield_left -= delta
 		if _shield_left <= 0.0:
 			shield_amount = 0.0
+			shield_peak = 0.0
 	for effect: BoonEffect in _effects.values():
 		effect.tick(delta)
 	if rift != null:
@@ -1461,6 +1472,7 @@ func clear(notify: bool = true) -> void:
 	boon_rarities.clear()
 	_pending = null
 	shield_amount = 0.0
+	shield_peak = 0.0
 	pulse_cooldown_remaining = 0.0
 	pulse_cooldown_duration = 0.0
 	_freezes.clear()

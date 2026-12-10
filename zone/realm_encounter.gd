@@ -3,23 +3,23 @@ extends RefCounted
 ## Deterministic depth-driven wave tables. Pure data: no nodes, no RNG, no timers.
 
 const WAVES := [
-	[[4],[6]],
-	[[5],[5,4]],
-	[[5,4],[6,5]],
-	[[6,5],[6,5,4]],
+	[[5],[4,4]],
+	[[4,4],[5,4]],
+	[[5,4],[5,5]],
+	[[5,5],[5,4,4]],
 ]
 const SLOTH_WAVES := [
-	[[4],[4,3]],
-	[[5],[4,3]],
-	[[4,3],[5,4]],
-	[[5,4],[7,6]],
+	[[5],[4,4]],
+	[[5,3],[5,4]],
+	[[5,4],[5,4]],
+	[[5,4],[6,5]],
 ]
 ## Each kiln wave scales independently from the original count, rounding up.
 const WRATH_SECOND_WAVES := [[6, 6], [8, 9], [9, 11], [9, 9, 8]]
 const ELITES := [
-	[[0],[0]],
-	[[0],[0,1]],
-	[[1,0],[1,1]],
+	[[0],[0,0]],
+	[[0,1],[1,1]],
+	[[1,1],[1,1]],
 	[[1,1],[1,1,1]],
 ]
 const SLOTH_KIND_CYCLE := [0,1,2,0]
