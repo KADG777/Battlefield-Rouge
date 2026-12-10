@@ -19,8 +19,8 @@ func _run() -> void:
 	player = preload("res://actors/player/player.tscn").instantiate()
 	add_child(player)
 	player.position = Vector3(0, 0, -6)
-	player.health.max_health = 10000
-	player.health.health = 10000
+	player.stats.set_modifier(&"test_tank_hp", {Stats.MAX_HEALTH: {"add": 9900.0}})
+	player.health.health = player.health.max_health
 	player.set_process_input(false)
 	await _frames(4)
 	# 量化参考：打印各变体在 35 伤躯干 / 87.5 伤爆头下的枪数。

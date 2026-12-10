@@ -31,9 +31,16 @@ func _ready() -> void:
 	check("a fresh run starts with no card offer",not is_instance_valid(stage.selection) and not stage.exit_ready)
 	var deaths := [0]
 	stage.stage_cleared.connect(func(_stage): deaths[0]+=1)
-	for enemy in stage.enemies:
-		enemy.health.apply_damage(9999,Hitbox.BodyPart.BODY,stage.player)
-	await frames(3)
+	for _wave in 4:
+		var any_alive := false
+		for enemy in stage.enemies.duplicate():
+			if is_instance_valid(enemy) and not enemy.health.is_dead():
+				any_alive = true
+				enemy.set_physics_process(false)
+				enemy.health.apply_damage(9999,Hitbox.BodyPart.BODY,stage.player)
+		await frames(3)
+		if stage.cleared or not any_alive:
+			break
 	check("actual final Health death clears the room once",stage.cleared and deaths[0]==1)
 	check("the talent orb waits in front of the gate",stage.orb_pending())
 	stage.claim_talent()
