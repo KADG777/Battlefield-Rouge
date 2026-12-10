@@ -55,8 +55,7 @@ static var _release_tone: AudioStreamWAV
 
 
 func warning_time() -> float:
-	var base_linger := 1.55 if (is_instance_valid(caster) and caster.realm_encounter) else LINGER_CHARGE_TIME
-	return (base_linger if kind == 0 else 0.95) * (caster.boon_windup_scale if is_instance_valid(caster) else 1.0)
+	return (LINGER_CHARGE_TIME if kind == 0 else 0.95) * (caster.boon_windup_scale if is_instance_valid(caster) else 1.0)
 
 
 func _ready() -> void:

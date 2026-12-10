@@ -442,7 +442,7 @@ func _test_r1_p1_regressions() -> void:
 	Events.projectile_registered.disconnect(on_sorrow)
 	_check(sorrow_projs.size() == 3, "R1-P1#3: SorrowRealmEnemy split_shot emits 3 projectiles (got %d)" % sorrow_projs.size())
 	if not sorrow_projs.is_empty():
-		_check(is_equal_approx(float(sorrow_projs[0].get("speed")), 11.0 * 1.30), "R1-P1#3: SorrowGlob speed scaled +30%% by h4 (got %.2f)" % float(sorrow_projs[0].get("speed")))
+		_check(is_equal_approx(float(sorrow_projs[0].get("speed")), SorrowRealmEnemy.CORRODER_GLOB_SPEED * 1.30), "R1-P1#3: SorrowGlob speed scaled +30%% by h4 (got %.2f)" % float(sorrow_projs[0].get("speed")))
 
 	var sorrow_blink := SORROW_ENEMY.instantiate() as Enemy
 	sorrow_blink.position = Vector3(3.0, 0.1, 0.0)

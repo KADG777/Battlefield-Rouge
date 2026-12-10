@@ -10,6 +10,7 @@ const TIDAL_COOLDOWN := 3.8
 const SHEAR_SPEED := 20.0
 const SHEAR_DAMAGE := 14.0
 const SHEAR_FAN_DEGREES := [-13.0, 0.0, 13.0]
+const CORRODER_GLOB_SPEED := 17.5
 
 var visual: SorrowVisual
 var arena: SorrowRealm
@@ -299,7 +300,7 @@ func spit() -> void:
 	bullet.effect_target = target as Player
 	bullet.effect_key = effect_key
 	bullet.damage = 22.0 * realm_damage_scale + ambush_bonus
-	bullet.speed = 17.5
+	bullet.speed = CORRODER_GLOB_SPEED
 	bullet.max_distance = 28
 	bullet.exclude = _hitbox_rids.duplicate()
 	get_parent().add_child(bullet)

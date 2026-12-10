@@ -178,7 +178,7 @@ func _can_fight_here() -> bool:
 
 func cast_attack() -> bool:
 	if state == State.DEAD or state == State.FLEE or not is_instance_valid(target) \
-			or is_instance_valid(active_attack) or cloak_recover_left > 0.0 or _exposed_left > 0.0:
+			or is_instance_valid(active_attack) or cloak_recover_left > 0.0:
 		return false
 	active_attack = SlothAttack.new()
 	active_attack.caster = self
