@@ -84,6 +84,7 @@ func _build_floor() -> void:
 		_floor_strip("DryChannelCrossing", edge, slot.x, FAR_BANK, NEAR_BANK)
 		_block("SlagChannelBed", Vector3((slot.x + slot.y) * 0.5,TRENCH_FLOOR - 0.18,-8.5),
 			Vector3(slot.y - slot.x,0.36,5.0),_ash,false)
+		_guard_channel(slot)
 		for bank: float in [NEAR_BANK, FAR_BANK]:
 			_detail(Vector3((slot.x+slot.y)*0.5,0.077,bank),Vector3(slot.y-slot.x,0.16,0.34),_iron)
 			for index in floori((slot.y-slot.x)/1.35):
@@ -113,6 +114,73 @@ func _build_floor() -> void:
 			_detail(Vector3(x-side*1.15,2.8,z),Vector3(0.20,3.95,1.20),_ceramic)
 			_detail(Vector3(x,5.82,z),Vector3(2.81,0.22,2.65),_copper)
 		_block("ClosingEndWall",Vector3(0,1.5,side*(half_length-0.4)),Vector3(WIDTH-0.5,3.0,0.8),_ash)
+
+
+func _guard_channel(slot: Vector2) -> void:
+	var center := Vector3((slot.x + slot.y) * 0.5, 1.1, (NEAR_BANK + FAR_BANK) * 0.5)
+	var span := Vector3(slot.y - slot.x - 0.08, 4.0, NEAR_BANK - FAR_BANK - 0.08)
+	var barrier := StaticBody3D.new()
+	barrier.name = "SlagGuardBoundary"
+	barrier.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	barrier.collision_mask = CollisionLayers.NONE
+	barrier.position = center
+	var shape := BoxShape3D.new()
+	shape.size = span
+	_collision(barrier, shape)
+	add_child(barrier, true)
+
+	var recovery := Area3D.new()
+	recovery.name = "StrandedGuardRecovery"
+	recovery.collision_layer = CollisionLayers.NONE
+	recovery.collision_mask = CollisionLayers.ENEMIES
+	recovery.monitorable = false
+	recovery.position = Vector3(center.x, TRENCH_FLOOR, center.z)
+	var detector := CollisionShape3D.new()
+	var recovery_shape := BoxShape3D.new()
+	recovery_shape.size = Vector3(span.x, 0.43, span.z)
+	detector.shape = recovery_shape
+	recovery.add_child(detector)
+	recovery.body_entered.connect(_queue_slag_recovery.bind(slot))
+	add_child(recovery, true)
+
+
+func _queue_slag_recovery(body: Node3D, slot: Vector2) -> void:
+	if body is WrathRealmEnemy and (body as WrathRealmEnemy).use_slag_boundary:
+		_recover_slag_guard.call_deferred(body, slot)
+
+
+func _recover_slag_guard(guard: WrathRealmEnemy, slot: Vector2) -> void:
+	if not is_instance_valid(guard) or guard.health.is_dead():
+		return
+	var position_in_court := to_local(guard.global_position)
+	if position_in_court.y > -0.4 or position_in_court.x < slot.x or position_in_court.x > slot.y \
+			or position_in_court.z > NEAR_BANK or position_in_court.z < FAR_BANK:
+		return
+	var nav := get_world_3d().navigation_map
+	var collider := guard.get_node("CollisionShape3D") as CollisionShape3D
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = collider.shape
+	query.collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS | CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	var bank_candidates: Array[Vector3] = [
+		Vector3(position_in_court.x, 0.0, NEAR_BANK + 1.05),
+		Vector3(position_in_court.x, 0.0, FAR_BANK - 1.05),
+		Vector3(slot.x - 1.05, 0.0, position_in_court.z),
+		Vector3(slot.y + 1.05, 0.0, position_in_court.z),
+	]
+	bank_candidates.append_array(wave_points(1))
+	var closest := Vector3.INF
+	var best_distance := INF
+	for point in bank_candidates:
+		var landing := NavigationServer3D.map_get_closest_point(nav, to_global(point)) + Vector3.UP * 0.10
+		var distance := guard.global_position.distance_squared_to(landing)
+		if distance >= best_distance:
+			continue
+		query.transform = Transform3D(guard.global_basis, landing + guard.global_basis * collider.position)
+		if get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+			best_distance = distance
+			closest = landing
+	if closest != Vector3.INF:
+		guard.recover_from_slag(closest)
 
 
 func _build_courts() -> void:

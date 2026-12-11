@@ -45,6 +45,7 @@ const ACCUMULATOR_WAVE_SPEED := 13.0
 @export var warnings_enabled := true
 @export var realm_damage_scale := 1.0
 var shield_standoff_requires_sight := false
+var use_slag_boundary := false
 var visual: WrathVisual
 var attack_phase := Attack.APPROACH
 var attack_left := 0.0
@@ -67,6 +68,8 @@ func _enter_tree() -> void:
 	($Model as WrathVisual).kind = variant
 	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
+	if use_slag_boundary:
+		collision_mask |= CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 
 func _ready() -> void:
 	enable_crystal_feedback(2)
@@ -179,13 +182,29 @@ func _physics_process(delta: float) -> void:
 			attack_phase = Attack.APPROACH
 			attack_left = 1.8 if variant == Variant.PIERCER else 0.8
 	_boon_move_and_slide()
-	if variant == Variant.PIERCER and attack_phase == Attack.RUSH:
+	if attack_phase == Attack.RUSH and (variant == Variant.PIERCER or use_slag_boundary):
 		for i in get_slide_collision_count():
 			var collision := get_slide_collision(i)
 			var object := collision.get_collider() as CollisionObject3D
-			if object != null and object.collision_layer & CollisionLayers.WORLD and absf(collision.get_normal().y) < 0.5:
+			if object == null or absf(collision.get_normal().y) >= 0.5:
+				continue
+			if object.collision_layer & CollisionLayers.ENEMY_TERRAIN_BOUNDARY:
+				_stop()
+				attack_phase = Attack.RECOVER
+				attack_left = 1.0
+				break
+			if variant == Variant.PIERCER and object.collision_layer & CollisionLayers.WORLD:
 				detonate_at_wall(collision.get_position(), collision.get_normal())
 				break
+
+func recover_from_slag(landing: Vector3) -> void:
+	global_position = landing
+	velocity = Vector3.ZERO
+	_impact_left = 0.0
+	_impact_velocity = Vector3.ZERO
+	attack_phase = Attack.RECOVER
+	attack_left = 0.75
+	_agent.target_position = landing
 
 func _pursue(flat: Vector3, speed: float) -> void:
 	var direction := flat.normalized()

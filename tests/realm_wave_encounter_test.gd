@@ -27,6 +27,7 @@ func _ready() -> void:
 	await _check_wrath_high_depths()
 	await _check_direct_wrath_entry()
 	await _check_wrath_terraces()
+	await _check_wrath_trench_combat()
 	OS.delay_msec(250)
 	print("REALM WAVE ENCOUNTER: %d checks, %d failed" % [checks,failures])
 	get_tree().quit(1 if failures else 0)
@@ -490,6 +491,67 @@ func _check_wrath_terraces() -> void:
 	var orb_position := stage.talent_orb.position if stage.orb_pending() else Vector3.ZERO
 	check("the reward and gate are framed at the end of the third court",
 		orb_position.z < -44.0 and kiln.exit_position().z == -49.5)
+	stage.queue_free()
+	await frames(4)
+
+
+func _check_wrath_trench_combat() -> void:
+	var stage := _make_stage("res://maps/realms/wrath_2.tscn",2,1.0,1.0,1.0)
+	await frames(4)
+	var player := stage.player
+	var piercer := stage.enemies[0] as WrathRealmEnemy
+	var shield := stage.enemies[1] as WrathRealmEnemy
+	var runner := stage.enemies[2] as WrathRealmEnemy
+	var reader := stage.enemies[3] as WrathRealmEnemy
+	player.position = Vector3(-3,0.10,-14.5)
+	piercer.position = Vector3(-3,0.05,-4.7)
+	piercer.attack_phase = WrathRealmEnemy.Attack.RUSH
+	piercer.attack_left = 1.60
+	piercer.locked_direction = Vector3.FORWARD
+	piercer.set_physics_process(true)
+	for tick in 26:
+		await get_tree().physics_frame
+	piercer.set_physics_process(false)
+	check("a live Piercer rush stays on the bank and ends when it reaches the lip",
+		piercer.position.z > -6.0 and piercer.position.y > -0.18
+		and piercer.attack_phase == WrathRealmEnemy.Attack.RECOVER)
+
+	shield.position = Vector3(19.0,0.06,-5.08)
+	shield.apply_impact(Vector3.FORWARD,19.0,0.32)
+	shield.set_physics_process(true)
+	for tick in 23:
+		await get_tree().physics_frame
+	shield.set_physics_process(false)
+	check("a real knockback cannot push an Accumulator into the channel",
+		shield.position.z > -6.0 and shield.position.y > -0.18)
+
+	reader.position = Vector3(-3,0.05,-5.1)
+	seed(773)
+	player.position = reader.position + Vector3.RIGHT * (8.0 if randf() < 0.5 else -8.0)
+	seed(773)
+	reader.elite_affix = &"blink"
+	var blinked := reader.try_elite_blink()
+	reader.elite_affix = &""
+	check("the elite blink rejects the channel and takes the dry side",
+		blinked and reader.position.z > -5.0 and reader.position.y > -0.18)
+
+	runner.position = Vector3(-3, -0.61, -8.5)
+	var before := runner.health.health
+	for tick in 12:
+		await get_tree().physics_frame
+	check("an enemy placed below the rim returns to a dry navigable bank alive",
+		runner.position.y >= 0.0 and not runner.health.is_dead() and is_equal_approx(runner.health.health,before))
+
+	player.position = Vector3(8.4,0.1,-17.5)
+	runner.position = Vector3(8.4,0.08,-3.2)
+	runner.set_physics_process(true)
+	for tick in 185:
+		await get_tree().physics_frame
+		if runner.position.z < -11.8:
+			break
+	runner.set_physics_process(false)
+	check("a live guard pursues the player across the open dry causeway",
+		runner.position.z < -11.8 and runner.position.y >= -0.12)
 	stage.queue_free()
 	await frames(4)
 

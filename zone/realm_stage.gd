@@ -541,7 +541,9 @@ func _spawn_wave(wave_index: int) -> void:
 		if actor is SlothChargeMage:
 			actor.position = (geometry as SlothRealm).charge_mage_spawn()
 		if is_instance_valid(_kiln_route) and actor is WrathRealmEnemy:
-			(actor as WrathRealmEnemy).shield_standoff_requires_sight = true
+			var guard := actor as WrathRealmEnemy
+			guard.shield_standoff_requires_sight = true
+			guard.use_slag_boundary = _kiln_route.furnace_terraces
 		if actor is SlothEnemy:
 			(actor as SlothEnemy).opening_delay = (0.75 + i*0.22) if wave_index == 0 else (0.35 + i*0.12)
 		elif "opening_delay" in actor:

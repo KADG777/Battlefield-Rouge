@@ -23,3 +23,5 @@ const BOUNDARY := 1 << 4
 const PARRY := 1 << 5
 ## The edge of Wrath's boss arena. Only the Wrath Spire scans it. Layer 7.
 const WRATH_BOSS_BOUNDARY := 1 << 6
+## Unwalkable terrain edges that only opted-in enemy capsules and blinks scan. Layer 8.
+const ENEMY_TERRAIN_BOUNDARY := 1 << 7
