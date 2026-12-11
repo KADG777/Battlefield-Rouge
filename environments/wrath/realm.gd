@@ -5,11 +5,14 @@ const KILN_SHELL := preload("res://environments/wrath/cracked_kiln.gd")
 const LAVA_POOLS := preload("res://environments/wrath/lava_pools.gd")
 const BOSS_VALLEY := preload("res://environments/wrath/boss_valley.gd")
 const WORKYARD := preload("res://environments/wrath/kiln_workyard.gd")
+const FURNACE_TERRACES := preload("res://environments/wrath/furnace_terraces.gd")
 const DEEP_KILN_THRESHOLD := -13.0
+const TERRACE_THRESHOLDS := [9.0, -22.0]
 
 @export var boss_arena := false
 @export_range(0, 1) var chamber_style := 0
 @export var divided_kiln := false
+@export var furnace_terraces := false
 var deprived := false
 var audio_managed := false
 var lava: Array[MeshInstance3D] = []
@@ -22,6 +25,7 @@ var _kiln_shell: KILN_SHELL
 var lava_pools: LAVA_POOLS
 var _boss_valley: BOSS_VALLEY
 var _workyard: WORKYARD
+var _terraces: FURNACE_TERRACES
 var player: Player
 var void_fall: RealmVoid
 
@@ -35,6 +39,31 @@ func _ready() -> void:
 		_boss_valley.paving = paving
 		add_child(_boss_valley)
 		_boss_valley.set_deprivation(deprived)
+		_install_kiln_lighting(preset)
+		_install_ambience()
+		_install_void()
+		return
+	if furnace_terraces:
+		_terraces = FURNACE_TERRACES.new()
+		_terraces.name = "FurnaceTerraces"
+		_terraces.paving = paving
+		add_child(_terraces)
+		_terraces.set_deprivation(deprived)
+		lava_pools = LAVA_POOLS.new()
+		lava_pools.name = "SlagChannelLava"
+		lava_pools.player = player
+		lava_pools.beds = FURNACE_TERRACES.BEDS
+		lava_pools.position.y = FURNACE_TERRACES.TRENCH_FLOOR
+		add_child(lava_pools)
+		lava_pools.set_deprivation(deprived)
+		var terrace_env: Dictionary = preset["env"].duplicate()
+		terrace_env["zenith_color"] = Color("3b343f")
+		terrace_env["horizon_color"] = Color("9d8280")
+		terrace_env["fog_light_color"] = Color("70646b")
+		terrace_env["volumetric_fog_albedo"] = Color("abb1b9")
+		terrace_env["volumetric_fog_density"] = 0.0048
+		preset["env"] = terrace_env
+		preset["sun_color"] = Color("f5ddd0")
 		_install_kiln_lighting(preset)
 		_install_ambience()
 		_install_void()
@@ -189,7 +218,7 @@ func _build_divided_kiln() -> void:
 	_kiln_shell.dress_pillar(stack, 3)
 
 func provides_stage_lighting() -> bool:
-	return boss_arena or chamber_style == 1
+	return boss_arena or furnace_terraces or chamber_style == 1
 
 ## 坠落边界：玩家掉出去扣 30 点生命并回到上次稳定平台，敌人掉出去直接死。
 func set_player(value: Player) -> void:
@@ -203,12 +232,16 @@ func set_player(value: Player) -> void:
 
 
 func player_spawn() -> Vector3:
+	if furnace_terraces:
+		return Vector3(0, 0, 47)
 	return Vector3(0, 0, 26 if divided_kiln else 16)
 
 
 ## Legacy five first, then flat kiln floor clear of lava beds, pillars, covers
 ## and the tilted outer walls in both chamber styles.
 func spawn_points() -> Array[Vector3]:
+	if furnace_terraces:
+		return FURNACE_TERRACES.wave_points(0)
 	if divided_kiln:
 		return [
 			Vector3(-8, 0.1, 6), Vector3(8, 0.1, 10), Vector3(-10, 0.1, 1),
@@ -239,7 +272,17 @@ func is_inside_deep_kiln(world_position: Vector3) -> bool:
 	return to_local(world_position).z < DEEP_KILN_THRESHOLD
 
 
+func encounter_wave_points(wave_index: int) -> Array[Vector3]:
+	return FURNACE_TERRACES.wave_points(wave_index) if furnace_terraces else deep_kiln_spawn_points()
+
+
+func kiln_wave_threshold(wave_index: int) -> float:
+	return TERRACE_THRESHOLDS[wave_index - 1] if furnace_terraces else DEEP_KILN_THRESHOLD
+
+
 func exit_position() -> Vector3:
+	if furnace_terraces:
+		return Vector3(0, 0, -49.5)
 	return Vector3(0, 0, -28 if divided_kiln else -20)
 
 
@@ -274,6 +317,8 @@ func set_deprivation(active: bool) -> void:
 		lava_pools.set_deprivation(active)
 	if is_instance_valid(_workyard):
 		_workyard.set_deprivation(active)
+	if is_instance_valid(_terraces):
+		_terraces.set_deprivation(active)
 	for particles in steam:
 		particles.emitting = not active
 	if is_instance_valid(ambience):
