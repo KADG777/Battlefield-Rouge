@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/boss_anti_camp_proof.gd" id="1"]
+
+[node name="BossAntiCampProof" type="Node3D"]
+script = ExtResource("1")

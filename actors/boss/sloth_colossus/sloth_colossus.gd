@@ -5,11 +5,23 @@ extends SlothRealmEnemy
 ## inertia: it never chases, but it never stops leaning on the player either.
 signal realm_defeated(realm_id: int)
 signal phase_changed(new_phase: int)
-const BASE_HEALTH := 1750.0
+const BASE_HEALTH := 6000.0
 const CLOCK_RAY_ORIGIN := Vector3(0.0, 3.34, -1.17)
 const PHASE_SHIELD_RATIO := 0.15
 const EXTREME_PHASE2_RATIO := 0.75
 const EXTREME_PHASE2_TEMPO := 1.32
+const RECOVERY_PHASE1 := 0.58
+const COOLDOWN_PHASE1 := 0.52
+const RECOVERY_PHASE2 := 0.50
+const COOLDOWN_PHASE2 := 0.48
+const RECOVERY_EXTREME := 0.45
+const COOLDOWN_EXTREME := 0.42
+const LONG_RANGE_DISTANCE := 14.0
+const PYLON_THRESHOLDS := [0.70, 0.35]
+const PYLON_WAVE_COUNTS := [2, 3]
+const MAX_ACTIVE_PYLONS := 3
+const PYLON_DR_PER_UNIT := 0.20
+const PYLON_DR_CAP := 0.50
 ## The amber shell trades offence for 55% mitigation that true damage and the
 ## blade ignore; bullets still add up until the shell cracks.
 const HIBERNATION_MITIGATION := 0.45
@@ -18,7 +30,7 @@ const HIBERNATION_BREAK_DAMAGE := 180.0
 const STAGGER_TIME := 1.2
 const HIBERNATION_COOLDOWN := 8.0
 const TURN_SCALE := 2.4
-const ATTACK_KINDS := 5
+const ATTACK_KINDS := 6
 var arena: Node3D
 var active_attack: SlothColossusAttack
 var attacks_started := 0
@@ -33,8 +45,13 @@ var hibernating := false
 var hibernation_damage := 0.0
 var hibernation_cooldown_left := 0.0
 var stagger_left := 0.0
+var pylons_spawned := 0
+var gravity_wells_spawned := 0
 var _projectiles: Array[SlothRealmProjectile] = []
 var _pools: Array[SlothResinPool] = []
+var _gravity_wells: Array[SlothGravityWell] = []
+var _pylons: Array[SlothShieldPylon] = []
+var _pylon_waves_triggered: Array[bool] = [false, false]
 
 func _enter_tree() -> void:
 	var visual_node := $Model as SlothRealmVisual
@@ -100,27 +117,29 @@ func _physics_process(delta: float) -> void:
 	if cooldown_left <= 0 and recovery_left <= 0:
 		start_attack(_choose_next_attack())
 
-## Tactical pick over kinds 0..4. No random source: the order only depends on
+## Tactical pick over kinds 0..5. No random source: the order only depends on
 ## the live distance and health, so a replay keeps the same sequence.
+## Beyond LONG_RANGE_DISTANCE (14m), immediately opens with Gravity Anchor Well
+## + Predictive Heavy Cannon Burst (kind 5) to eliminate passive long-range camping.
 func _choose_next_attack() -> int:
-	var offset := target.global_position-global_position
-	var distance := Vector2(offset.x,offset.z).length()
+	var offset := target.global_position - global_position
+	var distance := Vector2(offset.x, offset.z).length()
 	var order: Array[int]
-	if health.health <= health.max_health*0.35:
-		order = [4,3,1,0,2]
+	if distance > LONG_RANGE_DISTANCE:
+		order = [5, 1, 3, 0, 2]
+	elif health.health <= health.max_health * 0.35:
+		order = [4, 5, 3, 0, 1, 2]
 	elif distance <= 9.0:
-		order = [0,2,4,1,3]
-	elif distance >= 16.0:
-		order = [1,3,2,4,0]
+		order = [0, 2, 4, 1, 3, 5]
 	else:
-		order = [2,3,1,0,4]
+		order = [2, 3, 5, 1, 0, 4]
 	for kind in order:
 		if kind == last_attack_kind:
 			continue
 		if kind == 4 and hibernation_cooldown_left > 0:
 			continue
 		return kind
-	return 0
+	return 5 if distance > LONG_RANGE_DISTANCE else 0
 
 func clock_ray_origin() -> Vector3:
 	return to_global(CLOCK_RAY_ORIGIN)
@@ -142,19 +161,122 @@ func start_attack(kind: int) -> bool:
 func attack_finished() -> void:
 	active_attack = null
 	if extreme_measures_active and boss_phase >= 2:
-		recovery_left = 0.72
-		cooldown_left = 0.65
+		recovery_left = RECOVERY_EXTREME
+		cooldown_left = COOLDOWN_EXTREME
+	elif boss_phase >= 2:
+		recovery_left = RECOVERY_PHASE2
+		cooldown_left = COOLDOWN_PHASE2
 	else:
-		recovery_left = 1.0 if boss_phase >= 2 else 0.95
-		cooldown_left = 0.9 if boss_phase >= 2 else 0.85
+		recovery_left = RECOVERY_PHASE1
+		cooldown_left = COOLDOWN_PHASE1
 	visual.set_cast(0)
 
 func _on_phase_damage(_context: Dictionary) -> void:
-	if boss_phase != 1 or health.is_dead():
+	if health.is_dead():
+		return
+	_check_pylon_thresholds()
+	if boss_phase != 1:
 		return
 	if health.health > health.max_health * phase2_threshold():
 		return
 	_enter_phase_two()
+
+
+func _check_pylon_thresholds() -> void:
+	if health.is_dead() or get_parent() == null:
+		return
+	var ratio := health.health / maxf(health.max_health, 1.0)
+	for i in PYLON_THRESHOLDS.size():
+		if _pylon_waves_triggered[i]:
+			continue
+		if ratio <= float(PYLON_THRESHOLDS[i]):
+			_pylon_waves_triggered[i] = true
+			spawn_shield_pylons(int(PYLON_WAVE_COUNTS[i]))
+
+
+func active_pylon_count() -> int:
+	_prune_owned()
+	var alive := 0
+	for pylon in _pylons:
+		if is_instance_valid(pylon) and not pylon.is_destroyed and not pylon.is_queued_for_deletion():
+			alive += 1
+	return alive
+
+
+func pylon_damage_reduction() -> float:
+	return minf(PYLON_DR_CAP, float(active_pylon_count()) * PYLON_DR_PER_UNIT)
+
+
+func spawn_shield_pylons(count: int) -> Array[SlothShieldPylon]:
+	_prune_owned()
+	var spawned: Array[SlothShieldPylon] = []
+	var parent := get_parent_node_3d()
+	if parent == null or count <= 0:
+		return spawned
+	var slots := MAX_ACTIVE_PYLONS - active_pylon_count()
+	var to_spawn := mini(count, maxi(slots, 0))
+	if to_spawn <= 0:
+		return spawned
+	var forward := Vector3.BACK
+	if is_instance_valid(target):
+		var flat := target.global_position - global_position
+		flat.y = 0.0
+		if flat.length_squared() > 0.04:
+			forward = flat.normalized()
+	var candidate_angles: Array = [-1.02, 1.02, 2.35, -2.35] if to_spawn == 2 else [-1.08, 1.08, 2.35, -2.35]
+	var world := get_world_3d()
+	for angle_val in candidate_angles:
+		if spawned.size() >= to_spawn:
+			break
+		var dir := forward.rotated(Vector3.UP, float(angle_val))
+		var landing := _resolve_pylon_ground(dir, world)
+		if _pylon_overlaps_existing(landing):
+			continue
+		var pylon := SlothShieldPylon.new()
+		pylon.name = "SlothShieldPylon_%d" % (pylons_spawned + 1)
+		pylon.owner_boss = self
+		pylon.target = target
+		pylon.damage_scale = realm_damage_scale
+		pylon.hp_scale = minf(maxf(realm_hp_scale, 1.0), 2.2)
+		pylon.tempo_scale = effective_attack_scale()
+		pylon.warnings_enabled = warnings_enabled
+		pylon.position = parent.to_local(landing)
+		parent.add_child(pylon)
+		pylon.destroyed.connect(_on_pylon_destroyed)
+		_pylons.append(pylon)
+		spawned.append(pylon)
+		pylons_spawned += 1
+	return spawned
+
+
+func _pylon_overlaps_existing(point: Vector3) -> bool:
+	for existing in _pylons:
+		if not is_instance_valid(existing) or existing.is_destroyed or existing.is_queued_for_deletion():
+			continue
+		var diff := existing.global_position - point
+		if Vector2(diff.x, diff.z).length() < 3.0:
+			return true
+	return false
+
+
+func _resolve_pylon_ground(direction: Vector3, world: World3D) -> Vector3:
+	for radius: float in [11.5, 8.5, 6.0]:
+		var probe := global_position + direction * radius
+		if world == null:
+			return probe
+		var query := PhysicsRayQueryParameters3D.create(
+			probe + Vector3.UP * 4.5,
+			probe - Vector3.UP * 6.0,
+			CollisionLayers.WORLD
+		)
+		var hit := world.direct_space_state.intersect_ray(query)
+		if not hit.is_empty() and (hit.normal as Vector3).y >= 0.72:
+			return hit.position
+	return global_position + direction * 7.5
+
+
+func _on_pylon_destroyed(_pylon: SlothShieldPylon) -> void:
+	_prune_owned()
 
 func _enter_phase_two() -> void:
 	if boss_phase >= 2 or health.is_dead():
@@ -169,17 +291,22 @@ func _enter_phase_two() -> void:
 		visual.call("set_extreme_pulse", 1.55 if extreme_measures_active else 1.0)
 	phase_changed.emit(2)
 
-## The shell turns the titan inward: damage is cut unless it is true damage or
-## the blade, which cracks the amber outright.
+## Living shield pylons mitigate incoming ordinary damage (20% each, cap 50%).
+## The amber shell additionally cuts offence unless it is true damage or the blade.
 func _before_damage(context: Dictionary) -> void:
-	if not hibernating or context.get("true_damage",false) or context.get("ignore_crystal_shield",false):
+	if context.get("true_damage", false) or context.get("ignore_crystal_shield", false):
 		return
-	if context.get("kind",&"") == &"blade":
+	var pylon_dr := pylon_damage_reduction()
+	if pylon_dr > 0.0:
+		context["damage"] = float(context.get("damage", 0.0)) * (1.0 - pylon_dr)
+	if not hibernating:
+		return
+	if context.get("kind", &"") == &"blade":
 		break_shell()
 		return
-	var damage := float(context.get("damage",0.0))
+	var damage := float(context.get("damage", 0.0))
 	hibernation_damage += damage
-	context["damage"] = damage*HIBERNATION_MITIGATION
+	context["damage"] = damage * HIBERNATION_MITIGATION
 	if hibernation_damage >= HIBERNATION_BREAK_DAMAGE:
 		break_shell()
 
@@ -243,6 +370,35 @@ func spawn_resin_pool(at: Vector3) -> SlothResinPool:
 	_pools.append(pool)
 	return pool
 
+func spawn_gravity_well(at: Vector3) -> SlothGravityWell:
+	var parent := get_parent_node_3d()
+	if parent == null:
+		return null
+	var landing := at
+	var world := get_world_3d()
+	if world != null:
+		var query := PhysicsRayQueryParameters3D.create(
+			at + Vector3.UP * 2.5,
+			at - Vector3.UP * 5.0,
+			CollisionLayers.WORLD
+		)
+		var hit := world.direct_space_state.intersect_ray(query)
+		if not hit.is_empty() and (hit.normal as Vector3).y >= 0.72:
+			landing = hit.position
+	var well := SlothGravityWell.new()
+	well.name = "ColossusGravityWell_%d" % (gravity_wells_spawned + 1)
+	well.caster = self
+	well.victim = target
+	well.damage_scale = realm_damage_scale
+	well.warnings_enabled = warnings_enabled
+	well.position = parent.to_local(landing)
+	parent.add_child(well)
+	_prune_owned()
+	_gravity_wells.append(well)
+	gravity_wells_spawned += 1
+	return well
+
+
 func _prune_owned() -> void:
 	var shots: Array[SlothRealmProjectile] = []
 	for shot in _projectiles:
@@ -254,6 +410,16 @@ func _prune_owned() -> void:
 		if is_instance_valid(pool) and not pool.is_queued_for_deletion():
 			pools.append(pool)
 	_pools = pools
+	var wells: Array[SlothGravityWell] = []
+	for well in _gravity_wells:
+		if is_instance_valid(well) and not well.is_queued_for_deletion():
+			wells.append(well)
+	_gravity_wells = wells
+	var live_pylons: Array[SlothShieldPylon] = []
+	for pylon in _pylons:
+		if is_instance_valid(pylon) and not pylon.is_destroyed and not pylon.is_queued_for_deletion():
+			live_pylons.append(pylon)
+	_pylons = live_pylons
 
 func _clear_owned() -> void:
 	for shot in _projectiles:
@@ -264,6 +430,14 @@ func _clear_owned() -> void:
 		if is_instance_valid(pool):
 			pool.queue_free()
 	_pools.clear()
+	for well in _gravity_wells:
+		if is_instance_valid(well):
+			well.queue_free()
+	_gravity_wells.clear()
+	for pylon in _pylons:
+		if is_instance_valid(pylon):
+			pylon.destroy_quietly()
+	_pylons.clear()
 
 func _on_damaged(amount: float,part: Hitbox.BodyPart,source: Node) -> void:
 	super._on_damaged(amount,part,source)

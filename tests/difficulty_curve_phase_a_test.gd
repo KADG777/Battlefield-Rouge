@@ -494,7 +494,7 @@ func _run_review_edge_guards() -> void:
 			await get_tree().physics_frame
 			wait_ticks += 1
 		check("SlothColossus recovery scales with 1.4x tempo (%d ticks)" % wait_ticks,
-			wait_ticks >= 39 and wait_ticks <= 43)
+			wait_ticks >= 23 and wait_ticks <= 27)
 
 
 func _authored_base_stats(actor: Enemy) -> Dictionary:

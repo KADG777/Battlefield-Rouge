@@ -754,9 +754,22 @@ func _clear_boss_escorts() -> void:
 func _register_actor(actor: Enemy) -> void:
 	var damage_scale := maxf(0.1,difficulty_multiplier)
 	var hp_scale := maxf(0.1,hp_multiplier)
+	var tempo_scale := _effective_tempo()
 	if _legacy_scalar_scaling:
 		hp_scale = damage_scale
-	actor.apply_realm_scaling(hp_scale,damage_scale,_effective_tempo())
+	elif actor is FlawlessDoppelganger:
+		# Pride is an independent endgame encounter and must never inherit Depth 3 4.5x scaling.
+		hp_scale = 1.0
+		damage_scale = 1.0
+		tempo_scale = 1.0
+	elif actor == boss and actor.is_boss and campaign and (
+			not is_equal_approx(hp_multiplier, 1.0)
+			or not is_equal_approx(difficulty_multiplier, 1.0)
+			or not is_equal_approx(tempo_multiplier, 1.0)):
+		hp_scale = maxf(0.1, RunDirector.boss_hp_scale(depth))
+		damage_scale = maxf(0.1, RunDirector.boss_damage_scale(depth))
+		tempo_scale = maxf(0.25, RunDirector.boss_tempo_scale(depth, deprivations))
+	actor.apply_realm_scaling(hp_scale,damage_scale,tempo_scale)
 	var edict_haste := float(edict_snapshot.get("enemy_tempo_mult", 1.0))
 	if not is_equal_approx(edict_haste, 1.0) and actor.has_method("apply_edict_haste"):
 		actor.apply_edict_haste(edict_haste)

@@ -70,14 +70,15 @@ func _sloth() -> void:
 	await _frames(60)
 	_check("broken phase shield never regenerates",boss.health.shield_points==0.0)
 	boss.start_attack(1)
-	await _frames(90)
+	await _frames(62)
 	var shots := 0
 	for child in section.get_children():
 		if child is SlothRealmProjectile and not child.is_queued_for_deletion():
 			shots += 1
 	_check("phase 2 armour barrage escalates to a nine-shot fan",shots==9)
-	boss.active_attack.finish()
-	_check("phase 2 recovery and cooldown tighten to 1.0/0.9",is_equal_approx(boss.recovery_left,1.0) and is_equal_approx(boss.cooldown_left,0.9))
+	if is_instance_valid(boss.active_attack):
+		boss.active_attack.finish()
+	_check("phase 2 recovery and cooldown tighten to 0.50/0.48",is_equal_approx(boss.recovery_left,SlothColossus.RECOVERY_PHASE2) and is_equal_approx(boss.cooldown_left,SlothColossus.COOLDOWN_PHASE2))
 	var fresh := preload("res://actors/boss/sloth_colossus/sloth_colossus.tscn").instantiate() as SlothColossus
 	fresh.arena = realm
 	fresh.position = Vector3(6,0,-8)
@@ -183,8 +184,8 @@ func _wrath() -> void:
 	boss.attack_left = 0.001
 	boss.move_kind = WrathSpire.Move.FISSURE
 	await _frames(1)
-	_check("phase 2 punish window shortens to 1.15s",boss.attack_phase==WrathRealmEnemy.Attack.RECOVER and is_equal_approx(boss.attack_left,1.15))
-	boss.health.apply_damage(5000,Hitbox.BodyPart.BODY,player,{"true_damage":true})
+	_check("phase 2 punish window shortens to 0.50s",boss.attack_phase==WrathRealmEnemy.Attack.RECOVER and is_equal_approx(boss.attack_left,WrathSpire.RECOVER_PHASE2))
+	boss.health.apply_damage(15000,Hitbox.BodyPart.BODY,player,{"true_damage":true})
 	_check("spire death emits one clear and cancels owned eruptions",defeats[0]==1 and boss._owned_bullets.is_empty())
 	await _frames(2)
 	var live := 0

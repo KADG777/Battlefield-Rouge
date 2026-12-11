@@ -129,6 +129,12 @@ var inter_floor_hook: Callable = Callable()
 const HP_SCALES := [1.20, 1.48, 1.78, 2.05]
 const DAMAGE_SCALES := [1.25, 1.50, 1.78, 2.05]
 const TEMPO_SCALES := [1.12, 1.24, 1.38, 1.52]
+## Dedicated depth curve for the four randomized realm bosses (Depth 0..3).
+## Pride (FlawlessDoppelganger) lives in the endgame climax with its own 1.0x
+## baseline and must never stack with BOSS_HP_SCALES.
+const BOSS_HP_SCALES := [1.40, 2.20, 3.20, 4.50]
+const BOSS_DAMAGE_SCALES := [1.15, 1.32, 1.52, 1.75]
+const BOSS_TEMPO_SCALES := [1.15, 1.28, 1.42, 1.55]
 ## Losing Sloth deprives the run of rest: every later room runs faster.
 const SLOTH_HASTE := 0.12
 var run_id := ""
@@ -1272,6 +1278,30 @@ func difficulty_profile(depth: int = -1) -> Dictionary:
 		"hp_scale":hp_scale(depth),
 		"damage_scale":damage_scale(depth),
 		"tempo_scale":tempo_scale(depth),
+	}
+
+
+func boss_hp_scale(depth: int = -1) -> float:
+	return float(BOSS_HP_SCALES[_depth_index(depth)])
+
+
+func boss_damage_scale(depth: int = -1) -> float:
+	return float(BOSS_DAMAGE_SCALES[_depth_index(depth)]) * edict_damage_multiplier()
+
+
+func boss_tempo_scale(depth: int = -1, active_deprivations = null) -> float:
+	var values: Array = deprivations if active_deprivations == null else active_deprivations
+	var value := float(BOSS_TEMPO_SCALES[_depth_index(depth)])
+	if values.has(0):
+		value += SLOTH_HASTE
+	return value
+
+
+func boss_difficulty_profile(depth: int = -1) -> Dictionary:
+	return {
+		"hp_scale": boss_hp_scale(depth),
+		"damage_scale": boss_damage_scale(depth),
+		"tempo_scale": boss_tempo_scale(depth),
 	}
 
 ## Backward-compatible scalar entry: it keeps meaning the damage multiplier.

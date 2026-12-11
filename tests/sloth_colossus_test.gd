@@ -18,7 +18,7 @@ func _ready() -> void:
 	boss.position = Vector3.ZERO
 	player.position = Vector3(0,0,8)
 	boss.realm_defeated.connect(func(_realm: int):death_events+=1)
-	check("colossus has boss Health and real crystal skeleton",boss.is_boss and boss.health.max_health==SlothColossus.BASE_HEALTH and boss.health.max_health==1750.0 and boss.visual.skeleton.get_bone_count()==24)
+	check("colossus has boss Health and real crystal skeleton",boss.is_boss and boss.health.max_health==SlothColossus.BASE_HEALTH and boss.health.max_health==6000.0 and boss.visual.skeleton.get_bone_count()==24)
 	var sculpture := boss.visual as SlothColossusVisual
 	check("stone colossus carries a clock, four hinged crystal shutters and a pendulum",
 		sculpture != null and sculpture._shutters.size() == 4 and sculpture._pendulum.visible
@@ -32,7 +32,7 @@ func _ready() -> void:
 		arm_hit.get("collider") == boss.get_node("PlantedArmHitbox"))
 	check("slam begins with its own visible windup",boss.start_attack(0))
 	var slam := boss.active_attack
-	await frames(50)
+	await frames(36)
 	check("slam warning cannot deal damage early",player.health.health==100 and slam.phase==0)
 	check("the heavy pendulum raises during the real slam windup", sculpture._pendulum.rotation.x > 0.45)
 	var paused_elapsed := slam.elapsed
@@ -46,7 +46,7 @@ func _ready() -> void:
 	check("expanding slam hits the player's actual Health",player.health.health==78 and slam.hit_count==1)
 	await frames(80)
 	check("slam ends and gives a recovery window",not is_instance_valid(boss.active_attack) and boss.recovery_left>0)
-	check("phase 1 recovery and cooldown tighten to 0.95/0.85",is_equal_approx(boss.recovery_left,0.95) and is_equal_approx(boss.cooldown_left,0.85))
+	check("phase 1 recovery and cooldown tighten to 0.58/0.52",is_equal_approx(boss.recovery_left,SlothColossus.RECOVERY_PHASE1) and is_equal_approx(boss.cooldown_left,SlothColossus.COOLDOWN_PHASE1))
 	player.health.health = 100
 	player.position = Vector3(0,1.3,8)
 	boss.start_attack(0)
@@ -61,6 +61,9 @@ func _ready() -> void:
 	check("armour shards release after their independent delays",projectiles().any(func(p):return p.released))
 	for p in projectiles():
 		p.queue_free()
+	for pylon in bench.get_children():
+		if pylon is SlothShieldPylon:
+			pylon.destroy_quietly()
 	await frames(4)
 	clear_attack(boss)
 	player.health.health = 100
@@ -144,7 +147,7 @@ func _ready() -> void:
 	check("one blade hit cracks the amber outright and lands full damage",not boss.hibernating and boss.stagger_left>0 and is_equal_approx(before_blade-boss.health.health,55))
 	# Phase 2 follows the real half-health crossing, not a flag set by the test.
 	boss.health.apply_damage(boss.health.max_health*0.5,Hitbox.BodyPart.BODY,player,{"true_damage":true})
-	check("half health still opens phase 2 with the authored shield",boss.boss_phase==2 and boss.health.max_shield>=262.0 and boss.health.max_shield<=263.0)
+	check("half health still opens phase 2 with the authored shield",boss.boss_phase==2 and is_equal_approx(boss.health.max_shield,roundf(SlothColossus.BASE_HEALTH*SlothColossus.PHASE_SHIELD_RATIO)))
 	boss.stagger_left = 0.0 # This bench disables the boss controller tick.
 	check("phase 2 barrage escalates to a nine-shot fan",boss.start_attack(1))
 	await frames(100)
@@ -154,6 +157,9 @@ func _ready() -> void:
 	clear_attack(boss)
 	for p in projectiles():
 		p.queue_free()
+	for pylon in bench.get_children():
+		if pylon is SlothShieldPylon:
+			pylon.destroy_quietly()
 	await frames(4)
 	player.health.health = 100
 	player.position = Vector3(0,0,8)
@@ -171,9 +177,9 @@ func _ready() -> void:
 	check("phase 2 mortar widens to three pools",resin_pools().size()==3)
 	boss.start_attack(1)
 	await frames(90)
-	boss.health.apply_damage(5000,Hitbox.BodyPart.BODY,player)
+	boss.health.apply_damage(20000,Hitbox.BodyPart.BODY,player,{"true_damage":true})
 	check("boss death is emitted exactly once",death_events==1)
-	boss.health.apply_damage(5000,Hitbox.BodyPart.BODY,player)
+	boss.health.apply_damage(20000,Hitbox.BodyPart.BODY,player,{"true_damage":true})
 	check("repeat damage cannot repeat the realm-clear event",death_events==1)
 	check("death cancels whatever attack was running",not is_instance_valid(boss.active_attack))
 	check("death takes every owned resin pool with it",resin_pools().is_empty())

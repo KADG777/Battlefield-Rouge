@@ -50,7 +50,7 @@ func _run() -> void:
 		and realm.find_children("*", "DirectionalLight3D", true, false).size() == 1
 		and realm.has_node("LavaForegroundBounce") and realm.has_node("VolumetricShaft")
 		and realm.has_node("MonumentReflectionProbe"))
-	_check("boss exposes production Enemy and Health contract", boss.is_boss and boss.health.max_health == WrathSpire.BASE_HEALTH and boss.health.max_health == 1450.0 and boss.health.team == 1)
+	_check("boss exposes production Enemy and Health contract", boss.is_boss and boss.health.max_health == WrathSpire.BASE_HEALTH and boss.health.max_health == 6000.0 and boss.health.team == 1)
 	var rim_start := Transform3D(Basis.IDENTITY, Vector3(12, 0.25, 0))
 	var rim_crossing := Vector3.RIGHT * 8.0
 	var rim_hit := KinematicCollision3D.new()
@@ -193,7 +193,7 @@ func _run() -> void:
 	boss.health.apply_damage(100.0, Hitbox.BodyPart.BODY, player)
 	await _frames(45)
 	_check("a live rage wave and its shrapnel exist before death", boss._owned_bullets.size() >= 8 and get_children().any(func(node: Node): return node is WrathShockwave))
-	boss.health.apply_damage(5000, Hitbox.BodyPart.BODY, player, {"true_damage": true})
+	boss.health.apply_damage(15000, Hitbox.BodyPart.BODY, player, {"true_damage": true})
 	_check("actual boss death emits one Wrath clear event", defeats == 1)
 	_check("boss death extinguishes local furnace and ambience", realm.deprived and not realm.ambience.playing)
 	_check("boss death scatters original 56 rigid crystal parts", boss.visual.shatter.fragments.size() == 56)
@@ -204,7 +204,7 @@ func _run() -> void:
 	await _frames(130)
 	_check("dead boss never starts later attacks", boss.spawned_bullets == shot_count and boss.spawned_waves == wave_count)
 	_check("boss rigid fragments clean up after two seconds", not is_instance_valid(boss.visual.shatter))
-	boss.health.apply_damage(5000, Hitbox.BodyPart.BODY, player)
+	boss.health.apply_damage(15000, Hitbox.BodyPart.BODY, player)
 	_check("duplicate damage cannot duplicate clear event", defeats == 1)
 	player.fragments.configure_deprivation([2])
 	var guard := preload("res://actors/enemy/wrath/wrath_realm_enemy.tscn").instantiate() as WrathRealmEnemy

@@ -1,17 +1,20 @@
 class_name SlothColossusAttack
 extends Node3D
-## One pausable clock drives five authored attacks. Kind 3 drops resin pools on
+## One pausable clock drives six authored attacks. Kind 3 drops resin pools on
 ## the ground the player is actually standing on; kind 4 trades offence for an
-## amber shell that has to be cracked before the titan can be hurt again.
-const WARNING_TIMES := [1.3,1.55,1.8,1.4,0.45]
+## amber shell; kind 5 punishes long-range camping (>14m) with a Gravity Anchor
+## Well beneath the player plus a predictive heavy cannon burst across the arena.
+const WARNING_TIMES := [0.90, 1.05, 1.20, 0.95, 0.40, 0.78]
 const WAVE_DAMAGE := 22.0
-const WAVE_SPEED := 11.0
-const WAVE_SECOND_SPEED := 15.0
-const WAVE_SECOND_DELAY := 0.55
-const WAVE_THIRD_SPEED := 18.5
-const WAVE_THIRD_DELAY := 0.98
-const WAVE_MAX_RADIUS := 18.0
-const WAVE_DURATION := 1.9
+const WAVE_SPEED := 12.5
+const WAVE_SECOND_SPEED := 16.5
+const WAVE_SECOND_DELAY := 0.50
+const WAVE_THIRD_SPEED := 19.5
+const WAVE_THIRD_DELAY := 0.92
+const WAVE_MAX_RADIUS := 24.0
+const WAVE_MAX_RADIUS_PHASE2 := 44.0
+const WAVE_DURATION := 1.95
+const WAVE_DURATION_PHASE2 := 2.65
 const RAY_SWEEP := 0.80
 const RAY_RATE := 2.2
 const RAY_DURATION := 2.6
@@ -21,6 +24,12 @@ const RESIN_FLANK := 3.6
 const HIBERNATION_TIME := 2.6
 const HIBERNATION_FIELD_RADIUS := 9.0
 const HIBERNATION_MOVE := 0.65
+const CANNON_SPEED := 27.0
+const CANNON_MAX_DISTANCE := 58.0
+const CANNON_INTERVAL := 0.20
+const CANNON_DAMAGE := 16.0
+const CANNON_ROUNDS_PHASE1 := 3
+const CANNON_ROUNDS_PHASE2 := 5
 var caster: SlothColossus
 var target: CharacterBody3D
 var kind := 0
@@ -30,7 +39,7 @@ var hit_count := 0
 var cancelled := false
 var _center := Vector3.ZERO
 var _aim := Vector3.FORWARD
-var _mat: StandardMaterial3D
+var _ring_mat: ShaderMaterial
 var _ring: MeshInstance3D
 var _beam: MeshInstance3D
 var _audio: AudioStreamPlayer3D
@@ -44,6 +53,9 @@ var _field: SlothTimeField
 var _channel_left := 0.0
 var _channel_active := false
 var _effect_source := StringName()
+var _cannon_shots_left := 0
+var _cannon_next_at := 0.0
+var _cannon_fired := 0
 
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -57,10 +69,32 @@ func _ready() -> void:
 	_center = caster.global_position
 	var aim_origin := caster.clock_ray_origin() if kind == 2 else caster._eye()
 	_aim = (target.global_position + Vector3.UP - aim_origin).normalized()
-	_mat = SlothAttack._material(Color(1,0.62,0.2,0.55))
-	_ring = SlothRealm.torus(self,_center+Vector3.UP*0.08,0.8,0.06,_mat)
+	_ring_mat = EnemyVfxStyle.make_shockwave_material(
+		0,
+		Color(1.0, 0.64, 0.14),
+		Color(1.0, 0.92, 0.56),
+		Color(0.05, 0.03, 0.01),
+		0.15
+	)
+	_ring_mat.set_shader_parameter("wave_radius", 0.35)
+	_ring = MeshInstance3D.new()
+	_ring.name = "ColossusTelegraphRing"
+	_ring.mesh = EnemyVfxStyle.radial_wave_band_mesh(0.72, PI, 56, 5)
+	_ring.material_override = _ring_mat
+	_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ring_y := BoonVfxStyle.surface_y(self, _center, 0.06)
+	_ring.position = Vector3(_center.x, ring_y, _center.z)
+	_ring.scale = Vector3(1.2, 1.0, 1.2)
+	add_child(_ring)
 	if kind == 2:
-		_beam = SlothRealm.line(self, aim_origin, aim_origin + _aim * 28, 0.055, _mat)
+		var beam_mat := EnemyVfxStyle.make_trail_material(
+			1,
+			Color(1.0, 0.62, 0.14),
+			Color(1.0, 0.94, 0.62),
+			0.21
+		)
+		_beam = SlothRealm.line(self, aim_origin, aim_origin + _aim * 36.0, 0.075, beam_mat)
+		_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_audio = AudioStreamPlayer3D.new()
 	_audio.stream = SlothAttack._tone(false)
 	_audio.position = _center
@@ -87,8 +121,11 @@ func _physics_process(delta: float) -> void:
 		_ring.visible = caster.warnings_enabled
 		if is_instance_valid(_beam):
 			_beam.visible = caster.warnings_enabled
-		if elapsed<warning_time():
-			_ring.scale = Vector3.ONE*(1+elapsed/warning_time()*0.6)
+		if elapsed < warning_time():
+			var r_scale := 1.2 + elapsed / maxf(warning_time(), 0.01) * 1.1
+			_ring.scale = Vector3(r_scale, 1.0, r_scale)
+			if is_instance_valid(_ring_mat):
+				_ring_mat.set_shader_parameter("wave_radius", clampf(elapsed / maxf(warning_time(), 0.01), 0.1, 0.95))
 			return
 		_release()
 	var active := elapsed-warning_time()
@@ -96,8 +133,9 @@ func _physics_process(delta: float) -> void:
 		0:
 			_update_waves(active,delta)
 		1:
-			_ring.scale = Vector3.ONE*(1.6+active*0.8)
-			if active>=0.5:
+			var r_barrage := 2.0 + active * 1.2
+			_ring.scale = Vector3(r_barrage, 1.0, r_barrage)
+			if active>=0.45:
 				finish()
 		2:
 			_ray_damage_left = maxf(0,_ray_damage_left-delta)
@@ -114,6 +152,8 @@ func _physics_process(delta: float) -> void:
 			_update_resin(delta)
 		4:
 			_update_hibernation(delta)
+		5:
+			_update_gravity_cannon(active)
 
 func _release() -> void:
 	phase = 1
@@ -125,11 +165,21 @@ func _release() -> void:
 	_audio.play()
 	match kind:
 		0:
-			_spawn_wave(WAVE_SPEED)
-			if caster.boss_phase>=2:
-				_wave_queue.append({"delay": WAVE_SECOND_DELAY, "speed": WAVE_SECOND_SPEED, "drop_resin": caster.extreme_measures_active})
+			_spawn_wave(WAVE_SPEED, _wave_max_radius())
+			if caster.boss_phase >= 2:
+				_wave_queue.append({
+					"delay": WAVE_SECOND_DELAY,
+					"speed": WAVE_SECOND_SPEED,
+					"max_radius": WAVE_MAX_RADIUS_PHASE2,
+					"drop_resin": caster.extreme_measures_active,
+				})
 			if caster.extreme_measures_active:
-				_wave_queue.append({"delay": WAVE_THIRD_DELAY, "speed": WAVE_THIRD_SPEED, "drop_resin": false})
+				_wave_queue.append({
+					"delay": WAVE_THIRD_DELAY,
+					"speed": WAVE_THIRD_SPEED,
+					"max_radius": WAVE_MAX_RADIUS_PHASE2,
+					"drop_resin": false,
+				})
 				caster.extreme_combos_triggered += 1
 		1:
 			_barrage()
@@ -137,34 +187,70 @@ func _release() -> void:
 			_launch_resin()
 		4:
 			_begin_hibernation()
+		5:
+			_launch_gravity_cannon()
 
-## Kind 0: every wave is its own front, so phase 2 simply queues a faster one.
-func _spawn_wave(speed: float) -> void:
-	var ring := SlothRealm.torus(self,_center+Vector3.UP*0.08,0.8,0.06,_mat)
+
+func _wave_max_radius() -> float:
+	return WAVE_MAX_RADIUS_PHASE2 if caster.boss_phase >= 2 else WAVE_MAX_RADIUS
+
+
+## Kind 0: every wave is its own front using PR #396 shader shockwave bands;
+## phase 2 escalates to a full-arena low jumpable/dashable shockwave ring.
+func _spawn_wave(speed: float, max_radius := WAVE_MAX_RADIUS) -> void:
+	var ring := MeshInstance3D.new()
+	ring.name = "ColossusShockwaveRing"
+	ring.mesh = EnemyVfxStyle.radial_wave_band_mesh(0.76, PI, 64, 5)
+	var mat := EnemyVfxStyle.make_shockwave_material(
+		0,
+		Color(1.0, 0.64, 0.14),
+		Color(1.0, 0.94, 0.58),
+		Color(0.05, 0.03, 0.01),
+		0.17 * float(_waves.size() + 1)
+	)
+	mat.set_shader_parameter("wave_radius", 0.15)
+	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ring_y := BoonVfxStyle.surface_y(self, _center, 0.07)
+	ring.position = Vector3(_center.x, ring_y, _center.z)
+	ring.scale = Vector3(0.4, 1.0, 0.4)
 	ring.visible = caster.warnings_enabled
-	_waves.append({"radius":0.0,"speed":speed,"hit":false,"ring":ring})
+	add_child(ring)
+	_waves.append({
+		"radius": 0.0,
+		"speed": speed,
+		"max_radius": max_radius,
+		"hit": false,
+		"ring": ring,
+		"mat": mat,
+	})
 
-func _update_waves(active: float,delta: float) -> void:
+func _update_waves(active: float, delta: float) -> void:
 	while not _wave_queue.is_empty() and active >= float(_wave_queue[0]["delay"]):
 		var item: Dictionary = _wave_queue.pop_front()
-		_spawn_wave(float(item["speed"]))
+		_spawn_wave(float(item["speed"]), float(item.get("max_radius", _wave_max_radius())))
 		if bool(item.get("drop_resin", false)) and is_instance_valid(target):
 			caster.spawn_resin_pool(target.global_position)
-	for index in range(_waves.size()-1,-1,-1):
+	for index in range(_waves.size() - 1, -1, -1):
 		var wave: Dictionary = _waves[index]
 		var previous: float = wave["radius"]
-		wave["radius"] = previous+float(wave["speed"])*delta
+		wave["radius"] = previous + float(wave["speed"]) * delta
 		var radius: float = wave["radius"]
+		var max_r := float(wave.get("max_radius", WAVE_MAX_RADIUS))
 		var ring: MeshInstance3D = wave["ring"]
+		var mat: ShaderMaterial = wave.get("mat") as ShaderMaterial
 		if is_instance_valid(ring):
-			ring.scale = Vector3.ONE*maxf(radius/0.8,0.01)
-		_test_wave(wave,previous)
-		if radius>=WAVE_MAX_RADIUS:
+			ring.scale = Vector3(maxf(radius, 0.1), 1.0, maxf(radius, 0.1))
+		if is_instance_valid(mat):
+			mat.set_shader_parameter("wave_radius", clampf(radius / maxf(max_r, 1.0), 0.0, 1.0))
+		_test_wave(wave, previous)
+		if radius >= max_r:
 			if is_instance_valid(ring):
 				ring.queue_free()
 			_waves.remove_at(index)
-	var wait_cap := WAVE_DURATION + (0.45 if caster.extreme_measures_active else 0.0)
-	if active>=wait_cap:
+	var base_cap := WAVE_DURATION_PHASE2 if caster.boss_phase >= 2 else WAVE_DURATION
+	var wait_cap := base_cap + (0.45 if caster.extreme_measures_active else 0.0)
+	if active >= wait_cap:
 		finish()
 
 
@@ -187,7 +273,8 @@ func _test_wave(wave: Dictionary,previous: float) -> void:
 	var offset := target.global_position-_center
 	var distance := Vector2(offset.x,offset.z).length()
 	var radius: float = wave["radius"]
-	if distance<previous-0.6 or distance>radius+0.6 or distance>WAVE_MAX_RADIUS:
+	var max_r := float(wave.get("max_radius", WAVE_MAX_RADIUS))
+	if distance<previous-0.6 or distance>radius+0.6 or distance>max_r:
 		return
 	if offset.y>0.35 or offset.y< -0.5:
 		return
@@ -215,8 +302,76 @@ func _barrage() -> void:
 		var heading := (point-origin).normalized().rotated(Vector3.UP,(i-middle)*fan)
 		var homing: Node3D = target if phase_two and (i==3 or i==4) else null
 		var waiting := (0.65 if phase_two else 0.9)+i*(0.08 if phase_two else 0.10)
-		caster.register_projectile(SlothRealmProjectile.launch(caster.get_parent(),origin,
-			heading,caster,12*caster.realm_damage_scale,waiting,homing))
+		var shot := SlothRealmProjectile.launch(caster.get_parent(),origin,
+			heading,caster,12*caster.realm_damage_scale,waiting,homing)
+		shot.max_distance = 56.0
+		caster.register_projectile(shot)
+
+
+## Kind 5: Anti-camp Gravity Anchor Well beneath the player + predictive heavy
+## cannon burst reaching >= 40m across the entire arena.
+func _launch_gravity_cannon() -> void:
+	if not is_instance_valid(target):
+		finish()
+		return
+	caster.spawn_gravity_well(target.global_position)
+	if caster.boss_phase >= 2:
+		var vel := target.velocity if target is CharacterBody3D else Vector3.ZERO
+		var lead_flat := Vector3(vel.x, 0.0, vel.z)
+		var second_pos: Vector3
+		if lead_flat.length_squared() > 1.0:
+			second_pos = target.global_position + lead_flat.normalized() * 4.2
+		else:
+			var side := (target.global_position - _center).cross(Vector3.UP)
+			side.y = 0.0
+			side = side.normalized() if side.length_squared() > 0.01 else Vector3.RIGHT
+			second_pos = target.global_position + side * 4.2
+		caster.spawn_gravity_well(second_pos)
+	_cannon_shots_left = CANNON_ROUNDS_PHASE2 if caster.boss_phase >= 2 else CANNON_ROUNDS_PHASE1
+	_cannon_next_at = 0.0
+	_cannon_fired = 0
+
+
+func _update_gravity_cannon(active: float) -> void:
+	while _cannon_shots_left > 0 and active >= _cannon_next_at:
+		_fire_predictive_cannon(_cannon_fired)
+		_cannon_fired += 1
+		_cannon_shots_left -= 1
+		_cannon_next_at += CANNON_INTERVAL
+	if _cannon_shots_left <= 0 and active >= _cannon_next_at + 0.18:
+		finish()
+
+
+func _fire_predictive_cannon(shot_index: int) -> void:
+	if not is_instance_valid(target) or not is_instance_valid(caster):
+		return
+	var origin := caster.clock_ray_origin() + Vector3.UP * 0.45
+	var target_pos := target.global_position + Vector3.UP * 1.0
+	var dist := origin.distance_to(target_pos)
+	var target_vel := target.velocity if target is CharacterBody3D else Vector3.ZERO
+	var lead_t := clampf(dist / CANNON_SPEED, 0.0, 0.80) * 0.65
+	var predicted := target_pos + Vector3(target_vel.x, 0.0, target_vel.z) * lead_t
+	var fan_yaw := 0.0
+	if shot_index % 3 == 1:
+		fan_yaw = 0.045
+	elif shot_index % 3 == 2:
+		fan_yaw = -0.045
+	var heading := (predicted - origin).normalized().rotated(Vector3.UP, fan_yaw)
+	var homing: Node3D = target if (shot_index % 2 == 0) else null
+	var shot := SlothRealmProjectile.launch(
+		caster.get_parent(),
+		origin,
+		heading,
+		caster,
+		CANNON_DAMAGE * caster.realm_damage_scale,
+		0.14,
+		homing
+	)
+	shot.speed = CANNON_SPEED
+	shot.max_distance = CANNON_MAX_DISTANCE
+	shot.homing_time = 0.85
+	shot.scale = Vector3.ONE * 1.25
+	caster.register_projectile(shot)
 
 func _update_ray(direction: Vector3) -> void:
 	var from := caster.clock_ray_origin()

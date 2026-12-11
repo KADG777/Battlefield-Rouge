@@ -53,16 +53,17 @@ func _wrath() -> void:
 	get_tree().paused = false
 	await frames(65)
 	await capture("wrath-volley")
-	await frames(65)
+	await frames(50)
 	check("three aimed fans launch fifteen actual ricochets",boss.spawned_bullets-bullets == 15)
 	check("ranged fan deals real damage to a distant player",player.health.health < hp)
-	check("ranged attack retains a full punish recovery",boss.attack_phase == WrathRealmEnemy.Attack.RECOVER)
+	check("ranged attack retains a tightened punish recovery",boss.attack_phase == WrathRealmEnemy.Attack.RECOVER)
 	boss.set_physics_process(false)
 	boss._clear_bullets()
 	await frames(3)
 	player.position = boss.global_position+Vector3(0,0,18)
 	boss.begin_move(WrathSpire.Move.VORTEX)
-	check("distant player replaces wasted melee charge with ranged pressure",boss.move_kind == WrathSpire.Move.VOLLEY)
+	check("distant player triggers full-range zigzag flame dash",boss.move_kind == WrathSpire.Move.VORTEX)
+	boss.begin_move(WrathSpire.Move.VOLLEY)
 	var aim := boss._locked_aim
 	player.position.x += 5
 	await frames(3)

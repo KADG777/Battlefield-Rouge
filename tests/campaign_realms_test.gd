@@ -38,14 +38,22 @@ func _ready()->void:
 		for enemy in stage.enemies:enemy.set_physics_process(false)
 		check("room %d has baked traversable geometry"%index,stage._region.navigation_mesh.get_polygon_count()>0)
 		var vector_ok:=stage.enemies.all(func(enemy):
-			return is_equal_approx(enemy.realm_hp_scale,RunDirector.hp_scale()) \
-				and (enemy is SlothChargeMage or is_equal_approx(enemy.realm_damage_scale,RunDirector.damage_scale())) \
-				and is_equal_approx(enemy.realm_tempo_scale,RunDirector.tempo_scale()) \
-				and is_equal_approx(enemy.health.max_health,enemy._base_max_health*RunDirector.hp_scale()))
+			var is_realm_boss: bool = enemy == stage.boss and enemy.is_boss and not (enemy is FlawlessDoppelganger)
+			var exp_hp := RunDirector.boss_hp_scale() if is_realm_boss else RunDirector.hp_scale()
+			var exp_dmg := RunDirector.boss_damage_scale() if is_realm_boss else RunDirector.damage_scale()
+			var exp_tempo := RunDirector.boss_tempo_scale() if is_realm_boss else RunDirector.tempo_scale()
+			return is_equal_approx(enemy.realm_hp_scale,exp_hp) \
+				and (enemy is SlothChargeMage or is_equal_approx(enemy.realm_damage_scale,exp_dmg)) \
+				and is_equal_approx(enemy.realm_tempo_scale,exp_tempo) \
+				and is_equal_approx(enemy.health.max_health,enemy._base_max_health*exp_hp))
 		check("room %d injects the three-axis depth vector"%index,vector_ok)
 		check("room %d inherits all previous losses"%index,stage.player.fragments.deprivations==RunDirector.deprivations)
 		if RunDirector.deprivations.has(0):
-			check("room %d keeps the lost-Sloth global haste"%index,stage.enemies.all(func(enemy):return is_equal_approx(enemy.realm_tempo_scale,RunDirector.tempo_scale()) and enemy.realm_tempo_scale>RunDirector.tempo_scale(-1,[])))
+			check("room %d keeps the lost-Sloth global haste"%index,stage.enemies.all(func(enemy):
+				var is_realm_boss: bool = enemy == stage.boss and enemy.is_boss and not (enemy is FlawlessDoppelganger)
+				var exp_tempo := RunDirector.boss_tempo_scale() if is_realm_boss else RunDirector.tempo_scale()
+				var base_tempo := RunDirector.boss_tempo_scale(-1,[]) if is_realm_boss else RunDirector.tempo_scale(-1,[])
+				return is_equal_approx(enemy.realm_tempo_scale,exp_tempo) and enemy.realm_tempo_scale>base_tempo))
 		if not stage.enemies.is_empty():
 			var sample:=stage.enemies[0]
 			var base_tempo:=sample.realm_tempo_scale
