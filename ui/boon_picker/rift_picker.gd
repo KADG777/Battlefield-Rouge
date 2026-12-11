@@ -29,9 +29,11 @@ var _subtitle_text := "先承临时诅咒，清场归零后蜕变为永久赐福
 
 var _backdrop: ColorRect
 var _box: Control
+var _header_box: VBoxContainer
 var _title_label: Label
 var _subtitle_label: Label
 var _cards_row: VBoxContainer
+var _footer_panel: PanelContainer
 var _mechanic_panel: PickerMechanicPanel
 var _reroll_button: Button
 var _card_buttons: Array[Button] = []
@@ -48,6 +50,8 @@ func _ready() -> void:
 	layer = 25
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_shell()
+	_bind_viewport_reflow(_reflow_layout)
+	_reflow_layout()
 	if not _offers.is_empty():
 		_render_offers()
 
@@ -214,7 +218,7 @@ func _build_shell() -> void:
 	CrystalStyle.apply_theme(_backdrop)
 	add_child(_backdrop)
 
-	var center := CenterContainer.new()
+	var center := Control.new()
 	center.name = "Center"
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_backdrop.add_child(center)
@@ -225,12 +229,13 @@ func _build_shell() -> void:
 	center.add_child(_box)
 
 	# --- HEADER ---
-	var header := VBoxContainer.new()
-	header.name = "Header"
-	header.position = Vector2(0.0, 0.0)
-	header.size = Vector2(PICKER_MAIN_W, 108.0)
-	header.add_theme_constant_override("separation", 6)
-	_box.add_child(header)
+	_header_box = VBoxContainer.new()
+	_header_box.name = "Header"
+	_header_box.position = Vector2(0.0, 0.0)
+	_header_box.size = Vector2(PICKER_MAIN_W, 108.0)
+	_header_box.add_theme_constant_override("separation", 6)
+	_box.add_child(_header_box)
+	var header := _header_box
 
 	var eyebrow_row := HBoxContainer.new()
 	eyebrow_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -280,11 +285,12 @@ func _build_shell() -> void:
 	_box.add_child(_mechanic_panel)
 
 	# --- FOOTER (aligned strictly with RiftCardsRow width) ---
-	var footer_panel := PanelContainer.new()
-	footer_panel.name = "ActionBar"
-	footer_panel.position = Vector2(0.0, FOOTER_TOP)
-	footer_panel.custom_minimum_size = Vector2(PICKER_MAIN_W, 64.0)
-	footer_panel.size = Vector2(PICKER_MAIN_W, 64.0)
+	_footer_panel = PanelContainer.new()
+	_footer_panel.name = "ActionBar"
+	_footer_panel.position = Vector2(0.0, FOOTER_TOP)
+	_footer_panel.custom_minimum_size = Vector2(PICKER_MAIN_W, 64.0)
+	_footer_panel.size = Vector2(PICKER_MAIN_W, 64.0)
+	var footer_panel := _footer_panel
 	CrystalStyle.attach_crystal_groove(footer_panel, {
 		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
 		"wall_width": 2.4,
@@ -314,6 +320,26 @@ func _build_shell() -> void:
 	_reroll_button.focus_entered.connect(_on_footer_focus_entered)
 	CrystalStyle.style_button(_reroll_button, false, CrystalStyle.MUTED_BRONZE, 14)
 	footer.add_child(_reroll_button)
+	_reflow_layout()
+
+
+func _reflow_layout() -> void:
+	var layout := _apply_picker_box_layout(_box, FRAME_H)
+	var main_w := float(layout["main_w"])
+	if is_instance_valid(_header_box):
+		_header_box.position = Vector2(0.0, 0.0)
+		_header_box.size = Vector2(main_w, 108.0)
+	if is_instance_valid(_cards_row):
+		_cards_row.position = Vector2(0.0, STAGE_TOP)
+		_cards_row.size = Vector2(main_w, STAGE_H)
+	for btn in _card_buttons:
+		if is_instance_valid(btn):
+			btn.custom_minimum_size = Vector2(main_w, 128)
+	if is_instance_valid(_footer_panel):
+		_footer_panel.position = Vector2(0.0, FOOTER_TOP)
+		_footer_panel.custom_minimum_size = Vector2(main_w, 64.0)
+		_footer_panel.size = Vector2(main_w, 64.0)
+	_position_mechanic_panel(_mechanic_panel, STAGE_TOP, _box)
 
 
 func _render_offers() -> void:
@@ -340,6 +366,7 @@ func _render_offers() -> void:
 		_cards_row.add_child(row)
 		_card_buttons.append(row)
 		_buttons.append(row)
+	_reflow_layout()
 
 	if is_instance_valid(_reroll_button):
 		_reroll_button.text = "重抽裂隙契约 [R] · 剩 %d 次" % _rerolls_left
@@ -365,7 +392,7 @@ func _build_rift_row(index: int, offer: Dictionary) -> Button:
 	btn.flat = true
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
 		btn.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	btn.custom_minimum_size = Vector2(PICKER_MAIN_W, 128)
+	btn.custom_minimum_size = Vector2(_layout_main_w, 128)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -503,8 +530,9 @@ func _show_inspect(index: int, source: InspectSource) -> void:
 	_inspect_index = index
 	_sync_row_visuals()
 	if is_instance_valid(_mechanic_panel):
-		_position_mechanic_panel(_mechanic_panel, STAGE_TOP, _box)
+		_reflow_layout()
 		_mechanic_panel.show_payload(MechanicGlossary.build_rift_payload(_offers[index]))
+		_sync_mechanic_panel_bounds.call_deferred(_mechanic_panel, STAGE_TOP, _box)
 
 
 func _clear_inspect(immediate := false) -> void:

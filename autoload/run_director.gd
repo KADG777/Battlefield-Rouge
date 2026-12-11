@@ -2008,8 +2008,6 @@ func _hammer_selected(stage: Node, hammer_id: String) -> void:
 			_refresh_pending_doors()
 			if stage.has_method("configure_exit_doors"):
 				stage.call("configure_exit_doors", exit_doors_for_current_room())
-				if stage is RealmStage and (stage as RealmStage).exit_ready and not (stage as RealmStage)._door_selected:
-					(stage as RealmStage)._unlock_gate()
 	if stage_player != null:
 		capture_player(stage_player)
 	changed.emit()

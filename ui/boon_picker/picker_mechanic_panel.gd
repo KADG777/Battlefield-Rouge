@@ -16,6 +16,22 @@ var _terms_box: VBoxContainer
 var _tween: Tween
 var _active_key := ""
 var _term_ids: PackedStringArray = PackedStringArray()
+var _target_width := 420.0
+
+
+func set_panel_width(width: float) -> void:
+	_target_width = maxf(260.0, width)
+	custom_minimum_size = Vector2(_target_width, 0.0)
+	size = Vector2(_target_width, 0.0)
+
+
+func _on_minimum_size_changed() -> void:
+	if not visible:
+		return
+	var min_sz := get_combined_minimum_size()
+	var target_w := maxf(_target_width, min_sz.x)
+	if absf(size.x - target_w) > 1.0 or size.y > min_sz.y + 1.0:
+		size = Vector2(target_w, min_sz.y)
 
 
 func _init() -> void:
@@ -56,6 +72,7 @@ func _build() -> void:
 	root.add_child(head_row)
 
 	_title = CrystalStyle.make_etched_label("", 19, CrystalStyle.TEXT_PRIMARY, 800)
+	_title.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head_row.add_child(_title)
 
@@ -63,6 +80,7 @@ func _build() -> void:
 	_subtitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_subtitle.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_subtitle.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_subtitle.clip_text = true
 	_subtitle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head_row.add_child(_subtitle)
 
@@ -93,6 +111,7 @@ func _build() -> void:
 	_terms_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_terms_box.add_theme_constant_override("separation", 6)
 	root.add_child(_terms_box)
+	minimum_size_changed.connect(_on_minimum_size_changed)
 
 
 func show_payload(payload: Dictionary, immediate := false) -> void:

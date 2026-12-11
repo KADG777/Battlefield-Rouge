@@ -56,6 +56,7 @@ var _mechanic_panel: PickerMechanicPanel
 var _box: Control
 var _header_box: VBoxContainer
 var _footer_box: VBoxContainer
+var _action_bar: PanelContainer
 var _audio: AudioStreamPlayer
 var _previous_pause := false
 var _previous_mouse := Input.MOUSE_MODE_VISIBLE
@@ -83,6 +84,8 @@ func _ready() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	prebuild_ui()
+	_bind_viewport_reflow(_reflow_layout)
+	_reflow_layout()
 
 
 func setup(boons: Array[BoonData], owner_manager: BoonManager, title: String = "选择心魔的馈赠", charges: int = 0, renunciation_offer: Dictionary = {}) -> void:
@@ -214,10 +217,28 @@ func _stage_top() -> float:
 
 
 func _sync_stage_offsets() -> void:
+	_reflow_layout()
+
+
+func _reflow_layout() -> void:
+	var layout := _apply_picker_box_layout(_box, FRAME_H)
+	var main_w := float(layout["main_w"])
 	var top := _stage_top()
+	if is_instance_valid(_header_box):
+		_header_box.position = Vector2(0.0, 0.0)
+		_header_box.size = Vector2(main_w, 112.0)
 	if is_instance_valid(_choices):
 		_choices.position = Vector2(0.0, top)
-		_choices.size = Vector2(PICKER_MAIN_W, STAGE_H)
+		_choices.size = Vector2(main_w, STAGE_H)
+	for btn in _buttons:
+		if is_instance_valid(btn):
+			btn.custom_minimum_size = Vector2(main_w, 128)
+	if is_instance_valid(_footer_box):
+		_footer_box.position = Vector2(0.0, FOOTER_TOP)
+		_footer_box.size = Vector2(main_w, 98.0)
+	if is_instance_valid(_action_bar):
+		_action_bar.custom_minimum_size = Vector2(main_w, 0.0)
+		_action_bar.size.x = main_w
 	_position_mechanic_panel(_mechanic_panel, top, _box)
 
 
@@ -230,7 +251,7 @@ func _build() -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 
-	var center := CenterContainer.new()
+	var center := Control.new()
 	center.name = "Center"
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	CrystalStyle.apply_theme(center)
@@ -305,10 +326,11 @@ func _build() -> void:
 	_owned.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_footer_box.add_child(_owned)
 
-	var footer_panel := PanelContainer.new()
-	footer_panel.name = "ActionBar"
-	footer_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	footer_panel.custom_minimum_size = Vector2(PICKER_MAIN_W, 0.0)
+	_action_bar = PanelContainer.new()
+	_action_bar.name = "ActionBar"
+	_action_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_action_bar.custom_minimum_size = Vector2(PICKER_MAIN_W, 0.0)
+	var footer_panel := _action_bar
 	CrystalStyle.attach_crystal_groove(footer_panel, {
 		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
 		"wall_width": 2.4,
@@ -355,6 +377,7 @@ func _build() -> void:
 	_audio.stream = ProceduralAudio.generate("hit_tink")
 	_audio.volume_db = -8.0
 	add_child(_audio)
+	_reflow_layout()
 
 
 func _make_row(data: BoonData, index: int) -> Button:
@@ -368,7 +391,7 @@ func _make_row(data: BoonData, index: int) -> Button:
 	button.flat = true
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
 		button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	button.custom_minimum_size = Vector2(PICKER_MAIN_W, 128)
+	button.custom_minimum_size = Vector2(_layout_main_w, 128)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.focus_mode = Control.FOCUS_ALL
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -537,8 +560,9 @@ func _show_inspect(index: int, source: InspectSource) -> void:
 	var data := _offered[index]
 	_hover_help(data)
 	if is_instance_valid(_mechanic_panel):
-		_position_mechanic_panel(_mechanic_panel, _stage_top(), _box)
+		_reflow_layout()
 		_mechanic_panel.show_payload(MechanicGlossary.build_boon_payload(data, _replaced(data)))
+		_sync_mechanic_panel_bounds.call_deferred(_mechanic_panel, _stage_top(), _box)
 
 
 func _clear_inspect(immediate := false) -> void:

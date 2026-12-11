@@ -18,6 +18,7 @@ func _ready() -> void:
 	await _test_rift_picker_hades_rows_and_panel()
 	await _test_hammer_picker_hades_rows_and_panel()
 	await _test_resonance_picker_alignment()
+	await _test_multires_picker_bounds()
 	print("HADES THREE-ROW PICKERS: %d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(0 if _failures == 0 else 1)
 
@@ -441,3 +442,104 @@ func _test_resonance_picker_alignment() -> void:
 	get_tree().paused = false
 	player.queue_free()
 	await _frames(2)
+
+
+func _test_multires_picker_bounds() -> void:
+	var win := get_window()
+	var prev_mode := win.content_scale_mode
+	var prev_size := win.size
+	win.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+
+	var resolutions: Array[Vector2i] = [
+		Vector2i(1280, 720),
+		Vector2i(1600, 900),
+		Vector2i(1920, 1080),
+	]
+
+	# 1) HammerPicker (exact shop rifle hammer regression case)
+	var hp := HAMMER_PICKER_SCENE.instantiate() as HammerPicker
+	add_child(hp)
+	hp.setup([
+		WeaponHammerCatalog.get_spec("rifle_resonant_burst"),
+		WeaponHammerCatalog.get_spec("rifle_zero_suppression"),
+		WeaponHammerCatalog.get_spec("rifle_crystal_grenade"),
+	], "rifle", ["rifle_dash_recharge"], "皇冠补给站 · 认知重铸锤")
+	for sz in resolutions:
+		win.size = sz
+		await _frames(3)
+		hp.inspect_row(0, false)
+		await _frames(4)
+		_assert_multires_fit("HammerPicker@%dx%d" % [sz.x, sz.y], hp._card_buttons, hp.find_child("ActionBar", true, false) as Control, hp.mechanic_panel())
+	hp.dismiss_for_transition()
+	get_tree().paused = false
+	await _frames(2)
+
+	# 2) BoonPicker (3-term dual boon)
+	var bp := BOON_PICKER_SCENE.instantiate() as BoonPicker
+	add_child(bp)
+	bp.setup([
+		load("res://buffs/resources/sloth/sloth_gun_pulse.tres") as BoonData,
+		load("res://buffs/resources/wrath/wrath_blade_sweep.tres") as BoonData,
+		load("res://buffs/resources/dual/slumber_magma.tres") as BoonData,
+	], null, "选择心魔的馈赠", 2)
+	for sz in resolutions:
+		win.size = sz
+		await _frames(3)
+		bp.inspect_row(2, false)
+		await _frames(4)
+		_assert_multires_fit("BoonPicker@%dx%d" % [sz.x, sz.y], bp._buttons, bp.find_child("ActionBar", true, false) as Control, bp.mechanic_panel())
+	bp.dismiss_for_transition()
+	get_tree().paused = false
+	await _frames(2)
+
+	# 3) RiftPicker (3-term epic contract)
+	var rp := RIFT_PICKER_SCENE.instantiate() as RiftPicker
+	add_child(rp)
+	rp.setup([
+		{"curse_id": "weightless_cadence", "blessing_id": "shattered_gun_soul", "rooms_left": 2, "tier": RiftManager.TIER_RARE},
+		{"curse_id": "stagnant_pulse", "blessing_id": "runaway_pulse", "rooms_left": 3, "tier": RiftManager.TIER_EPIC},
+		{"curse_id": "fragile_shell", "blessing_id": "immortal_echo", "rooms_left": 4, "tier": RiftManager.TIER_LEGENDARY},
+	], 2)
+	for sz in resolutions:
+		win.size = sz
+		await _frames(3)
+		rp.inspect_row(1, false)
+		await _frames(4)
+		_assert_multires_fit("RiftPicker@%dx%d" % [sz.x, sz.y], rp._card_buttons, rp.find_child("ActionBar", true, false) as Control, rp.mechanic_panel())
+	rp.close()
+	get_tree().paused = false
+	await _frames(2)
+
+	win.content_scale_mode = prev_mode
+	win.size = prev_size
+	await _frames(2)
+
+
+func _assert_multires_fit(prefix: String, buttons: Array[Button], action_bar: Control, panel: Control) -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var cards_left := buttons[0].get_global_rect().position.x
+	var cards_right := buttons[0].get_global_rect().end.x
+	for btn in buttons:
+		var r := btn.get_global_rect()
+		cards_left = minf(cards_left, r.position.x)
+		cards_right = maxf(cards_right, r.end.x)
+	var bar_rect := action_bar.get_global_rect()
+	var p_rect := panel.get_global_rect()
+	_check(
+		"%s cards & ActionBar align cleanly inside left margin (cards=[%.1f..%.1f], bar=[%.1f..%.1f])" % [
+			prefix, cards_left, cards_right, bar_rect.position.x, bar_rect.end.x
+		],
+		cards_left >= 24.0
+		and absf(bar_rect.position.x - cards_left) <= 2.5
+		and absf(bar_rect.end.x - cards_right) <= 2.5
+	)
+	_check(
+		"%s right glossary panel stays strictly inside viewport with breathing margin (panel=[%.1f..%.1f, y=%.1f..%.1f], vp=%.0fx%.0f)" % [
+			prefix, p_rect.position.x, p_rect.end.x, p_rect.position.y, p_rect.end.y, vp.x, vp.y
+		],
+		panel.visible
+		and p_rect.position.x >= cards_right + 12.0
+		and p_rect.end.x <= vp.x - 24.0
+		and p_rect.position.y >= 12.0
+		and p_rect.end.y <= vp.y - 12.0
+	)

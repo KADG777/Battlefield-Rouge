@@ -35,6 +35,7 @@ func _ready() -> void:
 	_test_run_director_band_guarantees_and_cap()
 	_test_snapshot_persistence_and_schema()
 	await _test_e2e_door_shop_picker_and_inspector()
+	await _test_shop_second_hammer_refreshes_hammer_exit_door()
 
 	RunDirector.reset_run()
 	OS.delay_msec(200)
@@ -417,6 +418,124 @@ func _test_e2e_door_shop_picker_and_inspector() -> void:
 	shop_stage.player.set_active_hammers(["rifle_sniper_core"])
 	check("Installing rifle hammer syncs to Weapon.has_hammer()",
 		shop_stage.player.weapon.has_hammer("rifle_sniper_core"))
+
+	if is_instance_valid(RunDirector.current_stage):
+		RunDirector.current_stage.free()
+		RunDirector.current_stage = null
+		get_tree().current_scene = null
+
+
+func _test_shop_second_hammer_refreshes_hammer_exit_door() -> void:
+	# Exact regression for shop 2/2 hammer purchase when exit doors are already
+	# unlocked (exit_ready == true) and include a HAMMER exit door.
+	RunDirector.randomize_realm_order = false
+	RunDirector.begin_run(88421, false)
+	RunDirector.order.assign([0, 1, 2, 3])
+	RunDirector.prepare_departure()
+	RunDirector.entry_reward_claimed = true
+	MetaProgression.equipped_weapon = "rifle"
+	RunDirector.run_weapon_id = "rifle"
+	RunDirector.active_hammers.assign(["rifle_dash_recharge"])
+	RunDirector.add_mind_dust(300)
+	RunDirector.current_room_type = RunDirector.ROOM_TYPE_SHOP
+	RunDirector.room_index = RunDirector.ROOM_BRANCH
+	RunDirector.install_stage(preload("res://maps/realms/sloth_rest.tscn"))
+	await frames(4)
+
+	var shop_stage := RunDirector.current_stage as RealmStage
+	shop_stage.player.set_physics_process(false)
+	shop_stage.shop_offer_options = {
+		"override_offers": [
+			ShopPedestal.ItemKind.HAMMER,
+			ShopPedestal.ItemKind.VITALITY,
+			ShopPedestal.ItemKind.HEAL,
+		],
+	}
+	shop_stage._build_shop_pedestals()
+	await frames(2)
+
+	# Bind current shop exit doors to explicitly contain a HAMMER door while exit_ready == true.
+	var seeded_doors: Array[Dictionary] = [
+		{
+			"room_type": RunDirector.ROOM_TYPE_COMBAT,
+			"reward_type": int(DoorRewardMarker.Reward.HAMMER),
+			"is_miniboss": false,
+		},
+		{
+			"room_type": RunDirector.ROOM_TYPE_COMBAT,
+			"reward_type": int(DoorRewardMarker.Reward.VITALITY),
+			"is_miniboss": false,
+		},
+	]
+	RunDirector.pending_doors.assign(seeded_doors)
+	RunDirector._doors_bound_floor = RunDirector.floor_index
+	RunDirector._doors_bound_room = RunDirector.room_index
+	RunDirector._doors_bound_has_rest = RunDirector.has_rest_room()
+	RunDirector._doors_bound_room_type = RunDirector.current_room_type
+	shop_stage.configure_exit_doors(RunDirector.exit_doors_for_current_room())
+	await frames(2)
+
+	var had_hammer_before := shop_stage.exit_door_options.any(func(d: Dictionary) -> bool:
+		return int(d.get("reward_type", -1)) == int(DoorRewardMarker.Reward.HAMMER))
+	check("Shop regression precondition: 1/2 rifle hammer, exit_ready == true, HAMMER exit door present",
+		shop_stage.exit_ready
+		and not shop_stage.transitioning
+		and had_hammer_before
+		and RunDirector.active_hammers == ["rifle_dash_recharge"]
+		and shop_stage.player.equipped_weapon_id == "rifle")
+
+	var unlock_count := [0]
+	shop_stage.exit_doors_unlocked.connect(func(_s: RealmStage, _doors: Array[Dictionary]) -> void:
+		unlock_count[0] += 1)
+	var changed_count := [0]
+	var on_changed := func() -> void:
+		changed_count[0] += 1
+	RunDirector.changed.connect(on_changed)
+
+	var bought := shop_stage.purchase_shop_pedestal(0)
+	await frames(3)
+	check("Buying 2nd hammer in shop with HAMMER exit door opens HammerPicker",
+		bought and is_instance_valid(shop_stage.hammer_selection) and shop_stage.hammer_selection is HammerPicker)
+
+	changed_count[0] = 0
+	var offers := (shop_stage.hammer_selection as HammerPicker).offers_snapshot()
+	var second_id := offers[0].id
+	(shop_stage.hammer_selection as HammerPicker).choose_index(0)
+	await frames(4)
+	if RunDirector.changed.is_connected(on_changed):
+		RunDirector.changed.disconnect(on_changed)
+
+	var pending_has_hammer := RunDirector.pending_doors.any(func(d: Dictionary) -> bool:
+		return int(d.get("reward_type", -1)) == int(DoorRewardMarker.Reward.HAMMER))
+	var stage_opts_has_hammer := shop_stage.exit_door_options.any(func(d: Dictionary) -> bool:
+		return int(d.get("reward_type", -1)) == int(DoorRewardMarker.Reward.HAMMER))
+	var stage_entries_has_hammer := shop_stage.exit_door_entries.any(func(e: Dictionary) -> bool:
+		var data: Dictionary = e.get("data", {})
+		return int(data.get("reward_type", -1)) == int(DoorRewardMarker.Reward.HAMMER))
+
+	check("Picking 2nd hammer in shop completes _hammer_selected (RunDirector.changed emitted) and syncs player/RunDirector",
+		changed_count[0] >= 1
+		and RunDirector.active_hammers.size() == RunDirector.MAX_HAMMERS_PER_RUN
+		and RunDirector.active_hammers.has("rifle_dash_recharge")
+		and RunDirector.active_hammers.has(second_id)
+		and shop_stage.player.weapon.has_hammer(second_id)
+		and not get_tree().paused)
+	check("Refreshed shop exit doors replace HAMMER door cleanly and stay unlocked",
+		not pending_has_hammer
+		and not stage_opts_has_hammer
+		and not stage_entries_has_hammer
+		and shop_stage.exit_ready
+		and not shop_stage.transitioning
+		and shop_stage.exit_door_entries.size() >= 1)
+	check("configure_exit_doors refreshes gate exactly once without duplicate _unlock_gate()",
+		unlock_count[0] == 1)
+
+	# Verify refreshed exit door remains usable (does not leave gate broken/locked).
+	var first_entry: Dictionary = shop_stage.exit_door_entries[0]
+	check("Refreshed shop exit door entry is unlocked and selectable",
+		not bool(first_entry.get("locked", true))
+		and not bool(first_entry.get("selected", true))
+		and is_instance_valid(first_entry.get("node")))
 
 	if is_instance_valid(RunDirector.current_stage):
 		RunDirector.current_stage.free()

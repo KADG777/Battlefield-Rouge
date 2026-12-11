@@ -34,10 +34,12 @@ var _previous_pause := false
 var _previous_mouse := Input.MOUSE_MODE_CAPTURED
 
 var _box: Control
+var _header_wrap: VBoxContainer
 var _title_label: Label
 var _weapon_badge_label: Label
 var _installed_row: HBoxContainer
 var _cards_row: VBoxContainer
+var _footer_panel: PanelContainer
 var _mechanic_panel: PickerMechanicPanel
 var _notice_label: Label
 var _continue_button: Button
@@ -66,6 +68,8 @@ func _ready() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	prebuild_ui()
+	_bind_viewport_reflow(_reflow_layout)
+	_reflow_layout()
 	if not _hammer_offers.is_empty():
 		_render()
 
@@ -231,7 +235,7 @@ func _build_shell() -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 
-	var center := CenterContainer.new()
+	var center := Control.new()
 	center.name = "Center"
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	CrystalStyle.apply_theme(center)
@@ -243,12 +247,13 @@ func _build_shell() -> void:
 	center.add_child(_box)
 
 	# --- HEADER + COMPACT WEAPON STATUS ---
-	var header_wrap := VBoxContainer.new()
-	header_wrap.name = "Header"
-	header_wrap.position = Vector2(0.0, 0.0)
-	header_wrap.size = Vector2(PICKER_MAIN_W, 126.0)
-	header_wrap.add_theme_constant_override("separation", 8)
-	_box.add_child(header_wrap)
+	_header_wrap = VBoxContainer.new()
+	_header_wrap.name = "Header"
+	_header_wrap.position = Vector2(0.0, 0.0)
+	_header_wrap.size = Vector2(PICKER_MAIN_W, 126.0)
+	_header_wrap.add_theme_constant_override("separation", 8)
+	_box.add_child(_header_wrap)
+	var header_wrap := _header_wrap
 
 	var eyebrow_row := HBoxContainer.new()
 	eyebrow_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -313,11 +318,12 @@ func _build_shell() -> void:
 	_box.add_child(_mechanic_panel)
 
 	# --- FOOTER (aligned strictly with HammerCardsRow width) ---
-	var footer_panel := PanelContainer.new()
-	footer_panel.name = "ActionBar"
-	footer_panel.position = Vector2(0.0, FOOTER_TOP)
-	footer_panel.custom_minimum_size = Vector2(PICKER_MAIN_W, 64.0)
-	footer_panel.size = Vector2(PICKER_MAIN_W, 64.0)
+	_footer_panel = PanelContainer.new()
+	_footer_panel.name = "ActionBar"
+	_footer_panel.position = Vector2(0.0, FOOTER_TOP)
+	_footer_panel.custom_minimum_size = Vector2(PICKER_MAIN_W, 64.0)
+	_footer_panel.size = Vector2(PICKER_MAIN_W, 64.0)
+	var footer_panel := _footer_panel
 	CrystalStyle.attach_crystal_groove(footer_panel, {
 		"cuts": Vector4(6.0, 2.0, 6.0, 2.0),
 		"wall_width": 2.4,
@@ -349,6 +355,26 @@ func _build_shell() -> void:
 	CrystalStyle.style_button(_continue_button, false, CrystalStyle.COLD_SLATE_RIM, 15)
 	_continue_button.hide()
 	footer.add_child(_continue_button)
+	_reflow_layout()
+
+
+func _reflow_layout() -> void:
+	var layout := _apply_picker_box_layout(_box, FRAME_H)
+	var main_w := float(layout["main_w"])
+	if is_instance_valid(_header_wrap):
+		_header_wrap.position = Vector2(0.0, 0.0)
+		_header_wrap.size = Vector2(main_w, 126.0)
+	if is_instance_valid(_cards_row):
+		_cards_row.position = Vector2(0.0, STAGE_TOP)
+		_cards_row.size = Vector2(main_w, STAGE_H)
+	for btn in _card_buttons:
+		if is_instance_valid(btn):
+			btn.custom_minimum_size = Vector2(main_w, 128)
+	if is_instance_valid(_footer_panel):
+		_footer_panel.position = Vector2(0.0, FOOTER_TOP)
+		_footer_panel.custom_minimum_size = Vector2(main_w, 64.0)
+		_footer_panel.size = Vector2(main_w, 64.0)
+	_position_mechanic_panel(_mechanic_panel, STAGE_TOP, _box)
 
 
 func _render() -> void:
@@ -375,6 +401,7 @@ func _render() -> void:
 		_cards_row.add_child(row)
 		_card_buttons.append(row)
 		_buttons.append(row)
+	_reflow_layout()
 
 	var empty := _hammer_offers.is_empty()
 	if is_instance_valid(_continue_button):
@@ -435,7 +462,7 @@ func _build_hammer_row(index: int, spec: WeaponHammerCatalog.HammerSpec) -> Butt
 	btn.flat = true
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
 		btn.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	btn.custom_minimum_size = Vector2(PICKER_MAIN_W, 128)
+	btn.custom_minimum_size = Vector2(_layout_main_w, 128)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -577,8 +604,9 @@ func _show_inspect(index: int, source: InspectSource) -> void:
 	_inspect_index = index
 	_sync_row_visuals()
 	if is_instance_valid(_mechanic_panel):
-		_position_mechanic_panel(_mechanic_panel, STAGE_TOP, _box)
+		_reflow_layout()
 		_mechanic_panel.show_payload(MechanicGlossary.build_hammer_payload(_hammer_offers[index]))
+		_sync_mechanic_panel_bounds.call_deferred(_mechanic_panel, STAGE_TOP, _box)
 
 
 func _clear_inspect(immediate := false) -> void:
