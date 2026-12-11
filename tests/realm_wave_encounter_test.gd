@@ -44,7 +44,7 @@ func _check_tables() -> void:
 				var encounter := RealmEncounter.new(depth,room,realm)
 				var want: Array = sloth_expected[depth][room] if realm == &"sloth" else expected[depth][room]
 				if realm == &"wrath":
-					want = ([[6,6],[8,9],[9,10],[9,11]] if room == 0 else [[5,5,5],[6,6,7],[7,7,8],[8,9,9]])[depth]
+					want = ([[6,6],[8,9],[9,10],[9,11]] if room == 0 else [[6,6,6],[7,7,8],[8,8,10],[10,11,11]])[depth]
 				if encounter.wave_count() != want.size():
 					table_ok = false
 				for wave in mini(encounter.wave_count(),want.size()):
@@ -80,7 +80,7 @@ func _check_tables() -> void:
 	check("wave counts match the depth table for all realms",table_ok)
 	check("elite quotas mark only regular trailing slots",elite_ok)
 	check("signature reapers, mires and the wrath READER follow the spec",signature_ok)
-	check("depth four Wrath room two totals twenty-six enemies",RealmEncounter.new(3,1,&"wrath").total_enemies() == 26)
+	check("depth four Wrath room two totals thirty-two enemies",RealmEncounter.new(3,1,&"wrath").total_enemies() == 32)
 	check("depth clamps into the authored range",RealmEncounter.new(9,-2,&"fear").wave_count() == RealmEncounter.new(3,0,&"fear").wave_count())
 
 func _check_spawn_pools() -> void:
@@ -420,9 +420,9 @@ func _check_wrath_terraces() -> void:
 		events.append(wave)
 		for actor in s.enemies:
 			actor.set_physics_process(false))
-	check("Terraces run three waves with 26 guards on depth four",
-		kiln.furnace_terraces and stage.total_waves() == 3 and stage.living_enemies() == 8
-		and stage.remaining_encounter_enemies() == 26)
+	check("Terraces run three waves with 32 guards on depth four",
+		kiln.furnace_terraces and stage.total_waves() == 3 and stage.living_enemies() == 10
+		and stage.remaining_encounter_enemies() == 32)
 	var route_targets := [Vector3(-14,2.1,-8.0), Vector3(8,0,-8.5), Vector3(7,2.2,-31)]
 	var nav_ok := true
 	for point: Vector3 in route_targets:
@@ -441,23 +441,26 @@ func _check_wrath_terraces() -> void:
 	check("all three spawn pools are supported and navigable",spawn_ok)
 	await _capture(stage,"07-terraces-entrance",Vector3(0,2.0,46.4),Vector3(-8.0,5.4,14.0),75.0)
 	await _capture(stage,"08-terraces-overview",Vector3(-12,70,41),Vector3(0,0,-5),76.0)
-	player.position = Vector3(8,0.1,8.3)
-	await frames(4)
-	check("crossing into the channel cannot skip the first fight",stage.current_wave() == 1 and events.is_empty())
 	player.position = Vector3(8,0.1,12.4)
-	for actor in stage.enemies.duplicate():
-		_kill(stage,actor)
 	await frames(4)
-	check("after the first fight, the next area is marked and the reward stays locked",
-		stage.awaiting_deep_kiln() and stage.objective_text() == "穿过炉门，进入熔渣渠"
-		and stage.current_wave() == 1 and not stage.orb_pending())
+	check("the second wave waits for the channel boundary",
+		stage.current_wave() == 1 and stage.living_enemies() == 10 and events.is_empty())
 	player.position = Vector3(8,0.1,8.3)
 	await frames(4)
-	check("channel entry spawns the second wave only once",events == [2] and stage.living_enemies() == 9
-		and _distinct_spawn_positions(stage.enemies.slice(8)))
+	check("channel entry spawns eleven guards while all ten front guards are alive",
+		events == [2] and stage.living_enemies() == 21 and _distinct_spawn_positions(stage.enemies.slice(10)))
+	player.position = Vector3(8,0.1,12.4)
+	await frames(4)
+	player.position = Vector3(8,0.1,8.3)
+	await frames(4)
+	check("crossing the channel boundary again cannot duplicate reinforcements",events == [2] and stage.enemies.size() == 21)
 	await _capture(stage,"09-slag-channel",Vector3(8,3.0,3.0),Vector3(-6.5,0.45,-10.6),70.0)
 	player.set_physics_process(true)
 	check("the player can climb and descend the transfer bridge beside a guard",await _walk_ramp(player,-15.1,11.2,-23,2.1))
+	await frames(4)
+	check("crossing to the throat starts the last wave with both previous waves alive",
+		events == [2,3] and stage.living_enemies() == 32
+		and _distinct_spawn_positions(stage.enemies.slice(21)))
 	var dry_hp := player.health.health
 	check("the player can cross the channel on the low causeway without taking damage",
 		await _walk_ramp(player,9.2,-3.5,-12.0,0.0) and is_equal_approx(player.health.health,dry_hp))
@@ -472,22 +475,18 @@ func _check_wrath_terraces() -> void:
 		and not (kiln.get_node("FurnaceTerraces") as Node3D)._sparks[0].emitting)
 	kiln.set_deprivation(false)
 	player.set_physics_process(false)
-	check("the bridge shortcut does not pull in the third wave during combat",events == [2])
-	player.position = Vector3(8,0.08,-19.0)
-	for actor in stage.enemies.slice(8):
-		_kill(stage,actor)
-	await frames(4)
-	check("the third wave waits at the furnace throat",events == [2] and stage.awaiting_deep_kiln()
-		and stage.objective_text() == "越过熔渣渠，登上炉喉台" and not stage.orb_pending())
 	player.position = Vector3(8,0.1,-22.7)
 	await frames(4)
-	check("the throat opens the last fight",events == [2,3] and stage.living_enemies() == 9
-		and stage.enemies.size() == 26 and _distinct_spawn_positions(stage.enemies.slice(17)))
+	check("returning to the throat keeps exactly three waves",events == [2,3] and stage.enemies.size() == 32)
 	await _capture(stage,"10-furnace-throat",Vector3(15,3.6,-27),Vector3(-1,7.0,-51.0),72.0)
-	for actor in stage.enemies.slice(17):
+	for actor in stage.enemies.slice(1):
 		_kill(stage,actor)
 	await frames(4)
-	check("only the last clear creates a talent reward",stage.cleared and stage.orb_pending() and not stage.has_pending_waves())
+	check("a surviving front guard still keeps the reward locked",
+		stage.living_enemies() == 1 and not stage.cleared and not stage.orb_pending())
+	_kill(stage,stage.enemies[0])
+	await frames(4)
+	check("clearing all remaining guards creates a talent reward",stage.cleared and stage.orb_pending() and not stage.has_pending_waves())
 	var orb_position := stage.talent_orb.position if stage.orb_pending() else Vector3.ZERO
 	check("the reward and gate are framed at the end of the third court",
 		orb_position.z < -44.0 and kiln.exit_position().z == -49.5)

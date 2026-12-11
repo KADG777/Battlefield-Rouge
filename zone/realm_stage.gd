@@ -744,8 +744,12 @@ func living_enemies() -> int:
 	return count
 
 func awaiting_deep_kiln() -> bool:
-	return is_instance_valid(_kiln_route) and has_pending_waves() \
+	return _kiln_wave_pending() \
 		and (not _kiln_route.furnace_terraces or living_enemies() == 0)
+
+
+func _kiln_wave_pending() -> bool:
+	return is_instance_valid(_kiln_route) and has_pending_waves()
 
 
 func _physics_process(_delta: float) -> void:
@@ -760,7 +764,7 @@ func _physics_process(_delta: float) -> void:
 		var show_box_prompt := not fallen and not transitioning and not get_tree().paused \
 			and not is_instance_valid(keepsake_selection) and keepsake_box.is_in_range(player)
 		keepsake_box.set_prompt_visible(show_box_prompt)
-	if awaiting_deep_kiln() and _kiln_route.to_local(player.global_position).z < _kiln_route.kiln_wave_threshold(_waves_spawned):
+	if _kiln_wave_pending() and _kiln_route.to_local(player.global_position).z < _kiln_route.kiln_wave_threshold(_waves_spawned):
 		_spawn_wave(_waves_spawned)
 		if not has_pending_waves() and not shop_room and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box) \
 				and (floor_timer == null or not floor_timer.enabled):

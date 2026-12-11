@@ -15,7 +15,8 @@ const SLOTH_WAVES := [
 	[[5,4],[7,6]],
 ]
 const WRATH_FIRST_WAVES := [[6, 6], [8, 9], [9, 10], [9, 11]]
-const WRATH_SECOND_WAVES := [[5, 5, 5], [6, 6, 7], [7, 7, 8], [8, 9, 9]]
+## Furnace terraces use 1.2 times the previous count, rounded per wave.
+const WRATH_SECOND_WAVES := [[6, 6, 6], [7, 7, 8], [8, 8, 10], [10, 11, 11]]
 const ELITES := [
 	[[0],[0]],
 	[[0],[0,1]],

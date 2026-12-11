@@ -363,8 +363,8 @@ func verify_other_rooms() -> void:
 		actor.set_physics_process(false)
 	await frames(12)
 	var terraces := (room.geometry as WrathRealm).furnace_terraces
-	check("wrath_2 opens the furnace terraces with five guards and three waves",
-		terraces and room.living_enemies() == 5 and room.total_waves() == 3)
+	check("wrath_2 opens the furnace terraces with six guards and three waves",
+		terraces and room.living_enemies() == 6 and room.total_waves() == 3)
 	if terraces:
 		player.aim_at(Vector3(0.0, 2.0, -20.0))
 		await capture("terraces-entrance")

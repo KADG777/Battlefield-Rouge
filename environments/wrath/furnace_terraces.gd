@@ -12,7 +12,8 @@ const BEDS: Array[Vector4] = [
 ]
 const POOLS := [
 	[Vector3(-8,0.08,22),Vector3(8,0.08,23),Vector3(-20,0.08,20),Vector3(2,0.08,18),
-		Vector3(27.5,0.08,20),Vector3(-3,0.08,27),Vector3(12.9,0.08,13),Vector3(-15.8,0.08,12),Vector3(6,0.08,29)],
+		Vector3(27.5,0.08,20),Vector3(-3,0.08,27),Vector3(12.9,0.08,13),Vector3(-15.8,0.08,12),
+		Vector3(6,0.08,29),Vector3(-12.7,0.08,35.2)],
 	[Vector3(0,0.08,-2),Vector3(14,0.08,-2),Vector3(-20,0.08,-1),Vector3(20,0.08,-14),
 		Vector3(-7,0.08,-15),Vector3(5,0.08,-14),Vector3(-7,0.08,1),Vector3(-22,0.08,-15),
 		Vector3(-14,2.18,-10),Vector3(8,0.08,-12.9),Vector3(32,2.53,-4),Vector3(-24,0.08,-19)],
