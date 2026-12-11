@@ -14,8 +14,9 @@ const SLOTH_WAVES := [
 	[[4,3],[5,4]],
 	[[5,4],[7,6]],
 ]
-## Each kiln wave scales independently from the original count, rounding up.
-const WRATH_SECOND_WAVES := [[6, 6], [8, 9], [9, 11], [9, 9, 8]]
+const WRATH_FIRST_WAVES := [[6, 6], [8, 9], [9, 10], [9, 11]]
+## Furnace terraces use 1.2 times the previous count, rounded per wave.
+const WRATH_SECOND_WAVES := [[6, 6, 6], [7, 7, 8], [8, 8, 10], [10, 11, 11]]
 const ELITES := [
 	[[0],[0]],
 	[[0],[0,1]],
@@ -87,7 +88,8 @@ func elite_count(wave_index: int) -> int:
 	if realm == &"sloth" and depth == 3 and room_index == 1 and wave_index == 1:
 		base = 2
 	else:
-		var quotas: Array = ELITES[depth][room_index]
+		var quota_room := 1 if realm == &"wrath" else room_index
+		var quotas: Array = ELITES[depth][quota_room]
 		base = quotas[wave_index] if wave_index < quotas.size() else 0
 	return base * mult
 
@@ -141,8 +143,8 @@ func _mark_elites(slots: Array[Dictionary], regular: int, wave_index: int) -> vo
 func _counts() -> Array:
 	if is_miniboss:
 		return [_miniboss_wave_slots(0).size(), _miniboss_wave_slots(1).size()]
-	if realm == &"wrath" and room_index == 1:
-		return WRATH_SECOND_WAVES[depth]
+	if realm == &"wrath":
+		return WRATH_FIRST_WAVES[depth] if room_index == 0 else WRATH_SECOND_WAVES[depth]
 	var table: Array = SLOTH_WAVES if realm == &"sloth" else WAVES
 	return table[depth][room_index]
 
@@ -187,6 +189,6 @@ func _signature_unit(wave_index: int) -> StringName:
 func _regular_variant(wave_index: int, index: int) -> int:
 	if realm == &"sloth":
 		return SLOTH_KIND_CYCLE[index%SLOTH_KIND_CYCLE.size()]
-	if realm == &"wrath" and room_index == 1 and wave_index == 0 and index == 3:
+	if realm == &"wrath" and wave_index == 0 and index == 3:
 		return 3
 	return index%3

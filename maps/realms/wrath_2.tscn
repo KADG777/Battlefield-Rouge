@@ -15,7 +15,7 @@ boss_room = false
 script = ExtResource("2")
 boss_arena = false
 chamber_style = 1
-divided_kiln = true
+furnace_terraces = true
 
 [node name="Player" parent="." instance=ExtResource("3")]
-position = Vector3(0, 0.1, 26)
+position = Vector3(0, 0.1, 47)

@@ -26,6 +26,8 @@ func _ready() -> void:
 	await _check_determinism(first_positions)
 	await _check_wrath_high_depths()
 	await _check_direct_wrath_entry()
+	await _check_wrath_terraces()
+	await _check_wrath_trench_combat()
 	OS.delay_msec(250)
 	print("REALM WAVE ENCOUNTER: %d checks, %d failed" % [checks,failures])
 	get_tree().quit(1 if failures else 0)
@@ -42,11 +44,11 @@ func _check_tables() -> void:
 			for realm in [&"fear",&"wrath",&"sorrow",&"sloth"]:
 				var encounter := RealmEncounter.new(depth,room,realm)
 				var want: Array = sloth_expected[depth][room] if realm == &"sloth" else expected[depth][room]
-				if realm == &"wrath" and room == 1:
-					want = [[6,6],[8,9],[9,11],[9,9,8]][depth]
+				if realm == &"wrath":
+					want = ([[6,6],[8,9],[9,10],[9,11]] if room == 0 else [[6,6,6],[7,7,8],[8,8,10],[10,11,11]])[depth]
 				if encounter.wave_count() != want.size():
 					table_ok = false
-				for wave in encounter.wave_count():
+				for wave in mini(encounter.wave_count(),want.size()):
 					if encounter.wave_size(wave) != want[wave]:
 						table_ok = false
 					var slots := encounter.wave_slots(wave)
@@ -57,7 +59,7 @@ func _check_tables() -> void:
 						if slot.elite:
 							marked += 1
 							if slot.type != &"regular": elite_ok = false
-					var quotas: Array = elites[depth][room]
+					var quotas: Array = elites[depth][1 if realm == &"wrath" else room]
 					if realm == &"sloth" and depth == 3 and room == 1:
 						quotas = [1,2]
 					var quota: int = quotas[wave] if wave < quotas.size() else 0
@@ -75,11 +77,11 @@ func _check_tables() -> void:
 							signature_ok = false
 					if wave == 1 and realm == &"fear" and room == 1 and (last == &"fear_reaper") != (depth >= 2): signature_ok = false
 					if wave == 1 and realm == &"sloth" and (last == &"sloth_mire") != (depth >= 2): signature_ok = false
-					if realm == &"wrath" and room == 1 and wave == 0 and slots[3].variant != 3: signature_ok = false
+					if realm == &"wrath" and wave == 0 and slots[3].variant != 3: signature_ok = false
 	check("wave counts match the depth table for all realms",table_ok)
 	check("elite quotas mark only regular trailing slots",elite_ok)
 	check("signature reapers, mires and the wrath READER follow the spec",signature_ok)
-	check("depth four Wrath room two totals twenty-six enemies",RealmEncounter.new(3,1,&"wrath").total_enemies() == 26)
+	check("depth four Wrath room two totals thirty-two enemies",RealmEncounter.new(3,1,&"wrath").total_enemies() == 32)
 	check("depth clamps into the authored range",RealmEncounter.new(9,-2,&"fear").wave_count() == RealmEncounter.new(3,0,&"fear").wave_count())
 
 func _check_spawn_pools() -> void:
@@ -123,7 +125,7 @@ func _kill(stage: RealmStage, actor: Enemy) -> void:
 	actor.health.apply_damage(100000,Hitbox.BodyPart.BODY,stage.player,{"true_damage":true})
 
 func _check_wrath_multi_wave() -> Array[Vector3]:
-	var stage := _make_stage("res://maps/realms/wrath_2.tscn",1,1.35,1.15,1.08)
+	var stage := _make_stage("res://maps/realms/wrath_1.tscn",1,1.35,1.15,1.08)
 	await frames(4)
 	var events: Array = []
 	stage.wave_spawned.connect(func(s: RealmStage, wave: int, total: int) -> void:
@@ -136,7 +138,7 @@ func _check_wrath_multi_wave() -> Array[Vector3]:
 	check("wave one carries realm vector scaling without elites",is_equal_approx(stage.enemies[0].realm_hp_scale,1.35) and is_equal_approx(stage.enemies[0].realm_damage_scale,1.15) and is_equal_approx(stage.enemies[0].realm_tempo_scale,1.08) and not stage.enemies[0].is_elite)
 	var kiln := stage.geometry as WrathRealm
 	var floor_shape := kiln.get_node("WalkableKiln").get_child(0) as CollisionShape3D
-	check("second room expands to a 52 by 64 meter floor", (floor_shape.shape as BoxShape3D).size == Vector3(52,1.2,64))
+	check("first room inherits the 52 by 64 meter split kiln", (floor_shape.shape as BoxShape3D).size == Vector3(52,1.2,64))
 	var entry := stage.player.global_position + Vector3.UP * 1.55
 	var rear_hidden := kiln.deep_kiln_spawn_points().all(func(point: Vector3) -> bool:
 		return _ray_hit(stage, entry, point + Vector3.UP * 1.35) != null)
@@ -293,7 +295,7 @@ func _check_sloth_counterweight_waves() -> void:
 
 
 func _check_determinism(expected: Array[Vector3]) -> void:
-	var stage := _make_stage("res://maps/realms/wrath_2.tscn",1,1.35,1.15,1.08)
+	var stage := _make_stage("res://maps/realms/wrath_1.tscn",1,1.35,1.15,1.08)
 	await frames(4)
 	stage.wave_spawned.connect(func(s: RealmStage, _wave: int, _total: int) -> void:
 		for actor in s.enemies: actor.set_physics_process(false))
@@ -309,7 +311,7 @@ func _check_determinism(expected: Array[Vector3]) -> void:
 	await frames(4)
 
 func _check_direct_wrath_entry() -> void:
-	var stage := (load("res://maps/realms/wrath_2.tscn") as PackedScene).instantiate() as RealmStage
+	var stage := (load("res://maps/realms/wrath_1.tscn") as PackedScene).instantiate() as RealmStage
 	add_child(stage)
 	stage.player.set_physics_process(false)
 	stage.player.set_process_unhandled_input(false)
@@ -376,7 +378,7 @@ func _check_deep_kiln_shield_pursuit(stage: RealmStage) -> void:
 
 
 func _check_wrath_high_depths() -> void:
-	var depth_three := _make_stage("res://maps/realms/wrath_2.tscn",2,1.35,1.15,1.08)
+	var depth_three := _make_stage("res://maps/realms/wrath_1.tscn",2,1.35,1.15,1.08)
 	await frames(4)
 	var kiln := depth_three.geometry as WrathRealm
 	var nav := depth_three._region.get_navigation_map()
@@ -390,27 +392,167 @@ func _check_wrath_high_depths() -> void:
 	var east_open := await _walk_lane(depth_three, 1.0)
 	await frames(3)
 	check("depth three can field the largest wave with front guards still alive",
-		east_open and depth_three.current_wave() == 2 and depth_three.living_enemies() == 20
+		east_open and depth_three.current_wave() == 2 and depth_three.living_enemies() == 19
 		and _distinct_spawn_positions(depth_three.enemies.slice(9)))
 	depth_three.queue_free()
 	await frames(4)
 
-	var depth_four := _make_stage("res://maps/realms/wrath_2.tscn",3,1.35,1.15,1.08)
+	var depth_four := _make_stage("res://maps/realms/wrath_1.tscn",3,1.35,1.15,1.08)
 	await frames(4)
 	depth_four.wave_spawned.connect(func(s: RealmStage, _wave: int, _total: int) -> void:
 		for actor in s.enemies: actor.set_physics_process(false))
 	var west_open := await _walk_lane(depth_four, -1.0)
 	await frames(3)
-	check("depth four holds eight defenders in reserve while eighteen are alive",
-		west_open and depth_four.current_wave() == 2 and depth_four.living_enemies() == 18
-		and depth_four.remaining_encounter_enemies() == 26)
-	for actor in depth_four.enemies.slice(0,16):
-		_kill(depth_four, actor)
-	await frames(3)
-	check("depth four third wave adds eight defenders clear of the two survivors",
-		depth_four.current_wave() == 3 and depth_four.living_enemies() == 10
-		and depth_four.enemies.size() == 26 and _distinct_spawn_positions(depth_four.enemies.slice(16)))
+	check("depth four of the first room fields two waves and twenty total",
+		west_open and depth_four.current_wave() == 2 and depth_four.living_enemies() == 20
+		and not depth_four.has_pending_waves() and _distinct_spawn_positions(depth_four.enemies.slice(9)))
 	depth_four.queue_free()
+	await frames(4)
+
+
+func _check_wrath_terraces() -> void:
+	var stage := _make_stage("res://maps/realms/wrath_2.tscn",3,1.35,1.15,1.08)
+	await frames(4)
+	var kiln := stage.geometry as WrathRealm
+	var nav := stage._region.get_navigation_map()
+	var player := stage.player
+	var events: Array[int] = []
+	stage.wave_spawned.connect(func(s: RealmStage, wave: int, _total: int) -> void:
+		events.append(wave)
+		for actor in s.enemies:
+			actor.set_physics_process(false))
+	check("Terraces run three waves with 32 guards on depth four",
+		kiln.furnace_terraces and stage.total_waves() == 3 and stage.living_enemies() == 10
+		and stage.remaining_encounter_enemies() == 32)
+	var route_targets := [Vector3(-14,2.1,-8.0), Vector3(8,0,-8.5), Vector3(7,2.2,-31)]
+	var nav_ok := true
+	for point: Vector3 in route_targets:
+		var path := NavigationServer3D.map_get_path(nav, kiln.player_spawn(), point, true)
+		nav_ok = nav_ok and not path.is_empty() and path[-1].distance_to(point) < 0.65
+	check("navigation connects the high bridge, dry causeway and raised furnace",nav_ok)
+	var spawn_ok := true
+	for wave in 3:
+		for point: Vector3 in (kiln.spawn_points() if wave == 0 else kiln.encounter_wave_points(wave)):
+			var query := PhysicsRayQueryParameters3D.create(point + Vector3.UP*0.4,point - Vector3.UP*0.4,CollisionLayers.WORLD)
+			var hit := stage.get_world_3d().direct_space_state.intersect_ray(query)
+			var elevation_ok := not hit.is_empty() and absf(hit.position.y - point.y) < 0.17
+			if not elevation_ok or NavigationServer3D.map_get_closest_point(nav,point).distance_to(point) > 0.65:
+				print("Terrace spawn is blocked or off the navigation mesh: ",point)
+				spawn_ok = false
+	check("all three spawn pools are supported and navigable",spawn_ok)
+	await _capture(stage,"07-terraces-entrance",Vector3(0,2.0,46.4),Vector3(-8.0,5.4,14.0),75.0)
+	await _capture(stage,"08-terraces-overview",Vector3(-12,70,41),Vector3(0,0,-5),76.0)
+	player.position = Vector3(8,0.1,12.4)
+	await frames(4)
+	check("the second wave waits for the channel boundary",
+		stage.current_wave() == 1 and stage.living_enemies() == 10 and events.is_empty())
+	player.position = Vector3(8,0.1,8.3)
+	await frames(4)
+	check("channel entry spawns eleven guards while all ten front guards are alive",
+		events == [2] and stage.living_enemies() == 21 and _distinct_spawn_positions(stage.enemies.slice(10)))
+	player.position = Vector3(8,0.1,12.4)
+	await frames(4)
+	player.position = Vector3(8,0.1,8.3)
+	await frames(4)
+	check("crossing the channel boundary again cannot duplicate reinforcements",events == [2] and stage.enemies.size() == 21)
+	await _capture(stage,"09-slag-channel",Vector3(8,3.0,3.0),Vector3(-6.5,0.45,-10.6),70.0)
+	player.set_physics_process(true)
+	check("the player can climb and descend the transfer bridge beside a guard",await _walk_ramp(player,-15.1,11.2,-23,2.1))
+	await frames(4)
+	check("crossing to the throat starts the last wave with both previous waves alive",
+		events == [2,3] and stage.living_enemies() == 32
+		and _distinct_spawn_positions(stage.enemies.slice(21)))
+	var dry_hp := player.health.health
+	check("the player can cross the channel on the low causeway without taking damage",
+		await _walk_ramp(player,9.2,-3.5,-12.0,0.0) and is_equal_approx(player.health.health,dry_hp))
+	player.position = Vector3(-3.0,-0.53,-7.15)
+	player.velocity = Vector3.ZERO
+	await frames(20)
+	check("the recessed slag channel deals twelve damage on contact",
+		is_equal_approx(player.health.health,dry_hp-12.0) and player.health.last_damage_context.get("tag") == &"lava")
+	kiln.set_deprivation(true)
+	await frames(50)
+	check("rain of embers and damage stop when the slag cools",is_equal_approx(player.health.health,dry_hp-12.0)
+		and not (kiln.get_node("FurnaceTerraces") as Node3D)._sparks[0].emitting)
+	kiln.set_deprivation(false)
+	player.set_physics_process(false)
+	player.position = Vector3(8,0.1,-22.7)
+	await frames(4)
+	check("returning to the throat keeps exactly three waves",events == [2,3] and stage.enemies.size() == 32)
+	await _capture(stage,"10-furnace-throat",Vector3(15,3.6,-27),Vector3(-1,7.0,-51.0),72.0)
+	for actor in stage.enemies.slice(1):
+		_kill(stage,actor)
+	await frames(4)
+	check("a surviving front guard still keeps the reward locked",
+		stage.living_enemies() == 1 and not stage.cleared and not stage.orb_pending())
+	_kill(stage,stage.enemies[0])
+	await frames(4)
+	check("clearing all remaining guards creates a talent reward",stage.cleared and stage.orb_pending() and not stage.has_pending_waves())
+	var orb_position := stage.talent_orb.position if stage.orb_pending() else Vector3.ZERO
+	check("the reward and gate are framed at the end of the third court",
+		orb_position.z < -44.0 and kiln.exit_position().z == -49.5)
+	stage.queue_free()
+	await frames(4)
+
+
+func _check_wrath_trench_combat() -> void:
+	var stage := _make_stage("res://maps/realms/wrath_2.tscn",2,1.0,1.0,1.0)
+	await frames(4)
+	var player := stage.player
+	var piercer := stage.enemies[0] as WrathRealmEnemy
+	var shield := stage.enemies[1] as WrathRealmEnemy
+	var runner := stage.enemies[2] as WrathRealmEnemy
+	var reader := stage.enemies[3] as WrathRealmEnemy
+	player.position = Vector3(-3,0.10,-14.5)
+	piercer.position = Vector3(-3,0.05,-4.7)
+	piercer.attack_phase = WrathRealmEnemy.Attack.RUSH
+	piercer.attack_left = 1.60
+	piercer.locked_direction = Vector3.FORWARD
+	piercer.set_physics_process(true)
+	for tick in 26:
+		await get_tree().physics_frame
+	piercer.set_physics_process(false)
+	check("a live Piercer rush stays on the bank and ends when it reaches the lip",
+		piercer.position.z > -6.0 and piercer.position.y > -0.18
+		and piercer.attack_phase == WrathRealmEnemy.Attack.RECOVER)
+
+	shield.position = Vector3(19.0,0.06,-5.08)
+	shield.apply_impact(Vector3.FORWARD,19.0,0.32)
+	shield.set_physics_process(true)
+	for tick in 23:
+		await get_tree().physics_frame
+	shield.set_physics_process(false)
+	check("a real knockback cannot push an Accumulator into the channel",
+		shield.position.z > -6.0 and shield.position.y > -0.18)
+
+	reader.position = Vector3(-3,0.05,-5.1)
+	seed(773)
+	player.position = reader.position + Vector3.RIGHT * (8.0 if randf() < 0.5 else -8.0)
+	seed(773)
+	reader.elite_affix = &"blink"
+	var blinked := reader.try_elite_blink()
+	reader.elite_affix = &""
+	check("the elite blink rejects the channel and takes the dry side",
+		blinked and reader.position.z > -5.0 and reader.position.y > -0.18)
+
+	runner.position = Vector3(-3, -0.61, -8.5)
+	var before := runner.health.health
+	for tick in 12:
+		await get_tree().physics_frame
+	check("an enemy placed below the rim returns to a dry navigable bank alive",
+		runner.position.y >= 0.0 and not runner.health.is_dead() and is_equal_approx(runner.health.health,before))
+
+	player.position = Vector3(8.4,0.1,-17.5)
+	runner.position = Vector3(8.4,0.08,-3.2)
+	runner.set_physics_process(true)
+	for tick in 185:
+		await get_tree().physics_frame
+		if runner.position.z < -11.8:
+			break
+	runner.set_physics_process(false)
+	check("a live guard pursues the player across the open dry causeway",
+		runner.position.z < -11.8 and runner.position.y >= -0.12)
+	stage.queue_free()
 	await frames(4)
 
 
@@ -457,15 +599,18 @@ func _walk_ramp(player: Player, x: float, start_z: float, end_z: float, height: 
 	player.aim_at(Vector3(x, player.eye_position().y, end_z))
 	var peak := 0.0
 	var direction := signf(end_z - start_z)
-	for tick in 420:
+	for tick in ceili(absf(end_z-start_z) * 24.0 + 80.0):
 		Input.action_press("move_forward")
 		await get_tree().physics_frame
 		peak = maxf(peak, player.position.y)
 		if (player.position.z - end_z) * direction >= 0.0:
 			break
 	Input.action_release("move_forward")
-	return (absf(player.position.z - end_z) < 0.3 and absf(peak - height) < 0.13
+	var walked := (absf(player.position.z - end_z) < 0.3 and absf(peak - height) < 0.13
 		and player.position.y < 0.18 and player.is_on_floor())
+	if not walked:
+		print("Ramp stopped at %s, end z %.2f, peak %.2f, grounded %s" % [player.position,end_z,peak,player.is_on_floor()])
+	return walked
 
 
 func _walk_lane(stage: RealmStage, side: float) -> bool:

@@ -831,12 +831,14 @@ func try_elite_blink() -> bool:
 	if randf() < 0.5:
 		side = -side
 	var space := get_world_3d().direct_space_state
+	var wall_mask := CollisionLayers.WORLD | CollisionLayers.BOUNDARY \
+		| (collision_mask & CollisionLayers.ENEMY_TERRAIN_BOUNDARY)
 	for dir_try: Vector3 in [side, -side]:
 		var dest: Vector3 = global_position + dir_try * ELITE_BLINK_DISTANCE
 		var wall_q := PhysicsRayQueryParameters3D.create(
 			global_position + Vector3.UP * 1.0,
 			dest + Vector3.UP * 1.0,
-			CollisionLayers.WORLD | CollisionLayers.BOUNDARY
+			wall_mask
 		)
 		if not space.intersect_ray(wall_q).is_empty():
 			continue

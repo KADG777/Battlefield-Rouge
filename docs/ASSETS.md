@@ -1,5 +1,9 @@
 # 素材登记
 
+## 愤怒炉喉台（2026-12-11）
+
+`environments/wrath/furnace_terraces.gd` 生成熔渣渠、吊装机、干石桥、坡台、砖拱、铸造辊与分段炉口。立炉和熔渣渠使用项目原创几何及既有熔窑石材、岩浆材质和光影预设。新增几何与原生截图沿用仓库许可。[实机和验证](proof/wrath-furnace-terraces/README.md)
+
 ## 怠惰草帽蓄能法师
 
 `sloth_charge_mage_visual.gd` 复用怠惰小兵的晶体人体、骨骼、金黄色材质与碎裂效果。草编帽、短披肩、腰带和法杖为项目原创程序化几何，随骨骼动作。`sloth_charge_mage.gd` 生成发光核心和六段倒计时，出手复用敲钟音效。程序几何、材质和原生截图沿用仓库许可。[原生画面与验证](proof/sloth-charge-mage/README.md)

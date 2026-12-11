@@ -4,13 +4,14 @@ extends Node3D
 const MELT := preload("res://assets/materials/wrath_kiln_melt.gdshader")
 const DAMAGE := 12.0
 const TICK_INTERVAL := 0.65
-const BEDS := [
+const BEDS: Array[Vector4] = [
 	Vector4(-6.5, 9.7, 2.55, 1.55),
 	Vector4(5.0, -3.5, 1.85, 2.03),
 	Vector4(-7.0, -13.2, 2.40, 1.70),
 ]
 
 var player: Player
+var beds: Array[Vector4] = BEDS
 var _molten := ShaderMaterial.new()
 var _lights: Array[OmniLight3D] = []
 var _clock := 0.0
@@ -23,7 +24,7 @@ func _ready() -> void:
 	basalt.albedo_color = Color("382a2d")
 	basalt.roughness = 0.92
 	basalt.vertex_color_use_as_albedo = true
-	for bed: Vector4 in BEDS:
+	for bed: Vector4 in beds:
 		var basin := Node3D.new()
 		basin.position = Vector3(bed.x, 0.0, bed.y)
 		add_child(basin)
@@ -35,7 +36,7 @@ func _ready() -> void:
 		glow.light_color = Color("ff6940")
 		glow.light_energy = 0.72
 		glow.light_specular = 0.24
-		glow.omni_range = 5.0
+		glow.omni_range = maxf(5.0, radii.length() * 1.35)
 		basin.add_child(glow)
 		_lights.append(glow)
 
@@ -57,7 +58,7 @@ func _physics_process(delta: float) -> void:
 	var feet := to_local(player.global_position)
 	if feet.y > 0.18:
 		return
-	for bed: Vector4 in BEDS:
+	for bed: Vector4 in beds:
 		var offset := (Vector2(feet.x, feet.z) - Vector2(bed.x, bed.y)) / Vector2(bed.z, bed.w)
 		if offset.length_squared() <= 1.0:
 			_until_tick = TICK_INTERVAL
