@@ -4,7 +4,8 @@
 
 | 术语 | 代码 | 含义 |
 | --- | --- | --- |
-| 战前休息室 | `RestSanctuary` / `RealmStage.rest_room` / `RunDirector.ROOM_REST` | 每个领域在第二战斗房与首领房之间的第三格（`休息室 3/4`）：白色石柱廊、中央「静息石座」与已开启的首领门扉，无敌人、不发牌、不计发通关意志。靠近石座按 `interact` 一次性回满生命，只在本房生效。 |
+| 战前休息室 | `RestSanctuary` / `RealmStage.rest_room` / `RunDirector.ROOM_REST` | 每个领域在第二战斗房与首领房之间的第三格（`休息室 3/4`）：白色石柱廊、中央「静息石座」与已开启的首领门扉，无敌人、不发牌、不计发通关意志。靠近石座按 `interact` 一次性回复 **50% 最大生命**（向上取整，不超过 `max_health`），只在本房生效。 |
+| 基础心智脉冲 | `BoonManager.BASE_PULSE_*` / `BaseMindPulseVfx` | 开局 0 祝福即默认可用的 `C` 键能力：无属性黑曜晶体环形震荡波，32 伤害、4.5 米半径、7.5 秒冷却（受 `pulse_cooldown_scale` 缩放），对非首领敌人附带轻击退（`5.2` 力，不剥怠惰阵地甲）与 0.30s 打断；不占用 `Slot.PULSE` 核心位，获得四域脉冲核心祝福后原地升级且不双触发。 |
 | 四房楼层 | `RunDirector.has_rest_room()` / `rooms_in_floor()` / `display_room_number()` | 未夺取怠惰剥夺时每层 4 房（`1/4`…`休息室 3/4`、`首领 4/4`）；`deprivations` 含 `0` 后每层 3 房（`房 1/3`、`房 2/3`、`首领 3/3`），第二战斗房直接进入首领房，休息室彻底消失，回血交还沉睡碎片的每房 30 点上限。 |
 
 ## 2026-11-25 怠惰悬钟庭院

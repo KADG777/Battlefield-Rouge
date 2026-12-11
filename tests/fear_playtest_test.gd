@@ -128,9 +128,11 @@ func _ready() -> void:
 		check("Fear room %d retains intended progression" % room,stage.realm == 1 and stage.room_index == room and not stage.request_exit())
 		if stage.rest_room:
 			check("Fear sanctuary arrives empty with its altar waiting",stage.enemies.is_empty() and stage.rest_altar_pending())
-			stage.player.health.health = stage.player.health.max_health * 0.5
+			stage.player.health.health = stage.player.health.max_health * 0.3
+			var expected_after := minf(stage.player.health.max_health,
+				stage.player.health.health + ceilf(stage.player.health.max_health * RealmStage.REST_HEAL_FRACTION))
 			stage.player.position = stage.geometry.call("rest_position")
-			check("Fear sanctuary restores the Player to full",stage.request_rest() and is_equal_approx(stage.player.health.health,stage.player.health.max_health))
+			check("Fear sanctuary restores 50% max HP", stage.request_rest() and is_equal_approx(stage.player.health.health, expected_after))
 		elif stage.shop_room:
 			check("Fear shop stop arrives empty with doors open", stage.enemies.is_empty() and stage.exit_ready)
 		else:

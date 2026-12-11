@@ -115,16 +115,21 @@ func has_reload_charge() -> bool:
 	return _reload_charge_stored
 
 
-## Shared C-key dispatcher: casts the equipped PULSE core boon when present,
-## otherwise falls back to the legacy dangerous magazine throw.
+## Shared C-key dispatcher: casts the equipped 4-realm PULSE core boon when present,
+## deploys the Laser Refractor standalone tower when that aspect is equipped without a
+## PULSE boon, and otherwise casts the default Base Mind Pulse (never falling back to
+## the obsolete prototype magazine throw).
 func try_activate_c_slot() -> bool:
 	if boons != null and boons.is_pulse_locked():
 		return false
 	if boons != null and boons.has_pulse_boon():
 		return boons.try_cast_pulse()
-	if weapon != null and weapon.has_method("try_aspect_pulse_cast") and weapon.try_aspect_pulse_cast():
-		return true
-	return try_throw_reload_charge()
+	if weapon != null and is_instance_valid(weapon.aspect_behaviors) \
+			and weapon.aspect_behaviors.aspect_id == "laser_refractor":
+		return weapon.try_aspect_pulse_cast()
+	if boons != null:
+		return boons.try_cast_pulse()
+	return false
 
 
 ## The held magazine has no running fuse. Damage is sampled when it is thrown,

@@ -337,24 +337,22 @@ func _ready() -> void:
 	RunState.boons = prev_boons
 	boons.remove(SORROW_PULSE.id)
 	mag_slot.advance(0.016)
-	_check("Unloading PULSE reverts HUD C-key back to default magazine mode",
-		not boons.has_pulse_boon() and not mag_slot.pulse_mode)
+	_check("Unloading PULSE reverts HUD C-key back to Base Mind Pulse mode",
+		not boons.has_pulse_boon() and mag_slot.pulse_mode and not mag_slot.locked and not mag_slot.cooling)
 	sorrow_e1.queue_free()
 	sorrow_e2.queue_free()
 
-	# Also verify CombatTraits C-key dispatcher routes to PULSE when equipped and magazine when unequipped.
+	# Also verify CombatTraits C-key dispatcher routes to 4-realm PULSE when equipped and Base Mind Pulse when unequipped.
 	boons.equip(SLOTH_PULSE)
 	var c_pulse := player.combat_traits.try_activate_c_slot()
 	_check("CombatTraits C-key dispatcher casts PULSE when equipped",
 		c_pulse and boons.pulse_cooldown_remaining > 8.0)
 	boons.remove(SLOTH_PULSE.id)
-	player.stats.set_modifier(&"test_mag2", {Stats.RELOAD_BLAST_DAMAGE: {"add": 50.0}})
-	player.weapon.ammo = 0
-	player.combat_traits._store_empty_magazine()
-	var c_mag := player.combat_traits.try_activate_c_slot()
-	_check("CombatTraits C-key dispatcher reverts to magazine after PULSE removal",
-		c_mag and not player.combat_traits.has_reload_charge() and boons.pulse_cooldown_remaining == 0.0)
-	player.stats.remove_modifier(&"test_mag2")
+	var c_base := player.combat_traits.try_activate_c_slot()
+	_check("CombatTraits C-key dispatcher reverts to Base Mind Pulse (7.5s CD) after PULSE removal",
+		c_base and not boons.has_pulse_boon()
+		and is_equal_approx(boons.pulse_cooldown_duration, BoonManager.BASE_PULSE_COOLDOWN)
+		and boons.pulse_cooldown_remaining > 7.0)
 
 	print("PULSE SLOT TEST: %d/%d checks passed, %d failed" % [_checks - _failures, _checks, _failures])
 	if _failures == 0:

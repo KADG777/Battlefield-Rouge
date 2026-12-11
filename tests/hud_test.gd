@@ -321,8 +321,8 @@ func _test_magazine_slot() -> void:
 	var traits := _player.combat_traits
 	_player.stats.base[Stats.SKILL_UNLOCKED] = 0.0
 	_magazine_slot.advance(0.0)
-	_check("C starts locked without the dangerous-magazine buff", _magazine_slot.locked
-		and not _magazine_slot.slot_ready and _magazine_slot.count_text.is_empty())
+	_check("C starts unlocked in Base Mind Pulse mode without the dangerous-magazine buff", not _magazine_slot.locked
+		and _magazine_slot.pulse_mode and _magazine_slot.slot_ready and _magazine_slot.count_text.is_empty())
 	_check("C uses magazine mode without any key label", _magazine_slot.mode == AbilitySlot.Mode.MAGAZINE
 		and not _magazine_slot.has_key_label() and not ("key_text" in _magazine_slot))
 	_player.stats.apply_buff(BuffPool.ALL[0])
@@ -382,8 +382,8 @@ func _test_magazine_slot() -> void:
 		and not _magazine_slot.slot_ready and _magazine_slot.count_text == "0/1")
 	_player.stats.clear_buffs()
 	_magazine_slot.advance(0.0)
-	_check("removing the buff locks C again", _magazine_slot.locked
-		and not _magazine_slot.slot_ready and _magazine_slot.count_text.is_empty())
+	_check("removing the buff reverts C to Base Mind Pulse mode", not _magazine_slot.locked
+		and _magazine_slot.pulse_mode and _magazine_slot.slot_ready and _magazine_slot.count_text.is_empty())
 
 
 func _test_world_markers() -> void:

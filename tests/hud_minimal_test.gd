@@ -116,14 +116,15 @@ func _test_realm_hud_minimal_state_machine() -> void:
 	tray.advance_all(0.0)
 	await _frames(2)
 
-	_check("Locked abilities enter HIDDEN_LOCKED and stay invisible",
+	_check("Locked abilities enter HIDDEN_LOCKED and Base Mind Pulse starts HIDDEN_IDLE (all invisible)",
 		shield_slot.display_state == AbilitySlot.DisplayState.HIDDEN_LOCKED
 		and melee_slot.display_state == AbilitySlot.DisplayState.HIDDEN_LOCKED
-		and pulse_slot.display_state == AbilitySlot.DisplayState.HIDDEN_LOCKED
+		and pulse_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
+		and pulse_slot.pulse_mode and not pulse_slot.locked
 		and res_slot.display_state == AbilitySlot.DisplayState.HIDDEN_LOCKED
 		and not shield_slot.visible and not melee_slot.visible
 		and not pulse_slot.visible and not res_slot.visible)
-	_check("Tray collapses completely when all abilities are locked", not tray.visible)
+	_check("Tray collapses completely when all abilities are locked or idle", not tray.visible)
 
 	# 2. Unlocked & ready/idle -> still completely hidden
 	player.stats.base[Stats.SKILL_UNLOCKED] = 1.0
@@ -179,34 +180,35 @@ func _test_realm_hud_minimal_state_machine() -> void:
 	_check("Resonance cooldown fraction uses PsycheFragments.RESONANCE_COOLDOWN (15s)",
 		is_equal_approx(res_slot.cooldown_fraction, 6.0 / PsycheFragments.RESONANCE_COOLDOWN))
 
-	# 5. Dangerous magazine fallback (when no pulse boon): 0/1 hidden, 1/1 charging visible
+	# 5. Base Mind Pulse (0 boons): idle stays hidden, cooling surfaces bottom-left cell, stagnant_pulse locks it
 	player.boons.clear()
-	player.stats.base[Stats.RELOAD_BLAST_DAMAGE] = 60.0
+	player.stats.base[Stats.RELOAD_BLAST_DAMAGE] = 0.0
 	player.fragments.resonance_cooldown = 0.0
 	tray.advance_all(0.0)
-	_check("Unlocked empty dangerous magazine (0/1) stays hidden",
-		pulse_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
+	_check("0-boon idle Base Mind Pulse stays hidden (HIDDEN_IDLE)",
+		pulse_slot.pulse_mode and pulse_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
 		and not pulse_slot.visible and not tray.visible)
-	player.weapon.ammo = 0
-	player.combat_traits._store_empty_magazine()
+	var base_cast := player.combat_traits.try_activate_c_slot()
 	tray.advance_all(0.0)
-	_check("Charged dangerous magazine (1/1) surfaces as ACTIVE_CHARGING",
-		pulse_slot.display_state == AbilitySlot.DisplayState.ACTIVE_CHARGING
-		and pulse_slot.visible and tray.visible and pulse_slot.count_text == "1/1")
+	_check("Cooling Base Mind Pulse surfaces compact bottom-left cell with ~7.5s CD",
+		base_cast and pulse_slot.display_state == AbilitySlot.DisplayState.COOLING
+		and pulse_slot.cooling and pulse_slot.visible and tray.visible
+		and pulse_slot.cooldown_seconds > 7.0 and pulse_slot.cooldown_fraction > 0.9)
 
-	# 5b. Rift curse "stagnant_pulse" locks C-slot -> even stored dangerous magazine hides as HIDDEN_LOCKED
+	# 5b. Rift curse "stagnant_pulse" locks C-slot -> hides Base Mind Pulse as HIDDEN_LOCKED
+	player.boons.pulse_cooldown_remaining = 0.0
 	player.boons.rift.active_rift_curses.append({"curse_id": "stagnant_pulse", "rooms_left": 2})
 	tray.advance_all(0.0)
-	_check("Stagnant pulse curse locks C-slot and hides stored dangerous magazine",
+	_check("Stagnant pulse curse locks C-slot and hides Base Mind Pulse",
 		player.boons.is_pulse_locked() and not player.combat_traits.try_activate_c_slot()
 		and pulse_slot.locked and pulse_slot.display_state == AbilitySlot.DisplayState.HIDDEN_LOCKED
 		and not pulse_slot.visible and not tray.visible)
 	player.boons.rift.active_rift_curses.clear()
 	tray.advance_all(0.0)
-	_check("Clearing stagnant pulse restores charged dangerous magazine visibility",
+	_check("Clearing stagnant pulse restores Base Mind Pulse ready state",
 		not player.boons.is_pulse_locked()
-		and pulse_slot.display_state == AbilitySlot.DisplayState.ACTIVE_CHARGING
-		and pulse_slot.visible and tray.visible)
+		and pulse_slot.display_state == AbilitySlot.DisplayState.HIDDEN_IDLE
+		and pulse_slot.slot_ready and not pulse_slot.visible)
 
 	# 5c. Standalone weapon-aspect C pulse (laser_refractor Prism Tower) without PULSE boon
 	var saved_weapon_data := player.weapon.data

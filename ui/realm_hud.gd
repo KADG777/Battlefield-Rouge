@@ -736,15 +736,20 @@ func _update_exit_and_death_feedback() -> void:
 			return
 	if stage.rest_altar_pending():
 		if stage.can_interact_rest():
-			var max_health := int(ceil(stage.player.health.max_health))
-			var current := int(ceil(stage.player.health.health))
-			_exit_hint.size = Vector2(460, 92)
-			_exit_hint.position = Vector2(viewport_size.x * 0.5 - 230.0, viewport_size.y * 0.72)
+			var max_health := roundi(stage.player.health.max_health)
+			var current := roundi(stage.player.health.health)
+			var expected_gain := stage.rest_heal_amount()
+			var gain := roundi(expected_gain)
+			var target := mini(max_health, roundi(stage.player.health.health + expected_gain))
+			_exit_hint.size = Vector2(540, 92)
+			_exit_hint.position = Vector2(viewport_size.x * 0.5 - 270.0, viewport_size.y * 0.72)
 			_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_orb)
-			_exit_hint.add_theme_font_size_override("font_size", 24)
+			_exit_hint.add_theme_font_size_override("font_size", 22)
 			_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
-			if current < max_health:
-				_exit_hint.text = "[ %s ]  静息恢复生命  (%d → %d)" % [KeyHint.of("interact"), current, max_health]
+			if gain > 0:
+				_exit_hint.text = "[ %s ]  恢复 50%% 最大生命（+%d HP · %d → %d）" % [KeyHint.of("interact"), gain, current, target]
+			elif current < max_health:
+				_exit_hint.text = "[ %s ]  静息片刻  (+0 HP)" % KeyHint.of("interact")
 			else:
 				_exit_hint.text = "[ %s ]  静息片刻  (生命已满)" % KeyHint.of("interact")
 			return
@@ -928,7 +933,7 @@ func _on_wave_spawned(_stage: RealmStage, wave_index: int, total_waves: int) -> 
 
 func _on_rest_healed(_stage: RealmStage, amount: float) -> void:
 	if amount >= 0.5:
-		_wave_notice.text = "静息恢复  ·  +%d 生命" % roundi(amount)
+		_wave_notice.text = "恢复 50%% 最大生命（+%d HP）" % roundi(amount)
 	else:
 		_wave_notice.text = "心绪已平复  ·  生命已满"
 	_wave_notice_left = 2.6

@@ -3,7 +3,7 @@ extends Node3D
 ## Pre-boss rest room. Passive geometry: no save state, no enemy control, no RNG.
 ##
 ## A white-stone colonnade frames one sightline: entrance, altar, boss gate. The
-## altar ("静息石座") offers a single full heal. Everything here is procedural so
+## altar ("静息石座") offers a single 50% max-HP heal. Everything here is procedural so
 ## the sanctuary shares Mind Freak's architectural minimalist language without
 ## borrowing any asset from the legacy project.
 
@@ -663,7 +663,7 @@ func _build_altar() -> void:
 
 	altar_label = Label3D.new()
 	altar_label.name = "AltarLabel"
-	altar_label.text = "宁息之源\n靠近后按 %s 恢复生命" % KeyHint.of("interact")
+	altar_label.text = "宁息之源\n靠近后按 %s 恢复 50%% 最大生命" % KeyHint.of("interact")
 	altar_label.position.y = 2.35
 	altar_label.pixel_size = 0.0026
 	altar_label.font_size = 32
@@ -687,7 +687,7 @@ func _dim(strength: float) -> void:
 	if is_instance_valid(altar_light):
 		altar_light.light_energy = 1.8 * strength
 	if is_instance_valid(altar_label):
-		altar_label.text = "心绪已平复\n前往前方首领门扉" if _consumed else "宁息之源\n靠近后按 %s 恢复生命" % KeyHint.of("interact")
+		altar_label.text = "心绪已平复\n前往前方首领门扉" if _consumed else "宁息之源\n靠近后按 %s 恢复 50%% 最大生命" % KeyHint.of("interact")
 
 
 func _spawn_pulse_ring() -> void:

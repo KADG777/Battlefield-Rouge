@@ -182,6 +182,7 @@ var fallen := false
 var rest_used := false
 var _floor_has_rest := true
 const REST_INTERACT_RANGE := 3.2
+const REST_HEAL_FRACTION := 0.50
 var depth := 0
 var deprivations: Array[int] = []
 var saved_shards: Array[int] = []
@@ -1201,12 +1202,22 @@ func can_interact_rest() -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 
 
-## Single-use full heal at the sanctuary altar.
+## Effective HP recovered by the sanctuary's 50% max-HP heal (matches Health.heal()).
+func rest_heal_amount() -> float:
+	if not is_instance_valid(player) or player.health == null or player.health.is_dead():
+		return 0.0
+	var raw_cap := ceilf(player.health.max_health * REST_HEAL_FRACTION)
+	var effective := raw_cap * clampf(player.health.healing_multiplier, 0.0, 10.0)
+	var missing := maxf(0.0, player.health.max_health - player.health.health)
+	return minf(effective, missing)
+
+
+## Single-use 50% max-HP heal at the sanctuary altar (Hades fountain parity).
 func request_rest() -> bool:
 	if not can_interact_rest():
 		return false
-	var missing := maxf(0.0, player.health.max_health - player.health.health)
-	var healed := player.health.heal(missing)
+	var raw_cap := ceilf(player.health.max_health * REST_HEAL_FRACTION)
+	var healed := player.health.heal(raw_cap)
 	rest_used = true
 	if geometry.has_method("set_rest_consumed"):
 		geometry.call("set_rest_consumed",true)
@@ -2611,7 +2622,7 @@ func objective_text() -> String:
 	if rest_room:
 		if rest_used:
 			return "心绪已平复 · 前往首领门扉按 %s" % KeyHint.of("interact")
-		return "静息石座 · 靠近后按 %s 恢复生命" % KeyHint.of("interact")
+		return "静息石座 · 靠近后按 %s 恢复 50%% 最大生命" % KeyHint.of("interact")
 	if shop_room:
 		if all_shop_sold_out():
 			return "皇冠补给站 · 货架已售罄 · 前往门扉按 %s" % KeyHint.of("interact")

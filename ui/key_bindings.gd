@@ -13,7 +13,7 @@ const REBINDABLE := [
 	["psyche_resonance", "沉睡共鸣"],
 	["reconcile", "拾起皇冠"],
 	["inspect_build", "心智矩阵"],
-	["shield", "护盾"], ["throw_magazine", "投掷危险弹匣"], ["interact", "交互（增益台）"],
+	["shield", "护盾"], ["throw_magazine", "心智脉冲"], ["interact", "交互（增益台）"],
 ]
 const RESERVED_KEYS := [KEY_ESCAPE, KEY_F3]
 const RESERVED_BUTTONS := [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN,

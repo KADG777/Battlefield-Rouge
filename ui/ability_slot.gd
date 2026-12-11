@@ -14,6 +14,8 @@ enum DisplayState {
 
 const COMPACT_SIZE := Vector2(46.0, 46.0)
 const DOT_RADIUS := 2.0
+const BASE_PULSE_ACCENT := Color("9fb0c4")
+const BASE_PULSE_ICON := preload("res://assets/ui/abilities/mind_pulse.svg")
 
 @export var mode := Mode.SHIELD
 ## Shield, magazine, or resonance silhouette; melee takes its icon from MeleeData.
@@ -228,11 +230,36 @@ func _sync_magazine() -> void:
 		slot_ready = not cooling and not player.health.is_dead()
 		count_text = ""
 		return
+	if player.stats.get_value(Stats.RELOAD_BLAST_DAMAGE) > 0.0:
+		pulse_mode = false
+		accent_color = HudStyle.ACCENT
+		locked = false
+		slot_ready = player.combat_traits.has_reload_charge() and not player.health.is_dead()
+		count_text = "1/1" if slot_ready else "0/1"
+		current_icon = icon
+		active = false
+		cooling = false
+		cooldown_fraction = 0.0
+		cooldown_seconds = 0.0
+		return
+	if player.boons != null:
+		pulse_mode = true
+		accent_color = BASE_PULSE_ACCENT
+		current_icon = icon if icon != null else BASE_PULSE_ICON
+		locked = false
+		active = false
+		cooldown_seconds = maxf(player.boons.pulse_cooldown_remaining, 0.0)
+		var base_max_cd := player.boons.pulse_cooldown_duration if player.boons.pulse_cooldown_duration > 0.0 else player.boons.pulse_cooldown_max()
+		cooling = cooldown_seconds > 0.001
+		cooldown_fraction = clampf(cooldown_seconds / maxf(base_max_cd, 0.1), 0.0, 1.0) if cooling else 0.0
+		slot_ready = not cooling and not player.health.is_dead()
+		count_text = ""
+		return
 	pulse_mode = false
 	accent_color = HudStyle.ACCENT
-	locked = player.stats.get_value(Stats.RELOAD_BLAST_DAMAGE) <= 0.0
-	slot_ready = not locked and player.combat_traits.has_reload_charge() and not player.health.is_dead()
-	count_text = "" if locked else ("1/1" if slot_ready else "0/1")
+	locked = true
+	slot_ready = false
+	count_text = ""
 	current_icon = icon
 	active = false
 	cooling = false

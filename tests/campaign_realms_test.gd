@@ -66,11 +66,13 @@ func _ready()->void:
 			RunDirector._stage_cleared(stage)
 			check("depth %d sanctuary never pays room will" % [stage.depth+1], RunDirector.earned_will==will_before)
 			stage.player.health.health = stage.player.health.max_health * 0.4
+			var expected_after := minf(stage.player.health.max_health,
+				stage.player.health.health + ceilf(stage.player.health.max_health * RealmStage.REST_HEAL_FRACTION))
 			var altar: Vector3 = stage.geometry.call("rest_position")
 			stage.player.position = altar
 			var healed := stage.request_rest()
-			check("depth %d sanctuary heals to full exactly once" % [stage.depth+1],
-				healed and is_equal_approx(stage.player.health.health,stage.player.health.max_health)
+			check("depth %d sanctuary heals 50%% max HP exactly once" % [stage.depth+1],
+				healed and is_equal_approx(stage.player.health.health, expected_after)
 				and not stage.request_rest())
 			check("depth %d sanctuary unlocks its boss door immediately" % [stage.depth+1], stage.exit_ready and not get_tree().paused)
 		elif stage.shop_room:

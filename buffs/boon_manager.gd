@@ -29,6 +29,12 @@ const BOSS_MIN_TIME_SCALE := 0.45
 const BOSS_MIN_ATTACK_SCALE := 0.50
 const BOSS_MAX_WINDUP_SCALE := 1.65
 
+const BASE_PULSE_DAMAGE := 32.0
+const BASE_PULSE_RADIUS := 4.5
+const BASE_PULSE_COOLDOWN := 7.5
+const BASE_PULSE_KNOCKBACK_FORCE := 5.2
+const BASE_PULSE_STAGGER := 0.30
+
 ## Diminishing Pom bonus increments per level step (Lv1=1.00 -> Lv2=1.40 -> Lv3=1.65 -> Lv4=1.80 -> Lv5=1.90 -> Lv6=1.98).
 const POM_STEP_BONUS: Array[float] = [0.40, 0.25, 0.15, 0.10, 0.08]
 const POM_MAX_LEVEL := 99
@@ -679,9 +685,7 @@ func has_pulse_boon() -> bool:
 
 func pulse_cooldown_max() -> float:
 	var card := pulse_card()
-	if card == null:
-		return 0.0
-	var base_cd := float(card.parameters.get("cooldown", 8.0))
+	var base_cd := float(card.parameters.get("cooldown", 8.0)) if card != null else BASE_PULSE_COOLDOWN
 	var scale := clampf(stats.get_value(Stats.PULSE_COOLDOWN_SCALE), 0.25, 2.0) if stats != null else 1.0
 	return maxf(0.1, base_cd * scale)
 
@@ -722,7 +726,7 @@ func _on_rift_transformed(entry: Dictionary) -> void:
 
 
 func can_cast_pulse() -> bool:
-	if not _active or not has_pulse_boon() or pulse_cooldown_remaining > 0.0 or is_pulse_locked():
+	if not _active or pulse_cooldown_remaining > 0.0 or is_pulse_locked():
 		return false
 	if health != null and health.is_dead():
 		return false
@@ -768,6 +772,8 @@ func try_cast_pulse(origin := Vector3.ZERO, direction := Vector3.ZERO) -> bool:
 				cast_origin = (player.call("eye_position") as Vector3) + cast_dir * 0.65
 			else:
 				cast_origin = player.global_position + Vector3.UP * 1.45 + cast_dir * 0.6
+	if card == null:
+		return _cast_base_mind_pulse(origin, cast_dir)
 	var base_cd := float(card.parameters.get("cooldown", 8.0))
 	var ctx := {
 		"kind": &"pulse",
@@ -789,6 +795,71 @@ func try_cast_pulse(origin := Vector3.ZERO, direction := Vector3.ZERO) -> bool:
 	pulse_cooldown_duration = maxf(0.1, raw_cd * cd_scale)
 	pulse_cooldown_remaining = pulse_cooldown_duration
 	pulse_casted.emit(card, ctx)
+	return true
+
+
+func _cast_base_mind_pulse(explicit_origin: Vector3, cast_dir: Vector3) -> bool:
+	var wave_center := explicit_origin
+	if wave_center == Vector3.ZERO and is_instance_valid(player):
+		wave_center = player.global_position
+	var los_origin := wave_center + Vector3.UP * 1.0
+	var flat_forward := Vector3(cast_dir.x, 0.0, cast_dir.z)
+	if flat_forward.length_squared() < 0.0001:
+		flat_forward = Vector3.FORWARD
+	else:
+		flat_forward = flat_forward.normalized()
+	var hit_count := 0
+	for enemy: Node3D in enemies():
+		var target_health := health_of(enemy)
+		if target_health == null or target_health.is_dead() or not is_enemy(enemy):
+			continue
+		var offset := enemy.global_position - wave_center
+		if absf(offset.y) > 3.0:
+			continue
+		var horiz := Vector3(offset.x, 0.0, offset.z)
+		var dist := horiz.length()
+		if dist > BASE_PULSE_RADIUS:
+			continue
+		var target_point := enemy.global_position + Vector3.UP * 1.0
+		if dist > 1.1 and not line_clear(los_origin, target_point):
+			continue
+		var push_dir := (horiz / dist) if dist > 0.001 else flat_forward
+		apply_damage(enemy, BASE_PULSE_DAMAGE, {
+			"kind": &"pulse",
+			"tag": &"base_mind_pulse",
+			"base_pulse": true,
+			"position": target_point,
+			"direction": push_dir,
+			"proc_depth": 0,
+		})
+		if not target_health.is_dead() and not bool(enemy.get("is_boss")) and enemy.has_method("apply_impact"):
+			enemy.call("apply_impact", push_dir, BASE_PULSE_KNOCKBACK_FORCE, BASE_PULSE_STAGGER)
+		hit_count += 1
+	var vfx_parent: Node = player.get_parent() if is_instance_valid(player) and player.get_parent() != null else get_parent()
+	var vfx_node := BaseMindPulseVfx.spawn(vfx_parent, wave_center, BASE_PULSE_RADIUS)
+	if vfx_node != null:
+		_feedback.append(vfx_node)
+	var cd_scale := clampf(stats.get_value(Stats.PULSE_COOLDOWN_SCALE), 0.25, 2.0) if stats != null else 1.0
+	pulse_cooldown_duration = maxf(0.1, BASE_PULSE_COOLDOWN * cd_scale)
+	pulse_cooldown_remaining = pulse_cooldown_duration
+	var ctx := {
+		"kind": &"pulse",
+		"card": null,
+		"card_id": &"base_mind_pulse",
+		"base_pulse": true,
+		"source": player,
+		"origin": wave_center,
+		"position": wave_center,
+		"direction": flat_forward,
+		"radius": BASE_PULSE_RADIUS,
+		"damage": BASE_PULSE_DAMAGE,
+		"hit_count": hit_count,
+		"vfx_node": vfx_node,
+		"proc_depth": 0,
+		"handled": true,
+		"cooldown": BASE_PULSE_COOLDOWN,
+	}
+	pulse_casted.emit(null, ctx)
 	return true
 
 func _reset_pulse_state(previous: BoonData) -> void:

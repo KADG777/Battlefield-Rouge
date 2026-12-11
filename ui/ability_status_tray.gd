@@ -10,7 +10,7 @@ const SLOT_GAP := 8
 const VITALS_CLEARANCE := 10.0
 
 const SHIELD_ICON := preload("res://assets/ui/abilities/shield.svg")
-const MAGAZINE_ICON := preload("res://assets/ui/buffs/firearm_damage.svg")
+const MAGAZINE_ICON := preload("res://assets/ui/abilities/mind_pulse.svg")
 const RESONANCE_ICON := preload("res://assets/ui/boons/sloth.svg")
 
 var chrome_allowed := true
