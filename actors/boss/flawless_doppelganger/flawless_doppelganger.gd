@@ -11,7 +11,7 @@ enum Move { GUN, DASH_BLADE, GUARD }
 enum Phase { WAIT, WINDUP, FIRING, DASHING, GUARD, RECOVER, EXPOSED }
 enum CrownStage { STANDARD, P3_AWAKENING, P3_SHATTERED_CROWN }
 enum EchoKind { SLOTH_STASIS, FEAR_PRISM_BEAM, WRATH_FISSURE, SORROW_TIDE_RING }
-const BASE_HEALTH := 3600.0
+const BASE_HEALTH := 18000.0
 const P3_HEALTH_RATIO := 0.55
 const P3_AWAKENING_DURATION := 1.75
 const P3_SHARD_COUNT := 3
@@ -24,23 +24,36 @@ const P3_VERDICT_SPEED := 22.0
 const P3_BEAM_DAMAGE := 22.0
 const P3_BEAM_RANGE := 34.0
 const GUN_DAMAGE := 14.0
+const GUN_BULLET_SPEED := 42.0
+const PREDICTIVE_LEAD_MAX := 0.38
 const SLASH_DAMAGE := 28.0
 const CRESCENT_DAMAGE := 16.0
 const RIPOSTE_DAMAGE := 18.0
 ## Below this fraction the shell drops its readable cadence for the last stand.
 const HIGH_PRESSURE := 0.55
 const HIGH_PRESSURE_CLOCK := 1.30
-const RECOVER_WINDOW := 0.85
-const HIGH_PRESSURE_RECOVER := 0.55
-const WAIT_GAP := 0.25
-const HIGH_PRESSURE_WAIT := 0.15
-const FAR_RANGE := 11.0
-const STRAFE_RANGE := 12.0
+const RECOVER_WINDOW := 0.52
+const HIGH_PRESSURE_RECOVER := 0.36
+const WAIT_GAP := 0.16
+const HIGH_PRESSURE_WAIT := 0.10
+const FAR_RANGE := 24.0
+const GUARD_RANGE := 24.0
+const STRAFE_RANGE := 8.5
+const CLOSE_PURSUIT_RANGE := 10.5
 const CLOSE_RANGE := 4.0
 const STRAFE_ANGLE := 1.1
 const STRAFE_FLIP := 1.4
-const DASH_SPEED := 23.0
-const DASH_MAX_TIME := 0.28
+const DASH_SPEED := 28.0
+const DASH_MAX_TIME := 0.42
+const DASH_ZIGZAG_MIN_RANGE := 11.0
+const DASH_ZIGZAG_SEGMENT_TIME := 0.16
+const DASH_ZIGZAG_ANGLE_DEG := 38.0
+const REACTIVE_GUARD_COOLDOWN := 5.0
+const MAX_PHANTOMS_P2 := 1
+const MAX_PHANTOMS_P3 := 2
+const PHANTOM_RESPAWN_COOLDOWN := 12.0
+const PHANTOM_INITIAL_DELAY := 0.65
+const PHANTOM_P3_STAGGER := 0.85
 const BLADE_CLOSE_RANGE := 3.5
 const BLADE_STOP_DISTANCE := 1.0
 const BLADE_BACKSTEP := 1.2
@@ -88,6 +101,10 @@ var wall_breaks := 0
 var guard_blocks := 0
 var guard_hits_taken := 0
 var critical_weak_hits := 0
+var zigzag_dashes_performed := 0
+var predictive_shots_fired := 0
+var last_predicted_aim_point := Vector3.ZERO
+var phantoms_spawned := 0
 var _burst_left := 0
 var _shot_left := 0.0
 var _cycles := 0
@@ -96,12 +113,18 @@ var _force_move := false
 var _evade_cooldown := 0.0
 var _evade_left := 0.0
 var _evade_direction := Vector3.ZERO
+var _reactive_guard_cooldown := 0.0
+var _zigzag_feint_left := 0.0
+var _zigzag_feint_dir := Vector3.ZERO
+var _zigzag_pending_lunge := false
 var _orbit_sign := 1.0
 var _orbit_flip_left := 0.0
 var _backstep_left := 0.0
 var _backstep_direction := Vector3.ZERO
 var _fragment_motion := false
 var _owned: Array[WeakRef] = []
+var _phantoms: Array[FlawlessPhantom] = []
+var _phantom_cooldown := PHANTOM_INITIAL_DELAY
 func _enter_tree() -> void:
 	is_boss = true
 	collision_layer = CollisionLayers.ENEMIES
@@ -111,7 +134,7 @@ func _ready() -> void:
 	health.max_health = BASE_HEALTH
 	health.health = BASE_HEALTH
 	health.headshot_multiplier = 1.5
-	run_speed = 6.8
+	run_speed = 8.6
 	health.before_damage.connect(_before_damage)
 	health.damaged.connect(_on_damaged)
 	health.died.connect(_on_died)
@@ -187,7 +210,9 @@ func _physics_process(delta: float) -> void:
 		return
 	if crown_stage == CrownStage.P3_SHATTERED_CROWN:
 		_tick_p3_systems(delta)
+	_tick_phantoms(delta)
 	_evade_cooldown = maxf(0,_evade_cooldown-delta)
+	_reactive_guard_cooldown = maxf(0.0, _reactive_guard_cooldown - delta)
 	if _impact_left > 0:
 		_impact_left -= delta
 		velocity.x = _impact_velocity.x
@@ -220,7 +245,8 @@ func _physics_process(delta: float) -> void:
 	_fragment_motion = false
 	var flat := (target.global_position-global_position)*Vector3(1,0,1)
 	var clock_scale := boon_attack_scale if phase == Phase.EXPOSED else effective_attack_scale()*(HIGH_PRESSURE_CLOCK if _high_pressure() else 1.0)
-	phase_left -= delta*clock_scale
+	if not (phase == Phase.DASHING and _zigzag_feint_left > 0.0):
+		phase_left -= delta*clock_scale
 	visual.set_guard(phase == Phase.GUARD)
 	if phase != Phase.DASHING:
 		_face(flat,delta*2)
@@ -245,9 +271,7 @@ func _physics_process(delta: float) -> void:
 				_burst_left = 4
 				_shot_left = 0
 			elif move_kind == Move.DASH_BLADE:
-				phase = Phase.DASHING
-				phase_left = _dash_time()
-				visual.play_motion("run")
+				_begin_dash_lunge()
 			else:
 				phase = Phase.GUARD
 				phase_left = 1.0
@@ -257,7 +281,8 @@ func _physics_process(delta: float) -> void:
 		_shot_left -= delta
 		if _shot_left <= 0 and _burst_left > 0:
 			if _burst_left < 4:
-				locked_point = target.global_position+Vector3.UP
+				var use_lead := (_burst_left == 3 or _burst_left == 1)
+				locked_point = _aim_point(use_lead)
 			_fire()
 			if _burst_left == 1 and _high_pressure():
 				_fire_pair()
@@ -270,11 +295,30 @@ func _physics_process(delta: float) -> void:
 			else:
 				_recover()
 	elif phase == Phase.DASHING:
-		velocity.x = locked_direction.x*DASH_SPEED
-		velocity.z = locked_direction.z*DASH_SPEED
-		if phase_left <= 0:
-			_slash()
-			_recover()
+		if _zigzag_feint_left > 0.0:
+			_zigzag_feint_left -= delta * clock_scale
+			velocity.x = _zigzag_feint_dir.x * DASH_SPEED
+			velocity.z = _zigzag_feint_dir.z * DASH_SPEED
+			_face(_zigzag_feint_dir, delta * 6.0)
+			if _zigzag_feint_left <= 0.0 and _zigzag_pending_lunge:
+				_zigzag_pending_lunge = false
+				zigzag_dashes_performed += 1
+				locked_point = target.global_position + Vector3.UP
+				var to_target := (target.global_position - global_position) * Vector3(1.0, 0.0, 1.0)
+				locked_direction = to_target.normalized() if to_target.length_squared() > 0.0001 else Vector3.FORWARD
+				_face(locked_direction, 1.0)
+				phase_left = _dash_time()
+				EnemyVfxStyle.spawn_ground_ripple(
+					get_parent(), global_position, 2.35, 2,
+					Color(0.98, 0.84, 0.46), Color(1.0, 0.98, 0.92), Color(0.06, 0.04, 0.10), 0.42
+				)
+		else:
+			velocity.x = locked_direction.x*DASH_SPEED
+			velocity.z = locked_direction.z*DASH_SPEED
+			if phase_left <= 0:
+				visual.set_dash_trails(false)
+				_slash()
+				_recover()
 	elif phase == Phase.GUARD:
 		_stop()
 		if phase_left <= 0:
@@ -299,24 +343,86 @@ func _strafe(flat: Vector3,delta: float) -> void:
 		_orbit_sign = -_orbit_sign
 		_orbit_flip_left = STRAFE_FLIP
 	var distance := flat.length()
-	var direction := flat.normalized()
-	if distance > STRAFE_RANGE:
-		pass
-	elif distance > CLOSE_RANGE:
-		direction = direction.rotated(Vector3.UP,_orbit_sign*STRAFE_ANGLE)
+	var direction := flat.normalized() if distance > 0.001 else Vector3.FORWARD
+	var has_phantoms := not living_phantoms().is_empty()
+	if has_phantoms:
+		if distance > CLOSE_PURSUIT_RANGE:
+			direction = direction.rotated(Vector3.UP, _orbit_sign * 0.48)
+		elif distance > CLOSE_RANGE:
+			direction = direction.rotated(Vector3.UP, _orbit_sign * STRAFE_ANGLE)
+		else:
+			direction = (direction.cross(Vector3.UP) * _orbit_sign - direction).normalized()
 	else:
-		direction = (direction.cross(Vector3.UP)*_orbit_sign-direction).normalized()
+		if distance > STRAFE_RANGE:
+			pass
+		elif distance > CLOSE_RANGE:
+			direction = direction.rotated(Vector3.UP,_orbit_sign*STRAFE_ANGLE)
+		else:
+			direction = (direction.cross(Vector3.UP)*_orbit_sign-direction).normalized()
 	velocity.x = direction.x*run_speed
 	velocity.z = direction.z*run_speed
 	visual.play_motion("run")
 func _choose_move() -> int:
-	var options: Array[int] = [Move.GUN,Move.DASH_BLADE]
-	if global_position.distance_to(target.global_position) <= FAR_RANGE:
+	var dist := global_position.distance_to(target.global_position)
+	var has_phantoms := not living_phantoms().is_empty()
+	if has_phantoms:
+		var pincer_opts: Array[int] = [Move.GUN, Move.GUN, Move.DASH_BLADE]
+		if dist <= GUARD_RANGE:
+			pincer_opts.append(Move.GUARD)
+		return pincer_opts[_cycles % pincer_opts.size()]
+	var options: Array[int] = [Move.DASH_BLADE, Move.GUN]
+	if dist <= DASH_ZIGZAG_MIN_RANGE:
+		options = [Move.GUN, Move.DASH_BLADE]
+	if dist <= GUARD_RANGE:
 		options.append(Move.GUARD)
 	var pick: int = options[_cycles%options.size()]
 	if pick == move_kind:
 		pick = options[(_cycles+1)%options.size()]
 	return pick
+func _begin_dash_lunge() -> void:
+	phase = Phase.DASHING
+	_zigzag_feint_left = 0.0
+	_zigzag_pending_lunge = false
+	var flat := (target.global_position - global_position) * Vector3(1.0, 0.0, 1.0)
+	var flat_dist := flat.length()
+	var to_target := flat / flat_dist if flat_dist > 0.001 else locked_direction
+	if flat_dist > DASH_ZIGZAG_MIN_RANGE:
+		_orbit_sign = -_orbit_sign
+		var angle := deg_to_rad(DASH_ZIGZAG_ANGLE_DEG) * _orbit_sign
+		var feint := to_target.rotated(Vector3.UP, angle)
+		var feint_dist := DASH_SPEED * DASH_ZIGZAG_SEGMENT_TIME
+		if not _step_clear(feint, feint_dist):
+			feint = to_target.rotated(Vector3.UP, -angle)
+			if not _step_clear(feint, feint_dist):
+				feint = to_target
+		_zigzag_feint_dir = feint.normalized()
+		_zigzag_feint_left = DASH_ZIGZAG_SEGMENT_TIME
+		_zigzag_pending_lunge = true
+		EnemyVfxStyle.spawn_ground_ripple(
+			get_parent(), global_position, 2.2, 2,
+			Color(0.95, 0.82, 0.48), Color(1.0, 0.98, 0.92), Color(0.06, 0.04, 0.10), 0.42
+		)
+	else:
+		EnemyVfxStyle.spawn_ground_ripple(
+			get_parent(), global_position, 1.8, 2,
+			Color(0.95, 0.82, 0.48), Color(1.0, 0.98, 0.92), Color(0.06, 0.04, 0.10), 0.34
+		)
+	phase_left = _dash_time()
+	visual.set_dash_trails(true)
+	visual.play_motion("run")
+func _aim_point(predictive: bool) -> Vector3:
+	var target_pos := target.global_position + Vector3.UP
+	if not predictive:
+		return target_pos
+	var target_vel := target.velocity if "velocity" in target else Vector3.ZERO
+	var bullet_speed := GUN_BULLET_SPEED * effective_projectile_speed_scale()
+	var dist := _muzzle().distance_to(target_pos)
+	var lead_time := clampf(dist / maxf(bullet_speed, 1.0), 0.0, PREDICTIVE_LEAD_MAX)
+	var led := target_pos + target_vel * lead_time
+	if target_vel.length_squared() > 0.06:
+		predictive_shots_fired += 1
+	last_predicted_aim_point = led
+	return led
 func _dash_time() -> float:
 	var gap := maxf(global_position.distance_to(target.global_position)-BLADE_STOP_DISTANCE,0.3)
 	var clock := effective_attack_scale()*(HIGH_PRESSURE_CLOCK if _high_pressure() else 1.0)
@@ -335,12 +441,12 @@ func begin_move(kind: int) -> void:
 	phase_left = (0.55 if kind == Move.DASH_BLADE else 0.45)*boon_windup_scale
 	visual.play_motion("Aim" if kind == Move.GUN else "idle")
 func _fire() -> void:
-	_spawn_round((locked_point-_muzzle()).normalized(),GUN_DAMAGE,42,40,GUN_TINT)
+	_spawn_round((locked_point-_muzzle()).normalized(),GUN_DAMAGE,GUN_BULLET_SPEED,40,GUN_TINT)
 	shots += 1
 func _fire_pair() -> void:
 	var aim := (locked_point-_muzzle()).normalized()
 	for angle in [-0.14,0.14]:
-		_spawn_round(aim.rotated(Vector3.UP,angle),GUN_DAMAGE,42,40,GUN_TINT)
+		_spawn_round(aim.rotated(Vector3.UP,angle),GUN_DAMAGE,GUN_BULLET_SPEED,40,GUN_TINT)
 		shots += 1
 func _riposte() -> void:
 	if not combat_active or state == State.DEAD or boon_stunned or not _has_live_target():
@@ -395,14 +501,20 @@ func _slash() -> void:
 func _recover() -> void:
 	phase = Phase.RECOVER
 	phase_left = HIGH_PRESSURE_RECOVER if _high_pressure() else RECOVER_WINDOW
+	_zigzag_feint_left = 0.0
+	_zigzag_pending_lunge = false
 	visual.set_guard(false)
+	visual.set_dash_trails(false)
 	guard_hits_taken = 0
 func _high_pressure() -> bool:
 	return crown_stage == CrownStage.P3_SHATTERED_CROWN or health.health + 0.001 < health.max_health*HIGH_PRESSURE
 func _expose(duration: float,reason: StringName) -> void:
 	phase = Phase.EXPOSED
 	phase_left = duration
+	_zigzag_feint_left = 0.0
+	_zigzag_pending_lunge = false
 	visual.set_guard(false)
+	visual.set_dash_trails(false)
 	guard_hits_taken = 0
 	_force_move = false
 	shell_broken.emit(reason)
@@ -411,6 +523,10 @@ func _projectile_exclusions() -> Array[RID]:
 	for shard in crown_shards:
 		if is_instance_valid(shard) and not shard.broken and is_instance_valid(shard.hitbox):
 			ex.append(shard.hitbox.get_rid())
+	for phantom in living_phantoms():
+		for rid in phantom.get_hitbox_rids():
+			if not ex.has(rid):
+				ex.append(rid)
 	return ex
 
 
@@ -460,11 +576,15 @@ func _on_lethal_guard(_ctx: Dictionary) -> float:
 	_force_move = false
 	_evade_left = 0.0
 	_backstep_left = 0.0
+	_zigzag_feint_left = 0.0
+	_zigzag_pending_lunge = false
 	_impact_left = 0.0
 	_fragment_motion = false
 	_stop()
 	_clear_bullets()
+	_clear_phantoms()
 	visual.set_guard(false)
+	visual.set_dash_trails(false)
 	visual.set_shattered_crown_mode(true, 0.25)
 	visual.play_motion("idle")
 	shattered_crown_awakened.emit()
@@ -491,6 +611,7 @@ func _begin_shattered_crown_phase() -> void:
 	_spawn_crown_shards(P3_SHARD_COUNT)
 	_echo_cooldown = 1.4
 	_shard_reform_left = -1.0
+	_phantom_cooldown = minf(_phantom_cooldown, PHANTOM_INITIAL_DELAY)
 	phase = Phase.WAIT
 	phase_left = 0.25
 	shattered_crown_started.emit()
@@ -612,6 +733,89 @@ func trigger_next_echo() -> int:
 	return kind
 
 
+func max_phantoms() -> int:
+	if crown_stage == CrownStage.P3_SHATTERED_CROWN:
+		return MAX_PHANTOMS_P3
+	if _high_pressure():
+		return MAX_PHANTOMS_P2
+	return 0
+
+
+func living_phantoms() -> Array[FlawlessPhantom]:
+	var live: Array[FlawlessPhantom] = []
+	for p in _phantoms:
+		if is_instance_valid(p) and not p.is_queued_for_deletion() and p.state != State.DEAD \
+				and (p.health == null or not p.health.is_dead()):
+			live.append(p)
+	if live.size() != _phantoms.size():
+		_phantoms = live
+	return live
+
+
+func spawn_mind_phantom() -> FlawlessPhantom:
+	if state == State.DEAD or not combat_active or not is_instance_valid(target):
+		return null
+	var parent_node := get_parent()
+	if parent_node == null:
+		return null
+	var cap := max_phantoms()
+	if cap <= 0 or living_phantoms().size() >= cap:
+		return null
+	var side_sign := 1.0 if (phantoms_spawned % 2 == 0) else -1.0
+	var to_target := (target.global_position - global_position) * Vector3(1.0, 0.0, 1.0)
+	if to_target.length_squared() < 0.0001:
+		to_target = Vector3.BACK
+	var flank_dir := to_target.normalized().cross(Vector3.UP) * side_sign
+	var spawn_pos := global_position
+	if _step_clear(flank_dir, 3.2):
+		spawn_pos += flank_dir * 3.2
+	elif _step_clear(-flank_dir, 3.2):
+		spawn_pos -= flank_dir * 3.2
+	var phantom := FlawlessPhantom.new()
+	phantom.name = "FlawlessPhantom_%d" % phantoms_spawned
+	phantom.owner_boss = self
+	phantom.flank_sign = side_sign
+	phantom.realm_damage_scale = realm_damage_scale
+	phantom.position = spawn_pos
+	parent_node.add_child(phantom)
+	phantom.global_position = spawn_pos
+	phantom.setup(target, cover_points, _firing_board)
+	phantom.phantom_slain.connect(_on_phantom_slain)
+	_phantoms.append(phantom)
+	phantoms_spawned += 1
+	return phantom
+
+
+func _tick_phantoms(delta: float) -> void:
+	var live := living_phantoms()
+	var cap := max_phantoms()
+	if cap <= 0:
+		_phantom_cooldown = PHANTOM_INITIAL_DELAY
+		return
+	if live.size() >= cap:
+		return
+	_phantom_cooldown -= delta
+	if _phantom_cooldown <= 0.0:
+		var spawned := spawn_mind_phantom()
+		if spawned != null:
+			if living_phantoms().size() < cap:
+				_phantom_cooldown = PHANTOM_P3_STAGGER
+			else:
+				_phantom_cooldown = PHANTOM_RESPAWN_COOLDOWN
+
+
+func _on_phantom_slain(phantom: FlawlessPhantom) -> void:
+	_phantoms.erase(phantom)
+	_phantom_cooldown = maxf(_phantom_cooldown, PHANTOM_RESPAWN_COOLDOWN)
+
+
+func _clear_phantoms() -> void:
+	for p in _phantoms:
+		if is_instance_valid(p):
+			p.dismiss()
+	_phantoms.clear()
+
+
 func _clear_crown_shards() -> void:
 	for shard in crown_shards:
 		if is_instance_valid(shard):
@@ -620,12 +824,23 @@ func _clear_crown_shards() -> void:
 func _on_damaged(_amount: float,_part: Hitbox.BodyPart,_source: Node) -> void:
 	if health.is_dead() or not combat_active or not is_instance_valid(target) or crown_stage == CrownStage.P3_AWAKENING:
 		return
-	if phase not in [Phase.WAIT,Phase.WINDUP] or _evade_cooldown > 0:
+	if phase not in [Phase.WAIT,Phase.WINDUP]:
 		return
 	var context := health.last_damage_context
 	if context.get("tag") != &"gun" or bool(context.get("true_damage",false)):
 		return
-	_mirror_evade()
+	if _evade_cooldown <= 0.0:
+		_mirror_evade()
+		return
+	var dist := global_position.distance_to(target.global_position)
+	if _reactive_guard_cooldown <= 0.0 and dist > DASH_ZIGZAG_MIN_RANGE and dist <= GUARD_RANGE:
+		phase = Phase.GUARD
+		phase_left = 0.90
+		guard_hits_taken = 1
+		_reactive_guard_cooldown = REACTIVE_GUARD_COOLDOWN
+		_stop()
+		visual.set_guard(true)
+		visual.set_dash_trails(false)
 func _mirror_evade() -> void:
 	var aim := (global_position-target.global_position)*Vector3(1,0,1)
 	if aim.length_squared() < 0.0001:
@@ -658,6 +873,8 @@ func _on_died(_source: Node) -> void:
 		(box as Hitbox).collision_layer = 0
 	_clear_bullets()
 	_clear_crown_shards()
+	_clear_phantoms()
+	visual.set_dash_trails(false)
 	visual.die(global_position+Vector3.UP,Vector3.UP)
 	Events.enemy_killed.emit(self)
 	defeated.emit()
@@ -670,6 +887,7 @@ func _clear_bullets() -> void:
 func _exit_tree() -> void:
 	_clear_bullets()
 	_clear_crown_shards()
+	_clear_phantoms()
 func set_boon_animation_scale(value: float) -> void:
 	if is_instance_valid(visual) and visual.animation != null:
 		visual.animation.speed_scale = value*tempo_multiplier()

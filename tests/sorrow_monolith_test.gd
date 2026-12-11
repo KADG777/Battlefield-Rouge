@@ -32,7 +32,7 @@ func _run() -> void:
 	player.boons.register_enemy(boss)
 	boss.realm_defeated.connect(func(id:int): defeats += 1 if id == 3 else 100)
 	await _frames(4)
-	_check("giant keeps real Enemy/Health and original crystal skeleton",boss.is_boss and is_equal_approx(boss.health.health,2475.0) and boss.visual.skeleton.get_bone_count() == 24)
+	_check("giant keeps real Enemy/Health and original crystal skeleton",boss.is_boss and is_equal_approx(boss.health.health,6000.0) and boss.visual.skeleton.get_bone_count() == 24)
 	boss.begin_move(SorrowMonolith.Move.TIDE)
 	await _frames(35)
 	_check("wave remains telegraphed before release",boss.tides_released == 0 and boss.action == 1)
@@ -56,7 +56,7 @@ func _run() -> void:
 	_check("center tear damages actual player hitbox",player.health.health < before)
 	boss.begin_move(SorrowMonolith.Move.SLAP)
 	var locked := boss.locked_point
-	player.position += Vector3.RIGHT*4
+	player.position += Vector3.RIGHT * (SorrowMonolith.SLAP_REACH + 1.2)
 	before = player.health.health
 	await _frames(70)
 	_check("slap aim remains locked and can be dodged",boss.locked_point.is_equal_approx(locked) and player.health.health == before)
@@ -220,7 +220,9 @@ func _run() -> void:
 	player.rotation.y = 0.0
 	Input.action_press("move_right")
 	before = player.health.health
-	await _frames(66)
+	await _frames(4)
+	player.dash.try_dash()
+	await _frames(62)
 	Input.action_release("move_right")
 	await _frames(19)
 	_check("breach lands once at the announced spot and misses a player outside it",

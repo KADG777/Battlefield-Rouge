@@ -168,13 +168,9 @@ func spawn_ghost() -> void:
 	if dead:
 		return
 	ghost_count += 1
-	var ghost_material := StandardMaterial3D.new()
-	ghost_material.albedo_color = Color(0.58, 0.28, 0.98, 0.32)
-	ghost_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ghost_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ghost_material.emission_enabled = true
-	ghost_material.emission = Color(0.5, 0.2, 0.95)
-	ghost_material.emission_energy_multiplier = 1.4
+	var ghost_material := EnemyVfxStyle.make_status_material(
+		1, Color(0.58, 0.24, 0.98, 1.0), Color(0.92, 0.68, 1.0, 1.0), 1.0
+	)
 	var ghost := Node3D.new()
 	ghost.name = "OculusAfterimage"
 	for ring in rings:
@@ -205,7 +201,11 @@ func spawn_ghost() -> void:
 	ghosts = ghosts.filter(func(item: Node3D) -> bool: return is_instance_valid(item))
 	ghosts.append(ghost)
 	var tween := ghost.create_tween()
-	tween.tween_property(ghost_material, "albedo_color:a", 0.0, 0.5)
+	tween.tween_method(func(val: float) -> void:
+		ghost_material.set_shader_parameter("intensity", val)
+		if is_instance_valid(ghost):
+			ghost.scale = Vector3.ONE * lerpf(0.88, 1.0, val)
+	, 1.0, 0.0, 0.5)
 	tween.tween_callback(func() -> void:
 		ghosts.erase(ghost)
 		if is_instance_valid(ghost):

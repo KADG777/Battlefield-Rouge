@@ -174,7 +174,9 @@ func _sorrow() -> void:
 	var tide := SorrowTide.new()
 	tide.source = mourner
 	stage.add_child(tide)
-	check("boss tide uses the same blue family",(tide.ring.material_override as StandardMaterial3D).albedo_color == SorrowCry.WAVE_BLUE)
+	var tide_mat := tide.ring.material_override as ShaderMaterial
+	var tide_mid: Variant = tide_mat.get_shader_parameter("mid_color") if tide_mat != null else null
+	check("boss tide uses shader-driven sorrow blue family", tide_mat != null and tide_mid is Color and (tide_mid as Color).b > (tide_mid as Color).r and (tide_mid as Color).b > 0.7)
 	stage.queue_free()
 	await frames(3)
 	sections += 1

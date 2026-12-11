@@ -73,7 +73,7 @@ func _run_final_boss() -> void:
 	check("final shell enters with the endgame body",
 		is_equal_approx(boss.health.max_health,FlawlessDoppelganger.BASE_HEALTH)
 		and is_equal_approx(boss.health.health,FlawlessDoppelganger.BASE_HEALTH)
-		and is_equal_approx(FlawlessDoppelganger.BASE_HEALTH,3600.0))
+		and is_equal_approx(FlawlessDoppelganger.BASE_HEALTH,18000.0))
 	check("final gun and blade carry the 14 / 28 endgame damage",
 		is_equal_approx(FlawlessDoppelganger.GUN_DAMAGE,14.0)
 		and is_equal_approx(FlawlessDoppelganger.SLASH_DAMAGE,28.0))
@@ -96,25 +96,25 @@ func _run_final_boss() -> void:
 	boss.health.health = boss.health.max_health
 	boss._recover()
 	check("readable recover window holds above 55% HP",
-		boss.phase==FlawlessDoppelganger.Phase.RECOVER and is_equal_approx(boss.phase_left,0.85))
+		boss.phase==FlawlessDoppelganger.Phase.RECOVER and is_equal_approx(boss.phase_left,0.52))
 	boss.phase_left = 0.0
 	await _frames(1)
 	check("readable wait gap holds above 55% HP",
-		boss.phase==FlawlessDoppelganger.Phase.WAIT and is_equal_approx(boss.phase_left,0.25))
+		boss.phase==FlawlessDoppelganger.Phase.WAIT and is_equal_approx(boss.phase_left,0.16))
 	boss.health.health = boss.health.max_health*0.56
 	boss._recover()
-	check("56% HP still keeps the readable recover window", is_equal_approx(boss.phase_left,0.85))
+	check("56% HP still keeps the readable recover window", is_equal_approx(boss.phase_left,0.52))
 	boss.health.health = boss.health.max_health*0.55
 	boss._recover()
-	check("exact 55% HP still keeps the readable recover window", is_equal_approx(boss.phase_left,0.85))
+	check("exact 55% HP still keeps the readable recover window", is_equal_approx(boss.phase_left,0.52))
 	boss.health.health = boss.health.max_health*0.54
 	boss._recover()
-	check("below 55% HP compresses the recover window to 0.55 s",
-		boss.phase==FlawlessDoppelganger.Phase.RECOVER and is_equal_approx(boss.phase_left,0.55))
+	check("below 55% HP compresses the recover window to 0.36 s",
+		boss.phase==FlawlessDoppelganger.Phase.RECOVER and is_equal_approx(boss.phase_left,0.36))
 	boss.phase_left = 0.0
 	await _frames(1)
-	check("below 55% HP compresses the wait gap to 0.15 s",
-		boss.phase==FlawlessDoppelganger.Phase.WAIT and is_equal_approx(boss.phase_left,0.15))
+	check("below 55% HP compresses the wait gap to 0.10 s",
+		boss.phase==FlawlessDoppelganger.Phase.WAIT and is_equal_approx(boss.phase_left,0.10))
 
 	boss._expose(1.6,&"spite_wall")
 	await _frames(6)

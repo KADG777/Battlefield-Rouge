@@ -27,7 +27,7 @@ func _run() -> void:
 	player.boons.register_enemy(boss)
 	boss.set_combat_active(true)
 	await frames(3)
-	check("final shell enters with the 3600 HP endgame body",boss.health.max_health==3600.0 and boss.health.health==3600.0)
+	check("final shell enters with the 18000 HP endgame body",boss.health.max_health==18000.0 and boss.health.health==18000.0)
 	check("white humanoid retains 24 bones and real original gun/blade",boss.visual.skeleton.get_bone_count()==24 and boss.visual.gun != null and boss.visual.blade != null)
 	check("final loadout preserves all four ordinary deprivations",player.health.unbuffered and not boss.ordinary_impacts_enabled and not player.realm_effects.warnings_enabled)
 	boss.begin_move(FlawlessDoppelganger.Move.GUN)
@@ -110,19 +110,19 @@ func _run() -> void:
 
 	boss.health.health = boss.health.max_health
 	boss._recover()
-	check("readable recover window holds above 55% HP",boss.phase==FlawlessDoppelganger.Phase.RECOVER and is_equal_approx(boss.phase_left,0.85))
+	check("readable recover window holds above 55% HP",boss.phase==FlawlessDoppelganger.Phase.RECOVER and is_equal_approx(boss.phase_left,0.52))
 	boss.phase_left = 0
 	await frames(1)
-	check("readable wait gap holds above 55% HP",boss.phase==FlawlessDoppelganger.Phase.WAIT and is_equal_approx(boss.phase_left,0.25))
+	check("readable wait gap holds above 55% HP",boss.phase==FlawlessDoppelganger.Phase.WAIT and is_equal_approx(boss.phase_left,0.16))
 	boss.health.health = boss.health.max_health*0.6
 	boss._recover()
-	check("60% HP still keeps the readable recover window",is_equal_approx(boss.phase_left,0.85))
+	check("60% HP still keeps the readable recover window",is_equal_approx(boss.phase_left,0.52))
 	boss.health.health = boss.health.max_health*0.5
 	boss._recover()
-	check("high pressure compresses the recover window to 0.55 s",boss.phase==FlawlessDoppelganger.Phase.RECOVER and is_equal_approx(boss.phase_left,0.55))
+	check("high pressure compresses the recover window to 0.36 s",boss.phase==FlawlessDoppelganger.Phase.RECOVER and is_equal_approx(boss.phase_left,0.36))
 	boss.phase_left = 0
 	await frames(1)
-	check("high pressure compresses the wait gap to 0.15 s",boss.phase==FlawlessDoppelganger.Phase.WAIT and is_equal_approx(boss.phase_left,0.15))
+	check("high pressure compresses the wait gap to 0.10 s",boss.phase==FlawlessDoppelganger.Phase.WAIT and is_equal_approx(boss.phase_left,0.10))
 	boss.health.health = boss.health.max_health
 	boss.phase_left = 1
 	await frames(1)

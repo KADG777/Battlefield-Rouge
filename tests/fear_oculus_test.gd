@@ -34,6 +34,7 @@ func run_checks() -> void:
 	await frames(3)
 	check("three independently rotating rings use 36 actual humanoid limb meshes", boss.visual.rings.size() == 3 and boss.visual.pieces.size() == 36)
 	check("boss prepares all collision shapes before any killing shot",FearShatter._collision_shapes.size() == 56)
+	check("boss base health aligns to 6000 HP", is_equal_approx(FearOculus.BASE_HEALTH, 6000.0) and is_equal_approx(boss.health.max_health, 6000.0))
 	var hp := boss.health.health
 	boss.health.apply_damage(100, Hitbox.BodyPart.BODY, player)
 	check("closed iris reduces actual damage to forty percent", is_equal_approx(hp - boss.health.health, 40))

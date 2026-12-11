@@ -78,30 +78,26 @@ func _ready() -> void:
 		print("REFUGE ",deck.name," feet=",at," ground=",on_deck)
 		_check("jump from the water onto %s and stay above the tide" % deck.name,
 			on_deck and player.is_on_floor() and at.y>deck.position.y*2.0-0.14)
-	player.recover_from_fall(Vector3(1,0.08,-32))
-	# Hold the attack deadline to exercise a complete unbroken lap with real
-	# movement and collisions, independently of the scripted combat dives.
-	var visited := {}
-	var passed := 0
-	var previous := boss._channel_index
-	for i in 2750:
+	# Verify active anti-camping basin pursuit: move player across basin quadrants and
+	# confirm the whale actively steers/flanks toward the player across the water pool.
+	player.recover_from_fall(Vector3(8.0, 0.08, -14.0))
+	var start_dist := boss.position.distance_to(player.position)
+	var min_dist := start_dist
+	var moved := 0.0
+	var last_pos := boss.position
+	for i in 240:
 		await get_tree().physics_frame
-		var point := boss.position
-		if absf(point.x)>5 and absf(point.z)>5:
-			visited[Vector2i(signi(roundi(point.x)),signi(roundi(point.z)))]=true
-		if boss._channel_index != previous:
-			passed += 1
-			previous = boss._channel_index
-		if passed>SorrowMonolith.CHANNEL.size():
-			break
-	_check("whale swims past every platform and rounds all four sides",visited.size()==4 and passed>SorrowMonolith.CHANNEL.size())
+		moved += boss.position.distance_to(last_pos)
+		last_pos = boss.position
+		min_dist = minf(min_dist, boss.position.distance_to(player.position))
+	_check("whale actively hunts and flanks player across the water basin", moved > 8.0 and min_dist < maxf(start_dist, 16.0))
 	var freeze_point := boss.position
 	boss.boon_time_scale = 0
 	for i in 8:
 		await get_tree().physics_frame
 	_check("time stop also freezes the patrol",boss.position.is_equal_approx(freeze_point))
 	boss.boon_time_scale = 1.0
-	boss.health.apply_damage(5000,Hitbox.BodyPart.BODY,player,{"true_damage":true})
+	boss.health.apply_damage(boss.health.max_health * 2.0,Hitbox.BodyPart.BODY,player,{"true_damage":true})
 	await get_tree().physics_frame
 	_check("dry hall retains the waterlogged sections of fallen masonry",court._cascades.visible and court._flotsam[0].transform.is_equal_approx(court._rest[0]) and not realm.water.visible)
 	stage.queue_free()

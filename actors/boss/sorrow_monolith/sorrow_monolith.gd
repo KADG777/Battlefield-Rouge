@@ -3,9 +3,9 @@ extends SorrowRealmEnemy
 ## The song whale breaches, calls the tide and dives through the mirror.
 signal realm_defeated(realm_id: int)
 signal phase_changed(new_phase: int)
-enum Move { RAIN, TIDE, SLAP, CRY, VORTEX }
+enum Move { RAIN, TIDE, SLAP, CRY, VORTEX, TSUNAMI_WALL }
 
-const BASE_HEALTH := 2475.0
+const BASE_HEALTH := 6000.0
 ## The flood reads the fight: a 0.14m film at full health, a 0.3m shelf under
 ## water at half health, the 0.6m shelf before the end, and 1.15m as the
 ## ceiling the basin geometry can show.
@@ -17,9 +17,9 @@ const WINDUP := 1.1
 const ACTIVE := 0.8
 const RECOVER_QUICK := 0.9
 const RECOVER_PHASE_TWO := 1.15
-const SLAP_REACH := 3.3
-const SLAP_LUNGE := 3.5
-const LUNGE_SPEED := 7.0
+const SLAP_REACH := 4.8
+const SLAP_LUNGE := 5.5
+const LUNGE_SPEED := 8.8
 const CRY_COOLDOWN := 5.0
 const VORTEX_WINDUP := 1.25
 const VORTEX_COOLDOWN := 10.0
@@ -32,17 +32,25 @@ const DIVE_TIME := 0.38
 const BREACH_WARNING_TIME := 1.15
 const BREACH_IMPACT_TIME := 0.14
 const BREACH_DURATION := 0.76
-const BREACH_RADIUS := 3.2
+const BREACH_RADIUS := 5.2
 const BREACH_DAMAGE := 32.0
 const BREACH_HEIGHT := 2.4
+const BREACH_LEAD_TIME := 0.25
 const BREACH_WARNING := preload("res://actors/boss/sorrow_monolith/breach_warning.gdshader")
+const PILLAR_COUNT_P1 := 5
+const PILLAR_COUNT_P2 := 7
+const PILLAR_STAGGER := 0.30
+const PILLAR_LEAD_TIME := 0.40
+const ESCORT_SCENE := preload("res://actors/enemy/sorrow/sorrow_realm_enemy.tscn")
+const SUMMON_THRESHOLDS: Array[float] = [0.66, 0.33]
+const MAX_TIDAL_MINIONS := 4
 const TIDE_CREST_HEIGHT := 1.8
 const TIDE_CLEARANCE := 0.66
 const TIDE_DAMAGE := 22.0
 const UNDERTOW_MOVE := 0.72
 const UNDERTOW_PULL := 3.4
 const AIM_OFFSET := Vector3.UP * 0.8
-const SWIM_SPEED := 3.3
+const SWIM_SPEED := 4.8
 # Ordered along the shore, clear of the four refuge platforms.
 const CHANNEL := [Vector2(-13,-8),Vector2(-12,-13),Vector2(-8,-17.9),Vector2(0,-18.4),
 	Vector2(8.2,-16.6),Vector2(13.3,-10),Vector2(14.7,-2),Vector2(14.3,6),
@@ -61,13 +69,21 @@ var slaps := 0
 var globs_fired := 0
 var vortices_released := 0
 var breaches_released := 0
+var pillars_released := 0
+var tsunami_walls_released := 0
+var minions_summoned := 0
 var tell: MeshInstance3D
 var boss_phase := 1
 var submerged := false
 var submerge_left := 0.0
 var _breach_point := Vector3.INF
 var _breach_elapsed := -1.0
+var _breach_caustic_mat: ShaderMaterial
 var _second_tide_left := -1.0
+var _pillar_chain_left := 0
+var _pillar_chain_timer := 0.0
+var _summon_thresholds_triggered: Array[float] = []
+var _tidal_minions: Array[WeakRef] = []
 var _cry_cooldown := 0.0
 var _vortex_cooldown := 0.0
 var _vortex_points: Array[Vector3] = []
@@ -120,7 +136,14 @@ func apply_extreme_measures(rank: int) -> void:
 
 
 func _on_phase_damage(_context: Dictionary) -> void:
-	if boss_phase != 1 or health.is_dead():
+	if health.is_dead():
+		return
+	var ratio := health.health / maxf(health.max_health, 1.0)
+	for threshold in SUMMON_THRESHOLDS:
+		if ratio <= threshold and not _summon_thresholds_triggered.has(threshold):
+			_summon_thresholds_triggered.append(threshold)
+			_summon_tidal_escort(threshold)
+	if boss_phase != 1:
 		return
 	if health.health > health.max_health * phase2_threshold():
 		return
@@ -140,31 +163,72 @@ func _enter_phase_two() -> void:
 	if is_instance_valid(visual) and visual.has_method("set_extreme_pulse"):
 		visual.call("set_extreme_pulse", 1.55 if extreme_measures_active else 1.0)
 	phase_changed.emit(2)
-func _swim_channel(delta: float) -> void:
+func _surface_y(pos: Vector3, clearance := 0.04) -> float:
+	var base_y := pos.y
+	var deprived := is_instance_valid(arena) and arena.deprived
+	if not deprived:
+		var wl := arena.water_level if is_instance_valid(arena) else raised_water
+		base_y = maxf(base_y, wl + clearance)
+	var parent := get_parent()
+	if parent != null:
+		return maxf(BoonVfxStyle.surface_y(parent, Vector3(pos.x, pos.y, pos.z), clearance), base_y)
+	return base_y
+
+
+func _clamp_to_arena_xz(world_pos: Vector3, margin := 1.6) -> Vector3:
 	if not is_instance_valid(arena):
+		return world_pos
+	var local := arena.to_local(world_pos)
+	var xz := Vector2(local.x, local.z)
+	if arena.boss_arena:
+		if not arena.inside_whale_pool(xz, margin):
+			var radii := SorrowRealm.WHALE_BASIN.RADII - Vector2.ONE * margin
+			var hall_w := SorrowRealm.WHALE_BASIN.HALL_HALF_WIDTH - margin
+			var hall_end := SorrowRealm.WHALE_BASIN.HALL_END + margin
+			if xz.y < 0.0 and absf(xz.x) <= hall_w and xz.y >= hall_end:
+				pass
+			elif xz.y < -radii.y * 0.65:
+				xz.x = clampf(xz.x, -hall_w, hall_w)
+				xz.y = clampf(xz.y, hall_end, 0.0)
+			else:
+				var scaled := Vector2(xz.x / maxf(radii.x, 1.0), xz.y / maxf(radii.y, 1.0))
+				var len_sq := scaled.length_squared()
+				if len_sq > 1.0:
+					scaled = scaled / sqrt(len_sq)
+					xz = Vector2(scaled.x * radii.x, scaled.y * radii.y)
+	else:
+		xz.x = clampf(xz.x, -19.0 + margin, 19.0 - margin)
+		xz.y = clampf(xz.y, -23.0 + margin, 23.0 - margin)
+	var clamped_world := arena.to_global(Vector3(xz.x, local.y, xz.y))
+	return Vector3(clamped_world.x, world_pos.y, clamped_world.z)
+
+
+func _predict_player_pos(lead_time: float, margin := 1.6) -> Vector3:
+	if not is_instance_valid(target):
+		return global_position
+	var flat_vel := Vector3(target.velocity.x, 0.0, target.velocity.z)
+	var predicted := target.global_position + flat_vel * lead_time
+	return _clamp_to_arena_xz(predicted, margin)
+
+
+func _swim_channel(delta: float) -> void:
+	if not _has_live_target():
 		_stop()
 		return
-	var local := arena.to_local(global_position)
-	var here := Vector2(local.x,local.z)
-	if _channel_index<0:
-		var closest := INF
-		for i in CHANNEL.size():
-			var start: Vector2 = CHANNEL[i]
-			var next := (i+1)%CHANNEL.size()
-			var point := Geometry2D.get_closest_point_to_segment(here,start,CHANNEL[next])
-			var distance := here.distance_squared_to(point)
-			if distance<closest:
-				closest = distance
-				_channel_index = next
-	var waypoint: Vector2 = CHANNEL[_channel_index]
-	if here.distance_to(waypoint)<1.35:
-		_channel_index = (_channel_index+1)%CHANNEL.size()
-		waypoint = CHANNEL[_channel_index]
-	var swim_dir := arena.global_basis * Vector3(waypoint.x-here.x,0,waypoint.y-here.y).normalized()
-	var speed := SWIM_SPEED*(0.55 if action==1 else 1.0)
-	velocity.x = move_toward(velocity.x,swim_dir.x*speed,delta*6.5)
-	velocity.z = move_toward(velocity.z,swim_dir.z*speed,delta*6.5)
-	_face(swim_dir,delta*0.55)
+	var to_player := (target.global_position - global_position) * Vector3(1.0, 0.0, 1.0)
+	var dist := to_player.length()
+	var dir_to_player := to_player / dist if dist > 0.05 else Vector3.FORWARD
+	var flank_sign := 1.0 if fposmod(battle_elapsed, 12.0) < 6.0 else -1.0
+	var flank_dir := Vector3(-dir_to_player.z, 0.0, dir_to_player.x) * flank_sign
+	var desired_dist := 8.8 if boss_phase >= 2 else 10.2
+	var desired_spot := target.global_position - dir_to_player * desired_dist + flank_dir * 4.5
+	desired_spot = _clamp_to_arena_xz(desired_spot, 2.0)
+	var move_vec := (desired_spot - global_position) * Vector3(1.0, 0.0, 1.0)
+	var swim_dir := move_vec.normalized() if move_vec.length_squared() > 0.25 else flank_dir
+	var speed := SWIM_SPEED * (0.55 if action == 1 else 1.0)
+	velocity.x = move_toward(velocity.x, swim_dir.x * speed, delta * 8.5)
+	velocity.z = move_toward(velocity.z, swim_dir.z * speed, delta * 8.5)
+	_face(dir_to_player.lerp(swim_dir, 0.35), delta * 0.95)
 
 func _has_live_target() -> bool:
 	if not is_instance_valid(target):
@@ -188,6 +252,8 @@ func _physics_process(delta: float) -> void:
 		_clear_undertow()
 		_second_tide_left = -1.0
 		_extreme_cross_tide_left = -1.0
+		_pillar_chain_left = 0
+		_pillar_chain_timer = 0.0
 		if submerged or _breach_elapsed >= 0.0:
 			_finish_breach()
 		return
@@ -201,6 +267,12 @@ func _physics_process(delta: float) -> void:
 		if _extreme_cross_tide_left <= 0.0:
 			_extreme_cross_tide_left = -1.0
 			_release_extreme_cross_tide()
+	if _pillar_chain_left > 0:
+		_pillar_chain_timer -= delta
+		if _pillar_chain_timer <= 0.0:
+			_spawn_water_pillar(_predict_player_pos(PILLAR_LEAD_TIME))
+			_pillar_chain_left -= 1
+			_pillar_chain_timer = PILLAR_STAGGER if _pillar_chain_left > 0 else 0.0
 	battle_elapsed += delta
 	_rise_water()
 	_cry_cooldown = maxf(0.0,_cry_cooldown-delta)
@@ -232,8 +304,8 @@ func _physics_process(delta: float) -> void:
 	figure.tail_strike = windup if action == 1 and move_kind == Move.TIDE else 0.0
 	if action == 2 and move_kind == Move.TIDE:
 		figure.tail_strike = -maxf(0.0,action_left/ACTIVE)*0.85
-	if action == 1 and move_kind == Move.TIDE and is_instance_valid(tell):
-		tell.global_position = Vector3(global_position.x,raised_water+0.06,global_position.z)
+	if action == 1 and move_kind in [Move.TIDE, Move.TSUNAMI_WALL] and is_instance_valid(tell):
+		tell.global_position = Vector3(global_position.x, _surface_y(global_position, 0.04), global_position.z)
 	if move_kind == Move.SLAP:
 		if action == 1:
 			_face(locked_point-global_position,delta)
@@ -265,6 +337,8 @@ func begin_move(kind: int) -> void:
 		return
 	move_kind = kind
 	_moves_since_dive += 1
+	_pillar_chain_left = 0
+	_pillar_chain_timer = 0.0
 	locked_point = target.global_position
 	action = 1
 	action_left = (VORTEX_WINDUP if kind == Move.VORTEX else WINDUP)*boon_windup_scale
@@ -282,14 +356,37 @@ func begin_move(kind: int) -> void:
 				radius = 2.4
 			Move.CRY:
 				radius = 5.0
+			Move.TSUNAMI_WALL:
+				radius = 4.6
 		tell = _build_move_tell_visual(kind, radius)
 		get_parent().add_child(tell)
-		var center := global_position if kind in [Move.CRY,Move.TIDE] else locked_point
-		tell.global_position = Vector3(center.x,raised_water+0.06,center.z)
+		var center := global_position if kind in [Move.CRY, Move.TIDE, Move.TSUNAMI_WALL] else locked_point
+		tell.global_position = Vector3(center.x, _surface_y(center, 0.04), center.z)
 
 func _build_move_tell_visual(kind: int, radius: float) -> MeshInstance3D:
 	var mark := MeshInstance3D.new()
 	mark.name = "AbyssalMoveTell"
+	if kind == Move.TSUNAMI_WALL:
+		var lane := PlaneMesh.new()
+		lane.size = Vector2(SorrowTsunamiWall.WALL_WIDTH * 0.72, 3.2)
+		lane.subdivide_width = 6
+		lane.subdivide_depth = 2
+		mark.mesh = lane
+		var wave_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SORROW_RIPPLE, {
+			"progress": 0.42,
+			"deep_color": Color(0.012, 0.10, 0.24, 1.0),
+			"crest_color": Color(0.22, 0.80, 1.0, 1.0),
+			"foam_color": Color(0.90, 0.98, 1.0, 1.0),
+			"intensity": 1.35,
+		})
+		mark.material_override = wave_mat
+		var to_target := (locked_point - global_position) * Vector3(1.0, 0.0, 1.0)
+		if to_target.length_squared() > 0.01:
+			var forward := to_target.normalized()
+			var right := forward.cross(Vector3.UP).normalized()
+			mark.basis = Basis(right, Vector3.UP, -forward)
+		mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		return mark
 	var disc := PlaneMesh.new()
 	disc.size = Vector2(radius * 2.0, radius * 2.0)
 	mark.mesh = disc
@@ -313,6 +410,8 @@ func _next_move() -> int:
 		_vortex_cooldown = VORTEX_COOLDOWN_PHASE_TWO if boss_phase >= 2 else VORTEX_COOLDOWN
 		return Move.VORTEX
 	var cycle: Array[int] = [Move.TIDE, Move.SLAP, Move.RAIN]
+	if boss_phase >= 2:
+		cycle = [Move.TIDE, Move.TSUNAMI_WALL, Move.SLAP, Move.RAIN]
 	var choice := cycle[_cycle_step % cycle.size()]
 	_cycle_step = (_cycle_step + 1) % cycle.size()
 	return choice
@@ -339,7 +438,7 @@ func _arm_vortex() -> void:
 	for point in _vortex_points:
 		var mark := _vortex_tell()
 		get_parent().add_child(mark)
-		mark.global_position = Vector3(point.x,raised_water+0.07,point.z)
+		mark.global_position = Vector3(point.x, _surface_y(point, 0.04), point.z)
 		if tell == null:
 			tell = mark
 		else:
@@ -396,20 +495,13 @@ func _vortex_tell() -> MeshInstance3D:
 	mark.add_child(crest)
 	return mark
 
-func _tell_material(color: Color) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	return mat
-
 func _spin_vortex_tells(delta: float) -> void:
 	if is_instance_valid(tell):
-		tell.global_position.y = raised_water+0.07
+		tell.global_position.y = _surface_y(tell.global_position, 0.04)
 		tell.rotate_y(delta*3.2)
 	for mark in _extra_tells:
 		if is_instance_valid(mark):
-			mark.global_position.y = raised_water+0.07
+			mark.global_position.y = _surface_y(mark.global_position, 0.04)
 			mark.rotate_y(delta*3.2)
 
 func _release_vortex() -> void:
@@ -430,8 +522,11 @@ func _release() -> void:
 		_spawn_tide()
 		if boss_phase >= 2:
 			_second_tide_left = 0.55
+			_spawn_tsunami_wall()
 		if extreme_measures_active:
 			_extreme_cross_tide_left = 0.42
+	elif move_kind == Move.TSUNAMI_WALL:
+		_spawn_tsunami_wall()
 	elif move_kind == Move.SLAP:
 		_release_slap()
 	elif move_kind == Move.VORTEX:
@@ -465,15 +560,65 @@ func _release_extreme_weeping_ring() -> void:
 	extreme_combos_triggered += 1
 
 func _release_rain() -> void:
-	for x in range(-2,3):
-		for z in range(-2,3):
-			_drop_tear(locked_point+Vector3(x*1.65,9,z*1.65))
+	# Predictive tracking water pillar chain-bursts + converging tear clusters on player's path.
+	var total_pillars := PILLAR_COUNT_P2 if boss_phase >= 2 else PILLAR_COUNT_P1
+	var focus := _predict_player_pos(PILLAR_LEAD_TIME)
+	_spawn_water_pillar(focus)
+	_pillar_chain_left = maxi(total_pillars - 1, 0)
+	_pillar_chain_timer = PILLAR_STAGGER if _pillar_chain_left > 0 else 0.0
+	# 25 tracking splash tears arranged in a tight predictive cluster around focus (center tear hits directly).
+	_drop_tear(focus + Vector3(0.0, 9.0, 0.0))
+	for ring_i in 8:
+		var ang := TAU * float(ring_i) / 8.0
+		_drop_tear(focus + Vector3(cos(ang) * 1.55, 9.0, sin(ang) * 1.55))
+	for outer_i in 16:
+		var ang := TAU * float(outer_i) / 16.0
+		_drop_tear(focus + Vector3(cos(ang) * 3.10, 9.0, sin(ang) * 3.10))
 	if boss_phase >= 2:
 		for index in 12:
-			var angle := TAU*index/12.0
-			_drop_tear(locked_point+Vector3(cos(angle)*4.5,9,sin(angle)*4.5))
+			var angle := TAU * float(index) / 12.0
+			_drop_tear(focus + Vector3(cos(angle) * 4.65, 9.0, sin(angle) * 4.65))
 	_fire_aimed_globs()
 	_pull_into_water()
+
+
+func _spawn_water_pillar(spot: Vector3) -> SorrowWaterPillar:
+	if get_parent() == null:
+		return null
+	var clamped := _clamp_to_arena_xz(spot, 1.4)
+	var pillar := SorrowWaterPillar.new()
+	pillar.source = self
+	pillar.target = target as Player
+	pillar.arena = arena
+	pillar.water_level = raised_water
+	pillar.damage_scale = realm_damage_scale
+	pillar.warnings_enabled = warnings_enabled
+	pillar.exclude_rids = _hitbox_rids.duplicate()
+	get_parent().add_child(pillar)
+	pillar.global_position = Vector3(clamped.x, _surface_y(clamped, 0.04), clamped.z)
+	_owned.append(weakref(pillar))
+	pillars_released += 1
+	return pillar
+
+
+func _spawn_tsunami_wall() -> SorrowTsunamiWall:
+	if get_parent() == null or not _has_live_target():
+		return null
+	var to_player := (target.global_position - global_position) * Vector3(1.0, 0.0, 1.0)
+	var sweep_dir := to_player.normalized() if to_player.length_squared() > 0.01 else Vector3.BACK
+	var spawn_pos := global_position - sweep_dir * 3.5
+	var wall := SorrowTsunamiWall.new()
+	wall.source = self
+	wall.target = target as Player
+	wall.arena = arena
+	wall.water_level = raised_water
+	wall.damage = SorrowTsunamiWall.WALL_DAMAGE * realm_damage_scale
+	wall.travel_dir = sweep_dir
+	get_parent().add_child(wall)
+	wall.global_position = Vector3(spawn_pos.x, _surface_y(spawn_pos, 0.03), spawn_pos.z)
+	_owned.append(weakref(wall))
+	tsunami_walls_released += 1
+	return wall
 
 func _drop_tear(from: Vector3) -> void:
 	var bullet := Projectile.spawn(get_parent(),from,Vector3.DOWN,self,8*realm_damage_scale,13,_hitbox_rids.duplicate(),Projectile.realm_tint(&"sorrow"))
@@ -603,8 +748,11 @@ func _tick_ambush(delta: float) -> void:
 	submerge_left -= delta
 	if submerge_left > 0.0:
 		if is_instance_valid(tell):
-			tell.global_position.y = raised_water+0.065
-			tell.set_instance_shader_parameter("countdown",submerge_left/BREACH_WARNING_TIME)
+			var frac := clampf(submerge_left / BREACH_WARNING_TIME, 0.0, 1.0)
+			tell.global_position.y = _surface_y(_breach_point, 0.04)
+			tell.set_instance_shader_parameter("countdown", frac)
+			if _breach_caustic_mat != null:
+				_breach_caustic_mat.set_shader_parameter("progress", lerpf(0.16, 0.90, frac))
 		return
 	if _breach_point == Vector3.INF:
 		_breach_point = _ambush_spot()
@@ -619,15 +767,31 @@ func _tick_ambush(delta: float) -> void:
 
 func _show_breach_warning() -> void:
 	tell = MeshInstance3D.new()
+	tell.name = "BreachWarningMark"
 	var mesh := PlaneMesh.new()
-	mesh.size = Vector2.ONE*BREACH_RADIUS*2.0
+	mesh.size = Vector2.ONE * BREACH_RADIUS * 2.0
 	tell.mesh = mesh
 	var material := ShaderMaterial.new()
 	material.shader = BREACH_WARNING
 	tell.material_override = material
 	tell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var caustic_ring := MeshInstance3D.new()
+	caustic_ring.name = "BreachCausticRing"
+	caustic_ring.mesh = BoonVfxStyle.ground_quad(BREACH_RADIUS * 1.18)
+	caustic_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_breach_caustic_mat = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SORROW_RIPPLE, {
+		"progress": 0.90,
+		"deep_color": Color(0.014, 0.10, 0.24, 1.0),
+		"crest_color": Color(0.28, 0.80, 1.0, 1.0),
+		"foam_color": Color(0.92, 0.98, 1.0, 1.0),
+		"refraction_strength": 0.026,
+		"intensity": 1.25,
+	})
+	caustic_ring.material_override = _breach_caustic_mat
+	caustic_ring.position.y = 0.01
+	tell.add_child(caustic_ring)
 	get_parent().add_child(tell)
-	tell.global_position = Vector3(_breach_point.x,raised_water+0.065,_breach_point.z)
+	tell.global_position = Vector3(_breach_point.x, _surface_y(_breach_point, 0.04), _breach_point.z)
 
 func _begin_breach() -> void:
 	submerged = false
@@ -665,8 +829,10 @@ func _release_breach() -> void:
 	splash.global_position = global_position
 	_owned.append(weakref(splash))
 	if get_parent() != null:
+		var breach_sy := _surface_y(global_position, 0.04)
+		_spawn_breach_crest_splash(Vector3(global_position.x, breach_sy, global_position.z))
 		EnemyVfxStyle.spawn_ground_ripple(
-			get_parent(), Vector3(global_position.x, raised_water + 0.05, global_position.z),
+			get_parent(), Vector3(global_position.x, breach_sy, global_position.z),
 			BREACH_RADIUS * 1.35, 3,
 			Color(0.08, 0.56, 0.96), Color(0.74, 0.96, 1.0), Color(0.006, 0.016, 0.038), 0.72
 		)
@@ -694,25 +860,120 @@ func _finish_breach() -> void:
 	action = 3
 	action_left = RECOVER_PHASE_TWO if boss_phase>=2 else RECOVER_QUICK
 
-## A player standing on a ruin or shore can only be targeted in nearby water.
+## Directly locks onto the player's XZ position (with small velocity lead),
+## clamped to valid arena bounds so camping corners or dry platforms never breaks targeting.
 func _ambush_spot() -> Vector3:
-	var goal := target.global_position
-	var heading := global_position-goal
-	var start := atan2(heading.z,heading.x)
-	for radius: float in [0.0,2.0,3.8,5.5,7.5]:
+	var goal := _predict_player_pos(BREACH_LEAD_TIME, 1.5)
+	var heading := global_position - goal
+	var start := atan2(heading.z, heading.x)
+	for radius: float in [0.0, 2.0, 3.6, 5.2, 6.8]:
 		var samples := 1 if radius == 0.0 else 12
 		for index in samples:
-			var angle := start+TAU*index/samples
-			var candidate := goal+Vector3(cos(angle),0,sin(angle))*radius
-			if is_instance_valid(arena):
-				var local := arena.to_local(candidate)
-				if not arena.inside_whale_pool(Vector2(local.x,local.z),1.5):
-					continue
+			var angle := start + TAU * float(index) / float(samples)
+			var candidate := _clamp_to_arena_xz(goal + Vector3(cos(angle), 0.0, sin(angle)) * radius, 1.5)
 			var spot := _floor_below(candidate)
-			if spot == Vector3.INF or spot.y > raised_water+0.07 or not _navigable(spot) or _capsule_blocked(spot):
+			if spot == Vector3.INF or spot.y > raised_water + 0.07 or not _navigable(spot) or _capsule_blocked(spot):
 				continue
 			return spot
-	return Vector3.INF
+	# Fallback when player camps dry platforms or shore: still lock onto nearest clear floor spot.
+	for radius: float in [0.0, 2.0, 3.6, 5.2]:
+		var samples := 1 if radius == 0.0 else 8
+		for index in samples:
+			var angle := start + TAU * float(index) / float(samples)
+			var candidate := _clamp_to_arena_xz(goal + Vector3(cos(angle), 0.0, sin(angle)) * radius, 1.5)
+			var spot := _floor_below(candidate)
+			if spot != Vector3.INF and not _capsule_blocked(spot):
+				return spot
+	return Vector3(goal.x, maxf(goal.y, 0.05), goal.z)
+
+
+func _spawn_breach_crest_splash(origin: Vector3) -> void:
+	if get_parent() == null:
+		return
+	var fx := BreachCrestSplash.new()
+	fx.source = self
+	fx.arena = arena
+	fx.water_level = raised_water
+	fx.crest_radius = BREACH_RADIUS * 0.92
+	fx.crest_height = 2.35
+	get_parent().add_child(fx)
+	fx.global_position = origin
+	_owned.append(weakref(fx))
+
+
+func active_tidal_minions() -> Array[SorrowRealmEnemy]:
+	var alive: Array[SorrowRealmEnemy] = []
+	var kept: Array[WeakRef] = []
+	for ref in _tidal_minions:
+		var minion := ref.get_ref() as SorrowRealmEnemy
+		if is_instance_valid(minion) and minion.is_inside_tree() and minion.state != State.DEAD and (minion.health == null or not minion.health.is_dead()):
+			alive.append(minion)
+			kept.append(ref)
+	_tidal_minions = kept
+	return alive
+
+
+func active_tidal_minion_count() -> int:
+	return active_tidal_minions().size()
+
+
+func _summon_tidal_escort(threshold: float) -> void:
+	if get_parent() == null or not _has_live_target() or state == State.DEAD or health.is_dead():
+		return
+	var wave_variants: Array[int] = [0, 2]
+	if threshold <= 0.50:
+		wave_variants = [0, 0, 2]
+	var alive_now := active_tidal_minion_count()
+	var slots := MAX_TIDAL_MINIONS - alive_now
+	if slots <= 0:
+		return
+	var to_boss := (global_position - target.global_position) * Vector3(1.0, 0.0, 1.0)
+	var base_ang := atan2(to_boss.z, to_boss.x) if to_boss.length_squared() > 0.01 else 0.0
+	var flank_offsets: Array[float] = [PI * 0.42, -PI * 0.42, PI * 0.78]
+	var spawned := 0
+	for i in mini(wave_variants.size(), slots):
+		var variant_id: int = wave_variants[i]
+		var ang := base_ang + flank_offsets[i % flank_offsets.size()]
+		var spawn_pos := _resolve_minion_spawn(ang)
+		var minion := ESCORT_SCENE.instantiate() as SorrowRealmEnemy
+		if minion == null:
+			continue
+		minion.variant = variant_id
+		minion.arena = arena
+		minion.warnings_enabled = warnings_enabled
+		minion.position = spawn_pos
+		get_parent().add_child(minion)
+		minion.global_position = spawn_pos
+		minion.apply_realm_scaling(minf(realm_hp_scale, 2.05), realm_damage_scale, realm_tempo_scale)
+		minion.setup(target, [])
+		_tidal_minions.append(weakref(minion))
+		minions_summoned += 1
+		spawned += 1
+		_spawn_arrival_ripple(spawn_pos)
+
+
+func _resolve_minion_spawn(angle: float) -> Vector3:
+	var anchor := target.global_position if is_instance_valid(target) else global_position
+	for dist: float in [7.2, 5.4, 9.2]:
+		var candidate := _clamp_to_arena_xz(anchor + Vector3(cos(angle), 0.0, sin(angle)) * dist, 1.8)
+		var spot := _floor_below(candidate)
+		if spot != Vector3.INF:
+			return spot
+	var fallback := _clamp_to_arena_xz(anchor + Vector3(cos(angle), 0.0, sin(angle)) * 6.5, 1.8)
+	return Vector3(fallback.x, maxf(anchor.y, 0.05), fallback.z)
+
+
+func _spawn_arrival_ripple(origin: Vector3) -> void:
+	if get_parent() == null:
+		return
+	var fx := ArrivalRippleVfx.new()
+	fx.source = self
+	fx.arena = arena
+	fx.water_level = raised_water
+	fx.ripple_radius = 2.4
+	get_parent().add_child(fx)
+	fx.global_position = Vector3(origin.x, _surface_y(origin, 0.04), origin.z)
+	_owned.append(weakref(fx))
 
 func _floor_below(at: Vector3) -> Vector3:
 	var hit := get_world_3d().direct_space_state.intersect_ray(
@@ -784,6 +1045,8 @@ func _on_died(source: Node) -> void:
 		return
 	_second_tide_left = -1.0
 	_extreme_cross_tide_left = -1.0
+	_pillar_chain_left = 0
+	_pillar_chain_timer = 0.0
 	submerged = false
 	submerge_left = 0.0
 	_breach_elapsed = -1.0
@@ -796,6 +1059,7 @@ func _on_died(source: Node) -> void:
 		arena.set_deprivation(true)
 	realm_defeated.emit(3)
 func _clear_tell() -> void:
+	_breach_caustic_mat = null
 	if is_instance_valid(tell):
 		tell.queue_free()
 	tell = null
@@ -804,10 +1068,20 @@ func _clear_tell() -> void:
 			mark.queue_free()
 	_extra_tells.clear()
 func _clear_owned() -> void:
+	_pillar_chain_left = 0
+	_pillar_chain_timer = 0.0
 	_clear_undertow()
+	for ref in _tidal_minions:
+		var minion := ref.get_ref() as SorrowRealmEnemy
+		if is_instance_valid(minion):
+			minion._clear_owned()
+			minion.queue_free()
+	_tidal_minions.clear()
 	super._clear_owned()
 func _exit_tree() -> void:
 	_second_tide_left = -1.0
+	_pillar_chain_left = 0
+	_pillar_chain_timer = 0.0
 	_clear_tell()
 	super._exit_tree()
 
@@ -824,3 +1098,99 @@ class ChokingCry extends SorrowCry:
 		super._physics_process(delta)
 		if hit_player and not _landed and is_instance_valid(target):
 			target.set_realm_effect(effect_key,{"owner":source,"duration":DURATION,"reload_multiplier":RELOAD_MULTIPLIER,"cooldown_multiplier":COOLDOWN_MULTIPLIER,"monochrome":1.0})
+
+
+## 3D breaking crest ring spawned on breach eruption, lifted cleanly above opaque SSR water.
+class BreachCrestSplash extends Node3D:
+	const DURATION := 0.58
+	var source: Enemy
+	var arena: SorrowRealm
+	var water_level := 0.14
+	var crest_radius := 4.8
+	var crest_height := 2.35
+	var _elapsed := 0.0
+	var _mesh_inst: MeshInstance3D
+	var _mat: ShaderMaterial
+
+	func _ready() -> void:
+		_mesh_inst = MeshInstance3D.new()
+		_mesh_inst.name = "BreachCrestSplashMesh"
+		_mesh_inst.mesh = BoonVfxStyle.breaking_crest_ring_mesh(crest_radius, crest_height, 48)
+		_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_mat = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SORROW_CREST, {
+			"progress": 0.08,
+			"is_fan": 0.0,
+			"deep_color": Color(0.010, 0.09, 0.22, 1.0),
+			"mid_color": Color(0.10, 0.60, 0.94, 1.0),
+			"crest_silver": Color(0.88, 0.98, 1.0, 1.0),
+			"curl_strength": 0.30,
+			"intensity": 1.35,
+		})
+		_mesh_inst.material_override = _mat
+		add_child(_mesh_inst)
+		_sync_y()
+
+	func _sync_y() -> void:
+		var wl := arena.water_level if is_instance_valid(arena) else water_level
+		var parent := get_parent()
+		var sy := BoonVfxStyle.surface_y(parent, Vector3(global_position.x, global_position.y, global_position.z), 0.04) if parent != null else wl + 0.04
+		var deprived := is_instance_valid(arena) and arena.deprived
+		global_position.y = sy if deprived else maxf(sy, wl + 0.04)
+
+	func _physics_process(delta: float) -> void:
+		if not is_instance_valid(source) or source.health.is_dead():
+			queue_free()
+			return
+		if source.boon_stunned or source.boon_time_scale <= 0.0:
+			return
+		delta *= source.boon_time_scale
+		_elapsed += delta
+		_sync_y()
+		var t := clampf(_elapsed / DURATION, 0.0, 1.0)
+		var sc := lerpf(0.65, 1.25, t)
+		_mesh_inst.scale = Vector3(sc, lerpf(0.85, 1.15, sin(t * PI)), sc)
+		if _mat != null:
+			_mat.set_shader_parameter("progress", lerpf(0.08, 1.0, t))
+		if _elapsed >= DURATION:
+			queue_free()
+
+
+## Caustic arrival ripple VFX for summoned tidal escorts, lifted via BoonVfxStyle.surface_y().
+class ArrivalRippleVfx extends Node3D:
+	const DURATION := 0.65
+	var source: Enemy
+	var arena: SorrowRealm
+	var water_level := 0.14
+	var ripple_radius := 2.4
+	var _elapsed := 0.0
+	var _mesh_inst: MeshInstance3D
+	var _mat: ShaderMaterial
+
+	func _ready() -> void:
+		_mesh_inst = MeshInstance3D.new()
+		_mesh_inst.name = "EscortArrivalRipple"
+		_mesh_inst.mesh = BoonVfxStyle.ground_quad(ripple_radius)
+		_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_mat = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SORROW_RIPPLE, {
+			"progress": 0.12,
+			"deep_color": Color(0.012, 0.10, 0.24, 1.0),
+			"crest_color": Color(0.22, 0.80, 1.0, 1.0),
+			"foam_color": Color(0.88, 0.98, 1.0, 1.0),
+			"intensity": 1.30,
+		})
+		_mesh_inst.material_override = _mat
+		add_child(_mesh_inst)
+
+	func _physics_process(delta: float) -> void:
+		if not is_instance_valid(source) or source.health.is_dead():
+			queue_free()
+			return
+		if source.boon_stunned or source.boon_time_scale <= 0.0:
+			return
+		delta *= source.boon_time_scale
+		_elapsed += delta
+		var t := clampf(_elapsed / DURATION, 0.0, 1.0)
+		if _mat != null:
+			_mat.set_shader_parameter("progress", lerpf(0.12, 1.0, t))
+		if _elapsed >= DURATION:
+			queue_free()

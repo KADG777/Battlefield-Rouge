@@ -14,10 +14,15 @@ var crown_fit := Vector3.ONE
 var head_bounds := AABB()
 var head_mesh: MeshInstance3D
 var shattered_level := 0.0
+const BEAM_SHADER := preload("res://assets/shaders/vfx_weapon_beam.gdshader")
 var _crown_aura: ExtremeCrownAura
 var _echo_beam: MeshInstance3D
 var _echo_beam_cyl: CylinderMesh
-var _echo_beam_mat: StandardMaterial3D
+var _echo_beam_mat: ShaderMaterial
+var _echo_beam_sheath: MeshInstance3D
+var _echo_beam_sheath_cyl: CylinderMesh
+var _echo_beam_sheath_mat: ShaderMaterial
+var _dash_trail: MeshInstance3D
 func _build() -> void:
 	if _built:
 		return
@@ -54,19 +59,13 @@ func _build() -> void:
 	blade = _equipment("LeftHand","AuroraBlade",preload("res://assets/models/weapons/mind_blade.glb"))
 	blade.scale = Vector3.ONE*1.7
 	guard_shell = MeshInstance3D.new()
-	var shell := SphereMesh.new()
-	shell.radius = 1.35
-	shell.height = 2.7
-	shell.radial_segments = 20
-	shell.rings = 10
-	guard_shell.mesh = shell
-	var shield_mat := StandardMaterial3D.new()
-	shield_mat.albedo_color = Color(0.85,0.94,1.0,0.16)
-	shield_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	shield_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	shield_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	guard_shell.material_override = shield_mat
-	guard_shell.position.y = 1.15
+	guard_shell.mesh = EnemyVfxStyle.carved_halo_mesh(1.16, 1.46, 0.22, 18)
+	guard_shell.material_override = EnemyVfxStyle.make_status_material(
+		2, Color(0.92, 0.80, 0.48), Color(0.94, 0.98, 1.0), 1.05
+	)
+	guard_shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	guard_shell.position.y = 1.22
+	guard_shell.rotation_degrees = Vector3(14.0, 0.0, -10.0)
 	guard_shell.visible = false
 	add_child(guard_shell)
 	crown_anchor = Node3D.new()
@@ -127,23 +126,43 @@ func _ensure_echo_beam() -> bool:
 	if host == null:
 		return false
 	_echo_beam_cyl = CylinderMesh.new()
-	_echo_beam_cyl.top_radius = 0.14
-	_echo_beam_cyl.bottom_radius = 0.07
-	_echo_beam_cyl.radial_segments = 10
+	_echo_beam_cyl.top_radius = 0.085
+	_echo_beam_cyl.bottom_radius = 0.055
+	_echo_beam_cyl.radial_segments = 14
 	_echo_beam_cyl.height = 1.0
-	_echo_beam_mat = StandardMaterial3D.new()
-	_echo_beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_echo_beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_echo_beam_mat.albedo_color = Color(0.68, 0.56, 0.94, 0.78)
-	_echo_beam_mat.emission_enabled = true
-	_echo_beam_mat.emission = Color(0.74, 0.62, 0.98)
-	_echo_beam_mat.emission_energy_multiplier = 3.6
+	_echo_beam_mat = ShaderMaterial.new()
+	_echo_beam_mat.shader = BEAM_SHADER
+	_echo_beam_mat.set_shader_parameter("layer_mode", 0.0)
+	_echo_beam_mat.set_shader_parameter("heat", 0.35)
+	_echo_beam_mat.set_shader_parameter("hdr_peak", 10.5)
+	_echo_beam_mat.set_shader_parameter("opacity", 1.0)
+	_echo_beam_mat.set_shader_parameter("soft_distance", 0.08)
 	_echo_beam = MeshInstance3D.new()
 	_echo_beam.name = "PrideEchoBeam"
 	_echo_beam.mesh = _echo_beam_cyl
 	_echo_beam.material_override = _echo_beam_mat
 	_echo_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_echo_beam.visible = false
+
+	_echo_beam_sheath_cyl = CylinderMesh.new()
+	_echo_beam_sheath_cyl.top_radius = 0.20
+	_echo_beam_sheath_cyl.bottom_radius = 0.11
+	_echo_beam_sheath_cyl.radial_segments = 16
+	_echo_beam_sheath_cyl.height = 1.0
+	_echo_beam_sheath_mat = ShaderMaterial.new()
+	_echo_beam_sheath_mat.shader = BEAM_SHADER
+	_echo_beam_sheath_mat.set_shader_parameter("layer_mode", 1.0)
+	_echo_beam_sheath_mat.set_shader_parameter("heat", 0.40)
+	_echo_beam_sheath_mat.set_shader_parameter("hdr_peak", 8.5)
+	_echo_beam_sheath_mat.set_shader_parameter("opacity", 0.92)
+	_echo_beam_sheath_mat.set_shader_parameter("soft_distance", 0.10)
+	_echo_beam_sheath = MeshInstance3D.new()
+	_echo_beam_sheath.name = "PrideEchoBeamSheath"
+	_echo_beam_sheath.mesh = _echo_beam_sheath_cyl
+	_echo_beam_sheath.material_override = _echo_beam_sheath_mat
+	_echo_beam_sheath.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_echo_beam.add_child(_echo_beam_sheath)
+
 	host.add_child(_echo_beam)
 	return true
 
@@ -161,10 +180,47 @@ func set_echo_beam(origin: Vector3, direction: Vector3, length: float, color: Co
 		side = axis.cross(Vector3.RIGHT)
 	side = side.normalized()
 	_echo_beam_cyl.height = length
-	_echo_beam_mat.albedo_color = Color(color.r, color.g, color.b, 0.78)
-	_echo_beam_mat.emission = color
+	_echo_beam_sheath_cyl.height = length
+	var mid_c := color.lerp(Color(1.0, 0.94, 0.80), 0.45)
+	var hot_c := Color(0.96, 0.78, 0.42)
+	for mat in [_echo_beam_mat, _echo_beam_sheath_mat]:
+		mat.set_shader_parameter("beam_length", length)
+		mat.set_shader_parameter("cold_outer", Color(color.r, color.g, color.b, 1.0))
+		mat.set_shader_parameter("cold_mid", Color(mid_c.r, mid_c.g, mid_c.b, 1.0))
+		mat.set_shader_parameter("hot_outer", Color(hot_c.r, hot_c.g, hot_c.b, 1.0))
+		mat.set_shader_parameter("hot_mid", Color(1.0, 0.92, 0.68, 1.0))
 	_echo_beam.global_transform = Transform3D(Basis(side, axis, side.cross(axis).normalized()), origin + axis * (length * 0.5))
 	_echo_beam.show()
+
+
+func _ensure_dash_trail() -> bool:
+	if is_instance_valid(_dash_trail):
+		return true
+	var host := get_parent() as Node3D
+	if host == null:
+		return false
+	var surge := EnemyVfxStyle.preset_surge()
+	var t_scale := EnemyVfxStyle.trail_scale()
+	_dash_trail = MeshInstance3D.new()
+	_dash_trail.name = "PrideDashRibbon"
+	_dash_trail.mesh = EnemyVfxStyle.crossed_trail_mesh(0.56 * (1.0 + 0.30 * surge), 2.8 * t_scale)
+	_dash_trail.material_override = EnemyVfxStyle.make_trail_material(
+		2, Color(0.94, 0.78, 0.44), Color(1.0, 0.98, 0.92), 0.23
+	)
+	_dash_trail.position = Vector3(0.0, 1.18, 0.65)
+	_dash_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_dash_trail.visible = false
+	host.add_child(_dash_trail)
+	return true
+
+
+func set_dash_trails(active: bool) -> void:
+	if not active or _dead:
+		if is_instance_valid(_dash_trail):
+			_dash_trail.visible = false
+		return
+	if _ensure_dash_trail():
+		_dash_trail.visible = true
 func play_motion(motion: String) -> void:
 	if animation != null and not _dead and animation.has_animation(motion) and animation.current_animation != motion:
 		animation.play(motion,0.08)
@@ -179,6 +235,8 @@ func _process(delta: float) -> void:
 		if actor.boon_stunned:
 			animation.speed_scale = 0
 	_time += delta
+	if is_instance_valid(guard_shell) and guard_shell.visible:
+		guard_shell.rotate_y(delta * 1.9)
 	_update_bones()
 	_update_crown_anchor()
 func _update_crown_anchor() -> void:
@@ -232,6 +290,9 @@ func die(point := Vector3.INF,direction := Vector3.FORWARD) -> void:
 	if is_instance_valid(_echo_beam):
 		_echo_beam.queue_free()
 		_echo_beam = null
+	if is_instance_valid(_dash_trail):
+		_dash_trail.queue_free()
+		_dash_trail = null
 	shatter = WrathShatter.take(self, _crystal)
 	get_parent().get_parent().add_child(shatter)
 	shatter.build(self,global_position+Vector3.UP if point == Vector3.INF else point,direction)

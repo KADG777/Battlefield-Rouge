@@ -6,6 +6,7 @@ const CREST_HALF_WIDTH := 0.65
 const CREST := preload("res://actors/boss/sorrow_monolith/sorrow_crest.gdshader")
 static var _crest_mesh: ArrayMesh
 static var _crest_material: ShaderMaterial
+static var _shock_crest_mesh: ArrayMesh
 var source: Enemy
 var target: Player
 var arena: SorrowRealm
@@ -18,17 +19,31 @@ var max_radius := 50.0
 var crest_height := 0.0
 var clearance := 0.30
 var ring: MeshInstance3D
+var _ripple_mat: ShaderMaterial
+
+func _surface_y(offset := 0.03) -> float:
+	var live_water := water_level
+	if is_instance_valid(arena):
+		if is_instance_valid(arena.water):
+			live_water = arena.water.global_position.y
+		else:
+			live_water = arena.water_level
+	var base := Vector3(global_position.x, live_water, global_position.z)
+	var parent := get_parent()
+	var lifted := BoonVfxStyle.surface_y(parent, base, offset) if parent != null else live_water + offset
+	var deprived := is_instance_valid(arena) and arena.deprived
+	return lifted if deprived else maxf(lifted, live_water + offset)
 
 func _ready() -> void:
 	ring = MeshInstance3D.new()
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
 	if crest_height > 0.0:
 		if _crest_mesh == null:
 			_build_crest()
 		ring.mesh = _crest_mesh
 		ring.material_override = _crest_material
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ring.position.y = water_level - 0.07
+		ring.global_position.y = _surface_y(0.02)
 		ring.set_instance_shader_parameter("crest_height",crest_height)
 		if is_instance_valid(arena) and arena.boss_arena:
 			var tint: Variant = arena.water_material.get_shader_parameter("water_color")
@@ -43,21 +58,20 @@ func _ready() -> void:
 		var extent := max_radius + 2.0
 		ring.custom_aabb = AABB(Vector3(-extent,0,-extent),Vector3(2*extent,crest_height,2*extent))
 		return
-	var mesh := TorusMesh.new()
-	mesh.inner_radius = 0.88
-	mesh.outer_radius = 1.0
-	mesh.rings = 64
-	mesh.ring_segments = 6
-	ring.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = SorrowCry.WAVE_BLUE
-	mat.metallic = 0.6
-	mat.roughness = 0.13
-	mat.emission_enabled = true
-	mat.emission = Color(0.02,0.13,0.2)
-	ring.material_override = mat
-	ring.position.y = water_level+0.18
+	if _shock_crest_mesh == null:
+		_shock_crest_mesh = BoonVfxStyle.breaking_crest_ring_mesh(1.0, 0.44, 36)
+	ring.mesh = _shock_crest_mesh
+	_ripple_mat = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SORROW_CREST, {
+		"progress": 0.14,
+		"is_fan": 0.0,
+		"deep_color": Color(0.010, 0.09, 0.22, 1.0),
+		"mid_color": Color(0.10, 0.62, 0.94, 1.0),
+		"crest_silver": Color(0.86, 0.97, 1.0, 1.0),
+		"curl_strength": 0.18,
+		"intensity": 1.25,
+	})
+	ring.material_override = _ripple_mat
+	ring.global_position.y = _surface_y(0.03)
 
 static func _build_crest() -> void:
 	# Radial cross-section runs from the backwash up through the lip and
@@ -94,13 +108,15 @@ func _physics_process(delta: float) -> void:
 	var previous_radius := radius
 	radius += delta*speed
 	if crest_height > 0.0:
-		if is_instance_valid(arena) and is_instance_valid(arena.water):
-			ring.global_position.y = arena.water.global_position.y-0.07
+		ring.global_position.y = _surface_y(0.02)
 		ring.set_instance_shader_parameter("wave_radius",radius)
 		if damage <= 0.0:
 			ring.set_instance_shader_parameter("visibility",1.0-smoothstep(max_radius*0.57,max_radius,radius))
 	else:
+		ring.global_position.y = _surface_y(0.03)
 		ring.scale = Vector3(maxf(radius,0.05),1,maxf(radius,0.05))
+		if _ripple_mat != null:
+			_ripple_mat.set_shader_parameter("progress", clampf(radius / maxf(max_radius, 0.1), 0.08, 0.96))
 	if damage > 0.0 and is_instance_valid(target) and not hit_player and _target_in_pool():
 		var flat := (target.global_position-global_position)*Vector3(1,0,1)
 		var d := flat.length()

@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="Script" path="res://tests/fear_oculus_anti_camping_test.gd" id="1"]
+[node name="FearOculusAntiCampingTest" type="Node3D"]
+script = ExtResource("1")
