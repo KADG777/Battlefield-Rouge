@@ -60,6 +60,13 @@ func _check_scene(path: String) -> void:
 	_check(is_instance_valid(stage.gate), "exit gate exists")
 	_check(stage.talent_orb == null, "no orb while enemies are alive")
 
+	var kiln := stage.geometry as WrathRealm
+	if kiln != null and kiln.divided_kiln:
+		stage.player.position = Vector3(-17.5, 0.1, kiln.kiln_wave_threshold(1) - 1.0)
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		_check(stage.current_wave() == 2 and not stage.has_pending_waves(), "crossing into the deep kiln activates its wave")
+
 	# empty the roster the way a full clear leaves it, then let the stage run its
 	# own clear check on the next frame
 	for actor in stage.enemies:

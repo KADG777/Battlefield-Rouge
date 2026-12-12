@@ -166,17 +166,22 @@ func _check_elite_shield_bar(stage: RealmStage, elite: Enemy, sibling: Enemy) ->
 	await _frames(2)
 
 
-## Depth 3 (the third floor) adds a second wave without over-escalating the
-## first: two survivors are enough to call the four-unit reinforcement.
+## The third floor's first Wrath room holds its reinforcements beyond the furnace.
 func _check_depth_three_reinforcement(stage: RealmStage) -> void:
 	var events: Array = []
 	stage.wave_spawned.connect(func(_s: RealmStage, wave: int, total: int) -> void: events.append([wave, total]))
 	check("depth 3 room 1 keeps its second wave pending",
 		stage.total_waves() == 2 and stage.has_pending_waves() and stage.current_wave() == 1)
-	await _kill_live(stage, 3)
+	await _kill_live(stage, stage.living_enemies() - 2)
 	await _frames(3)
-	check("depth 3 reinforcements trigger at two survivors",
-		stage.current_wave() == 2 and stage.living_enemies() == 6 and events == [[2, 2]])
+	check("the outer kiln holds reinforcements with two survivors",
+		stage.current_wave() == 1 and stage.living_enemies() == 2 and events.is_empty())
+	var expected_total := stage.remaining_encounter_enemies()
+	var kiln := stage.geometry as WrathRealm
+	stage.player.position = Vector3(-17.5, 0.1, kiln.kiln_wave_threshold(1) - 1.0)
+	await _frames(3)
+	check("entering the deep kiln adds the pending guards without removing the survivors",
+		stage.current_wave() == 2 and stage.living_enemies() == expected_total and events == [[2, 2]])
 	await _clear_all_waves(stage)
 	check("depth 3 room clears only after both waves",
 		stage.cleared and is_instance_valid(stage.talent_orb))
