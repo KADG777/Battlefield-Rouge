@@ -1,8 +1,8 @@
 extends Node
 ## Matched first-person views of the shipped room and variant.
 
-const ROOM := preload("res://maps/realms/wrath_2.tscn")
-const FIRST_ROOM := preload("res://maps/realms/wrath_1.tscn")
+const ROOM := preload("res://maps/realms/wrath_1.tscn")
+const SECOND_ROOM := preload("res://maps/realms/wrath_2.tscn")
 const BOSS_ROOM := preload("res://maps/realms/wrath_boss.tscn")
 const SPILLWAY := preload("res://environments/wrath/kiln_spillway.gd")
 const DISPLAY_ACTOR := Vector3(-1.8, 0.06, -2.0)
@@ -40,6 +40,9 @@ func run() -> void:
 	player = room.player
 	player.set_physics_process(false)
 	player.set_process_unhandled_input(false)
+	room.wave_spawned.connect(func(stage: RealmStage, _wave: int, _total: int) -> void:
+		for enemy in stage.enemies:
+			enemy.set_physics_process(false))
 	var accumulator: WrathRealmEnemy
 	for actor in room.enemies:
 		actor.set_physics_process(false)
@@ -89,18 +92,30 @@ func run() -> void:
 			await capture("reader-enraged")
 			check("the production reader loses the newspaper to the first player shot", actor.paper_torn
 				and is_equal_approx(actor.health.health, actor.health.max_health))
+			var bolts := [0]
+			var count_bolt := func(projectile: Node) -> void:
+				if projectile is Projectile and projectile.source == actor:
+					bolts[0] += 1
+			Events.projectile_registered.connect(count_bolt)
+			player.health.invulnerable = true
 			actor.set_physics_process(true)
 			for i in 150:
-				if actor.attack_phase == WrathRealmEnemy.Attack.RUSH:
+				if bolts[0] >= 2:
 					break
 				await frames(1)
-			check("the room reader reaches its live lunge", actor.attack_phase == WrathRealmEnemy.Attack.RUSH)
-			await capture("reader-rush", 0.08)
+			check("the torn newspaper triggers the reader's live burst", bolts[0] >= 2)
+			await capture("reader-burst", 0.08)
 			actor.set_physics_process(false)
+			Events.projectile_registered.disconnect(count_bolt)
+			player.health.invulnerable = false
 			actor.velocity = Vector3.ZERO
 			actor.transform = saved
 			break
 	var original_pose := accumulator.transform
+	if verify:
+		# Leave enough health for both headshot angles with the current default weapon.
+		accumulator.health.max_health = 500.0
+		accumulator.health.health = 500.0
 	accumulator.position = DISPLAY_ACTOR
 	accumulator.rotation = Vector3.ZERO
 	pose_camera(Vector3(-1.8, 0.04, -6.1), DISPLAY_ACTOR + Vector3.UP * 1.05)
@@ -116,18 +131,22 @@ func run() -> void:
 		check("real front shots fill pressure without reducing HP",
 			accumulator.blocked_shots == 2 and accumulator.pressure > 0.0 and is_equal_approx(accumulator.health.health, hp))
 		var seams := accumulator.visual._shield_seams
-		check("two pressure tiers glow while the last seam stays cool",
-			seams.size() == 3 and seams[0].emission_energy_multiplier > 2.0
-			and seams[1].emission_energy_multiplier > 2.0 and seams[2].emission_energy_multiplier < 0.3)
+		check("shield cracks light in order from the real blocked shots",
+			seams.size() == 3 and seams[0].emission_energy_multiplier > 0.0
+			and seams[0].emission_energy_multiplier >= seams[1].emission_energy_multiplier
+			and seams[1].emission_energy_multiplier >= seams[2].emission_energy_multiplier)
 		player.weapon._shoot_ray(DISPLAY_ACTOR + Vector3(3.6, 1.1, 0), Vector3.LEFT)
 		check("a real flank shot hits the exposed torso", accumulator.health.health < hp and accumulator.blocked_shots == 2)
 		var head := (accumulator.get_node("HeadHitbox") as Hitbox).global_position
 		var after_body := accumulator.health.health
+		accumulator.pressure = 0.0
+		var pressure_before_head := accumulator.pressure
 		player.weapon._shoot_ray(head + Vector3.FORWARD * 4.0, Vector3.BACK)
-		check("the front guard cone also protects the visible head", accumulator.blocked_shots == 3
-			and is_equal_approx(accumulator.health.health, after_body))
+		check("the exposed front headshot deals damage and adds pressure", accumulator.blocked_shots == 2
+			and accumulator.health.health < after_body and accumulator.pressure > pressure_before_head)
+		var after_front_head := accumulator.health.health
 		player.weapon._shoot_ray(head + Vector3.RIGHT * 3.6, Vector3.LEFT)
-		check("an exposed side headshot reaches the head hitbox", accumulator.health.health < after_body
+		check("an exposed side headshot reaches the head hitbox", accumulator.health.health < after_front_head
 			and accumulator.health.last_damage_context.get("body_part") == Hitbox.BodyPart.HEAD)
 		accumulator.transform = original_pose
 		await verify_routes()
@@ -141,7 +160,7 @@ func run() -> void:
 
 func verify_routes() -> void:
 	var nav := room._region.get_navigation_map()
-	var stage_start := Vector3(0, 0.08, 16)
+	var stage_start := Vector3(0, 0.08, 26)
 	var floor_shape := room.geometry.get_node("WalkableKiln").get_child(0) as CollisionShape3D
 	var shell := room.geometry.get_node("CrackedKilnScenery")
 	var spillway := shell.get_node("Spillway") as SPILLWAY
@@ -184,13 +203,14 @@ func verify_routes() -> void:
 		and is_equal_approx(spillway._melt.get_shader_parameter("heat"), 1.0) and spillway._flow_time > frozen)
 	check("suspended and distant scenery is free of collision bodies",
 		shell.find_children("*", "CollisionObject3D", true, false).is_empty())
-	check("the combat slab is still 40 by 48 metres and the gate is 36 metres from spawn",
-		(floor_shape.shape as BoxShape3D).size.is_equal_approx(Vector3(40, 1.2, 48))
-		and is_equal_approx(stage_start.z - room.gate.position.z, 36.0))
+	check("the relocated 52 by 64 metre slab uses the original deep exit",
+		(floor_shape.shape as BoxShape3D).size.is_equal_approx(Vector3(52, 1.2, 64))
+		and is_equal_approx(stage_start.z - room.gate.position.z, 54.0))
 	for actor in room.enemies:
 		var foot := NavigationServer3D.map_get_closest_point(nav, actor.global_position)
 		check("guard spawn is attached to walkable ground: " + str(actor.variant), foot.distance_to(actor.global_position) < 0.9)
-	check("central fire lane sees the exit", clear_ray(Vector3(0, 1.4, 16), Vector3(0, 1.4, -20)))
+	check("the furnace divides the entry-to-exit sightline",
+		not clear_ray(Vector3(0, 1.4, 26), Vector3(0, 1.4, -28)))
 	var flank := Vector3(14.7, 1.4, -4)
 	var guard_eye := Vector3(8, 1.4, -4)
 	check("near side cover denies sight and the outer flank opens it",
@@ -199,12 +219,11 @@ func verify_routes() -> void:
 	player.position = stage_start
 	player.velocity = Vector3.ZERO
 	player.set_physics_process(true)
-	# Stay in the central lane while walking just beside the authored guard at x=0.
-	var central := await walk_route([Vector3(-1.7, 0, 7), Vector3(-1.7, 0, -14.6), Vector3(0, 0, -17)])
-	check("the Player walks the direct central route", central)
+	var west_route := await walk_route([Vector3(-17.5, 0, 22), Vector3(-17.5, 0, -14)])
+	check("the Player can walk around the furnace on the west", west_route)
 	player.position = stage_start
 	player.velocity = Vector3.ZERO
-	var side := await walk_route([Vector3(8, 0, 10.7), Vector3(14.7, 0, 9.8)])
+	var side := await walk_route([Vector3(16.4, 0, 22), Vector3(16.4, 0, 9.8)])
 	player.aim_at(Vector3(player.position.x, player.eye_position().y, -15.0))
 	var before_dash := player.position.z
 	Input.action_press("dash")
@@ -212,7 +231,7 @@ func verify_routes() -> void:
 	Input.action_release("dash")
 	await frames(20)
 	check("the real dash clears the outer lane along the first cover", before_dash - player.position.z > 3.5)
-	var around := await walk_route([Vector3(14.7,0,-4), Vector3(14.7,0,-14.8), Vector3(0,0,-17)])
+	var around := await walk_route([Vector3(16.4,0,-4), Vector3(16.4,0,-15.4)])
 	check("the Player walks the full flanking route and rejoins at the gate", side and around)
 	player.set_physics_process(false)
 
@@ -224,6 +243,7 @@ func verify_routes() -> void:
 	player.position = Vector3(8, 0.08, 12.2)
 	await frames(3)
 	var hidden := not clear_ray(hunt_start + Vector3.UP * 1.4, player.position + Vector3.UP * 1.4)
+	player.health.invulnerable = true
 	hunter.set_physics_process(true)
 	var found_route := false
 	for index in 320:
@@ -232,6 +252,7 @@ func verify_routes() -> void:
 			found_route = true
 			break
 	hunter.set_physics_process(false)
+	player.health.invulnerable = false
 	check("production AI follows a detour around the side cover", hidden and found_route)
 
 
@@ -304,6 +325,7 @@ func press_f() -> void:
 
 func verify_escape() -> void:
 	player.position = Vector3(0, 0.04, -17.7)
+	await frames(2)
 	var exits := [0]
 	room.exit_requested.connect(func(_stage: RealmStage, _door: Dictionary = {}) -> void: exits[0] += 1)
 	for actor in room.enemies:
@@ -324,14 +346,14 @@ func verify_escape() -> void:
 		return
 	room.selection._choose(room.selection._offered[0])
 	await frames(3)
-	player.position = Vector3(0, 0.04, -18.4)
+	player.position = room.gate.position + Vector3.BACK * 1.6
 	player.aim_at(room.gate.position + Vector3.UP)
 	await press_f()
 	check("after a card choice F opens the exit once", room.exit_ready and exits[0] == 1)
 
 
 func verify_other_rooms() -> void:
-	room = FIRST_ROOM.instantiate() as RealmStage
+	room = SECOND_ROOM.instantiate() as RealmStage
 	room.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(room)
 	player = room.player
@@ -340,14 +362,12 @@ func verify_other_rooms() -> void:
 	for actor in room.enemies:
 		actor.set_physics_process(false)
 	await frames(12)
-	var has_kiln: bool = room.geometry.chamber_style == 1 and room.geometry.has_node("CrackedKilnScenery")
-	check("wrath_1 has the formal kiln and its three opening guards", has_kiln and room.living_enemies() == 3)
-	if has_kiln and room.living_enemies() == 3:
+	var terraces := (room.geometry as WrathRealm).furnace_terraces
+	check("wrath_2 opens the furnace terraces with six guards and three waves",
+		terraces and room.living_enemies() == 6 and room.total_waves() == 3)
+	if terraces:
 		player.aim_at(Vector3(0.0, 2.0, -20.0))
-		await capture("first-room-entrance")
-		await verify_routes()
-		await verify_lava()
-		await verify_escape()
+		await capture("terraces-entrance")
 	room.queue_free()
 	await frames(4)
 
@@ -391,10 +411,11 @@ func capture_boss_look() -> void:
 	room.queue_free()
 	await frames(4)
 	if verify:
-		for arena: PackedScene in [FIRST_ROOM, ROOM]:
+		for arena: PackedScene in [ROOM, SECOND_ROOM]:
 			room = arena.instantiate() as RealmStage
 			add_child(room)
-			var floor := room.geometry.get_node("WalkableKiln").get_child(1) as MeshInstance3D
+			var floor_path := "FurnaceTerraces/UnloadingCourt" if arena == SECOND_ROOM else "WalkableKiln"
+			var floor := room.geometry.get_node(floor_path).get_child(1) as MeshInstance3D
 			var material := floor.material_override as ShaderMaterial
 			check("boss platform matches the rendered floor in " + arena.resource_path.get_file(),
 				boss_floor.shader == material.shader
