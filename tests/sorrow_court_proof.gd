@@ -141,7 +141,18 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 	_check(room + "water stays at ankle height with its reflection environment",
 		is_equal_approx(realm.water_level, 0.14) and realm.mirror_environment.ssr_enabled
 		and stage.player.view_camera.environment == realm.mirror_environment)
+	_check(room + "overcast daylight fills the shadowed combat lanes",
+		realm.mirror_environment.ambient_light_energy >= 1.5
+		and (realm.mirror_environment.sky.sky_material as ShaderMaterial).shader == SorrowRealm.FLOODED_SKY)
 	var spillways := court.get_node("Spillways") as Node3D
+	var feature := court.get_node("FarewellBell" if index == 0 else "RoseVault") as MeshInstance3D
+	var offerings := court.get_node("FloatingLotuses") as MeshInstance3D
+	var finish := feature.material_override as ShaderMaterial
+	_check(room + "glass and offerings retain their shared custom finish after room lighting",
+		finish == offerings.material_override and finish.shader.resource_path.ends_with("memorial_finish.gdshader"))
+	realm.set_water_level(0.58)
+	_check(room + "floating flowers follow the waterline", is_equal_approx(offerings.position.y, 0.58))
+	realm.set_water_level(0.14)
 	_check(room + "rain and the three spillways start active", realm.rain.emitting and spillways.visible
 		and spillways.get_child_count() == 4)
 	await _verify_whirlpools(stage, realm, room)
@@ -149,13 +160,13 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 	realm.set_deprivation(true)
 	await _frames(4)
 	_check(room + "deprivation dries the court as well as the basin",
-		not spillways.visible and not realm.rain.emitting and not realm.water.visible
+		not spillways.visible and not offerings.visible and not realm.rain.emitting and not realm.water.visible
 		and is_equal_approx(realm.clock, current_time)
 		and is_zero_approx(realm._basin_floor_visual.position.y))
 	realm.set_deprivation(false)
 	await _frames(4)
 	_check(room + "restoring sorrow resumes spillways and rain",
-		spillways.visible and realm.rain.emitting and realm.water.visible)
+		spillways.visible and offerings.visible and realm.rain.emitting and realm.water.visible)
 	# Current trapping and escape were exercised above. Isolate the geometry
 	# here so a seeded funnel does not stop a route at an otherwise clear point.
 	realm._whirlpool_rng = null
@@ -352,7 +363,10 @@ func _clear_and_exit(stage: RealmStage, room: String) -> void:
 	stage.exit_requested.connect(func(_stage: RealmStage, _door: Dictionary = {}) -> void: exit_signals[0] += 1)
 	for actor in stage.enemies:
 		actor.health.apply_damage(actor.health.health + 1.0, Hitbox.BodyPart.BODY, null, {"true_damage": true})
-	await _frames(12)
+	# The room-clear hitstop completes in real time, independently of physics ticks.
+	var deadline := get_tree().create_timer(1.0, true, false, true)
+	while not stage.orb_pending() and deadline.time_left > 0.0:
+		await get_tree().process_frame
 	_check(room + "clearing the real encounter opens a talent orb", stage.cleared and stage.orb_pending())
 	if not stage.orb_pending():
 		return

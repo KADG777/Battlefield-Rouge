@@ -132,6 +132,22 @@ func _ready() -> void:
 		_ripples.append(Vector4(0,0,-100,0))
 	water_material.set_shader_parameter("ripples",_ripples)
 	var preset := MonumentOptics.sorrow_style_preset("", boss_arena)
+	if _court is PROCESSION_COURT:
+		# A luminous overcast sky fills the shadowed faces, leaving the
+		# player, HUD and the whale basin on their existing exposure.
+		var sky: Dictionary = preset["env"]
+		sky["ambient_light_energy"] = 1.62
+		sky["fog_light_color"] = Color("799cb6")
+		sky["fog_density"] = 0.0039
+		sky["volumetric_fog_albedo"] = Color("c0daee")
+		sky["adjustment_contrast"] = 1.055
+		preset["sun_energy"] = 1.96
+		var pool: Dictionary = preset["water"]
+		pool["water_color"] = Color("244661")
+		pool["deep_glow_color"] = Color("295574")
+		pool["rim_emission_color"] = Color("4e869c")
+		pool["foam_color"] = Color("8ab4c9")
+		pool["micro_ripple_strength"] = 0.022
 	var wcfg: Dictionary = preset.get("water", {})
 	if not wcfg.is_empty():
 		water_material.set_shader_parameter("water_color", wcfg.get("water_color", Color("091520")))
@@ -165,6 +181,10 @@ func _ready() -> void:
 	world.environment = preload("res://environments/default_env.tres").duplicate() as Environment
 	mirror_environment = world.environment
 	MonumentOptics.configure_environment(world.environment, preset["env"])
+	if _court is PROCESSION_COURT:
+		var rain_sky := ShaderMaterial.new()
+		rain_sky.shader = FLOODED_SKY
+		world.environment.sky.sky_material = rain_sky
 	add_child(world)
 	var sun := DirectionalLight3D.new()
 	sun.name = "SorrowOvercastSun"
