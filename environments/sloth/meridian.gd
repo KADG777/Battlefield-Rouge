@@ -24,6 +24,7 @@ func build(realm: Node3D, dial: Transform3D, yard: bool) -> void:
 		else:
 			_wing(dial, side)
 	if yard:
+		_long_court(realm.get_node("LongCourt"))
 		var worksite := realm.get_node("ClockRepairYard")
 		for weight: Node3D in worksite.find_children("CounterweightCover*", "StaticBody3D", false, false):
 			_weight_seal(weight.transform)
@@ -295,3 +296,57 @@ func _weight_seal(weight: Transform3D) -> void:
 		_sand_mark(t.translated_local(Vector3.BACK * 0.021), 0.23)
 		for edge: float in SIDES:
 			_panel(t.translated_local(Vector3(0, edge * 0.404, 0.01)), 0.32, 0.012, GOLD)
+
+
+# The arcade lines up with the brass inlays on the ground and high galleries.
+func _long_court(court: Node3D) -> void:
+	for child: Node3D in court.get_children():
+		if child.is_in_group("sloth_gallery_pier"):
+			var high := child.position + Vector3.UP * (child.position.y - 0.52)
+			_pennant(high + Vector3.BACK * 1.45, true)
+			for x: float in SIDES:
+				_rod(high + Vector3(x * 1.12, 0, 1.32), child.position + Vector3(x * 1.12, 0.43 - child.position.y, 1.32), 0.063, GOLD)
+			_band(high, 0.89, 1.53, 1.32, 0.88, BRONZE)
+			_band(high, 1.32, 0.88, 2.43, 0.075, GOLD)
+		elif child.is_in_group("sloth_vault_screen"):
+			for face: float in SIDES:
+				var t := child.transform * Transform3D(Basis(Vector3.UP, PI if face < 0 else 0.0), Vector3(0, 0.11, 0.77 * face))
+				_panel(t, 1.58, 0.365, LAPIS)
+				_arc(t.translated_local(Vector3.BACK * 0.02), 0.325, 0.041, GOLD, 0.21, 0, TAU, 20)
+				_sand_mark(t.translated_local(Vector3.BACK * 0.035), 0.224)
+				for x: float in SIDES:
+					_leaf(t.translated_local(Vector3.BACK * 0.014).rotated_local(Vector3.BACK, x * PI / 2), 0.38, 1.5, 0.14, GOLD)
+	for z: float in SlothRealm.YARD_LINES:
+		var lintel := Transform3D(Basis.IDENTITY, Vector3(0, 8.75, z))
+		for i in 24:
+			var a := i * PI / 24
+			var sweep := PI / 24 - 0.006
+			for face: float in SIDES:
+				_arc(lintel.translated_local(Vector3.BACK * face * 0.51), 12.22, 1.05,
+					GOLD if i % 3 == 0 else IVORY, 0.0, a, sweep, 3)
+			for radius: float in [11.17, 12.22]:
+				for j in 3:
+					var left := lintel * (Vector3.RIGHT.rotated(Vector3.BACK, a + j * sweep / 3) * radius)
+					var right := lintel * (Vector3.RIGHT.rotated(Vector3.BACK, a + (j + 1) * sweep / 3) * radius)
+					var offset := Vector3.BACK * 0.51
+					_quad(left + offset, right + offset, right - offset, left - offset, BRONZE)
+		_arc(lintel, 10.91, 0.19, GOLD, 0.37, 0, PI, 48)
+		for i in 13:
+			var p := lintel * (Vector3.RIGHT.rotated(Vector3.BACK, PI * i / 12) * 11.8)
+			var drop := p - Vector3.UP * (3.7 if i % 3 == 0 else 1.63)
+			_rod(p, drop, 0.042, BRONZE)
+			_leaf(Transform3D(Basis.IDENTITY, drop), -1.34, 0.0, 0.26, GOLD)
+		for x in range(-31, 32):
+			if absi(x) >= 19 and absi(x) <= 26:
+				continue
+			var strip := Transform3D(FLOOR, Vector3(x, 0.022, z))
+			_panel(strip, 0.5, 0.17, GOLD)
+			_panel(strip.translated_local(Vector3.BACK * 0.008), 0.046, 0.15, INK)
+	for z: float in [32.0, -32.0]:
+		var face := Transform3D(FLOOR, Vector3(0, 0.011, z))
+		_arc(face, 7.9, 0.11, BRONZE, 0, 0, TAU, 96)
+		_arc(face, 7.57, 0.047, GOLD, 0.16, 0, TAU, 96)
+		for i in 60:
+			var tick := face.rotated_local(Vector3.BACK, TAU * i / 60)
+			_panel(tick.translated_local(Vector3.UP * 7.02), 0.052, 0.42 if i % 5 == 0 else 0.14, BRONZE)
+		_compass(face, 6.5)

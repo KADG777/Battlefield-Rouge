@@ -212,6 +212,7 @@ var _legacy_scalar_scaling := false
 var _encounter: RealmEncounter
 var _waves_spawned := 0
 var _kiln_route: WrathRealm
+var _yard_route: SlothRealm
 ## The reclaimed-talent orb that rises in front of the player once a combat room
 ## is clear. The player walks up and presses interact to open the reward offer.
 var talent_orb: TalentOrb
@@ -520,6 +521,9 @@ func _spawn_encounter() -> void:
 		set_physics_process(true)
 		return
 	if geometry is SlothRealm or _multi_wave_enabled():
+		if _has_counterweight_yard():
+			_yard_route = geometry as SlothRealm
+			set_physics_process(true)
 		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]), false, _edict_elite_quota_multiplier())
 		_spawn_wave(0)
 		return
@@ -634,7 +638,9 @@ func _wave_points(wave_index: int, count: int) -> Array[Vector3]:
 	if is_instance_valid(_kiln_route):
 		return _pick_reinforcement_points(count, _kiln_route.encounter_wave_points(wave_index), true)
 	if _has_counterweight_yard():
-		return _pick_reinforcement_points(count, (geometry as SlothRealm).rear_spawn_points(), true)
+		var yard := geometry as SlothRealm
+		var pool := yard.middle_spawn_points() if wave_index == 1 else yard.rear_spawn_points()
+		return _pick_reinforcement_points(count, pool, true)
 	if geometry is SorrowRealm and (geometry as SorrowRealm).ordinary_layout == 2:
 		return _pick_reinforcement_points(count,(geometry as SorrowRealm).rear_spawn_points(),true)
 	return _pick_reinforcement_points(count, _wave_pool())
@@ -809,6 +815,18 @@ func _kiln_wave_pending() -> bool:
 	return is_instance_valid(_kiln_route) and has_pending_waves()
 
 
+func awaiting_yard_advance() -> bool:
+	return is_instance_valid(_yard_route) and has_pending_waves() and living_enemies() == 0
+
+
+func _crossed_wave_threshold() -> bool:
+	if _kiln_wave_pending():
+		return _kiln_route.to_local(player.global_position).z < _kiln_route.kiln_wave_threshold(_waves_spawned)
+	if is_instance_valid(_yard_route) and has_pending_waves():
+		return _yard_route.to_local(player.global_position).z < SlothRealm.YARD_LINES[_waves_spawned - 1]
+	return false
+
+
 func _physics_process(_delta: float) -> void:
 	if fallen or transitioning:
 		set_physics_process(false)
@@ -821,7 +839,7 @@ func _physics_process(_delta: float) -> void:
 		var show_box_prompt := not fallen and not transitioning and not get_tree().paused \
 			and not is_instance_valid(keepsake_selection) and keepsake_box.is_in_range(player)
 		keepsake_box.set_prompt_visible(show_box_prompt)
-	if _kiln_wave_pending() and _kiln_route.to_local(player.global_position).z < _kiln_route.kiln_wave_threshold(_waves_spawned):
+	if _crossed_wave_threshold():
 		_spawn_wave(_waves_spawned)
 		if not has_pending_waves() and not shop_room and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box) \
 				and (floor_timer == null or not floor_timer.enabled):
@@ -865,7 +883,7 @@ func _check_clear() -> void:
 			_finish_boss_defeat()
 		return
 	if has_pending_waves():
-		if not is_instance_valid(_kiln_route) and living_enemies() <= 2:
+		if not is_instance_valid(_kiln_route) and not is_instance_valid(_yard_route) and living_enemies() <= 2:
 			_spawn_wave(_waves_spawned)
 		return
 	if living_enemies() > 0:
@@ -2675,6 +2693,8 @@ func objective_text() -> String:
 				return "接受心魔的馈赠"
 	if boss_room:
 		return "击败聚合体 · 留意招式间隙"
+	if awaiting_yard_advance():
+		return "穿过金色刻线，进入配重庭" if current_wave() == 1 else "绕过钟楼，前往大钟下方"
 	if awaiting_deep_kiln():
 		if _kiln_route.furnace_terraces:
 			return "穿过炉门，进入熔渣渠" if current_wave() == 1 else "越过熔渣渠，登上炉喉台"

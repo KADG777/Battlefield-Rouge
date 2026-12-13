@@ -9,10 +9,10 @@ const WAVES := [
 	[[5,5],[5,4,4]],
 ]
 const SLOTH_WAVES := [
-	[[5],[4,4]],
-	[[5,3],[5,4]],
-	[[5,4],[5,4]],
-	[[5,4],[6,5]],
+	[[5],[4,4,5]],
+	[[5,3],[5,4,5]],
+	[[5,4],[5,4,6]],
+	[[5,4],[6,5,6]],
 ]
 const WRATH_FIRST_WAVES := [[6, 6], [8, 9], [9, 10], [9, 11]]
 ## Furnace terraces use 1.2 times the previous count, rounded per wave.
@@ -84,13 +84,9 @@ func elite_count(wave_index: int) -> int:
 		if wave_index == 0:
 			return 1
 		return 1 if (wave_index == 1 and mult > 1) else 0
-	var base := 0
-	if realm == &"sloth" and depth == 3 and room_index == 1 and wave_index == 1:
-		base = 2
-	else:
-		var quota_room := 1 if realm == &"wrath" else room_index
-		var quotas: Array = ELITES[depth][quota_room]
-		base = quotas[wave_index] if wave_index < quotas.size() else 0
+	var quota_room := 1 if realm == &"wrath" else room_index
+	var quotas: Array = ELITES[depth][quota_room]
+	var base: int = quotas[wave_index] if wave_index < quotas.size() else 0
 	return base * mult
 
 func total_enemies() -> int:
