@@ -1,5 +1,8 @@
 class_name SorrowVisual
 extends SlothVisual
+const Regalia := preload("res://actors/enemy/sorrow/vigil_regalia.gd")
+var regalia: Regalia
+var quiet := false
 var submerged := false
 var immersion := 0.0
 var drops: Node3D
@@ -67,13 +70,16 @@ func _build() -> void:
 		_pose_arms(false)
 		_place_bone("Head",Vector3(0,1.21,-0.35))
 		_place_bone("Neck",Vector3(0,1.25,-0.05))
-		for side in [-1.0,1.0]:
-			_plate(_outfit,Vector3(side*0.38,0.24,0.0),Vector3(0.38,0.52,0.48),_dark)
-			_line(_outfit,Vector3(side*0.38,0.4,0),Vector3(side*0.38,1.3,0),0.035,_metal)
 	else:
 		_pose_kneeling()
 		model.position.y = 0.45
 		_drops()
+	var actor := get_parent() as Enemy
+	if kind != 0 and actor != null and not actor.is_boss:
+		regalia = Regalia.new()
+		_outfit.add_child(regalia)
+		regalia.build(kind == 1)
+		_outfit.transform = model.transform
 	_update_bones()
 	SorrowShatter.prepare_for(self, _crystal)
 
@@ -112,21 +118,17 @@ func _pose_kneeling() -> void:
 	for prefix in ["Left","Right"]:
 		var side := -1.0 if prefix == "Left" else 1.0
 		var shoulder := Vector3(side*0.19,1.315,0.04)
-		var elbow := Vector3(side*0.35,1.15,-0.12)
-		var hand := Vector3(side*0.10,1.39,-0.27)
+		var elbow := Vector3(side*0.365,0.953,-0.202)
+		var hand := Regalia.LAMP + Vector3(side*0.131,-0.135,0)
 		_segment(prefix+"Arm",prefix+"ForeArm",shoulder,elbow)
 		_segment(prefix+"ForeArm",prefix+"Hand",elbow,hand)
 		_place_bone(prefix+"Hand",hand)
 		var hip := Vector3(side*0.1,0.82,0)
-		var knee := Vector3(side*0.18,0.3,-0.38)
+		var knee := Vector3(side*0.115,0.3,-0.125)
 		var foot := Vector3(side*0.18,0.1,0.05)
 		_segment(prefix+"UpLeg",prefix+"Leg",hip,knee)
 		_segment(prefix+"Leg",prefix+"Foot",knee,foot)
 		_place_bone(prefix+"Foot",foot)
-	var hands := _follow("Head","CoveringHands")
-	var head := skeleton.get_bone_global_rest(skeleton.find_bone("Head")).origin
-	for side in [-1.0,1.0]:
-		_plate(hands,head+Vector3(side*0.065,-0.035,-0.17),Vector3(0.14,0.23,0.12),_metal)
 
 func _drops() -> void:
 	drops = Node3D.new()
@@ -170,7 +172,7 @@ func _process(delta: float) -> void:
 		model.visible = immersion < 0.85
 		_outfit.scale.y = 1.0-immersion*0.7
 	if kind == 2:
-		model.position.y = 0.45+sin(_time*1.4)*0.06
+		model.position.y = 0.45+sin(_time*1.4)*0.035
 		_outfit.transform = model.transform
 		if drops != null:
 			drops.position = model.transform*skeleton.get_bone_global_pose(skeleton.find_bone("Head")).origin+Vector3(0,-0.05,-0.08)
@@ -179,6 +181,8 @@ func _process(delta: float) -> void:
 				var angle := float(i) * 1.618 * TAU
 				var spread := 0.06 + 0.08 * (cycle / _drop_lifetime)
 				_drop_nodes[i].position = Vector3(cos(angle) * spread, -0.3 * cycle - 0.7 * cycle * cycle, sin(angle) * spread)
+	if regalia != null:
+		regalia.animate(_time, _cast, quiet)
 	_light.emission_energy_multiplier = 0.5+_cast*2.0
 	_crystal.set_shader_parameter("emission_strength",0.10+_cast*0.4)
 	_update_bones()
