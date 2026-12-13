@@ -6,7 +6,7 @@ extends Node
 const HUB_SCENE := preload("res://levels/stasis_hub/stasis_hub.tscn")
 const SLOTH_1 := preload("res://maps/realms/sloth_1.tscn")
 const SLOTH_BOSS := preload("res://maps/realms/sloth_boss.tscn")
-const WRATH_2 := preload("res://maps/realms/wrath_2.tscn")
+const WRATH_1 := preload("res://maps/realms/wrath_1.tscn")
 const THRESHOLD := preload("res://levels/climax/threshold_corridor.tscn")
 const SORROW_ENEMY := preload("res://actors/enemy/sorrow/sorrow_realm_enemy.tscn")
 const ENEMY_SCENE := preload("res://actors/enemy/enemy.tscn")
@@ -356,10 +356,10 @@ func _test_stasis_hub_altar_and_ui() -> void:
 func _test_r1_p1_regressions() -> void:
 	# R1-P1#1a: Wrath divided kiln keeps h3 floor timer ticking & dealing overtime true damage after entering deep kiln
 	var snap_h3 := EdictCatalog.active_snapshot({"h3": 3}, true)
-	var wrath := WRATH_2.instantiate() as RealmStage
+	var wrath := WRATH_1.instantiate() as RealmStage
 	wrath.campaign = true
 	wrath.depth = 0
-	wrath.room_index = 1
+	wrath.room_index = 0
 	wrath.skip_entry_reward = true
 	wrath.edict_snapshot = snap_h3
 	wrath.floor_timer_remaining = 0.05

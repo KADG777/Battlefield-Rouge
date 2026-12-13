@@ -41,9 +41,12 @@ def generate(root: Path) -> list[Path]:
                     geometry_options += "counterweight_yard = true\n"
                 if name == "fear" and room == 1:
                     geometry_options += "broken_crossing = true\n"
-                if name == "wrath" and room == 1:
+                if name == "wrath" and room == 0:
                     geometry_options += "divided_kiln = true\n"
                     spawn = "Vector3(0, 0.1, 26)"
+                if name == "wrath" and room == 1:
+                    geometry_options += "furnace_terraces = true\n"
+                    spawn = "Vector3(0, 0.1, 47)"
             path.write_text(f'''[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://zone/realm_stage.gd" id="1"]

@@ -23,7 +23,6 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	await run_checks()
 	get_tree().paused = false
-	stage.queue_free()
 	await get_tree().process_frame
 	OS.delay_msec(250)
 	await get_tree().process_frame
@@ -46,8 +45,9 @@ func run_checks() -> void:
 	geometry.set_deprivation(false)
 	check("legacy environment cannot restart managed ambience", not geometry.ambience.playing)
 	var piercer := stage.enemies[0] as WrathRealmEnemy
-	piercer.position = Vector3(0, 0.04, -8)
-	stage.player.position = Vector3(0, 0.04, -15)
+	# Leave room for an uninterrupted rush on the entrance side of the furnace core.
+	piercer.position = Vector3(0, 0.04, 12)
+	stage.player.position = Vector3(0, 0.04, 5)
 	piercer.start_attack()
 	piercer._physics_process(0.2)
 	director._process(0.016)
@@ -171,9 +171,8 @@ func run_checks() -> void:
 	stage.player.health.invulnerable = false
 	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY)
 	check("real death stops every managed sound", director.stopped and director.voices.all(func(v): return not v.playing) and director.actor_voices.bindings.is_empty())
-	# The piercer no longer self-destructs on wall contact, so this fixture actor
-	# survives the slam and would keep standing in front of later fixtures' walls.
-	detonator.queue_free()
+	# Remove this room's geometry and actors before placing another room at the origin.
+	stage.queue_free()
 	await frames(2)
 	var boss_stage := preload("res://maps/realms/wrath_boss.tscn").instantiate() as RealmStage
 	add_child(boss_stage)
@@ -269,7 +268,13 @@ func last_piercer_reward_checks() -> void:
 	room.player.health.invulnerable = true
 	room.player.weapon.trigger_enabled = false
 	var actor := room.enemies[0] as WrathRealmEnemy
+	var kiln := room.geometry as WrathRealm
+	room.player.position = Vector3(-17.5, 0.1, kiln.kiln_wave_threshold(1) - 1.0)
+	room.wave_spawned.connect(func(s: RealmStage, _wave: int, _total: int) -> void:
+		for enemy in s.enemies:
+			enemy.set_physics_process(false))
 	for enemy in room.enemies: enemy.set_physics_process(false)
+	await frames(3)
 	var death_rows: Array[Dictionary] = []
 	var clear_rows: Array[Dictionary] = []
 	room.enemy_defeated.connect(func(_room: RealmStage, defeated: Enemy):
@@ -277,7 +282,8 @@ func last_piercer_reward_checks() -> void:
 	room.stage_cleared.connect(func(_room: RealmStage):
 		clear_rows.append(_timing_snapshot(room,audio,actor,"real_stage_cleared")))
 	for enemy in room.enemies:
-		if enemy != actor: enemy.health.apply_damage(99999,Hitbox.BodyPart.BODY,room.player)
+		if enemy != actor:
+			enemy.health.apply_true_damage(99999, room.player)
 	var wall := StaticBody3D.new()
 	wall.collision_layer = CollisionLayers.WORLD
 	var shape := CollisionShape3D.new()
@@ -285,18 +291,18 @@ func last_piercer_reward_checks() -> void:
 	box.size = Vector3(10,4,0.4)
 	shape.shape = box
 	wall.add_child(shape)
-	wall.position = Vector3(0,2,-6)
+	wall.position = Vector3(0,2,6)
 	room.add_child(wall)
-	actor.position = Vector3(0,0.04,-4.3)
+	actor.position = Vector3(0,0.04,7.7)
 	actor.velocity = Vector3.ZERO
-	room.player.position = Vector3(0,0.04,-8)
+	room.player.position = Vector3(0,0.04,4)
 	await frames(3)
-	check("last-piercer fixture has one live actor and no synthetic wall count", room.living_enemies()==1 and actor.wall_detonations==0 and not get_tree().paused)
+	check("last-piercer fixture has one live actor and no synthetic wall count",
+		not room.has_pending_waves() and room.living_enemies() == 1 and actor.wall_detonations == 0 and not get_tree().paused)
 	actor.start_attack()
 	actor.set_physics_process(true)
 	var deadline := Time.get_ticks_msec()+15000
-	# the last piercer must die before the room clears, which is when the talent
-	# orb appears in front of the gate - claim it so the picker opens
+	# The last piercer must die before the reward orb appears and can be claimed.
 	var claimed_orb := false
 	var wall_hit := false
 	while not is_instance_valid(room.selection) and Time.get_ticks_msec()<deadline:

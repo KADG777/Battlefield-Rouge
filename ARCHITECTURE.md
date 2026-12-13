@@ -103,6 +103,7 @@ Stats 按 `(base + Σadd) × Πmul` 计算。`MeleeWeapon` 读取刀具伤害/�
 | 6 | `PARRY` | 短刃弹反 Area，由敌弹扫掠检测 |
 | 7 | `WRATH_BOSS_BOUNDARY` | 愤怒 Boss 战斗台边缘的空气墙，仅狂暴尖塔的移动胶囊检测 |
 | 8 | `DECOY_HITBOXES` | 玩家侧残影（`FearDecoy`）的受击判定。敌方弹丸与射线检测它，玩家武器与技能只检第 4 层 `HITBOXES`，因此己方子弹可直接穿透残影 |
+| 9 | `ENEMY_TERRAIN_BOUNDARY` | 熔渣渠边缘的敌方移动边界，仅启用该层的守卫移动与闪现检测 |
 
 玩家射线检测 `WORLD | HITBOXES`；敌方慢弹另检测第 6 层 `PARRY` 的 Area，成功弹反后仅检测世界与敌方 Hitbox。角色的移动碰撞体和受击判定位置重叠，子弹如果检测 `ACTORS`，会先打在移动碰撞体上而打不到受击判定。
 

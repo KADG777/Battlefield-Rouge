@@ -3,6 +3,7 @@ extends Node3D
 ## The matching convex solids let the player and navigation use both ramps.
 
 const FLAME := preload("res://assets/materials/wrath_workyard_flame.gdshader")
+const IRONWORK := preload("res://environments/wrath/kiln_ironwork.gd")
 const WEST_X := -13.0
 const WEST_WIDTH := 4.6
 const WEST_PROFILE := [Vector2(17.0, 0.0), Vector2(10.0, 1.35),
@@ -13,6 +14,7 @@ const EAST_PROFILE := [Vector2(19.0, 0.0), Vector2(15.2, 0.65),
 	Vector2(10.8, 0.65), Vector2(7.4, 0.0)]
 
 var _deck: ShaderMaterial
+var fittings: IRONWORK
 var _basalt: StandardMaterial3D
 var _iron: StandardMaterial3D
 var _brass: StandardMaterial3D
@@ -154,7 +156,10 @@ func _build_floor_details() -> void:
 		_detail_box(Vector3(rail, 0.033, 12.6), Vector3(0.13, 0.04, 11.0), _iron)
 		_detail_box(Vector3(rail, 0.059, 12.6), Vector3(0.055, 0.012, 10.85), _brass)
 	for sleeper in 10:
-		_detail_box(Vector3(0, 0.027, 7.6 + sleeper * 1.11), Vector3(1.78, 0.030, 0.14), _basalt)
+		var z := 7.6 + sleeper * 1.11
+		_detail_box(Vector3(0, 0.027, z), Vector3(1.78, 0.030, 0.14), _basalt)
+		if fittings:
+			fittings.tie_plate(Vector3(0, 0, z), 0.60)
 	_detail_box(Vector3(0.4, 0.035, 6.17), Vector3(2.7, 0.05, 1.33), _basalt)
 	for bar in 9:
 		_detail_box(Vector3(-0.75 + bar * 0.288, 0.074, 6.17), Vector3(0.084, 0.032, 1.23), _iron)

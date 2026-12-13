@@ -211,7 +211,7 @@ var _reward_offer: Array[BoonData] = []
 var _legacy_scalar_scaling := false
 var _encounter: RealmEncounter
 var _waves_spawned := 0
-var _divided_kiln: WrathRealm
+var _kiln_route: WrathRealm
 ## The reclaimed-talent orb that rises in front of the player once a combat room
 ## is clear. The player walks up and presses interact to open the reward offer.
 var talent_orb: TalentOrb
@@ -511,9 +511,11 @@ func _spawn_encounter() -> void:
 		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]), true, _edict_elite_quota_multiplier())
 		_spawn_wave(0)
 		return
-	if geometry is WrathRealm and (geometry as WrathRealm).divided_kiln:
-		_divided_kiln = geometry as WrathRealm
-		_encounter = RealmEncounter.new(depth, encounter_room, &"wrath", false, _edict_elite_quota_multiplier())
+	var kiln := geometry as WrathRealm
+	if kiln != null and (kiln.divided_kiln or kiln.furnace_terraces):
+		_kiln_route = kiln
+		var kiln_room := 1 if kiln.furnace_terraces else 0
+		_encounter = RealmEncounter.new(depth, kiln_room, &"wrath", false, _edict_elite_quota_multiplier())
 		_spawn_wave(0)
 		set_physics_process(true)
 		return
@@ -577,8 +579,10 @@ func _spawn_wave(wave_index: int) -> void:
 		actor.position = points[i]
 		if actor is SlothChargeMage:
 			actor.position = (geometry as SlothRealm).charge_mage_spawn()
-		if is_instance_valid(_divided_kiln) and actor is WrathRealmEnemy:
-			(actor as WrathRealmEnemy).shield_standoff_requires_sight = true
+		if is_instance_valid(_kiln_route) and actor is WrathRealmEnemy:
+			var guard := actor as WrathRealmEnemy
+			guard.shield_standoff_requires_sight = true
+			guard.use_slag_boundary = _kiln_route.furnace_terraces
 		if actor is SlothEnemy:
 			(actor as SlothEnemy).opening_delay = (0.75 + i*0.22) if wave_index == 0 else (0.35 + i*0.12)
 		elif "opening_delay" in actor:
@@ -627,8 +631,8 @@ func _has_counterweight_yard() -> bool:
 func _wave_points(wave_index: int, count: int) -> Array[Vector3]:
 	if wave_index == 0:
 		return _wave_pool().slice(0,count)
-	if is_instance_valid(_divided_kiln):
-		return _pick_reinforcement_points(count, _divided_kiln.deep_kiln_spawn_points(), true)
+	if is_instance_valid(_kiln_route):
+		return _pick_reinforcement_points(count, _kiln_route.encounter_wave_points(wave_index), true)
 	if _has_counterweight_yard():
 		return _pick_reinforcement_points(count, (geometry as SlothRealm).rear_spawn_points(), true)
 	if geometry is SorrowRealm and (geometry as SorrowRealm).ordinary_layout == 2:
@@ -797,7 +801,12 @@ func living_enemies() -> int:
 	return count
 
 func awaiting_deep_kiln() -> bool:
-	return is_instance_valid(_divided_kiln) and _waves_spawned == 1
+	return _kiln_wave_pending() \
+		and (not _kiln_route.furnace_terraces or living_enemies() == 0)
+
+
+func _kiln_wave_pending() -> bool:
+	return is_instance_valid(_kiln_route) and has_pending_waves()
 
 
 func _physics_process(_delta: float) -> void:
@@ -812,11 +821,11 @@ func _physics_process(_delta: float) -> void:
 		var show_box_prompt := not fallen and not transitioning and not get_tree().paused \
 			and not is_instance_valid(keepsake_selection) and keepsake_box.is_in_range(player)
 		keepsake_box.set_prompt_visible(show_box_prompt)
-	if awaiting_deep_kiln() and _divided_kiln.is_inside_deep_kiln(player.global_position):
-		if not shop_room and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box) \
+	if _kiln_wave_pending() and _kiln_route.to_local(player.global_position).z < _kiln_route.kiln_wave_threshold(_waves_spawned):
+		_spawn_wave(_waves_spawned)
+		if not has_pending_waves() and not shop_room and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box) \
 				and (floor_timer == null or not floor_timer.enabled):
 			set_physics_process(false)
-		_spawn_wave(1)
 
 
 func _on_player_damaged(amount: float, _body_part: Hitbox.BodyPart, _source: Node) -> void:
@@ -856,7 +865,7 @@ func _check_clear() -> void:
 			_finish_boss_defeat()
 		return
 	if has_pending_waves():
-		if not awaiting_deep_kiln() and living_enemies() <= 2:
+		if not is_instance_valid(_kiln_route) and living_enemies() <= 2:
 			_spawn_wave(_waves_spawned)
 		return
 	if living_enemies() > 0:
@@ -2667,6 +2676,8 @@ func objective_text() -> String:
 	if boss_room:
 		return "击败聚合体 · 留意招式间隙"
 	if awaiting_deep_kiln():
+		if _kiln_route.furnace_terraces:
+			return "穿过炉门，进入熔渣渠" if current_wave() == 1 else "越过熔渣渠，登上炉喉台"
 		if living_enemies() == 0:
 			return "绕过炉芯进入深炉区"
 		return "外炉区 · 守卫 %d" % living_enemies()

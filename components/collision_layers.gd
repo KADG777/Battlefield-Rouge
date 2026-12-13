@@ -27,3 +27,5 @@ const WRATH_BOSS_BOUNDARY := 1 << 6
 ## so they still hit and destroy the decoy, while player weapons/abilities scan
 ## HITBOXES only and shoot straight through without stopping. Layer 8.
 const DECOY_HITBOXES := 1 << 7
+## Unwalkable terrain edges that only opted-in enemy capsules and blinks scan. Layer 9.
+const ENEMY_TERRAIN_BOUNDARY := 1 << 8

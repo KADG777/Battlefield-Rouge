@@ -99,7 +99,7 @@ func _ready()->void:
 					entry_picker.confirm_replacement(true)
 					await frames(3)
 			if not stage.boss_room:
-				var expected_waves := _wave_total_expectation(stage.depth,stage.room_index,stage.is_miniboss)
+				var expected_waves := _wave_total_expectation(stage)
 				check("depth %d room %d authors %d waves" % [stage.depth+1,stage.room_index+1,expected_waves.size()],
 					stage.total_waves()==expected_waves.size())
 				check("depth %d room %d opens with the authored first density" % [stage.depth+1,stage.room_index+1],
@@ -129,13 +129,13 @@ func _ready()->void:
 					stage.boss_defeated and stage.boss_escorts.is_empty() and stage.living_enemies()==0)
 			else:
 				await _clear_all_waves(stage)
-				var authoring:=_wave_total_expectation(stage.depth,stage.room_index,stage.is_miniboss)
+				var authoring:=_wave_total_expectation(stage)
 				var total:=0
 				for count in authoring:total+=count
 				check("depth %d room %d spawns every authored reinforcement" % [stage.depth+1,stage.room_index+1],
 					stage.enemies.size()==total and stage.cleared)
 				check("depth %d room %d keeps the authored elite quota" % [stage.depth+1,stage.room_index+1],
-					stage.enemies.filter(func(enemy:Enemy):return enemy.is_elite).size()==_elite_expectation(stage.depth,stage.room_index,stage.is_miniboss))
+					stage.enemies.filter(func(enemy:Enemy):return enemy.is_elite).size()==_elite_expectation(stage))
 				depth_waves[stage.depth]+=stage.total_waves()
 				depth_elites[stage.depth]+=stage.enemies.filter(func(enemy:Enemy):return enemy.is_elite).size()
 			if stage.boss_room:
@@ -211,25 +211,28 @@ func _unique(values:Array[String])->int:
 	for value in values:result[value]=true
 	return result.size()
 
-func _wave_total_expectation(depth:int,room:int,miniboss:=false)->Array:
-	var enc_room := room % 2
-	if miniboss:
+func _wave_total_expectation(stage:RealmStage)->Array:
+	var depth := stage.depth
+	var enc_room := stage.room_index % 2
+	if stage.is_miniboss:
 		var enc := RealmEncounter.new(depth, enc_room, StringName(RealmStage.REALMS[RunDirector.current_realm()]), true)
 		var out: Array = []
 		for i in enc.wave_count():
 			out.append(enc.wave_size(i))
 		return out
-	if RunDirector.current_realm()==2 and enc_room==1:
-		return [[6,6],[8,9],[9,11],[9,9,8]][depth]
+	if stage.geometry is WrathRealm:
+		var kiln := stage.geometry as WrathRealm
+		return RealmEncounter.WRATH_SECOND_WAVES[depth] if kiln.furnace_terraces else RealmEncounter.WRATH_FIRST_WAVES[depth]
 	var table:Array=RealmEncounter.SLOTH_WAVES if RunDirector.current_realm()==0 else RealmEncounter.WAVES
 	return table[depth][enc_room]
 
-func _elite_expectation(depth:int,room:int,miniboss:=false)->int:
-	if miniboss:
+func _elite_expectation(stage:RealmStage)->int:
+	if stage.is_miniboss:
 		return 1
-	var enc_room := room % 2
+	var enc_room := 1 if stage.geometry is WrathRealm else stage.room_index % 2
 	var total:=0
-	for count in RealmEncounter.ELITES[depth][enc_room]:total+=count
+	var quotas: Array = RealmEncounter.ELITES[stage.depth][enc_room]
+	for wave in mini(stage.total_waves(), quotas.size()):total+=quotas[wave]
 	return total
 
 func _clear_all_waves(stage:RealmStage)->void:
@@ -243,6 +246,8 @@ func _clear_all_waves(stage:RealmStage)->void:
 				actor.health.apply_damage(100000,Hitbox.BodyPart.BODY,stage.player,{"true_damage":true})
 		await frames(4)
 		if stage.awaiting_deep_kiln():
-			stage.player.position = Vector3(17.5,0.1,-14.0)
+			var kiln := stage.geometry as WrathRealm
+			stage.player.position = Vector3(8.0 if kiln.furnace_terraces else 17.5,0.10,
+				kiln.kiln_wave_threshold(stage.current_wave()) - 1.0)
 			await frames(4)
 		guard+=1
