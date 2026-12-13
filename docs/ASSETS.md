@@ -639,3 +639,7 @@ Boss复用已登记原始24骨晶体人形、手枪/短刃与56预切碎片，�
 | `assets/audio/crown/dynamic/floor4.wav` | 6.700s | `b638859ba18ee1139450da6f720b99347e1cb880c81255996ddb79cec140b598` |
 | `assets/audio/crown/dynamic/floor5.wav` | 8.460s | `6ba0d5e73a1761cba2bb272cc5a48b4f9aec2272ec90b4c923b598f25c047b5c` |
 | `assets/audio/climax/crown_breakdown.wav` | 4.140s | `04498ef5694c1fddd2f15210bd792c078aafc33ac623e69e2563d77e3492dc1f` |
+
+## 2026-12-13 悲伤敌人试作
+
+`actors/enemy/sorrow/vigil_regalia.gd` 与 `vigil_finish.gdshader` 为项目原创几何、动画与材质，挂在现有晶体骨架上。包含负钟人的丧钟、肩轭、手钟和送灯人的莲灯、折翼、礼服及两者的泪面。沿用项目许可，没有引入外部素材。[实机截图](proof/sorrow-vigil/README.md) 来自本项目 Godot 渲染。

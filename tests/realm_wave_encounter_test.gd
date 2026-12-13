@@ -23,6 +23,7 @@ func _ready() -> void:
 	await _check_fear_signatures()
 	await _check_sloth_depth_zero()
 	await _check_sloth_counterweight_waves()
+	await _check_sorrow_courts()
 	await _check_determinism(first_positions)
 	await _check_wrath_high_depths()
 	await _check_direct_wrath_entry()
@@ -46,6 +47,8 @@ func _check_tables() -> void:
 				var want: Array = sloth_expected[depth][room] if realm == &"sloth" else expected[depth][room]
 				if realm == &"wrath":
 					want = ([[6,6],[8,9],[9,10],[9,11]] if room == 0 else [[6,6,6],[7,7,8],[8,8,10],[10,11,11]])[depth]
+				if realm == &"sorrow":
+					want = ([[4,4],[4,4],[5,4],[5,5]] if room == 0 else [[4,4,4],[4,4,4],[5,4,4],[5,4,4]])[depth]
 				if encounter.wave_count() != want.size():
 					table_ok = false
 				for wave in mini(encounter.wave_count(),want.size()):
@@ -54,6 +57,10 @@ func _check_tables() -> void:
 					var slots := encounter.wave_slots(wave)
 					if slots.size() != want[wave]:
 						table_ok = false
+					if realm == &"sorrow":
+						for role in 4:
+							if slots[role].variant != role:
+								table_ok = false
 					var marked := 0
 					for slot in slots:
 						if slot.elite:
@@ -127,6 +134,55 @@ func _wait_for_clear_orb(stage: RealmStage) -> void:
 	var deadline := get_tree().create_timer(1.0, true, false, true)
 	while not stage.orb_pending() and deadline.time_left > 0.0:
 		await get_tree().process_frame
+
+func _check_sorrow_courts() -> void:
+	for room in [1, 2]:
+		var stage := _make_stage("res://maps/realms/sorrow_%d.tscn" % room, 0, 1.0, 1.0, 1.0)
+		var court := stage.geometry as SorrowRealm
+		stage.wave_spawned.connect(func(s: RealmStage, _wave: int, _total: int) -> void:
+			for actor in s.enemies:
+				actor.set_physics_process(false))
+		await frames(5)
+		check("Sorrow %d opens with all four roles" % room,
+			stage.living_enemies() == 4 and stage.total_waves() == room + 1)
+		var lamp := stage.enemies[2] as SorrowRealmEnemy
+		var mourner := stage.enemies[3] as SorrowRealmEnemy
+		check("old ranged mourner opens before the lantern and retains the covered face",
+			mourner.action_left < lamp.action_left and mourner.visual.regalia == null
+			and mourner.visual.find_child("CoveringHands",true,false) != null and lamp.visual.regalia != null)
+		if room == 1:
+			for actor in stage.enemies:
+				_kill(stage, actor)
+				var visual := (actor as SorrowRealmEnemy).visual
+				check("Sorrow role %d keeps the original crystal shatter" % visual.kind,
+					visual.shatter is SorrowShatter and visual.shatter.fragments.size() == 56
+					and not visual.model.visible and not visual._outfit.visible)
+			await frames(5)
+			check("empty court asks for movement without opening a reward",
+				stage.awaiting_court_advance() and not stage.orb_pending() and stage.current_wave() == 1)
+		for wave in range(1, room + 1):
+			var line := court.court_wave_threshold(wave)
+			stage.player.position = Vector3(0, 1, line + 0.25)
+			for tick in 3: await get_tree().physics_frame
+			check("no early court wave", stage.current_wave() == wave)
+			stage.player.position.z = line - 0.25
+			for tick in 3: await get_tree().physics_frame
+			var expected := 4 * (wave + 1) if room == 2 else 4
+			check("crossing advances once, retaining survivors", stage.current_wave() == wave + 1
+				and stage.living_enemies() == expected and _distinct_spawn_positions(stage.enemies))
+			stage.player.position.z = line + 0.5
+			await get_tree().physics_frame
+			stage.player.position.z = line - 0.5
+			await get_tree().physics_frame
+			check("recrossing never duplicates a wave", stage.living_enemies() == expected)
+		for actor in stage.enemies:
+			if not actor.health.is_dead():
+				_kill(stage, actor)
+		await _wait_for_clear_orb(stage)
+		check("the last court wave unlocks the orb", stage.cleared and stage.orb_pending())
+		stage.queue_free()
+		await frames(5)
+
 
 func _check_wrath_multi_wave() -> Array[Vector3]:
 	var stage := _make_stage("res://maps/realms/wrath_1.tscn",1,1.35,1.15,1.08)

@@ -17,6 +17,13 @@ const SLOTH_WAVES := [
 const WRATH_FIRST_WAVES := [[6, 6], [8, 9], [9, 10], [9, 11]]
 ## Furnace terraces use 1.2 times the previous count, rounded per wave.
 const WRATH_SECOND_WAVES := [[6, 6, 6], [7, 7, 8], [8, 8, 10], [10, 11, 11]]
+## Each court wave includes all four roles. Keep the smaller basin's density.
+const SORROW_WAVES := [
+	[[4,4],[4,4,4]],
+	[[4,4],[4,4,4]],
+	[[5,4],[5,4,4]],
+	[[5,5],[5,4,4]],
+]
 const ELITES := [
 	[[0],[0,0]],
 	[[0,1],[1,1]],
@@ -141,6 +148,8 @@ func _counts() -> Array:
 		return [_miniboss_wave_slots(0).size(), _miniboss_wave_slots(1).size()]
 	if realm == &"wrath":
 		return WRATH_FIRST_WAVES[depth] if room_index == 0 else WRATH_SECOND_WAVES[depth]
+	if realm == &"sorrow":
+		return SORROW_WAVES[depth][room_index]
 	var table: Array = SLOTH_WAVES if realm == &"sloth" else WAVES
 	return table[depth][room_index]
 
@@ -183,6 +192,8 @@ func _signature_unit(wave_index: int) -> StringName:
 	return &""
 
 func _regular_variant(wave_index: int, index: int) -> int:
+	if realm == &"sorrow":
+		return index % 4
 	if realm == &"sloth":
 		return SLOTH_KIND_CYCLE[index%SLOTH_KIND_CYCLE.size()]
 	if realm == &"wrath" and wave_index == 0 and index == 3:

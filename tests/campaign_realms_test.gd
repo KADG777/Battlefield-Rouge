@@ -223,6 +223,8 @@ func _wave_total_expectation(stage:RealmStage)->Array:
 	if stage.geometry is WrathRealm:
 		var kiln := stage.geometry as WrathRealm
 		return RealmEncounter.WRATH_SECOND_WAVES[depth] if kiln.furnace_terraces else RealmEncounter.WRATH_FIRST_WAVES[depth]
+	if stage.geometry is SorrowRealm:
+		return RealmEncounter.SORROW_WAVES[depth][(stage.geometry as SorrowRealm).ordinary_layout - 1]
 	var table:Array=RealmEncounter.SLOTH_WAVES if RunDirector.current_realm()==0 else RealmEncounter.WAVES
 	return table[depth][enc_room]
 
@@ -252,5 +254,9 @@ func _clear_all_waves(stage:RealmStage)->void:
 			await frames(4)
 		elif stage.awaiting_yard_advance():
 			stage.player.position = Vector3(8, 0.1, SlothRealm.YARD_LINES[stage.current_wave() - 1] - 1.0)
+			await frames(4)
+		elif stage.awaiting_court_advance():
+			var court := stage.geometry as SorrowRealm
+			stage.player.position = Vector3(0, 1, court.court_wave_threshold(stage.current_wave()) - 1.0)
 			await frames(4)
 		guard+=1

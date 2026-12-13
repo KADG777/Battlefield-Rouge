@@ -883,7 +883,8 @@ func _process(delta: float) -> void:
 	_objective.text = stage.objective_text()
 	if not stage.boss_room and stage.total_waves() > 1 and not stage.fallen \
 		and not stage.transitioning and not stage.exit_ready and not stage.cleared \
-		and not stage.awaiting_deep_kiln() and not stage.awaiting_yard_advance() and not stage.awaiting_entry_boon:
+		and not stage.awaiting_deep_kiln() and not stage.awaiting_yard_advance() \
+		and not stage.awaiting_court_advance() and not stage.awaiting_entry_boon:
 		_objective.text = "第 %d/%d 波 · 剩余 %d" % [stage.current_wave(), stage.total_waves(), stage.remaining_encounter_enemies()]
 	_update_boss_readout()
 	# Live caption: a boss kill grants the deprivation that removes the rest

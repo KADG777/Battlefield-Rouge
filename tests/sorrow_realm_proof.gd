@@ -2,13 +2,13 @@ extends Node3D
 func _ready() -> void:
 	var realm := SorrowRealm.new()
 	add_child(realm)
-	for i in 3:
+	for i in 4:
 		var actor := preload("res://actors/enemy/sorrow/sorrow_realm_enemy.tscn").instantiate() as SorrowRealmEnemy
 		actor.variant = i
-		actor.position = Vector3((i-1)*3.3,0,-3)
+		actor.position = Vector3((i-1.5)*2.85,0,-3)
 		add_child(actor)
 		var nameplate := Label3D.new()
-		nameplate.text = ["溶蚀者","沉沦者","哀泣者"][i]
+		nameplate.text = ["溶蚀者","负钟人","送灯人","哀泣者"][i]
 		nameplate.position.y = 2.6
 		nameplate.font_size = 42
 		nameplate.pixel_size = 0.003

@@ -143,7 +143,7 @@ func _suite_sorrow_rework() -> void:
 
 	# 1B. Mourner: enters channel, release_cry() spawns SorrowCry + 3 SorrowWaterShear
 	var mourner := SORROW_ENEMY_SCENE.instantiate() as SorrowRealmEnemy
-	mourner.variant = 2
+	mourner.variant = 3
 	mourner.position = Vector3(0.0, 0.0, 2.0)
 	mourner.arena = realm
 	add_child(mourner)
@@ -618,7 +618,7 @@ func _suite_counter_fear_vs_sorrow() -> void:
 
 	# 3A. Critical hit interrupts channeling Mourner and deals +35% bonus
 	var mourner := SORROW_ENEMY_SCENE.instantiate() as SorrowRealmEnemy
-	mourner.variant = 2
+	mourner.variant = 3
 	mourner.position = Vector3(0.0, 0.0, 2.0)
 	mourner.arena = realm
 	add_child(mourner)

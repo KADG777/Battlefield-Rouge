@@ -551,6 +551,27 @@ func spawn_points() -> Array[Vector3]:
 		Vector3(-12, 0.1, -19), Vector3(2, 0.1, 8),
 	]
 
+func court_wave_threshold(next_wave: int) -> float:
+	# The vigil centre aisle, or the near and far edges of the archive ring.
+	return -1.0 if ordinary_layout == 1 else (7.0 if next_wave == 1 else -6.0)
+
+
+func court_wave_points(wave_index: int) -> Array[Vector3]:
+	if ordinary_layout == 1:
+		if wave_index == 0:
+			return [Vector3(-8,0.1,3), Vector3(2,0.1,8), Vector3(0,0.1,2),
+				Vector3(14,0.1,8), Vector3(-14,0.1,10)]
+		return [Vector3(-11,0.1,-12), Vector3(11,0.1,-14), Vector3(0,0.1,-12),
+			Vector3(-12,0.1,-19), Vector3(13,0.1,-18), Vector3(3,0.1,-16), Vector3(-3,0.1,-16)]
+	if wave_index == 0:
+		return spawn_points()
+	if wave_index == 1:
+		return [Vector3(-14,0.1,-4), Vector3(14,0.1,-4), Vector3(-9.6,0.1,-5.2),
+			Vector3(9.6,0.1,-5.2), Vector3(-15,0.1,-8), Vector3(15,0.1,-8),
+			Vector3(-3,0.1,-4), Vector3(3,0.1,-4)]
+	return rear_spawn_points()
+
+
 func rear_spawn_points() -> Array[Vector3]:
 	return [
 		Vector3(-13,0.1,-14.9),Vector3(-10.9,0.1,-19),Vector3(-5.2,0.1,-20.1),

@@ -36,7 +36,15 @@ func _run() -> void:
 	player.position = Vector3(12,0,8)
 	await _frames(2)
 	_check("leaving gravity range restores movement",player.realm_effects.jump_multiplier == 1 and player.realm_effects.dash_distance_multiplier == 1)
+	var bell_top := sunken.to_global(Vector3(0, 1.96, 0.31))
+	_check("raised bell catches body shots above the mask", _ray_to(sunken, bell_top) == sunken.get_node("TorsoHitbox"))
+	sunken.action_left = 0
+	await _frames(2)
 	player.position = Vector3(0,0,8)
+	await _frames(3)
+	_check("evading the bell suspends its own burden on reentry", sunken.relief_left > 1.8 and player.realm_effects.jump_multiplier == 1)
+	await _frames(122)
+	_check("burden returns after two seconds", player.realm_effects.jump_multiplier < 0.3)
 	await _frames(2)
 	sunken.health.apply_damage(5000,Hitbox.BodyPart.BODY,player,{"true_damage":true})
 	_check("source death clears its gravity constraint immediately",player.realm_effects.jump_multiplier == 1)
@@ -44,6 +52,7 @@ func _run() -> void:
 	var mat := ((sunken.visual.shatter.fragments[0].node as Node).get_child(0) as MeshInstance3D).material_override as ShaderMaterial
 	_check("shards preserve source cyan material",(mat.get_shader_parameter("base_color") as Color).b > 0.2)
 	var corroder := _enemy(0,Vector3(0,0,0))
+	_check("diver keeps its own silhouette", corroder.visual.regalia == null)
 	corroder.start_dive()
 	_check("diving removes hittable body while leaving water silhouette",corroder.visual.submerged and (corroder.get_node("TorsoHitbox") as Hitbox).collision_layer == 0)
 	await _frames(72)
@@ -62,9 +71,29 @@ func _run() -> void:
 	_check("actual slime projectile damages and slows player",player.health.health < before and player.realm_effects.move_multiplier < 0.5)
 	corroder.health.apply_damage(5000,Hitbox.BodyPart.BODY,player,{"true_damage":true})
 	_check("slime source death clears slow and flying globs",player.realm_effects.move_multiplier == 1 and corroder._owned.is_empty())
-	var mourner := _enemy(2,Vector3(0,0,2))
+	player.position = Vector3(0,0,8)
+	var mourner := _enemy(2,Vector3(0,0,5))
+	mourner.rotation.y = PI
+	mourner.action_left = 0
+	await _frames(4)
 	mourner.set_physics_process(false)
-	mourner.release_cry()
+	var lamp := mourner.get_node("CoreHitbox") as Hitbox
+	var tear := mourner.visual.regalia.get_node("Tear") as MeshInstance3D
+	_check("front ray to the floating tear meets the core", _ray_to(mourner, tear.global_position) == lamp)
+	var torso := mourner.get_node("TorsoHitbox") as Hitbox
+	torso.apply_hit_at(1.0, player, torso.global_position, Vector3.FORWARD)
+	_check("ordinary torso hit leaves the channel lit", mourner.is_casting_channel() and not mourner.lamp_broken)
+	lamp.apply_hit_at(1.0, player, lamp.global_position, Vector3.FORWARD)
+	_check("direct lantern hit douses only the blades", mourner.lamp_broken and mourner.visual.quiet)
+	mourner.action_left = 0
+	mourner._physics_process(0.016)
+	_check("doused channel still cries but releases no shears", mourner.cries == 1 and mourner.shear_count == 0)
+	mourner.action_left = 0
+	mourner._physics_process(0.016)
+	_check("next channel starts with a fresh lantern", mourner.is_casting_channel() and not mourner.visual.quiet)
+	mourner.action_left = 0
+	mourner._physics_process(0.016)
+	_check("uncontested lantern releases all three shears", mourner.shear_count == 3 and mourner.cries == 2)
 	await _frames(35)
 	_check("actual expanding cry makes screen monochrome",player.realm_effects.monochrome == 1)
 	_check("cry changes real reload speed and skill cooldown stats",player.stats.get_value(Stats.RELOAD_SPEED) < 0.5 and player.stats.get_value(Stats.SHIELD_COOLDOWN) >= 2.0)
@@ -74,6 +103,11 @@ func _run() -> void:
 		await get_tree().process_frame
 	_check("pause does not consume source effect duration",is_equal_approx(player.realm_effects.effects[mourner.effect_key].duration,left))
 	get_tree().paused = false
+	mourner.action_left = 0
+	mourner._physics_process(0.016)
+	var head := mourner.get_node("HeadHitbox") as Hitbox
+	head.apply_hit_at(1.0, player, head.global_position, Vector3.FORWARD)
+	_check("mask still interrupts the whole channel", not mourner.is_casting_channel() and mourner.counter_interrupt_count == 1)
 	mourner.queue_free()
 	await _frames(2)
 	_check("caster removal clears cry monochrome and reload debuff",player.realm_effects.monochrome == 0 and player.stats.get_value(Stats.RELOAD_SPEED) == 1)
@@ -86,6 +120,10 @@ func _run() -> void:
 	var ripples := realm.ripple_count
 	realm.add_ripple(player.position)
 	_check("dry world creates no phantom water ripples",realm.ripple_count == ripples)
+func _ray_to(actor: SorrowRealmEnemy, point: Vector3) -> Hitbox:
+	var query := PhysicsRayQueryParameters3D.create(point - actor.global_basis.z * 2, point, CollisionLayers.HITBOXES)
+	return get_world_3d().direct_space_state.intersect_ray(query).get("collider") as Hitbox
+
 func _enemy(kind: int,pos: Vector3) -> SorrowRealmEnemy:
 	var actor := ENEMY.instantiate() as SorrowRealmEnemy
 	actor.variant = kind

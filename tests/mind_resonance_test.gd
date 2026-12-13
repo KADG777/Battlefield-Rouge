@@ -290,6 +290,8 @@ func _test_live_refresh_combat_and_cleanup() -> void:
 	dummy1.global_position = player.global_position + Vector3(0.0, 0.0, -3.0)
 	bm.register_enemy(dummy1)
 	var hp_before_lv1 := dummy1_hp.health
+	# Compare the two non-critical hits without rolling the player's base 5% crit.
+	player.stats.set_modifier(&"resonance_no_crit", {Stats.CRIT_CHANCE: {"mul": 0.0}})
 	var cast_lv1 := bm.try_cast_pulse(player.global_position + Vector3(0.0, 1.2, 0.0), Vector3.FORWARD)
 	var dealt_lv1 := hp_before_lv1 - dummy1_hp.health
 	dummy1.queue_free()
@@ -309,6 +311,7 @@ func _test_live_refresh_combat_and_cleanup() -> void:
 	var hp_before_lv2 := dummy2_hp.health
 	var cast_lv2 := bm.try_cast_pulse(player.global_position + Vector3(0.0, 1.2, 0.0), Vector3.FORWARD)
 	var dealt_lv2 := hp_before_lv2 - dummy2_hp.health
+	player.stats.remove_modifier(&"resonance_no_crit")
 	dummy2.queue_free()
 	_check("Real BoonEffect combat damage (SORROW_PULSE) scales cleanly from Lv1 (48) to Lv2 (72.8)",
 		cast_lv1 and cast_lv2 and is_equal_approx(dealt_lv1, 48.0) and is_equal_approx(dealt_lv2, 72.8),

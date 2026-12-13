@@ -236,12 +236,18 @@ func _run_reinforcement_trigger() -> void:
 			and deep.remaining_encounter_enemies() == 13)
 		await _kill_live(deep, 3)
 		await _frames(3)
+		check("two surviving guardians do not trigger the ring", deep.current_wave() == 1)
+		deep.player.position = Vector3(0, 1, 6)
+		await _frames(3)
 		check("depth 4 room 2 reaches its second wave with six living",
 			deep.current_wave() == 2 and deep.living_enemies() == 6)
 		await _settle()
 		check("the HUD counts the second of three waves",
 			deep.hud._objective.text == "第 2/3 波 · 剩余 10")
 		await _kill_live(deep, 4)
+		await _frames(3)
+		check("last reinforcements wait for the rear crossing", deep.current_wave() == 2)
+		deep.player.position = Vector3(0, 1, -7)
 		await _frames(3)
 		check("depth 4 room 2 reaches its third and final wave",
 			deep.current_wave() == 3 and deep.living_enemies() == 6 and not deep.has_pending_waves())
@@ -636,6 +642,7 @@ func _run_codex_regressions() -> void:
 		var before_count := sorrow_stage.enemies.size()
 		for idx in range(before_count - 2):
 			_kill(sorrow_stage, sorrow_stage.enemies[idx])
+		sorrow_stage.player.position = Vector3(0, 1, 6)
 		seed(987654)
 		var expected_rng := randi()
 		seed(987654)
@@ -644,8 +651,16 @@ func _run_codex_regressions() -> void:
 		check("sorrow reinforcement wave preserves global RNG", after_wave_rng == expected_rng)
 		check("sorrow wave spawns clear of world geometry and on reachable navmesh",
 			sorrow_stage.enemies.size() > before_count and _reinforcements_safe(sorrow_stage, before_count))
-		check("Sorrow 2 reinforcements arrive beyond the rear crescent",
+		var middle_count := sorrow_stage.enemies.size()
+		check("Sorrow 2 second wave holds the flanks of the ring",
 			sorrow_stage.enemies.slice(before_count).all(func(actor: Enemy) -> bool:
+				return actor.position.z >= -8.0 and actor.position.z < 0))
+		sorrow_stage.player.position = Vector3(0, 1, -7)
+		await _frames(4)
+		check("Sorrow 2 final wave has clear and reachable spawn points",
+			sorrow_stage.enemies.size() > middle_count and _reinforcements_safe(sorrow_stage, middle_count))
+		check("Sorrow 2 final reinforcements arrive beyond the rear crescent",
+			sorrow_stage.enemies.slice(middle_count).all(func(actor: Enemy) -> bool:
 				return actor.position.z < -12.0))
 		# HUD wave banner countdown freezes across zero physics ticks.
 		var left_before := sorrow_stage.hud._wave_notice_left
@@ -724,9 +739,9 @@ func _wave_elites_intact(stage: RealmStage, events: Array) -> bool:
 			if stage.enemies[index] == actor:
 				index_at = index
 				break
-		if index_at < 6:
+		if index_at < 5:
 			seen[0] += 1
-		elif index_at < 11:
+		elif index_at < 9:
 			seen[1] += 1
 		else:
 			seen[2] += 1

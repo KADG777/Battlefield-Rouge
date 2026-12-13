@@ -21,9 +21,12 @@ func _run() -> void:
 	player = preload("res://actors/player/player.tscn").instantiate()
 	player.position = Vector3(0,0,10)
 	add_child(player)
-	player.stats.set_modifier(&"test_no_shield", {Stats.MAX_SHIELD: {"mul": 0.0}})
-	player.health.max_health = 10000
-	player.health.health = 10000
+	# Undertow refreshes Stats. A direct Health override would revert to 100 HP
+	# and a late rain hit could kill the only target during the vortex windup.
+	player.stats.set_modifier(&"test_survival", {
+		Stats.MAX_SHIELD: {"mul": 0.0},
+		Stats.MAX_HEALTH: {"add": 10000.0 - player.stats.get_value(Stats.MAX_HEALTH)},
+	})
 	realm.set_player(player)
 	boss = preload("res://actors/boss/sorrow_monolith/sorrow_monolith.tscn").instantiate()
 	boss.arena = realm
@@ -54,6 +57,9 @@ func _run() -> void:
 	await _frames(42)
 	_check("locked rain launches 25 actual downward projectiles",boss.tears_released == 25)
 	_check("center tear damages actual player hitbox",player.health.health < before)
+	# Finish the rain case before measuring damage from the locked slap.
+	boss._clear_owned()
+	player.recover_from_fall(Vector3(0,0.05,10))
 	boss.begin_move(SorrowMonolith.Move.SLAP)
 	var locked := boss.locked_point
 	player.position += Vector3.RIGHT * (SorrowMonolith.SLAP_REACH + 1.2)
@@ -89,6 +95,8 @@ func _run() -> void:
 	var drift := player.global_position.distance_to(boss.locked_point)
 	await _frames(80)
 	_check("rain release drags the wading player back toward the mark",player.global_position.distance_to(boss.locked_point) < drift-0.2)
+	_check("water effects preserve the unshielded test target",player.health.max_health == 10000.0 and player.health.max_shield == 0.0 and not player.health.is_dead())
+	boss._clear_owned()
 	# --- Move.VORTEX: the #286 core trap, now cast by the monolith ---
 	realm.clear_whirlpools()
 	boss._vortex_cooldown = 20.0
@@ -107,6 +115,9 @@ func _run() -> void:
 		player.recover_from_fall(probe)
 		boss.begin_move(SorrowMonolith.Move.VORTEX)
 		await _frames(2)
+		if boss._vortex_points.is_empty():
+			dry_platforms_clear = false
+			break
 		var platform_spot: Vector3 = boss._vortex_points[0]
 		if absf(platform_spot.x) > 16.5 or absf(platform_spot.z) > 20.5:
 			dry_platforms_clear = false
@@ -121,6 +132,8 @@ func _run() -> void:
 	player.recover_from_fall(Vector3(0,0.05,10))
 	boss.begin_move(SorrowMonolith.Move.VORTEX)
 	await _frames(80)
+	if not _require_funnel("dash escape"):
+		return
 	var funnel: Vector4 = realm._whirlpools[0]
 	player.recover_from_fall(realm.to_global(Vector3(funnel.x,0.05,funnel.y))+Vector3(1.2,0,0))
 	await _frames(25)
@@ -158,6 +171,8 @@ func _run() -> void:
 	player.recover_from_fall(Vector3(0,0.05,10))
 	boss.begin_move(SorrowMonolith.Move.VORTEX)
 	await _frames(80)
+	if not _require_funnel("expiry"):
+		return
 	var expiring: Vector4 = realm._whirlpools[0]
 	player.recover_from_fall(realm.to_global(Vector3(expiring.x,0.05,expiring.y))+Vector3(0.9,0,0))
 	await _frames(22)
@@ -186,7 +201,7 @@ func _run() -> void:
 	var before_full: Array[Vector4] = realm._whirlpools.duplicate()
 	var third_spot := realm.spawn_whirlpool(Vector3(-12,0.05,-4),SorrowMonolith.VORTEX_RADIUS,SorrowMonolith.VORTEX_DURATION)
 	var fourth_spot := realm.spawn_whirlpool(Vector3(12,0.05,4),SorrowMonolith.VORTEX_RADIUS,SorrowMonolith.VORTEX_DURATION)
-	_check("a full arena refuses new funnels instead of evicting live ones",third_spot != Vector3.INF and fourth_spot == Vector3.INF and realm.active_whirlpool_count() == SorrowRealm.WHIRLPOOL_LIMIT and realm._whirlpools[0] == before_full[0])
+	_check("a full arena refuses new funnels instead of evicting live ones",before_full.size() == 2 and third_spot != Vector3.INF and fourth_spot == Vector3.INF and realm.active_whirlpool_count() == SorrowRealm.WHIRLPOOL_LIMIT and realm._whirlpools[0] == before_full[0])
 	realm.clear_whirlpools()
 	var saved_boss_pos := boss.global_position
 	boss.global_position = Vector3(-6,0,16)
@@ -253,6 +268,8 @@ func _run() -> void:
 	player.recover_from_fall(Vector3(0,0.05,10))
 	boss.begin_move(SorrowMonolith.Move.VORTEX)
 	await _frames(80)
+	if not _require_funnel("boss death"):
+		return
 	var lethal_funnel: Vector4 = realm._whirlpools[0]
 	player.recover_from_fall(realm.to_global(Vector3(lethal_funnel.x,0.05,lethal_funnel.y))+Vector3(1.0,0,0))
 	await _frames(22)
@@ -284,6 +301,11 @@ func _run() -> void:
 	_check("giant physical shards fully clean up",not is_instance_valid(boss.visual.shatter))
 	boss.health.apply_damage(5000,Hitbox.BodyPart.BODY,player)
 	_check("duplicate damage cannot duplicate Sorrow completion",defeats == 1)
+func _require_funnel(scenario: String) -> bool:
+	var count := realm.active_whirlpool_count()
+	_check("%s has a live funnel (count=%d, hp=%.1f, action=%d)" % [scenario,count,player.health.health,boss.action],count > 0)
+	return count > 0
+
 func _frames(count:int) -> void:
 	for i in count:
 		await get_tree().physics_frame

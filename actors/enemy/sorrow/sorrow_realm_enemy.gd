@@ -1,8 +1,9 @@
 class_name SorrowRealmEnemy
 extends Enemy
-@export_enum("Corroder","Sunken","Mourner") var variant := 0
+@export_enum("Corroder","Sunken","Lantern","Mourner") var variant := 0
 @export var warnings_enabled := true
 @export var realm_damage_scale := 1.0
+const RELIEF_DURATION := 2.0
 const TIDAL_RADIUS := 5.4
 const TIDAL_CHARGE := 1.15
 const TIDAL_DAMAGE := 20.0
@@ -24,7 +25,9 @@ var cries := 0
 var shear_count := 0
 var tidal_bursts := 0
 var tidal_cooldown := 0.0
-var _tidal_charge_total := TIDAL_CHARGE
+var relief_left := 0.0
+var lamp_broken := false
+var _channel_total := TIDAL_CHARGE
 var _tidal_telegraph: Node3D
 var _cast_halo: MeshInstance3D
 var _owned: Array[WeakRef] = []
@@ -41,9 +44,12 @@ func _ready() -> void:
 	visual = $Model as SorrowVisual
 	if not is_boss:
 		_align_hitboxes()
-	health.max_health = [110.0,230.0,130.0][variant]
+	health.max_health = [110.0,230.0,130.0,130.0][variant]
 	health.health = health.max_health
-	run_speed = [2.7,1.6,0.7][variant]
+	run_speed = [2.7,1.6,0.7,0.7][variant]
+	# Let the original Mourner open first when both casters share a wave.
+	if variant == 2 and not is_boss and arena != null and arena.ordinary_layout > 0:
+		action_left = 2.4
 	effect_key = StringName("sorrow_%d" % get_instance_id())
 	_shear_effect_key = StringName("sorrow_shear_%d" % get_instance_id())
 	health.damaged.connect(_on_damaged)
@@ -86,19 +92,28 @@ func _physics_process(delta: float) -> void:
 	var distance := flat.length()
 	_face(flat,delta)
 	action_left -= delta*effective_attack_scale()
-	visual.set_cast(1.0 if warnings_enabled and action == 1 else 0.0)
 	if variant == 0:
+		visual.set_cast(1.0 if warnings_enabled and action == 1 else 0.0)
 		_corroding(distance,flat)
 	elif variant == 1:
 		_sunken_step(delta, distance, flat)
 	else:
 		_mourner_step(delta, distance, flat)
+	if variant != 0:
+		visual.quiet = relief_left > 0 or lamp_broken
+		var progress := 1.0 if variant == 3 else _channel_progress()
+		visual.set_cast(progress if warnings_enabled and action == 1 else 0.0)
 	_boon_move_and_slide()
 
 
+func _channel_progress() -> float:
+	return 1.0 - clampf(action_left / maxf(_channel_total, 0.05), 0.0, 1.0)
+
+
 func _sunken_step(delta: float, distance: float, flat: Vector3) -> void:
+	relief_left = maxf(0, relief_left - delta)
 	if target is Player:
-		if distance < 6.5 and _line_clear(target.global_position+Vector3.UP):
+		if relief_left <= 0 and distance < 6.5 and _line_clear(target.global_position+Vector3.UP):
 			(target as Player).set_realm_effect(effect_key,{"owner":self,"duration":0.25,"jump_multiplier":0.28,"dash_distance_multiplier":0.35,"move_multiplier":0.72})
 		else:
 			(target as Player).clear_realm_effect(effect_key)
@@ -106,8 +121,7 @@ func _sunken_step(delta: float, distance: float, flat: Vector3) -> void:
 		_stop()
 		_sync_tidal_telegraph()
 		if is_instance_valid(_tidal_telegraph) and _tidal_telegraph.has_method("set_progress"):
-			var prog := 1.0 - clampf(action_left / maxf(_tidal_charge_total, 0.05), 0.0, 1.0)
-			_tidal_telegraph.call("set_progress", prog)
+			_tidal_telegraph.call("set_progress", _channel_progress())
 		if action_left <= 0.0:
 			release_tidal_burst()
 			action = 3
@@ -118,12 +132,12 @@ func _sunken_step(delta: float, distance: float, flat: Vector3) -> void:
 		_chase(flat, 3.0)
 		if distance < 9.5 and tidal_cooldown <= 0.0 and _line_clear(target.global_position + Vector3.UP):
 			action = 1
-			_tidal_charge_total = TIDAL_CHARGE * effective_windup_scale()
-			action_left = _tidal_charge_total
+			_channel_total = TIDAL_CHARGE * effective_windup_scale()
+			action_left = _channel_total
 			_clear_cast_vfx()
 			if warnings_enabled and get_parent() != null:
 				_tidal_telegraph = RealmCounterVfx.spawn_tidal_telegraph(
-					get_parent(), global_position, TIDAL_RADIUS, _tidal_charge_total)
+					get_parent(), global_position, TIDAL_RADIUS, _channel_total)
 				if _tidal_telegraph != null:
 					_owned.append(weakref(_tidal_telegraph))
 
@@ -142,7 +156,9 @@ func _mourner_step(delta: float, distance: float, flat: Vector3) -> void:
 		_chase(flat, 13.0)
 		if action_left <= 0.0 and distance < 18.0 and _line_clear(target.global_position + Vector3.UP):
 			action = 1
-			action_left = 1.05 * effective_windup_scale()
+			lamp_broken = false
+			_channel_total = 1.05 * effective_windup_scale()
+			action_left = _channel_total
 			_spawn_mourner_cast_halo()
 
 
@@ -156,7 +172,7 @@ func _spawn_mourner_cast_halo() -> void:
 	_cast_halo.material_override = EnemyVfxStyle.make_status_material(
 		0, Color(0.10, 0.64, 1.0), Color(0.80, 0.98, 1.0), 1.35)
 	_cast_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_cast_halo.position = Vector3(0.0, 1.45, 0.0)
+	_cast_halo.position = Vector3(0.0, 1.45 if variant == 3 else 0.78, 0.0)
 	add_child(_cast_halo)
 
 
@@ -190,6 +206,9 @@ func release_tidal_burst() -> void:
 		if target is Player and flat_dist > 0.35:
 			var pull_dir := Vector3(-offset.x, 0.0, -offset.z).normalized()
 			(target as Player).apply_external_impulse(pull_dir, 8.5, 0.32)
+	elif target is Player:
+		relief_left = RELIEF_DURATION
+		(target as Player).clear_realm_effect(effect_key)
 
 
 func _sync_tidal_telegraph() -> void:
@@ -200,13 +219,16 @@ func _sync_tidal_telegraph() -> void:
 
 
 func is_casting_channel() -> bool:
-	return not is_boss and (variant == 1 or variant == 2) and action == 1
+	return not is_boss and variant != 0 and action == 1
 
 
 func interrupt_cast_by_fear(_ctx: Dictionary) -> bool:
 	if not is_casting_channel():
 		return false
 	_clear_cast_vfx()
+	lamp_broken = false
+	visual.set_cast(0.0)
+	visual.quiet = false
 	action = 3
 	action_left = 2.2
 	tidal_cooldown = maxf(tidal_cooldown, 2.4)
@@ -320,6 +342,9 @@ func release_cry() -> void:
 	get_parent().add_child(pulse)
 	pulse.global_position = global_position
 	_owned.append(weakref(pulse))
+	if lamp_broken:
+		lamp_broken = false
+		return
 	if is_instance_valid(target) and get_parent() != null:
 		var origin := global_position + Vector3.UP * 1.2
 		var aim := (target.global_position + Vector3.UP * 1.05 - origin)
@@ -346,8 +371,11 @@ func release_cry() -> void:
 func _line_clear(point: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(global_position+Vector3.UP,point,CollisionLayers.WORLD)).is_empty()
 
-func _on_damaged(_amount: float,_part: Hitbox.BodyPart,_source: Node) -> void:
-	pass
+func _on_damaged(_amount: float, _part: Hitbox.BodyPart, source: Node) -> void:
+	# A crit or mask hit already interrupted the entire channel in before_damage.
+	if variant == 2 and is_casting_channel() and source is Player and ($CoreHitbox as Hitbox).resolving_surface_hit:
+		lamp_broken = true
+		visual.quiet = true
 
 func _on_died(_source: Node) -> void:
 	if state == State.DEAD:
@@ -391,4 +419,19 @@ func _align_hitboxes() -> void:
 	shape.radius = 0.3
 	shape.height = maxf(0.65,hips.distance_to(chest)+0.4)
 	collision.shape = shape
-	(get_node("CoreHitbox") as Hitbox).position = to_local(chest)+Vector3.FORWARD*0.25
+	var core := $CoreHitbox as Hitbox
+	if variant == 2:
+		# The lantern is a separate body target. HEAD would always trigger the full counter.
+		core.body_part = Hitbox.BodyPart.BODY
+		core.position = visual.model.transform * SorrowVisual.Regalia.LAMP
+	else:
+		core.position = to_local(chest) + Vector3.FORWARD * 0.25
+	if variant == 1:
+		# Aiming at the big bell should deal body damage, even above the stooped head.
+		var bell := CollisionShape3D.new()
+		var dome := CapsuleShape3D.new()
+		dome.radius = 0.415
+		dome.height = 1.18
+		bell.shape = dome
+		bell.position = Vector3(0, 1.623, 0.31) - $TorsoHitbox.position
+		$TorsoHitbox.add_child(bell)

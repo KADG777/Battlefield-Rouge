@@ -67,6 +67,12 @@ func _check_scene(path: String) -> void:
 		await get_tree().physics_frame
 		_check(stage.current_wave() == 2 and not stage.has_pending_waves(), "crossing into the deep kiln activates its wave")
 
+	if stage.geometry is SorrowRealm and stage.has_pending_waves():
+		stage.player.position = Vector3(0, 0.1, -15)
+		for tick in 4:
+			await get_tree().physics_frame
+		_check(stage.current_wave() == 2 and not stage.has_pending_waves(), "crossing the vigil activates its wave")
+
 	# empty the roster the way a full clear leaves it, then let the stage run its
 	# own clear check on the next frame
 	for actor in stage.enemies:
