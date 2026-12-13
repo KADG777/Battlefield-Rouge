@@ -1,6 +1,8 @@
 extends "res://environments/sorrow/flooded_court.gd"
 ## Two surviving courts of the same flooded royal approach.
 const INDIGO := Color("536675")
+const DETAILS := preload("res://environments/sorrow/memorial_details.gd")
+var _details := DETAILS.new()
 const MARBLE := Color("8e9fa8")
 const PALE := Color("aab8bf")
 const TARNISH := Color("626c68")
@@ -28,6 +30,7 @@ func _ready() -> void:
 	_wicks.begin(Mesh.PRIMITIVE_TRIANGLES)
 	super._ready()
 	_build_routes()
+	_details.build(self, archive)
 	var lantern := StandardMaterial3D.new()
 	lantern.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	lantern.vertex_color_use_as_albedo = true
@@ -39,6 +42,18 @@ func _ready() -> void:
 	var glow := _install_mesh(self,"VotiveWicks",_wicks.commit(),lantern)
 	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_wicks = null
+
+func set_clock(seconds: float) -> void:
+	super.set_clock(seconds)
+	_details.material.set_shader_parameter("court_time", seconds)
+
+func set_water_height(level: float) -> void:
+	super.set_water_height(level)
+	_details.offerings.position.y = level
+
+func set_deprivation(active: bool) -> void:
+	super.set_deprivation(active)
+	_details.offerings.visible = not active
 
 func _build_broken_walkway(st: SurfaceTool) -> void:
 	var start := Vector3(-22.3,10.6,-3.0 if archive else 2.0)
@@ -77,9 +92,6 @@ func _build_banks(st: SurfaceTool) -> void:
 				var height := 0.23+0.12*((taper*3+i)%4)
 				_candle(st,Vector3(side*(19.06+0.17*(taper%2)),2.30,z+(taper-1.5)*0.43),
 					height,taper==i%4)
-			# Salt-worn hanging cloth above the bank, out of the player's path.
-			if i%2==0:
-				_banner(st,Vector3(side*19.1,8.12,z-2.7),PI*0.5,3.5+i*0.14)
 
 func _build_memorial(st: SurfaceTool) -> void:
 	super._build_memorial(st)
@@ -89,7 +101,6 @@ func _build_memorial(st: SurfaceTool) -> void:
 			_box(st,Vector3(x,4.78,-24.32),Vector3(1.57,1.38,0.37),INDIGO.darkened(0.39))
 			_arch(st,Vector3(x,5.45,-24.01),0.0,0.75,0.62,0.16,0.30,9)
 			_pier(st,Vector3(x-side*0.94,4.27,-23.93),1.35,0.13)
-		_banner(st,Vector3(side*6.4,10.8,-23.63),0.0,3.1 if archive else 2.2)
 	if archive:
 		# The rear archive rises behind the departure arch like a second cathedral nave.
 		_box(st,Vector3(0,8.0,-32.9),Vector3(25.8,17.6,1.9),INDIGO.darkened(0.31))
@@ -207,6 +218,7 @@ func _ring_arc(st: SurfaceTool, body: StaticBody3D, from_deg: float, to_deg: flo
 			var lip_a := _radial(start,INNER_RADIUS-0.035,rise_a-0.13)
 			var lip_b := _radial(end,INNER_RADIUS-0.035,rise_b-0.13)
 			_quad(_met_st if _met_st != null else st,lip_a,lip_b,lip_b-Vector3.UP*0.092,lip_a-Vector3.UP*0.092,TARNISH)
+		_details.inlay(a, b, c, d)
 		_ring_collision(body,[a,b,c,d])
 
 func _arc_height(index: int, length: int) -> float:
@@ -239,6 +251,7 @@ func _radial_ramp(st: SurfaceTool, near_z: float, far_z: float, width: float) ->
 	_cover(st,top+slope*Vector3.DOWN*size.y*0.5,size,slope,false)
 	for side: float in [-1.0,1.0]:
 		_box(st,top+Vector3(side*(width*0.5-0.17),0.026,0),Vector3(0.105,0.035,size.z-0.14),PALE,slope)
+		_details.ramp_edge(Transform3D(slope, top + Vector3.RIGHT * side * (width * 0.5 - 0.17)), size.z)
 	for i in 6:
 		var at := top+slope*Vector3(0,0.014,(i-2.5)*0.44)
 		_box(st,at,Vector3(width-0.40,0.021,0.052),INDIGO,slope)
@@ -293,9 +306,12 @@ func _votive_screen(st: SurfaceTool, foot: Vector3, yaw: float, height: float) -
 	_solid(foot+Vector3.UP*0.13,foot_size,axis,"VotiveFooting")
 	var center := foot+Vector3.UP*(height*0.5+0.08)
 	var panel := Vector3(1.98,height,0.46)
+	_details.screen_edge(Transform3D(axis, foot), height)
 	_box(st,center,panel,INDIGO,axis)
 	_solid(center,panel,axis,"VotiveScreen")
 	var frame := foot+axis*Vector3(0,height-0.40,0.255)
+	_details.inscription(Transform3D(axis, frame + axis.z * 0.054))
+	_details.inscription(Transform3D(axis.rotated(Vector3.UP, PI), frame - axis.z * 0.51))
 	_box(_obs_st if _obs_st != null else st,frame,Vector3(1.18,0.48,0.07),BASALT,axis)
 	for side: float in [-1.0,1.0]:
 		_box(st,foot+axis*Vector3(side*0.84,height*0.53,0.28),Vector3(0.16,height*0.82,0.18),MARBLE,axis)
@@ -360,6 +376,8 @@ func _sunken_bell(st: SurfaceTool) -> void:
 
 func _pew(st: SurfaceTool, center: Vector3, yaw: float) -> void:
 	var axis := Basis(Vector3.UP,yaw)
+	_details.flower(center + axis * Vector3(-0.57, 0.9, 0.17), 0.32, true)
+	_details.inscription(Transform3D(axis, center + axis * Vector3(0, 0.52, 0.712)))
 	_cover(st,center+Vector3.UP*0.43,Vector3(3.25,0.86,1.38),axis)
 	_cover(st,center+axis*Vector3(0.27,1.02,-0.49),Vector3(2.66,0.69,0.38),axis)
 	for side: float in [-1.0,1.0]:
@@ -440,6 +458,7 @@ func _vigil_statue(st: SurfaceTool, foot: Vector3, yaw: float, intact: bool) -> 
 			_quad(st,base+axis*(from+a*lower.x),base+axis*(to+a*upper.x),
 				base+axis*(to+b*upper.x),base+axis*(from+b*lower.x),MARBLE.darkened(0.10*(i%3)))
 	if intact:
+		_details.halo(base + axis * Vector3(0, 1.64, -0.27), axis)
 		_hood(st,base+axis*Vector3(0,1.57,0.15),axis*Basis(Vector3.RIGHT,0.38))
 		for side: float in [-1.0,1.0]:
 			var outer := base+axis*Vector3(side*0.32,0.98,0.16)
@@ -449,6 +468,8 @@ func _vigil_statue(st: SurfaceTool, foot: Vector3, yaw: float, intact: bool) -> 
 		_solid(base+Vector3.UP*0.77,Vector3(1.12,1.54,1.03),axis)
 	for i in 3:
 		_candle(st,base+axis*Vector3(-0.63+i*0.28,0,0.60),0.20+0.10*i,i!=1)
+	_details.flower(base + axis * Vector3(0.42, 0.023, 0.56), 0.31)
+	_details.inscription(Transform3D(axis, foot + axis * Vector3(0, 0.44, 0.88)))
 	var light := OmniLight3D.new()
 	light.position = base+axis*Vector3(0,0.46,0.86)
 	var is_elegy: bool = style_preset.get("motif", "basilica") == "elegy"

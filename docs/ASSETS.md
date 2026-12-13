@@ -1,5 +1,9 @@
 # 素材登记
 
+## 悲伤雨后水庭与沉没回廊（2026-12-13）
+
+`environments/sorrow/memorial_details.gd` 生成送别钟、塔尖、垂幔、花窗、残拱、纪念碑嵌纹和莲灯。`memorial_finish.gdshader` 负责玻璃、金属和漂浮细节，`flooded_sky.gdshader` 提供普通关的雨后天光。均为项目原创，沿用仓库许可。[Godot 原生前后对照与验证](proof/sorrow-rain-courts/README.md)
+
 ## 愤怒两关铁作与炉烟（2026-12-13）
 
 `environments/wrath/kiln_ironwork.gd` 以组合几何生成悬吊炉心、瓷板扣件、轨座、风口、吊轮、立炉管束与烟囱。沿用并细化 `assets/materials/wrath_kiln_glaze.gdshader` 的釉裂和积灰，`assets/materials/wrath_stack_ash.gdshader` 用程序噪声表现炉烟。模型与着色器均为项目原创，沿用仓库许可。[同机位原生截图和验证](proof/wrath-furnace-terraces/README.md)

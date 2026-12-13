@@ -30,6 +30,7 @@ const PRESERVE_SHADERS := [
 	"sorrow_monument_stone.gdshader",
 	"sorrow_prism_crystal.gdshader",
 	"sorrow_lancet_glass.gdshader",
+	"memorial_finish.gdshader",
 ]
 
 static var _sorrow_style_override := ""

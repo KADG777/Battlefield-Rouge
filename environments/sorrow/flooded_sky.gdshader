@@ -13,10 +13,12 @@ float cloud(vec3 p) {
 void sky() {
 	float elevation = max(EYEDIR.y, 0.0);
 	vec3 p = EYEDIR * vec3(4.10, 14.0, 4.10);
-	float rolling = cloud(p) * 0.7 + cloud(p * 2.7) * 0.3;
-	vec3 dusk = vec3(0.036, 0.056, 0.088);
-	vec3 horizon = vec3(0.14, 0.191, 0.234);
-	float break_in_cloud = pow(max(dot(EYEDIR, normalize(vec3(0.33, 0.17, -1.0))), 0.0), 9.0);
-	COLOR = mix(dusk, horizon, exp(-4.5 * elevation)) * (0.57 + 0.69 * rolling)
-		+ vec3(0.16, 0.184, 0.18) * break_in_cloud * (1.0 - 0.42 * rolling);
+	float rolling = cloud(p) * 0.57 + cloud(p * 2.7) * 0.29 + cloud(p * 6.5) * 0.14;
+	vec3 zenith = vec3(0.20, 0.35, 0.56);
+	vec3 horizon = vec3(0.68, 0.86, 0.98);
+	float silver = smoothstep(0.28, 0.74, rolling);
+	float break_in_cloud = pow(max(dot(EYEDIR, normalize(vec3(-0.51, 0.38, -0.77))), 0.0), 14.0);
+	vec3 daylight = mix(zenith, horizon, exp(-4.2 * elevation)) * (0.64 + 0.7 * silver)
+		+ vec3(0.98, 0.86, 0.65) * break_in_cloud * (1.21 - silver);
+	COLOR = mix(daylight, vec3(0.14, 0.22, 0.31), smoothstep(0.0, 0.46, -EYEDIR.y));
 }
