@@ -34,7 +34,7 @@ func _ready() -> void:
 
 func _check_tables() -> void:
 	var expected := [[[5],[4,4]],[[4,4],[5,4]],[[5,4],[5,5]],[[5,5],[5,4,4]]]
-	var sloth_expected := [[[5],[4,4]],[[5,3],[5,4]],[[5,4],[5,4]],[[5,4],[6,5]]]
+	var sloth_expected := [[[5],[4,4,5]],[[5,3],[5,4,5]],[[5,4],[5,4,6]],[[5,4],[6,5,6]]]
 	var elites := [[[0],[0,0]],[[0,1],[1,1]],[[1,1],[1,1]],[[1,1],[1,1,1]]]
 	var table_ok := true
 	var elite_ok := true
@@ -60,8 +60,6 @@ func _check_tables() -> void:
 							marked += 1
 							if slot.type != &"regular": elite_ok = false
 					var quotas: Array = elites[depth][1 if realm == &"wrath" else room]
-					if realm == &"sloth" and depth == 3 and room == 1:
-						quotas = [1,2]
 					var quota: int = quotas[wave] if wave < quotas.size() else 0
 					if marked != quota or encounter.elite_count(wave) != quota:
 						elite_ok = false
@@ -270,33 +268,69 @@ func _check_sloth_counterweight_waves() -> void:
 	for actor in stage.enemies:
 		actor.set_physics_process(false)
 	await frames(4)
-	check("direct Sloth room two opens with four enemies and four reinforcements pending",
-		stage.living_enemies() == 4 and stage.total_waves() == 2
+	check("long court opens with four enemies and nine pending across two lines",
+		stage.living_enemies() == 4 and stage.total_waves() == 3
 		and stage.enemies[2] is SlothMire and stage.enemies[3] is SlothChargeMage
-		and stage.current_wave() == 1 and stage.remaining_encounter_enemies() == 8)
-	_kill(stage, stage.enemies[0])
+		and stage.current_wave() == 1 and stage.remaining_encounter_enemies() == 13)
+	var yard := stage.geometry as SlothRealm
+	var nav := stage._region.get_navigation_map()
+	var points := yard.wave_spawn_points() + yard.middle_spawn_points() + yard.rear_spawn_points()
+	points.append_array([yard.charge_mage_spawn(), yard.exit_position(),
+		Vector3(-21,2.25,23), Vector3(21,2.25,-23), Vector3(21,1.25,21), Vector3(-21,1.25,-21)])
+	var clear := true
+	for point: Vector3 in points:
+		var path := NavigationServer3D.map_get_path(nav, yard.player_spawn(), point, true)
+		var ray := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 0.25, point + Vector3.DOWN * 0.25, CollisionLayers.WORLD)
+		if path.is_empty() or path[-1].distance_to(point) > 0.75 or stage.get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+			print("Unreachable yard position ", point)
+			clear = false
+	check("front, middle and rear guards, galleries and gate share walkable ground", clear)
+	for actor in stage.enemies.slice(0, 2):
+		_kill(stage, actor)
 	await frames(4)
-	check("three survivors hold the second wave and the door stays closed",
-		stage.current_wave() == 1 and stage.living_enemies() == 3
-		and not stage.exit_ready and not stage.orb_pending())
-	_kill(stage, stage.enemies[1])
-	await frames(4)
-	var rear := (stage.geometry as SlothRealm).rear_spawn_points()
+	check("two survivors no longer release the middle wave before the line",
+		stage.current_wave() == 1 and stage.living_enemies() == 2 and not stage.exit_ready)
+	for actor in stage.enemies.slice(2):
+		_kill(stage, actor)
+	await frames(5)
+	check("empty forecourt points to the next line without releasing the reward",
+		stage.current_wave() == 1 and stage.awaiting_yard_advance() and not stage.exit_ready
+		and not stage.orb_pending() and stage.hud._objective.text.contains("配重庭"))
+	stage.player.set_physics_process(true)
+	check("walking across the west gallery reaches the repair court",
+		await _walk_ramp(stage.player, -20.8, 40.0, 7.0, 2.25))
+	stage.player.set_physics_process(false)
+	await frames(3)
 	var arriving := stage.enemies.slice(4)
-	check("two survivors call four distinct reinforcements behind the service walk",
-		stage.current_wave() == 2 and stage.living_enemies() == 6 and arriving.size() == 4
-		and arriving.all(func(enemy: Enemy) -> bool: return rear.has(enemy.position))
-		and arriving[0].position != arriving[1].position
-		and arriving[0].position != arriving[2].position
-		and arriving[1].position != arriving[2].position
-		and arriving[0].position != arriving[3].position)
-	check("entering wave two keeps the door and orb locked",
-		not stage.exit_ready and not stage.orb_pending())
-	for actor in stage.enemies:
-		if not actor.health.is_dead():
-			_kill(stage, actor)
+	check("the west gallery crosses the same line and releases four distinct guards",
+		stage.current_wave() == 2 and stage.living_enemies() == 4 and arriving.size() == 4
+		and arriving.all(func(enemy: Enemy) -> bool: return yard.middle_spawn_points().has(enemy.position))
+		and _distinct_spawn_positions(arriving))
+	stage.player.position = Vector3(0, 0.1, 24)
+	await frames(3)
+	stage.player.position = Vector3(8, 0.1, -15.95)
+	await frames(3)
+	check("recrossing cannot repeat a wave or open the door",
+		stage.current_wave() == 2 and stage.enemies.size() == 8 and not stage.exit_ready and not stage.orb_pending())
+	stage.player.position = Vector3(8, 0.1, -16.1)
+	await frames(4)
+	var rear := stage.enemies.slice(8)
+	check("the last line activates the rear court while the middle guards are alive",
+		stage.current_wave() == 3 and stage.living_enemies() == 9 and rear.size() == 5
+		and rear.all(func(enemy: Enemy) -> bool: return yard.rear_spawn_points().has(enemy.position))
+		and _distinct_spawn_positions(rear) and not stage.has_pending_waves())
+	stage.player.set_physics_process(true)
+	check("the east gallery continues down to the door court",
+		await _walk_ramp(stage.player, 20.8, -7.0, -40.0, 2.25))
+	stage.player.set_physics_process(false)
+	for actor in rear:
+		_kill(stage, actor)
+	await frames(4)
+	check("bypassed guards still block the orb", not stage.cleared and not stage.orb_pending())
+	for actor in arriving:
+		_kill(stage, actor)
 	await _wait_for_clear_orb(stage)
-	check("the second wave completes into the normal talent reward",
+	check("clearing all three groups awards the usual talent orb",
 		stage.cleared and stage.orb_pending() and not stage.has_pending_waves())
 	stage.queue_free()
 	await frames(4)

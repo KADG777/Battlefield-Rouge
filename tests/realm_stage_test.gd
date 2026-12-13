@@ -105,9 +105,9 @@ func _ready() -> void:
 	for actor in next.enemies:
 		actor.set_physics_process(false)
 	await frames(2)
-	check("second generated room at depth three opens with five enemies and four reinforcements pending",
-		next.enemies.size()==5 and next.living_enemies()==5 and next.total_waves()==2
-		and next.remaining_encounter_enemies()==9)
+	check("second generated room at depth three opens with five enemies and ten reinforcements pending",
+		next.enemies.size()==5 and next.living_enemies()==5 and next.total_waves()==3
+		and next.remaining_encounter_enemies()==15)
 	check("room handoff restores actual HP, boons and independent shard",next.player.health.health==47 and next.player.boons.all_equipped()==carried and next.player.fragments.has_shard(0))
 	check("restoring Slumber still preserves inherited dark Rest Zones",not next.geometry.get("rest_enabled"))
 	next.queue_free()

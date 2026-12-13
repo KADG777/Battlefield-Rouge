@@ -90,6 +90,13 @@ func _ready() -> void:
 	room.queue_free()
 	await frames(4)
 	load_room("res://maps/realms/sloth_2.tscn")
+	# Moving the player between fixtures crosses the same lines as a real run.
+	# Keep later waves idle during isolated movement and resin damage checks.
+	room.wave_spawned.connect(func(stage: RealmStage, wave: int, _total: int) -> void:
+		var count := stage._encounter.wave_size(wave - 1)
+		for guard in stage.enemies.slice(-count):
+			guard.set_physics_process(false)
+			guard.collision_layer = CollisionLayers.NONE)
 	await frames(5)
 	var mire := room.enemies[2] as SlothMire
 	check_relief("SandRegulators")
@@ -224,8 +231,8 @@ func verify_charge_mage(mage: SlothChargeMage) -> void:
 func verify_counterweight_yard(realm: SlothRealm) -> void:
 	var yard := realm.get_node("ClockRepairYard") as SlothWorksite
 	var physics := realm.get_world_3d().direct_space_state
-	check("the second room keeps a 36m entry-to-door distance",
-		is_equal_approx(realm.player_spawn().z - room.gate.position.z, 36.0))
+	check("the long court spans 87m from spawn to door",
+		is_equal_approx(realm.player_spawn().z - room.gate.position.z, 87.0))
 	var nav := room._region.get_navigation_map()
 	var around_house := NavigationServer3D.map_get_path(nav, Vector3(0, 0, -8.6), Vector3(0, 0, -17), true)
 	check("the ground-enemy path goes around the clockhouse and reaches the rear court",
@@ -355,12 +362,14 @@ func verify_worksite(realm: SlothRealm, capture_details: bool) -> void:
 	var guards_clear := true
 	var spawns := realm.wave_spawn_points()
 	if realm.counterweight_yard:
+		spawns.append_array(realm.middle_spawn_points())
 		spawns.append_array(realm.rear_spawn_points())
+		spawns.append(realm.charge_mage_spawn())
 	for spawn in spawns:
 		guard_query.transform = Transform3D(Basis.IDENTITY, spawn + Vector3.UP)
 		for overlap in physics.intersect_shape(guard_query, 16):
 			var body := overlap.collider as Node
-			if yard.is_ancestor_of(body):
+			if yard.is_ancestor_of(body) or (realm.counterweight_yard and realm.get_node("LongCourt").is_ancestor_of(body)):
 				guards_clear = false
 	check("the actual fixtures leave all guard and reinforcement spawns clear", guards_clear)
 

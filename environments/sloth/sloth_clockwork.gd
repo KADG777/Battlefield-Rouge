@@ -22,7 +22,7 @@ var _unit_box := BoxMesh.new()
 var _parts: Dictionary = {}
 
 
-func build(boss: bool, chamber: int) -> void:
+func build(boss: bool, chamber: int, yard := false) -> void:
 	_stone = _weathered(Color("d6cbb4"))
 	_ashlar = _weathered(Color("9b9383"))
 	_brass = SlothRealm.material(Color("af8250"), 0.48, 0.58)
@@ -31,7 +31,11 @@ func build(boss: bool, chamber: int) -> void:
 	_notch = SlothRealm.material(Color("c68e3e"), 0.24, 0.45, 0.40)
 	add_to_group("sloth_scenery")
 	_build_clock(boss, chamber)
-	_build_precinct(boss, chamber)
+	if yard:
+		var dial := get_node("SuspendedMeridian") as Node3D
+		dial.position = Vector3(0, 21, -58)
+		dial.scale = Vector3.ONE * 1.46
+	_build_precinct(boss, chamber, yard)
 	_finish_batches()
 
 
@@ -181,8 +185,10 @@ func _build_pendulum(clock: Node3D, radius: float) -> void:
 	_box(pendulum, weight + Vector3.BACK * 0.72, Vector3(0.09, 1.12, 0.07), _rim)
 
 
-func _build_precinct(boss: bool, chamber: int) -> void:
+func _build_precinct(boss: bool, chamber: int, yard: bool) -> void:
 	var precinct := _group(self, "BrokenBelfries", Vector3.ZERO)
+	var margin := 12.0 if yard else 0.0
+	var arch_z := -51.0 if yard else -25.0
 	for side: float in [-1.0, 1.0]:
 		# The nearer stone piers already exist as real combat geometry.
 		for z: float in [-17.0, -7.0, 5.0, 17.0]:
@@ -190,22 +196,22 @@ func _build_precinct(boss: bool, chamber: int) -> void:
 		_half_arch(precinct, side, -17.0, 0.52 if chamber == 1 and side > 0.0 else 1.0)
 		_half_arch(precinct, side, 5.0, 0.66)
 		for tier in 3:
-			var origin := Vector3(side * (24.8 + tier * 10.4),
+			var origin := Vector3(side * (24.8 + margin + tier * 10.4),
 				-4.0 + tier * 5.45 + (1.8 if chamber == 1 and side < 0 else 0.0),
 				-9.0 - tier * 18.0 + side * 3.5)
 			_belfry(precinct, origin, side, tier, (tier + chamber + (1 if side > 0.0 else 0)) % 3 == 1)
 		for index in 7:
 			var offset := float(index)
-			var point := Vector3(side * (23.8 + offset * 2.93), 4.8 + offset * 0.88, -8.5 - offset * 2.7)
+			var point := Vector3(side * (23.8 + margin + offset * 2.93), 4.8 + offset * 0.88, -8.5 - offset * 2.7)
 			if index != 3:
 				_box(precinct, point, Vector3(2.9, 0.53, 3.2), _stone, Basis(Vector3.BACK, side * offset * 0.038))
 				_box(precinct, point + Vector3.DOWN * 0.31, Vector3(2.67, 0.14, 2.97), _ashlar)
-		var post := Vector3(side * 6.25, 3.10, -24.85)
+		var post := Vector3(side * 6.25, 3.10, arch_z + 0.15)
 		_box(precinct, post, Vector3(1.85, 6.20, 2.55), _stone)
 		_box(precinct, post + Vector3.UP * 2.9, Vector3(2.53, 0.58, 2.95), _ashlar)
 		_box(precinct, post + Vector3.UP * 0.04 + Vector3.BACK * 1.30, Vector3(0.12, 4.17, 0.085), _brass)
-		_rod(precinct, post + Vector3.UP * 3.18, Vector3(side * 3.7, 7.8, -25.0), 0.51, _ashlar)
-		_rod(precinct, Vector3(side * 3.7, 7.8, -25.0), Vector3(side * 0.8, 8.65, -25.0), 0.49, _stone)
+		_rod(precinct, post + Vector3.UP * 3.18, Vector3(side * 3.7, 7.8, arch_z), 0.51, _ashlar)
+		_rod(precinct, Vector3(side * 3.7, 7.8, arch_z), Vector3(side * 0.8, 8.65, arch_z), 0.49, _stone)
 		for index in 6:
 			var z := 13.4 - index * 4.95
 			_box(precinct, Vector3(side * 3.9, 0.014, z), Vector3(0.52, 0.016, 0.069), _brass)

@@ -5,6 +5,8 @@ extends Node3D
 @export_range(0,1) var chamber_style := 0
 @export var counterweight_yard := false
 const TERRACE_HEIGHT := 1.25
+const YARD_LINES := [17.0, -16.0]
+const YARD_SIZE := Vector2(64, 100)
 var rest_zones: Array[Node3D] = []
 var rest_lights: Array[OmniLight3D] = []
 var rings: Array[Node3D] = []
@@ -29,11 +31,12 @@ func _ready() -> void:
 	var dark := MonumentOptics.make_obsidian_material(preset["obsidian_color"])
 	var paving := MonumentOptics.make_stone_material(preset["floor"], true)
 	var trim := MonumentOptics.make_trim_material(preset["trim_color"])
-	box(self,Vector3(0,-0.6,0),Vector3(40,1.2,48),paving,true)
+	var size := YARD_SIZE if counterweight_yard else Vector2(40, 48)
+	box(self,Vector3(0,-0.6,0),Vector3(size.x,1.2,size.y),paving,true)
 	# Physical edges define the walkable floor. Scenery never enters navigation.
 	for side in [-1.0,1.0]:
-		box(self,Vector3(side*20,-0.1,0),Vector3(0.3,0.8,48),_stone,true)
-		box(self,Vector3(0,-0.1,side*24),Vector3(40,0.8,0.3),_stone,true)
+		box(self,Vector3(side*size.x*0.5,-0.1,0),Vector3(0.3,0.8,size.y),_stone,true)
+		box(self,Vector3(0,-0.1,side*size.y*0.5),Vector3(size.x,0.8,0.3),_stone,true)
 		for z in [-17.0,-7.0,5.0,17.0]:
 			var tower := box(self,Vector3(side*17,3.5,z),Vector3(2.5,7,2.7),_stone,true)
 			box(tower,Vector3(0,4.3,0),Vector3(3.6,0.5,3.6),_stone,false)
@@ -52,10 +55,12 @@ func _ready() -> void:
 	_clockwork = SlothClockwork.new()
 	_clockwork.name = "SuspendedClockwork"
 	add_child(_clockwork)
-	_clockwork.build(boss_arena, chamber_style)
+	_clockwork.build(boss_arena, chamber_style, counterweight_yard)
 	rings.assign(_clockwork.rings)
 	MonumentOptics.apply_monument_override(_worksite, _stone, paving, trim, dark)
 	MonumentOptics.apply_monument_override(_clockwork, _stone, paving, trim, dark)
+	if counterweight_yard:
+		preload("res://environments/sloth/long_court.gd").new().build(self, _stone, trim, dark)
 	if not boss_arena:
 		var dial := _clockwork.get_node("SuspendedMeridian") as Node3D
 		preload("res://environments/sloth/meridian.gd").new().build(self, dial.transform, counterweight_yard)
@@ -64,7 +69,7 @@ func _ready() -> void:
 	mist.amount = 42
 	mist.lifetime = 14
 	mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	mist.emission_box_extents = Vector3(18,0.3,22)
+	mist.emission_box_extents = Vector3(size.x * 0.5 - 2,0.3,size.y * 0.5 - 2)
 	mist.position.y = 0.35
 	mist.direction = Vector3(1,0,0)
 	mist.spread = 10
@@ -132,7 +137,7 @@ func _terrace_z(side: float) -> float:
 	return 3.0 if side < 0.0 else -5.0
 
 func charge_mage_spawn() -> Vector3:
-	return Vector3(2.55, 0.08, 11.0)
+	return Vector3(2.55, 0.08, 38.0 if counterweight_yard else 11.0)
 
 
 func guard_positions() -> Array[Vector3]:
@@ -149,6 +154,11 @@ func guard_positions() -> Array[Vector3]:
 ## Wave reinforcement pool: sunken court plus both terraces. Guard positions
 ## keep their authored layout; this pool only feeds multi-wave scheduling.
 func wave_spawn_points() -> Array[Vector3]:
+	if counterweight_yard:
+		return [
+			Vector3(-7,0.08,31), Vector3(8,0.08,28), Vector3(-2,0.08,23),
+			Vector3(13,0.08,34), Vector3(-15,0.08,25), Vector3(0,0.08,32),
+		]
 	var points: Array[Vector3] = [
 		Vector3(-7.8,0.08,3), Vector3(7.7,0.08,-6), Vector3(0,0.08,-12),
 		Vector3(12.4,TERRACE_HEIGHT + 0.08,_terrace_z(1.0)),
@@ -156,17 +166,22 @@ func wave_spawn_points() -> Array[Vector3]:
 		Vector3(-12,0.08,-13), Vector3(-9,0.08,-8),
 		Vector3(9,0.08,8), Vector3(0,0.08,-18),
 	]
-	if counterweight_yard:
-		points[2] = Vector3(0, 0.08, -8.75)
 	return points
+
+
+func middle_spawn_points() -> Array[Vector3]:
+	return [
+		Vector3(-7.8,0.08,3), Vector3(7.7,0.08,-6), Vector3(0,0.08,-8.75),
+		Vector3(-12.4,TERRACE_HEIGHT + 0.08,3), Vector3(12.4,TERRACE_HEIGHT + 0.08,-5),
+		Vector3(-9.7,0.08,-10), Vector3(10,0.08,4),
+	]
 
 
 func rear_spawn_points() -> Array[Vector3]:
 	return [
-		Vector3(-13.2, 0.08, -16.4), Vector3(-9.7, 0.08, -14.2),
-		Vector3(-5.5, 0.08, -15.7), Vector3(0, 0.08, -18),
-		Vector3(5.2, 0.08, -17.8), Vector3(10.1, 0.08, -15.6),
-		Vector3(14.25, 0.08, -18.3), Vector3(16.5, 0.08, -12.4),
+		Vector3(-14,0.08,-29), Vector3(-8,0.08,-34), Vector3(-4,0.08,-28),
+		Vector3(0,0.08,-38), Vector3(5,0.08,-34), Vector3(10,0.08,-27),
+		Vector3(15,0.08,-36), Vector3(18,0.08,-31),
 	]
 
 
@@ -232,11 +247,11 @@ func set_player(value: Player) -> void:
 
 
 func player_spawn() -> Vector3:
-	return Vector3(0, 0, 16)
+	return Vector3(0, 0, 43 if counterweight_yard else 16)
 
 
 func exit_position() -> Vector3:
-	return Vector3(0, 0, -20)
+	return Vector3(0, 0, -44 if counterweight_yard else -20)
 
 
 func _install_void() -> void:

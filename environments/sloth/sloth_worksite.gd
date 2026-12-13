@@ -47,7 +47,7 @@ func build(chamber: int, boss: bool, limestone: Material, counterweight_yard := 
 		return
 	_build_gear(-0.55 if chamber == 0 else 1.14)
 	_build_suspended_beam(-7.70 if chamber == 0 else -5.40)
-	_build_broken_bridge(-2.13 if chamber == 0 else 1.87)
+	_build_broken_bridge(-2.13 if chamber == 0 else 1.87, 12.0 if counterweight_yard else 0.0)
 	_debris(Vector3(-4.20, 0, 6.40), 0.24)
 	_debris(Vector3(5.30, 0, 3.42), -0.63)
 	_debris(Vector3(-7.65, 0, -10.30), 0.81)
@@ -360,7 +360,7 @@ func _build_suspended_beam(z: float) -> void:
 		_chain(gantry, lifting_point + Vector3.BACK * side * 0.43, to_local(hook))
 
 
-func _build_broken_bridge(z: float) -> void:
+func _build_broken_bridge(z: float, extra_width: float) -> void:
 	bridge_z = z
 	var run := BRIDGE_START - BRIDGE_END
 	var slope := -atan2(BRIDGE_RISE, run)
@@ -379,7 +379,7 @@ func _build_broken_bridge(z: float) -> void:
 		_plate(self, Vector3(x - step_size * 0.36, top - 0.062, z), Vector3(0.073, 0.10, BRIDGE_WIDTH + 0.026), _brass)
 	broken_span = Node3D.new()
 	broken_span.name = "FloatingBridgeRemnant"
-	broken_span.position = Vector3(-24.3, 2.75, z - 0.24)
+	broken_span.position = Vector3(-24.3 - extra_width, 2.75, z - 0.24)
 	broken_span.rotation = Vector3(0.12, -0.20, -0.14)
 	add_child(broken_span)
 	_plate(broken_span, Vector3(-0.54, -0.25, 0), Vector3(3.22, 0.86, 2.69), _stone)
@@ -392,7 +392,7 @@ func _build_broken_bridge(z: float) -> void:
 		_plate(self, Vector3(-18.91, 1.98, edge - side * 0.17), Vector3(0.46, 0.41, 0.52), _ash,
 			Basis.from_euler(Vector3(side * 0.32, side * 0.21, -0.16)))
 		_plate(broken_span, Vector3(0.14, 0.19, side * 1.29), Vector3(2.22, 0.24, 0.27), _brass)
-	_plate(self, Vector3(-21.03, 1.57, z + 0.37), Vector3(1.04, 0.29, 0.83), _stone,
+	_plate(self, Vector3(-21.03 - extra_width, 1.57, z + 0.37), Vector3(1.04, 0.29, 0.83), _stone,
 		Basis.from_euler(Vector3(0.22, 0.21, -0.28)))
 
 

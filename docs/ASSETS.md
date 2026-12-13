@@ -1,5 +1,9 @@
 # 素材登记
 
+## 怠惰配重长庭（2026-12-13）
+
+`environments/sloth/long_court.gd` 与 `meridian.gd` 的新增几何包含错层高廊、掩体、分段石拱、悬坠及地面刻线。沿用项目原创白石、黄铜与珐琅材质，许可同仓库。[正式场景和验证](proof/sloth-escapement/README.md)
+
 ## 怠惰日晷与悬沙配重（2026-12-13）
 
 `environments/sloth/meridian.gd` 生成珐琅钟盘、日翼、悬沙漏、垂旗、石面徽记和地面镶嵌，`meridian.gdshader` 区分黄铜、珐琅与发光刻线。均为项目原创，沿用仓库许可。[Godot 原生前后对照与验证](proof/sloth-meridian/README.md)

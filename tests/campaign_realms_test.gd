@@ -250,4 +250,7 @@ func _clear_all_waves(stage:RealmStage)->void:
 			stage.player.position = Vector3(8.0 if kiln.furnace_terraces else 17.5,0.10,
 				kiln.kiln_wave_threshold(stage.current_wave()) - 1.0)
 			await frames(4)
+		elif stage.awaiting_yard_advance():
+			stage.player.position = Vector3(8, 0.1, SlothRealm.YARD_LINES[stage.current_wave() - 1] - 1.0)
+			await frames(4)
 		guard+=1
