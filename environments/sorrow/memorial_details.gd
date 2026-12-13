@@ -312,14 +312,26 @@ func screen_edge(frame: Transform3D, height: float) -> void:
 		_arc(base, 0.083, 0.038, SILVER, 0.24, 0, TAU, 12)
 
 
-func build(parent: Node3D, archive: bool) -> void:
+func garland(a: Vector3, b: Vector3, sag: float, length: float) -> void:
+	_garland(a,b,sag,length)
+
+
+func rosette(center: Vector3, radius: float) -> void:
+	_rose(Transform3D(Basis.IDENTITY,center),radius,10)
+
+
+func build(parent: Node3D, archive: bool, shell_scale: Vector3) -> void:
+	if archive:
+		_finish(parent,"ArchiveInlays")
+		_begin()
 	_sanctuary(archive)
-	_finish(parent, "RoseVault" if archive else "FarewellBell")
+	var vault := _finish(parent, "RoseVault" if archive else "FarewellBell")
+	vault.scale = shell_scale
 	_begin()
 	_drifting = 1.0
 	for side: float in SIDES:
-		for i in 10:
-			var at := Vector3(side * (19.12 + 0.11 * sin(i * 5)), 0, 18.3 - i * 4.1 + side * 0.87)
+		for i in (25 if archive else 10):
+			var at := Vector3(side * ((35.0 if archive else 19.12) + 0.11 * sin(i * 5)), 0, (49.2 if archive else 18.3) - i * 4.1 + side * 0.87)
 			flower(at, 0.37 + 0.08 * cos(i), i % 3 != 0)
 		for i in 5:
 			# Keep the petals clear of both rooms' jittered funnel sites.

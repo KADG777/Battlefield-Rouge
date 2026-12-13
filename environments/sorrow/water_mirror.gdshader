@@ -85,11 +85,11 @@ void fragment() {
 		waves += ring(water_pos.xz - ripples[i].xy, clock - ripples[i].z, ripples[i].w, 2.1, 2.4);
 	}
 	if (rain_enabled) {
-		vec2 cell = floor((water_pos.xz - RAIN_MIN) / RAIN_CELL);
+		vec2 cell = floor(water_pos.xz / RAIN_CELL + rain_grid * 0.5);
 		for (int x = -1; x <= 1; x++) {
 			for (int z = -1; z <= 1; z++) {
 				vec2 near_cell = cell + vec2(float(x), float(z));
-				if (all(greaterThanEqual(near_cell, vec2(0.0))) && all(lessThan(near_cell, RAIN_GRID))) {
+				if (all(greaterThanEqual(near_cell, vec2(0.0))) && all(lessThan(near_cell, rain_grid))) {
 					waves += ring(water_pos.xz - rain_point(near_cell), rain_phase(near_cell, clock) - RAIN_FALL, rain_strength, 0.65, RAIN_RING);
 				}
 			}

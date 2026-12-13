@@ -37,6 +37,8 @@ def generate(root: Path) -> list[Path]:
                 geometry_options = "chamber_style = 1\n" if use_chamber else ""
                 if name == "sorrow" and kind == "combat":
                     geometry_options += f"ordinary_layout = {room + 1}\n"
+                    if room == 1:
+                        spawn = "Vector3(0, 0.1, 47)"
                 if name == "sloth" and room == 1:
                     geometry_options += "counterweight_yard = true\n"
                     spawn = "Vector3(0, 0.1, 43)"

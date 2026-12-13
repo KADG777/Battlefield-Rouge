@@ -75,6 +75,20 @@ func _room(scene: PackedScene, index: int) -> void:
 		else:
 			for actor in stage.enemies:
 				actor.hide()
+			player.position = Vector3(-22,1.72,25)
+			player.aim_at(Vector3(0,4.2,-7))
+			await _capture("room-2-west")
+			player.position = Vector3(0,0.1,-16)
+			player.aim_at(Vector3(0,6,-50))
+			await _capture("room-2-sanctuary")
+			var overhead := Camera3D.new()
+			stage.add_child(overhead)
+			overhead.make_current()
+			overhead.fov = 66
+			overhead.look_at_from_position(Vector3(0,86,37),Vector3(0,0,-9))
+			await _capture("room-2-plan")
+			overhead.queue_free()
+			player.view_camera.make_current()
 			player.position = Vector3(-5.5,0.84,2.5)
 			player.aim_at(Vector3(4.9,0.6,-5.3))
 			await _capture("room-2-crescent")
@@ -192,18 +206,29 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 		_check(room + "the west bank offers an alternate route between the pews and piers", walked)
 	else:
 		player.recover_from_fall(spawn)
-		var ramp := await _walk(player,[Vector3(0,0,10.8),Vector3(0,0.76,5.3)])
+		_check(room + "archive matches the 72 by 108 m terraces with 96.5 m between entry and exit",
+			((realm.get_node("BasinFloor").get_child(0) as CollisionShape3D).shape as BoxShape3D).size == Vector3(72,1,108)
+			and is_equal_approx(realm.player_spawn().distance_to(realm.exit_position()),96.5)
+			and realm.is_over_water(Vector3(32,0.1,-48)) and realm.is_over_water(Vector3(-30,0.1,44))
+			and realm.rain.amount == 3060)
+		var ramp := await _walk(player,[Vector3(0,0,29),Vector3(0,0,10.8),Vector3(0,0.76,5.3)])
 		_check(room + "the entry ramp leads to the raised crescent without a jump",ramp and player.position.y > 0.67)
 		var curve := await _walk(player,[Vector3(3.8,0,3.9),Vector3(4.9,0,2.8)])
 		_check(room + "players can follow the dry arc above the flooded centre",curve and player.position.y > 0.52)
 		player.recover_from_fall(spawn)
-		var cut := await _walk(player,[Vector3(14.6,0,14.4),Vector3(14.6,0,-2.8),
+		var cut := await _walk(player,[Vector3(16,0,41),Vector3(16,0,25),Vector3(16,0,14.4),Vector3(16,0,-2.8),
 			Vector3(0,0,-2.7),Vector3(-12.7,0,-2.7)])
 		_check(room + "both open breaks connect through the flooded centre",cut and player.position.y < 0.16)
 		var rear := await _walk(player,[Vector3(0,0,-2.7),Vector3(0,0.76,-8.65)])
 		_check(room + "the submerged centre links onto the rear crescent by its inner ramp",rear and player.position.y > 0.60)
-		var gate := await _walk(player,[Vector3(0,0,-18.5)])
+		var gate := await _walk(player,[Vector3(0,0,-18.5),Vector3(0,0,-33),Vector3(0,0,-49)])
 		_check(room + "the rear crescent ramp descends straight to the gate",gate and player.position.y < 0.16)
+		for lane in [Vector3(-22,1.6,15),Vector3(22,2.1,-14)]:
+			player.recover_from_fall(Vector3(lane.x,0.1,lane.z+23))
+			var ascent := await _walk(player,[lane])
+			_check(room + "side gallery ramp climbs without jumping",ascent and absf(player.position.y-lane.y)<0.1)
+			var descent := await _walk(player,[Vector3(lane.x,0,lane.z-23)])
+			_check(room + "side gallery returns to shallow water",descent and player.position.y<0.16)
 	_check(room + "real movement adds ripples on the wet floor", realm.movement_ripple_count > 4)
 	_check(room + "walking the route triggered all reinforcements", not stage.has_pending_waves())
 	player.set_physics_process(false)
