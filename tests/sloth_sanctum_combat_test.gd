@@ -44,6 +44,13 @@ func load_room(path: String, before_yard := false) -> void:
 	for enemy in room.enemies:
 		enemy.set_physics_process(false)
 
+func check_relief(label: String) -> void:
+	var relief := room.geometry.get_node_or_null(label) as MeshInstance3D
+	check(label + " is one non-physical surface", relief != null and relief.mesh.get_surface_count() == 1
+		and relief.get_child_count() == 0 and relief.get_parent() == room.geometry)
+	check(label + " moves the fog shaft away from the clock",
+		room.get_node("VolumetricShaft").position.x < -10)
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for arg in OS.get_cmdline_user_args():
@@ -65,6 +72,7 @@ func _ready() -> void:
 	check("all five enemies count towards clearing the room", room.living_enemies() == 5)
 	check("staff has an authored physical tip attached to the hand",lingerer.visual.staff_tip != null and lingerer.visual._outfit.find_child("LingererStaff",true,false) != null)
 	var scenery := room.geometry.get_node("SuspendedClockwork")
+	check_relief("SunMeridian")
 	check("overhead scenery adds no physical obstacles",scenery.find_children("*","PhysicsBody3D",true,false).is_empty())
 	check("the entry-to-gate distance is still 36 metres",is_equal_approx(player.position.z - room.gate.position.z,36.0))
 	player.aim_at(Vector3(0,12,-26))
@@ -84,6 +92,7 @@ func _ready() -> void:
 	load_room("res://maps/realms/sloth_2.tscn")
 	await frames(5)
 	var mire := room.enemies[2] as SlothMire
+	check_relief("SandRegulators")
 	check("the second room opens with four enemies including the resin husk and charge mage",
 		room.living_enemies() == 4 and is_instance_valid(mire) and room.enemies[3] is SlothChargeMage)
 	check("second room shifts both terraces",room.geometry.get_node("EastTerrace").position.z == -5.0 and room.geometry.get_node("WestTerrace").position.z == 3.0)
@@ -97,6 +106,9 @@ func _ready() -> void:
 	await frames(4)
 	load_room("res://maps/realms/sloth_boss.tscn")
 	await frames(4)
+	check("colossus keeps the original shaft and undecorated dial",
+		not room.geometry.has_node("SunMeridian") and not room.geometry.has_node("SandRegulators")
+		and room.get_node("VolumetricShaft").position.is_equal_approx(Vector3(-4, 18, -18)))
 	check("Boss keeps its solo encounter and receives the overhead clock",room.living_enemies() == 1 and room.boss is SlothColossus and room.geometry.has_node("SuspendedClockwork"))
 	player.aim_at(Vector3(0,13,-29))
 	await capture("sloth-colossus-clock")
