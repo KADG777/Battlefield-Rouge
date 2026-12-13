@@ -31,6 +31,8 @@ void fragment() {
 	float fine_craze = (1.0 - smoothstep(0.012, 0.054, hairline)) * smoothstep(0.40, 0.82, mottling);
 	vec3 fired_clay = glaze.rgb * vec3(0.68, 0.46, 0.37);
 	vec3 fired_glaze = mix(glaze.rgb * (0.89 + mottling * 0.17), fired_clay, baking + streak * 0.18);
-	ALBEDO = fired_glaze * (1.0 - fine_craze * 0.12);
+	float crust = (1.0 - smoothstep(0.03, 0.21, edge + 0.16 * (mottling - 0.55))) * firing;
+	float wash = smoothstep(0.52, 0.86, striae) * smoothstep(0.56, 0.94, UV.y + mottling * 0.14);
+	ALBEDO = fired_glaze * (1.0 - fine_craze * 0.28 - crust * 0.61 - wash * 0.23);
 	ROUGHNESS = mix(0.45 + mottling * 0.19, 0.8, baking);
 }

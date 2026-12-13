@@ -1,5 +1,9 @@
 # 素材登记
 
+## 愤怒两关铁作与炉烟（2026-12-13）
+
+`environments/wrath/kiln_ironwork.gd` 以组合几何生成悬吊炉心、瓷板扣件、轨座、风口、吊轮、立炉管束与烟囱。沿用并细化 `assets/materials/wrath_kiln_glaze.gdshader` 的釉裂和积灰，`assets/materials/wrath_stack_ash.gdshader` 用程序噪声表现炉烟。模型与着色器均为项目原创，沿用仓库许可。[同机位原生截图和验证](proof/wrath-furnace-terraces/README.md)
+
 ## 愤怒炉喉台（2026-12-11）
 
 `environments/wrath/furnace_terraces.gd` 生成熔渣渠、吊装机、干石桥、坡台、砖拱、铸造辊与分段炉口。立炉和熔渣渠使用项目原创几何及既有熔窑石材、岩浆材质和光影预设。新增几何与原生截图沿用仓库许可。[实机和验证](proof/wrath-furnace-terraces/README.md)

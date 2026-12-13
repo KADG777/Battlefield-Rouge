@@ -482,9 +482,12 @@ func _check_wrath_terraces() -> void:
 		is_equal_approx(player.health.health,dry_hp-12.0) and player.health.last_damage_context.get("tag") == &"lava")
 	kiln.set_deprivation(true)
 	await frames(50)
+	var fittings = kiln.get_node("FurnaceTerraces")._fittings
+	check("cooled stacks stop venting ash", not fittings.plumes.visible)
 	check("rain of embers and damage stop when the slag cools",is_equal_approx(player.health.health,dry_hp-12.0)
 		and not (kiln.get_node("FurnaceTerraces") as Node3D)._sparks[0].emitting)
 	kiln.set_deprivation(false)
+	check("reignition restores the stack plumes", fittings.plumes.visible)
 	player.set_physics_process(false)
 	player.position = Vector3(8,0.1,-22.7)
 	await frames(4)

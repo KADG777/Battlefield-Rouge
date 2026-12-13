@@ -58,10 +58,10 @@ func _ready() -> void:
 		lava_pools.set_deprivation(deprived)
 		var terrace_env: Dictionary = preset["env"].duplicate()
 		terrace_env["zenith_color"] = Color("3b343f")
-		terrace_env["horizon_color"] = Color("9d8280")
-		terrace_env["fog_light_color"] = Color("70646b")
-		terrace_env["volumetric_fog_albedo"] = Color("abb1b9")
-		terrace_env["volumetric_fog_density"] = 0.0048
+		terrace_env["horizon_color"] = Color("bc7151")
+		terrace_env["fog_light_color"] = Color("935d50")
+		terrace_env["volumetric_fog_albedo"] = Color("daaaa0")
+		terrace_env["volumetric_fog_density"] = 0.0065
 		preset["env"] = terrace_env
 		preset["sun_color"] = Color("f5ddd0")
 		_install_kiln_lighting(preset)
@@ -111,6 +111,7 @@ func _ready() -> void:
 			if divided_kiln:
 				_kiln_shell.bank_extension = 6.0
 				_kiln_shell.rear_extension = 8.0
+				_kiln_shell.fittings = KILN_SHELL.IRONWORK.new(_hot)
 			add_child(_kiln_shell)
 			_kiln_shell.dress_banks(walls.slice(0, -2))
 			_kiln_shell.dress_cover(entry_cover)
@@ -131,7 +132,9 @@ func _ready() -> void:
 	if divided_kiln:
 		_workyard = WORKYARD.new()
 		_workyard.name = "KilnWorkyard"
+		_workyard.fittings = _kiln_shell.fittings
 		add_child(_workyard)
+		_kiln_shell.fittings.flush(_kiln_shell)
 		_workyard.set_deprivation(deprived)
 	_install_kiln_lighting(preset)
 	_install_ambience()

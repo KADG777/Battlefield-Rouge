@@ -2,6 +2,7 @@ extends Node3D
 ## An unloading court, slag channel and raised furnace throat built as one arena.
 
 const WIDTH := 72.0
+const IRONWORK := preload("res://environments/wrath/kiln_ironwork.gd")
 const LENGTH := 108.0
 const NEAR_BANK := -6.0
 const FAR_BANK := -11.0
@@ -23,6 +24,7 @@ const POOLS := [
 ]
 
 var paving: Material
+var _fittings: IRONWORK
 var _clinker: Material
 var _ceramic: Material
 var _ash: Material
@@ -64,12 +66,14 @@ func _ready() -> void:
 	_coal.emission_enabled = true
 	_coal.emission = Color("ff381b")
 	_coal.emission_energy_multiplier = 0.92
+	_fittings = IRONWORK.new(_coal)
 	_build_floor()
 	_build_courts()
 	_build_loading_hoist()
 	_build_slag_mills()
 	_build_furnace()
 	_build_skyline()
+	_fittings.flush(self)
 	_flush_details()
 
 
@@ -107,12 +111,18 @@ func _build_floor() -> void:
 
 	for side: float in [-1.0,1.0]:
 		_block("CeramicBank",Vector3(side*(half_width-0.35),2.15,0),Vector3(0.7,4.3,LENGTH),_ash)
+		for level: float in [3.47, 4.04]:
+			_detail(Vector3(side * (half_width - 0.87), level, 0), Vector3(0.38, 0.37, LENGTH), _iron)
+			_detail(Vector3(side * (half_width - 1.07), level, 0), Vector3(0.064, 0.077, LENGTH), _copper)
 		for index in 9:
 			var z := -47.0 + index * 11.45
 			var x := side * (half_width-1.37)
 			_block("WallRib",Vector3(x,3.15,z),Vector3(2.45,6.3,2.4),_ash)
 			_detail(Vector3(x-side*1.15,2.8,z),Vector3(0.20,3.95,1.20),_ceramic)
 			_detail(Vector3(x,5.82,z),Vector3(2.81,0.22,2.65),_copper)
+			_detail(Vector3(x - side * 1.24, 5.22, z), Vector3(0.18, 0.79, 1.4), _iron)
+			for slit in range(-1, 2):
+				_detail(Vector3(x - side * 1.35, 5.22, z + slit * 0.36), Vector3(0.092, 0.48, 0.11), _coal)
 		_block("ClosingEndWall",Vector3(0,1.5,side*(half_length-0.4)),Vector3(WIDTH-0.5,3.0,0.8),_ash)
 
 
@@ -245,6 +255,7 @@ func _build_loading_hoist() -> void:
 		_strut(carriage+Vector3.RIGHT*side*0.38,
 			Vector3(carriage.x+side*1.31,5.72,carriage.z+0.14),0.086,0.085,_iron)
 	var lifted := Vector3(carriage.x,5.46,carriage.z+0.14)
+	_fittings.hoist(start, end, carriage, lifted)
 	_detail(lifted,Vector3(3.42,0.46,2.38),_iron,Vector3(0.04,0.22,-0.085))
 	_detail(lifted-Vector3.UP*0.34,Vector3(2.84,0.34,2.10),_ceramic,Vector3(0.04,0.22,-0.085))
 	for y: float in [0.45,1.34]:
@@ -286,6 +297,7 @@ func _irregular_mill_material(index: int) -> Material:
 
 func _build_furnace() -> void:
 	var center := Vector3(0,9.75,-51.85)
+	_fittings.furnace(center)
 	# Grounded tiers and an inset circular mouth give this end a shape distinct from the unloading court.
 	for side: float in [-1.0,1.0]:
 		var x := side * 10.1
@@ -386,6 +398,7 @@ func _build_skyline() -> void:
 			var foot := Vector3(side*31.8,4.32,z+stagger)
 			var shoulder := Vector3(side*22.5,12.0,z+stagger*0.60)
 			var crown := Vector3(side*8.7,15.6,z)
+			_fittings.arcade(shoulder, crown)
 			_strut(foot,shoulder,2.0,2.6,_ash)
 			_strut(shoulder,crown,1.75,2.5,_ceramic)
 			_strut(foot + Vector3.FORWARD*1.28,crown + Vector3.FORWARD*1.24,0.145,0.145,_copper)
@@ -397,6 +410,9 @@ func _build_skyline() -> void:
 			var height := 12.0 + 3.4 * (index % 3)
 			var x := side * (40.8 + 2.2 * (index % 2))
 			var z := 43.5 - index * 20.25
+			_fittings.stack(Vector3(x, height * 0.92 + 0.67, z), 6.0 + 3.3 * ((index + int(side) + 1) % 3), 3.4)
+			_fittings.stack(Vector3(x + side * 9.2, -3, z - 7.2), 23.0 + 5.3 * ((index + 1) % 3), 5.6)
+			_strut(Vector3(x, height * 0.78, z), Vector3(x + side * 9.2, height * 0.78, z - 7.2), 0.88, 1.1, _iron)
 			_detail(Vector3(x,height*0.28,z),Vector3(4.8,height*1.33,5.1),_ash)
 			_detail(Vector3(x,height*0.85,z),Vector3(5.42,0.47,5.60),_ceramic)
 			_detail(Vector3(x,height*0.92,z),Vector3(3.8,1.5,3.75),_iron)
@@ -407,6 +423,7 @@ func _build_skyline() -> void:
 
 
 func set_deprivation(active: bool) -> void:
+	_fittings.plumes.visible = not active
 	_hearth.emission_enabled = not active
 	_hearth.albedo_color = Color("3b2c2a") if active else Color("c34a22")
 	_coal.emission_enabled = not active
@@ -461,6 +478,7 @@ func _quad(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3) -> void:
 func _buttress(label: String, foot: Vector3, size: Vector3, yaw: float) -> void:
 	var pivot := _block(label,foot + Vector3.UP*(size.y*0.5),size,_ash)
 	pivot.rotation.y = yaw
+	_fittings.register(pivot.transform, size)
 	for edge: float in [-1.0,1.0]:
 		var frame := Basis(Vector3.UP,yaw)
 		for segment in 3:
@@ -481,6 +499,7 @@ func _rail_markers(x: float, start: float, end: float) -> void:
 		_detail(Vector3(x+side*0.67,0.031,(start+end)*0.5),Vector3(0.13,0.044,start-end),_iron)
 		_detail(Vector3(x+side*0.67,0.058,(start+end)*0.5),Vector3(0.037,0.012,start-end-0.05),_copper)
 	for i in floori((start-end)/1.2):
+		_fittings.tie_plate(Vector3(x, 0, end + i * 1.2), 0.67)
 		_detail(Vector3(x,0.026,end+i*1.2),Vector3(1.7,0.036,0.095),_ash)
 
 

@@ -2,11 +2,13 @@ extends Node3D
 ## Scenic kiln shell. The stage owns the floor and the only combat colliders.
 
 const PORCELAIN := preload("res://assets/materials/wrath_kiln_glaze.gdshader")
+const IRONWORK := preload("res://environments/wrath/kiln_ironwork.gd")
 const LINING := preload("res://assets/materials/wrath_kiln_lining.gdshader")
 const SPILLWAY := preload("res://environments/wrath/kiln_spillway.gd")
 const HIDE_TOWERS := preload("res://environments/wrath/hide_towers.gd")
 
 var _glaze: ShaderMaterial
+var fittings: IRONWORK
 var _ash: ShaderMaterial
 var _soot: StandardMaterial3D
 var _iron: StandardMaterial3D
@@ -150,6 +152,8 @@ func dress_end_wall(wall: StaticBody3D) -> void:
 func dress_cover(cover: StaticBody3D) -> void:
 	var block := cover.get_child(1) as MeshInstance3D
 	var size := (block.mesh as BoxMesh).size
+	if fittings:
+		fittings.porcelain(cover.transform, size)
 	block.material_override = _soot
 	for side in [-1.0, 1.0]:
 		for i in 3:
@@ -173,6 +177,9 @@ func dress_cover(cover: StaticBody3D) -> void:
 
 
 func dress_divider(divider: StaticBody3D, ember: Material) -> void:
+	if fittings:
+		fittings.hanging_iris(divider.position + Vector3.UP * 7.15)
+		fittings.fire_doors(divider.transform)
 	(divider.get_child(1) as MeshInstance3D).material_override = _soot
 	for side: float in [-1.0, 1.0]:
 		for i in 5:
