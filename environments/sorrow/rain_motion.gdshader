@@ -4,7 +4,8 @@ render_mode disable_force, disable_velocity;
 uniform float clock = 0.0;
 uniform float water_level = 0.14;
 mat4 drop_transform(uint index) {
-	vec2 cell = vec2(float(index % 25u), float(index / 25u));
+	uint cols = uint(rain_grid.x);
+	vec2 cell = vec2(float(index % cols), float(index / cols));
 	vec2 point = rain_point(cell);
 	float phase = rain_phase(cell, clock);
 	float height = mix(13.0, water_level, phase / RAIN_FALL);

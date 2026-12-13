@@ -72,15 +72,15 @@ func _ready() -> void:
 	_white = StandardMaterial3D.new()
 	_white.albedo_color = Color(0.75, 0.82, 0.84)
 	_white.roughness = 0.62
-	var floor_body := _block("BasinFloor", Vector3(0,-0.5,0), Vector3(40,1,48))
+	var size := PROCESSION_COURT.ARCHIVE_SIZE if ordinary_layout == 2 else Vector2(40, 48)
+	var floor_body := _block("BasinFloor", Vector3(0,-0.5,0), Vector3(size.x,1,size.y))
 	var banks: Array[StaticBody3D] = []
 	if boss_arena:
 		_make_round_court(floor_body)
 	else:
 		for side in [-1.0,1.0]:
-			banks.append(_block("Boundary", Vector3(side*20,2,0), Vector3(0.5,4,48)))
-		for z in [-24.0,24.0]:
-			banks.append(_block("Boundary", Vector3(0,2,z), Vector3(40,4,0.5)))
+			banks.append(_block("Boundary", Vector3(side*size.x*0.5,2,0), Vector3(0.5,4,size.y)))
+			banks.append(_block("Boundary", Vector3(0,2,side*size.y*0.5), Vector3(size.x,4,0.5)))
 	if boss_arena or ordinary_layout != 2:
 		for pos in [Vector3(-7,0.3,6),Vector3(7,0.3,-5),Vector3(-7,0.6,-13),Vector3(8,0.6,14)]:
 			platforms.append(_block("DrowningPlatform",pos,Vector3(4, pos.y*2,4)))
@@ -113,10 +113,10 @@ func _ready() -> void:
 	water = MeshInstance3D.new()
 	water.name = "MirrorWater"
 	var plane := PlaneMesh.new()
-	plane.size = WHALE_BASIN.RADII*2.0 if boss_arena else Vector2(39.6,47.6)
+	plane.size = WHALE_BASIN.RADII*2.0 if boss_arena else size - Vector2(0.4,0.4)
 	if is_instance_valid(_court) or boss_arena:
-		plane.subdivide_width = 95
-		plane.subdivide_depth = 115
+		plane.subdivide_width = 171 if ordinary_layout == 2 else 95
+		plane.subdivide_depth = 259 if ordinary_layout == 2 else 115
 		water.extra_cull_margin = WHIRLPOOL_DEPTH
 	water.mesh = plane
 	water_material = ShaderMaterial.new()
@@ -449,15 +449,16 @@ func _tick_whirlpool_hazard(delta: float) -> void:
 func resolve_whirlpool_point(world_point: Vector3, radius := WHIRLPOOL_RADIUS, extra_avoid: Array[Vector3] = []) -> Vector3:
 	_prune_whirlpools()
 	var local := to_local(world_point)
-	var far_limit := -37.0 if boss_arena else -20.5 # Shallow water ends at the throne steps.
-	var seed_point := Vector2(clampf(local.x,-16.5,16.5),clampf(local.z,far_limit,20.5))
+	var bounds := PROCESSION_COURT.ARCHIVE_SIZE * 0.5 - Vector2.ONE * 3.5 if ordinary_layout == 2 else Vector2(16.5,20.5)
+	var far_limit := -37.0 if boss_arena else -bounds.y
+	var seed_point := Vector2(clampf(local.x,-bounds.x,bounds.x),clampf(local.z,far_limit,bounds.y))
 	if _whirlpool_site_clear(seed_point,radius,extra_avoid):
 		return to_global(Vector3(seed_point.x,water_level,seed_point.y))
 	for ring: float in [1.0, 2.0, 3.0, 4.0]:
 		for index in 8:
 			var angle := TAU*index/8.0
 			var candidate: Vector2 = seed_point+Vector2(cos(angle),sin(angle))*radius*ring
-			if absf(candidate.x) > 16.5 or candidate.y < far_limit or candidate.y > 20.5:
+			if absf(candidate.x) > bounds.x or candidate.y < far_limit or candidate.y > bounds.y:
 				continue
 			if _whirlpool_site_clear(candidate,radius,extra_avoid):
 				return to_global(Vector3(candidate.x,water_level,candidate.y))
@@ -532,7 +533,7 @@ func _ground_current(point: Vector3) -> Vector4:
 
 ## 坠落边界：玩家掉出去扣 30 点生命并回到上次稳定平台，敌人掉出去直接死。
 func player_spawn() -> Vector3:
-	return Vector3(0, 0, 16)
+	return Vector3(0, 0, 47 if ordinary_layout == 2 else 16)
 
 
 ## Legacy five first, then open basin floor clear of BasinRuins, platform
@@ -540,9 +541,9 @@ func player_spawn() -> Vector3:
 func spawn_points() -> Array[Vector3]:
 	if ordinary_layout == 2:
 		return [
-			Vector3(-9.6,0.1,7.0),Vector3(9.5,0.1,8.4),Vector3(3.2,0.86,4.25),
-			Vector3(-11.5,0.1,-1.8),Vector3(13,0.1,-1.6),Vector3(-5.2,0.1,9.7),
-			Vector3(4.8,0.1,11.5),Vector3(-4.2,0.1,14),Vector3(4.7,0.1,13.9),
+			Vector3(-7,0.1,33), Vector3(4,0.1,32), Vector3(-3,0.1,27),
+			Vector3(12,0.1,28), Vector3(-14,0.1,25), Vector3(14,0.1,38),
+			Vector3(-17,0.1,30), Vector3(6,0.1,23), Vector3(2,0.1,36),
 		]
 	return [
 		Vector3(-8, 0.1, 3), Vector3(11.5, 0.1, -4), Vector3(0, 0.1, -12),
@@ -553,7 +554,7 @@ func spawn_points() -> Array[Vector3]:
 
 func court_wave_threshold(next_wave: int) -> float:
 	# The vigil centre aisle, or the near and far edges of the archive ring.
-	return -1.0 if ordinary_layout == 1 else (7.0 if next_wave == 1 else -6.0)
+	return -1.0 if ordinary_layout == 1 else (9.0 if next_wave == 1 else -22.0)
 
 
 func court_wave_points(wave_index: int) -> Array[Vector3]:
@@ -566,21 +567,23 @@ func court_wave_points(wave_index: int) -> Array[Vector3]:
 	if wave_index == 0:
 		return spawn_points()
 	if wave_index == 1:
-		return [Vector3(-14,0.1,-4), Vector3(14,0.1,-4), Vector3(-9.6,0.1,-5.2),
+		return [Vector3(-13,0.1,-2), Vector3(14,0.1,-4), Vector3(-9.6,0.1,-5.2),
 			Vector3(9.6,0.1,-5.2), Vector3(-15,0.1,-8), Vector3(15,0.1,-8),
-			Vector3(-3,0.1,-4), Vector3(3,0.1,-4)]
+			Vector3(-3,0.1,-4), Vector3(1,0.1,-4)]
 	return rear_spawn_points()
 
 
 func rear_spawn_points() -> Array[Vector3]:
 	return [
-		Vector3(-13,0.1,-14.9),Vector3(-10.9,0.1,-19),Vector3(-5.2,0.1,-20.1),
-		Vector3(-3.6,0.1,-14.9),Vector3(3.8,0.1,-15.6),Vector3(4.4,0.1,-20.2),
-		Vector3(8.7,0.1,-12.9),Vector3(14,0.1,-16.5),Vector3(15.8,0.1,-13.6),
+		Vector3(-7,0.1,-33), Vector3(5,0.1,-35), Vector3(-14,0.1,-31),
+		Vector3(14,0.1,-34), Vector3(9,0.1,-39), Vector3(-9,0.1,-39),
+		Vector3(1,0.1,-37), Vector3(-17,0.1,-36), Vector3(18,0.1,-35),
 	]
 
 
 func exit_position() -> Vector3:
+	if ordinary_layout == 2:
+		return Vector3(0,0,-49.5)
 	return Vector3(7.8,0,-35.0) if boss_arena else Vector3(0,0,-20)
 
 
@@ -662,6 +665,8 @@ func is_over_water(point: Vector3, allowance := 0.04) -> bool:
 		return false
 	if boss_arena:
 		return inside_whale_pool(Vector2(local.x,local.z),0.0)
+	if ordinary_layout == 2:
+		return absf(local.x) < 35.75 and absf(local.z) < 53.75
 	return absf(local.x) < 19.75 and absf(local.z) < 23.7
 
 func _belongs(node: Node) -> bool:
@@ -873,6 +878,13 @@ func _rain() -> void:
 		return
 	rain = preload("res://environments/sorrow/rain_particles.tscn").instantiate() as GPUParticles3D
 	_rain_motion = rain.process_material as ShaderMaterial
+	if ordinary_layout == 2:
+		# Match the existing 1.58 m drop spacing and keep GPU impacts in lockstep.
+		var grid := Vector2(45,68)
+		rain.amount = int(grid.x * grid.y)
+		rain.visibility_aabb = AABB(Vector3(-36,0,-54),Vector3(72,14,108))
+		_rain_motion.set_shader_parameter("rain_grid",grid)
+		water_material.set_shader_parameter("rain_grid",grid)
 	_rain_motion.set_shader_parameter("water_level",water_level)
 	add_child(rain)
 

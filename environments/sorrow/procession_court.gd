@@ -7,7 +7,12 @@ const MARBLE := Color("8e9fa8")
 const PALE := Color("aab8bf")
 const TARNISH := Color("626c68")
 const LINEN := Color("626d7d")
+const ARCHIVE_SIZE := Vector2(72, 108)
+const ARCHIVE_SHELL := Vector3(ARCHIVE_SIZE.x / 40.0, 1.65, ARCHIVE_SIZE.y / 48.0)
 const ARCHIVE_SITES := [
+	Vector2(-8,36),Vector2(5,33),Vector2(17,39),Vector2(-17,28),Vector2(0,21),
+	Vector2(-27,16),Vector2(29,25),Vector2(-29,-20),Vector2(28,-26),
+	Vector2(-6,-27),Vector2(4,-32),Vector2(-14,-40),Vector2(15,-44),Vector2(0,-42),
 	Vector2(0,-1.5),Vector2(-14.5,8.7),Vector2(14.8,8.0),Vector2(-15.3,-0.4),
 	Vector2(15.6,0),Vector2(-14.6,-11.9),Vector2(15.7,-10.5),
 	Vector2(-11.9,-17),Vector2(11.8,-17.3),Vector2(-5.9,15.4),Vector2(7.6,17.1),
@@ -29,8 +34,19 @@ func _ready() -> void:
 	_wicks = SurfaceTool.new()
 	_wicks.begin(Mesh.PRIMITIVE_TRIANGLES)
 	super._ready()
+	var bank_wicks: SurfaceTool
+	if archive:
+		bank_wicks = _wicks
+		_wicks = SurfaceTool.new()
+		_wicks.begin(Mesh.PRIMITIVE_TRIANGLES)
+		# Only the distant basilica, its spillways and wall lamps change scale.
+		# The ring, cover, walkable surfaces and collision stay in metres.
+		var shell := Transform3D(Basis.from_scale(ARCHIVE_SHELL),Vector3.ZERO)
+		for part in get_children():
+			if part is Node3D:
+				part.transform = shell * part.transform
 	_build_routes()
-	_details.build(self, archive)
+	_details.build(self, archive, ARCHIVE_SHELL if archive else Vector3.ONE)
 	var lantern := StandardMaterial3D.new()
 	lantern.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	lantern.vertex_color_use_as_albedo = true
@@ -40,6 +56,11 @@ func _ready() -> void:
 	lantern.emission_energy_multiplier = 2.4 if style_preset.get("motif", "basilica") == "elegy" else 1.4
 	_wicks.generate_normals()
 	var glow := _install_mesh(self,"VotiveWicks",_wicks.commit(),lantern)
+	if archive:
+		bank_wicks.generate_normals()
+		var bank_glow := _install_mesh(self,"BankWicks",bank_wicks.commit(),lantern)
+		bank_glow.scale = ARCHIVE_SHELL
+		bank_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_wicks = null
 
@@ -136,7 +157,8 @@ func _build_routes() -> void:
 	# Adrift offerings gather at the walls, clear of the combat lanes.
 	for side: float in [-1.0,1.0]:
 		for i in 3:
-			var center := Vector3(side*(18.82-i*0.1),0.17,14.0-i*11.4+side*1.25)
+			var bank := 34.35 if archive else 18.82
+			var center := Vector3(side*(bank-i*0.1),0.17,14.0-i*11.4+side*1.25)
 			_skiff(st,center,0.24*side+i*0.47)
 	st.generate_normals()
 	_install_mesh(self,"ProcessionStone",st.commit(),_stone)
@@ -178,6 +200,76 @@ func _build_archive(st: SurfaceTool) -> void:
 	_memorial_cover(st)
 	_crescent_canopy(st)
 	_sunken_bell(st)
+	_grand_aisles(st)
+
+
+# Processional gates frame the long approach. The broken western gallery and
+# raised eastern reading room return to the water on both ends.
+func _grand_aisles(st: SurfaceTool) -> void:
+	_procession_gate(st, 18.0, 8.6, 6.4)
+	_procession_gate(st, -25.0, 10.6, 8.2)
+	_gallery(st, Vector3(-22, 0, 15), 24.0, 1.6)
+	_gallery(st, Vector3(22, 0, -14), 29.0, 2.1)
+	for side: float in [-1,1]:
+		# Sloping rows of names, open at the centre and interrupted on the sides.
+		for i in 3:
+			var x := 6.5 + i * 7.8
+			_pew(st, Vector3(side*x,0,37.8 - i*4.6 + side*1.3), -side*0.32)
+			_stele(st, Vector3(side*(x + 2.5),0,-43 + i*5.5 + side*1.1), side*0.27, 1.8 + i*0.53)
+		_vigil_statue(st,Vector3(side*12.8,0,19.6),-side*0.44,side<0)
+		_vigil_statue(st,Vector3(side*5.2,0,-42.4),-side*0.25,side>0)
+		for i in 6:
+			var at := Vector3(side*(29.7 + sin(i*2.6)),0,40.0 - i*16.0)
+			var height := 4.6 if (i + int(side)) % 3 == 0 else 10.7
+			_pier(st,at,height,1.22)
+			_solid(at+Vector3.UP*height*0.5,Vector3(2.54,height,2.54))
+			_banner(st,at+Vector3(-side*1.36,height-0.25,0),PI*0.5,minf(6.2,height-1.25))
+		for i in 8:
+			var step := Vector3(side*2.9,0.042,44.0-i*3.46)
+			_box(st,step,Vector3(1.38,0.17,2.9),INDIGO,Basis(Vector3.UP,0.07*sin(i)))
+			_paper_lantern(st,Vector3(side*3.2,0.15,-46.0+i*2.56),side*0.18*i)
+	# A collapsed aisle leaves low cover opposite the two high routes.
+	for foot: Vector3 in [Vector3(20,0,19),Vector3(23,0,10),Vector3(-20,0,-13),Vector3(-22,0,-29)]:
+		_pier(st,foot,3.1,1.12)
+		_solid(foot+Vector3.UP*1.56,Vector3(2.31,3.12,2.31))
+		_pew(st,foot + Vector3(2.2,0,2.7),0.57)
+
+
+func _procession_gate(st: SurfaceTool, z: float, span: float, height: float) -> void:
+	var spring := Vector3(0,height,z)
+	_arch(st,spring,0,span,height*0.78,1.05,1.85,25)
+	_arch(_obs_st,spring,0,span-0.28,height*0.78-0.28,0.28,1.55,25)
+	_arch(_met_st,spring,0,span+0.24,height*0.78+0.24,0.09,1.93,25)
+	for side: float in [-1,1]:
+		var foot := Vector3(side*(span+0.48),0,z)
+		_pier(st,foot,height,1.1)
+		_solid(foot + Vector3.UP*height*0.5,Vector3(2.4,height,2.4))
+		_banner(st,foot + Vector3(0,height-0.4,1.27),0,height-1.8)
+		_details.halo(foot + Vector3(0,height+0.46,1.12),Basis.IDENTITY)
+		_details.garland(spring + Vector3(0,height*0.57,0.99),foot + Vector3(0,height+0.15,0.99),1.35,0.54)
+	_details.rosette(spring + Vector3(0,height*0.52,1.01),height*0.28)
+
+
+func _gallery(st: SurfaceTool, at: Vector3, length: float, height: float) -> void:
+	var width := 6.6
+	_cover(st,at + Vector3.UP*height*0.5,Vector3(width,height,length))
+	for sign_z: float in [-1,1]:
+		var slope := Basis(Vector3.RIGHT,sign_z*atan(height/7.0))
+		var top := at+Vector3(0,height*0.5,sign_z*(length*0.5+3.5))
+		var run := Vector2(7,height).length()
+		_cover(st,top-slope.y*0.17,Vector3(width,0.34,run+0.04),slope,false)
+		for edge: float in [-1,1]:
+			_details.ramp_edge(Transform3D(slope,top+Vector3.RIGHT*edge*2.97),run)
+		for step in 10:
+			_box(st,top+slope*Vector3(0,0.012,(step-4.5)*run/10.0),Vector3(5.84,0.021,0.07),MARBLE,slope)
+		var edge_x := signf(at.x)*2.59
+		_votive_screen(st,at+Vector3(-edge_x,height,sign_z*length*0.29),PI*0.5,1.48)
+		for i in 2:
+			var post := at + Vector3(edge_x,height,sign_z*length*(0.14+i*0.28))
+			_pier(st,post,5.3,0.58)
+			_solid(post+Vector3.UP*2.65,Vector3(1.3,5.3,1.3))
+			_banner(st,post+Vector3(-signf(at.x)*0.8,5.1,0),PI*0.5,3.1)
+		_arch(st,at+Vector3(edge_x,height+5.3,sign_z*length*0.28),PI*0.5,length*0.14-0.38,2.9,0.73,1.21,13)
 
 func _ring_arc(st: SurfaceTool, body: StaticBody3D, from_deg: float, to_deg: float) -> void:
 	const SECTIONS := 15

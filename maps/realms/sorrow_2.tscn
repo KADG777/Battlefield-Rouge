@@ -18,4 +18,4 @@ chamber_style = 1
 ordinary_layout = 2
 
 [node name="Player" parent="." instance=ExtResource("3")]
-position = Vector3(0, 0.1, 16)
+position = Vector3(0, 0.1, 47)

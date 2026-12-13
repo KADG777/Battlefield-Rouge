@@ -61,6 +61,8 @@ func _room(scene: PackedScene, index: int) -> void:
 	stage.wave_spawned.connect(func(s: RealmStage, _wave: int, _total: int) -> void:
 		for actor in s.enemies:
 			actor.set_physics_process(false)
+			if _visual_only:
+				actor.hide()
 			actor.collision_layer = CollisionLayers.NONE)
 	for actor in stage.enemies:
 		actor.set_physics_process(false)
@@ -73,8 +75,23 @@ func _room(scene: PackedScene, index: int) -> void:
 			player.aim_at(Vector3(-18,2.4,-4))
 			await _capture("room-1-votives")
 		else:
+			stage.hud.hide()
 			for actor in stage.enemies:
 				actor.hide()
+			player.position = Vector3(-22,1.72,25)
+			player.aim_at(Vector3(0,4.2,-7))
+			await _capture("room-2-west")
+			player.position = Vector3(0,0.1,-16)
+			player.aim_at(Vector3(0,6,-50))
+			await _capture("room-2-sanctuary")
+			var overhead := Camera3D.new()
+			stage.add_child(overhead)
+			overhead.make_current()
+			overhead.fov = 66
+			overhead.look_at_from_position(Vector3(0,98,35),Vector3(0,0,-6))
+			await _capture("room-2-plan")
+			overhead.queue_free()
+			player.view_camera.make_current()
 			player.position = Vector3(-5.5,0.84,2.5)
 			player.aim_at(Vector3(4.9,0.6,-5.3))
 			await _capture("room-2-crescent")
@@ -144,6 +161,7 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 		and masonry.all(func(stone: Node) -> bool: return stone.is_in_group("navigation_geometry")))
 	if index == 1:
 		_verify_crescent_cover(court)
+		_verify_archive_spawns(stage, realm)
 	_check(room + "water stays at ankle height with its reflection environment",
 		is_equal_approx(realm.water_level, 0.14) and realm.mirror_environment.ssr_enabled
 		and stage.player.view_camera.environment == realm.mirror_environment)
@@ -192,24 +210,69 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 		_check(room + "the west bank offers an alternate route between the pews and piers", walked)
 	else:
 		player.recover_from_fall(spawn)
-		var ramp := await _walk(player,[Vector3(0,0,10.8),Vector3(0,0.76,5.3)])
+		_check(room + "archive matches the 72 by 108 m terraces with 96.5 m between entry and exit",
+			((realm.get_node("BasinFloor").get_child(0) as CollisionShape3D).shape as BoxShape3D).size == Vector3(72,1,108)
+			and is_equal_approx(realm.player_spawn().distance_to(realm.exit_position()),96.5)
+			and realm.is_over_water(Vector3(32,0.1,-48)) and realm.is_over_water(Vector3(-30,0.1,44))
+			and realm.rain.amount == 3060)
+		await _frames(20)
+		var safe := realm.void_fall.safe_position()
+		var hp := player.health.health
+		player.health.invulnerable = false
+		player.position.y = realm.void_fall.fall_height - 1.0
+		await _frames(5)
+		player.health.invulnerable = true
+		_check(room + "a fall returns to the extended forecourt and costs 30 HP",
+			safe.distance_to(spawn) < 0.3 and player.position.distance_to(safe) < 0.3
+			and is_equal_approx(hp - player.health.health, 30.0))
+		var ramp := await _walk(player,[Vector3(0,0,29),Vector3(0,0,10.8),Vector3(0,0.76,5.3)])
 		_check(room + "the entry ramp leads to the raised crescent without a jump",ramp and player.position.y > 0.67)
 		var curve := await _walk(player,[Vector3(3.8,0,3.9),Vector3(4.9,0,2.8)])
 		_check(room + "players can follow the dry arc above the flooded centre",curve and player.position.y > 0.52)
 		player.recover_from_fall(spawn)
-		var cut := await _walk(player,[Vector3(14.6,0,14.4),Vector3(14.6,0,-2.8),
+		var cut := await _walk(player,[Vector3(16,0,41),Vector3(16,0,25),Vector3(16,0,14.4),Vector3(16,0,-2.8),
 			Vector3(0,0,-2.7),Vector3(-12.7,0,-2.7)])
 		_check(room + "both open breaks connect through the flooded centre",cut and player.position.y < 0.16)
 		var rear := await _walk(player,[Vector3(0,0,-2.7),Vector3(0,0.76,-8.65)])
 		_check(room + "the submerged centre links onto the rear crescent by its inner ramp",rear and player.position.y > 0.60)
-		var gate := await _walk(player,[Vector3(0,0,-18.5)])
+		var gate := await _walk(player,[Vector3(0,0,-18.5),Vector3(0,0,-33),Vector3(0,0,-49)])
 		_check(room + "the rear crescent ramp descends straight to the gate",gate and player.position.y < 0.16)
+		for lane in [Vector3(-22,1.6,15),Vector3(22,2.1,-14)]:
+			player.recover_from_fall(Vector3(lane.x,0.1,lane.z+23))
+			var ascent := await _walk(player,[lane])
+			_check(room + "side gallery ramp climbs without jumping",ascent and absf(player.position.y-lane.y)<0.1)
+			var descent := await _walk(player,[Vector3(lane.x,0,lane.z-23)])
+			_check(room + "side gallery returns to shallow water",descent and player.position.y<0.16)
 	_check(room + "real movement adds ripples on the wet floor", realm.movement_ripple_count > 4)
 	_check(room + "walking the route triggered all reinforcements", not stage.has_pending_waves())
 	player.set_physics_process(false)
 	if index == 1:
 		await _verify_guard_route(stage)
 	await _clear_and_exit(stage, room)
+
+func _verify_archive_spawns(stage: RealmStage, realm: SorrowRealm) -> void:
+	var space := stage.get_world_3d().direct_space_state
+	var nav := stage._region.get_navigation_map()
+	var entry := NavigationServer3D.map_get_closest_point(nav, realm.player_spawn())
+	for gallery in [Vector3(-22,1.6,15),Vector3(22,2.1,-14)]:
+		var route := NavigationServer3D.map_get_path(nav, entry, gallery, true)
+		_check("Sorrow 2: enemies can reach gallery %s from the entry" % gallery,
+			not route.is_empty() and route[-1].distance_to(gallery) < 0.6)
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.45
+	shape.height = 1.94
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.collision_mask = CollisionLayers.WORLD
+	# Check every candidate, including those skipped by the current difficulty.
+	for wave in stage.total_waves():
+		for point in realm.court_wave_points(wave):
+			query.transform.origin = point + Vector3.UP * 0.97
+			var path := NavigationServer3D.map_get_path(nav, point, entry, true)
+			_check("Sorrow 2: wave %d spawn %s is clear and connected to the entry" % [wave+1, point],
+				space.intersect_shape(query, 1).is_empty() and not path.is_empty()
+				and path[0].distance_to(point) < 0.6 and path[-1].distance_to(entry) < 0.6)
+
 
 func _verify_crescent_cover(court: Node3D) -> void:
 	var space := court.get_world_3d().direct_space_state

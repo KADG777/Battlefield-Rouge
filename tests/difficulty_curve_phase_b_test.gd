@@ -247,7 +247,7 @@ func _run_reinforcement_trigger() -> void:
 		await _kill_live(deep, 4)
 		await _frames(3)
 		check("last reinforcements wait for the rear crossing", deep.current_wave() == 2)
-		deep.player.position = Vector3(0, 1, -7)
+		deep.player.position = Vector3(0, 1, -23)
 		await _frames(3)
 		check("depth 4 room 2 reaches its third and final wave",
 			deep.current_wave() == 3 and deep.living_enemies() == 6 and not deep.has_pending_waves())
@@ -655,13 +655,13 @@ func _run_codex_regressions() -> void:
 		check("Sorrow 2 second wave holds the flanks of the ring",
 			sorrow_stage.enemies.slice(before_count).all(func(actor: Enemy) -> bool:
 				return actor.position.z >= -8.0 and actor.position.z < 0))
-		sorrow_stage.player.position = Vector3(0, 1, -7)
+		sorrow_stage.player.position = Vector3(0, 1, -23)
 		await _frames(4)
 		check("Sorrow 2 final wave has clear and reachable spawn points",
 			sorrow_stage.enemies.size() > middle_count and _reinforcements_safe(sorrow_stage, middle_count))
 		check("Sorrow 2 final reinforcements arrive beyond the rear crescent",
 			sorrow_stage.enemies.slice(middle_count).all(func(actor: Enemy) -> bool:
-				return actor.position.z < -12.0))
+				return actor.position.z < -30.0))
 		# HUD wave banner countdown freezes across zero physics ticks.
 		var left_before := sorrow_stage.hud._wave_notice_left
 		sorrow_stage.hud._process(0.5)
