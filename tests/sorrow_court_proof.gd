@@ -61,6 +61,8 @@ func _room(scene: PackedScene, index: int) -> void:
 	stage.wave_spawned.connect(func(s: RealmStage, _wave: int, _total: int) -> void:
 		for actor in s.enemies:
 			actor.set_physics_process(false)
+			if _visual_only:
+				actor.hide()
 			actor.collision_layer = CollisionLayers.NONE)
 	for actor in stage.enemies:
 		actor.set_physics_process(false)
@@ -73,6 +75,7 @@ func _room(scene: PackedScene, index: int) -> void:
 			player.aim_at(Vector3(-18,2.4,-4))
 			await _capture("room-1-votives")
 		else:
+			stage.hud.hide()
 			for actor in stage.enemies:
 				actor.hide()
 			player.position = Vector3(-22,1.72,25)
@@ -85,7 +88,7 @@ func _room(scene: PackedScene, index: int) -> void:
 			stage.add_child(overhead)
 			overhead.make_current()
 			overhead.fov = 66
-			overhead.look_at_from_position(Vector3(0,86,37),Vector3(0,0,-9))
+			overhead.look_at_from_position(Vector3(0,98,35),Vector3(0,0,-6))
 			await _capture("room-2-plan")
 			overhead.queue_free()
 			player.view_camera.make_current()
@@ -158,6 +161,7 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 		and masonry.all(func(stone: Node) -> bool: return stone.is_in_group("navigation_geometry")))
 	if index == 1:
 		_verify_crescent_cover(court)
+		_verify_archive_spawns(stage, realm)
 	_check(room + "water stays at ankle height with its reflection environment",
 		is_equal_approx(realm.water_level, 0.14) and realm.mirror_environment.ssr_enabled
 		and stage.player.view_camera.environment == realm.mirror_environment)
@@ -211,6 +215,16 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 			and is_equal_approx(realm.player_spawn().distance_to(realm.exit_position()),96.5)
 			and realm.is_over_water(Vector3(32,0.1,-48)) and realm.is_over_water(Vector3(-30,0.1,44))
 			and realm.rain.amount == 3060)
+		await _frames(20)
+		var safe := realm.void_fall.safe_position()
+		var hp := player.health.health
+		player.health.invulnerable = false
+		player.position.y = realm.void_fall.fall_height - 1.0
+		await _frames(5)
+		player.health.invulnerable = true
+		_check(room + "a fall returns to the extended forecourt and costs 30 HP",
+			safe.distance_to(spawn) < 0.3 and player.position.distance_to(safe) < 0.3
+			and is_equal_approx(hp - player.health.health, 30.0))
 		var ramp := await _walk(player,[Vector3(0,0,29),Vector3(0,0,10.8),Vector3(0,0.76,5.3)])
 		_check(room + "the entry ramp leads to the raised crescent without a jump",ramp and player.position.y > 0.67)
 		var curve := await _walk(player,[Vector3(3.8,0,3.9),Vector3(4.9,0,2.8)])
@@ -235,6 +249,30 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 	if index == 1:
 		await _verify_guard_route(stage)
 	await _clear_and_exit(stage, room)
+
+func _verify_archive_spawns(stage: RealmStage, realm: SorrowRealm) -> void:
+	var space := stage.get_world_3d().direct_space_state
+	var nav := stage._region.get_navigation_map()
+	var entry := NavigationServer3D.map_get_closest_point(nav, realm.player_spawn())
+	for gallery in [Vector3(-22,1.6,15),Vector3(22,2.1,-14)]:
+		var route := NavigationServer3D.map_get_path(nav, entry, gallery, true)
+		_check("Sorrow 2: enemies can reach gallery %s from the entry" % gallery,
+			not route.is_empty() and route[-1].distance_to(gallery) < 0.6)
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.45
+	shape.height = 1.94
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.collision_mask = CollisionLayers.WORLD
+	# Check every candidate, including those skipped by the current difficulty.
+	for wave in stage.total_waves():
+		for point in realm.court_wave_points(wave):
+			query.transform.origin = point + Vector3.UP * 0.97
+			var path := NavigationServer3D.map_get_path(nav, point, entry, true)
+			_check("Sorrow 2: wave %d spawn %s is clear and connected to the entry" % [wave+1, point],
+				space.intersect_shape(query, 1).is_empty() and not path.is_empty()
+				and path[0].distance_to(point) < 0.6 and path[-1].distance_to(entry) < 0.6)
+
 
 func _verify_crescent_cover(court: Node3D) -> void:
 	var space := court.get_world_3d().direct_space_state

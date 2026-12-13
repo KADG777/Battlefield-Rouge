@@ -148,7 +148,7 @@ func _rose(frame: Transform3D, radius: float, petals: int) -> void:
 	_arc(pane, 0.154, 0.036, GOLD, 0.96)
 	_arc(pane, 0.12, 0.119, PEARL, intensity * 1.5, 0, TAU, 16)
 
-func _garland(a: Vector3, b: Vector3, sag: float, length: float) -> void:
+func garland(a: Vector3, b: Vector3, sag: float, length: float) -> void:
 	var prev := a
 	for i in range(1, 25):
 		var t := i / 24.0
@@ -194,7 +194,7 @@ func _sanctuary(archive: bool) -> void:
 		_band(tower, 4.35, 1.44, 8.75 if archive else 6.98, 0.06, SLATE, 0.24)
 		_rod(tower + Vector3.UP * 4.2, tower + Vector3.UP * (9.7 if archive else 7.94), 0.095, GOLD, 0.44)
 		var corner := Vector3(side * 20.65, 8.86, -17.4)
-		_garland(tower + Vector3.DOWN * 1.6, corner, 2.44, 2.24)
+		garland(tower + Vector3.DOWN * 1.6, corner, 2.44, 2.24)
 		for bay in 4:
 			var z := 16.4 - 8.45 * bay
 			if side > 0 and bay == 2:
@@ -206,7 +206,7 @@ func _sanctuary(archive: bool) -> void:
 				for s: float in SIDES:
 					_rod(side_frame * Vector3(s * 1.47, 1.46, -0.46), side_frame * Vector3(s * 3.7, -1.3, -0.46), 0.13, GOLD, 0.18)
 			else:
-				_garland(spring + Vector3.BACK * 4.225, spring + Vector3.FORWARD * 4.225, 1.67, 1.27)
+				garland(spring + Vector3.BACK * 4.225, spring + Vector3.FORWARD * 4.225, 1.67, 1.27)
 			_veil(Vector3(side * 19.21, 8.8, z), -side * PI / 2, 3.71 + 0.62 * sin(z))
 	if archive:
 		_rose(Transform3D(Basis.IDENTITY, Vector3(0, 17.46, -29.7)), 6.65, 14)
@@ -226,7 +226,7 @@ func _sanctuary(archive: bool) -> void:
 		var center := Vector3(0, 14.1, -26.6)
 		for side: float in SIDES:
 			var tower := Vector3(side * 7.25, 16.5, -27.79)
-			_garland(center, tower, 1.86, 1.52)
+			garland(center, tower, 1.86, 1.52)
 			_veil(Vector3(side * 7.25, 11.76, -25.8), 0, 5.87)
 
 
@@ -310,10 +310,6 @@ func screen_edge(frame: Transform3D, height: float) -> void:
 			for end: float in SIDES:
 				_rod(joint, base * Vector3(0, height * 0.33 * end, 0), 0.016, GOLD, 0.19)
 		_arc(base, 0.083, 0.038, SILVER, 0.24, 0, TAU, 12)
-
-
-func garland(a: Vector3, b: Vector3, sag: float, length: float) -> void:
-	_garland(a,b,sag,length)
 
 
 func rosette(center: Vector3, radius: float) -> void:
