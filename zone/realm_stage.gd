@@ -2701,9 +2701,11 @@ func _build_world() -> void:
 	add_child(sun)
 	MonumentOptics.add_reflection_probe(self)
 	if realm == 0:
+		# Keep the shaft off the ordinary rooms' dial, retaining light on the causeway.
+		var offset_light := geometry is SlothRealm and not (geometry as SlothRealm).boss_arena
 		MonumentOptics.add_volumetric_shaft(
-			self, Vector3(-4.0, 18.0, -18.0), Vector3(0.5, 0.0, 3.0),
-			Color("ffd59c"), 12.5, 4.5, 52.0, 30.0, true
+			self, Vector3(-16, 19, -9) if offset_light else Vector3(-4, 18, -18), Vector3(0.5, 0, 3),
+			Color("ffd59c"), 12.5, 2.1 if offset_light else 4.5, 52.0, 30.0, true
 		)
 		var cool_rim := DirectionalLight3D.new()
 		cool_rim.name = "SkyBounceRim"

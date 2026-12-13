@@ -56,6 +56,9 @@ func _ready() -> void:
 	rings.assign(_clockwork.rings)
 	MonumentOptics.apply_monument_override(_worksite, _stone, paving, trim, dark)
 	MonumentOptics.apply_monument_override(_clockwork, _stone, paving, trim, dark)
+	if not boss_arena:
+		var dial := _clockwork.get_node("SuspendedMeridian") as Node3D
+		preload("res://environments/sloth/meridian.gd").new().build(self, dial.transform, counterweight_yard)
 	var mist := CPUParticles3D.new()
 	mist.name = "StillAmberMist"
 	mist.amount = 42

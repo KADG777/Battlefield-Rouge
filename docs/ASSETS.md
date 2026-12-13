@@ -1,5 +1,9 @@
 # 素材登记
 
+## 怠惰日晷与悬沙配重（2026-12-13）
+
+`environments/sloth/meridian.gd` 生成珐琅钟盘、日翼、悬沙漏、垂旗、石面徽记和地面镶嵌，`meridian.gdshader` 区分黄铜、珐琅与发光刻线。均为项目原创，沿用仓库许可。[Godot 原生前后对照与验证](proof/sloth-meridian/README.md)
+
 ## 悲伤雨后水庭与沉没回廊（2026-12-13）
 
 `environments/sorrow/memorial_details.gd` 生成送别钟、塔尖、垂幔、花窗、残拱、纪念碑嵌纹和莲灯。`memorial_finish.gdshader` 负责玻璃、金属和漂浮细节，`flooded_sky.gdshader` 提供普通关的雨后天光。均为项目原创，沿用仓库许可。[Godot 原生前后对照与验证](proof/sorrow-rain-courts/README.md)
