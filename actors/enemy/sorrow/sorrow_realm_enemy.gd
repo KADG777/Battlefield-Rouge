@@ -1,6 +1,6 @@
 class_name SorrowRealmEnemy
 extends Enemy
-@export_enum("Corroder","Sunken","Mourner") var variant := 0
+@export_enum("Corroder","Sunken","Lantern","Mourner") var variant := 0
 @export var warnings_enabled := true
 @export var realm_damage_scale := 1.0
 const RELIEF_DURATION := 2.0
@@ -44,9 +44,12 @@ func _ready() -> void:
 	visual = $Model as SorrowVisual
 	if not is_boss:
 		_align_hitboxes()
-	health.max_health = [110.0,230.0,130.0][variant]
+	health.max_health = [110.0,230.0,130.0,130.0][variant]
 	health.health = health.max_health
-	run_speed = [2.7,1.6,0.7][variant]
+	run_speed = [2.7,1.6,0.7,0.7][variant]
+	# Let the original Mourner open first when both casters share a wave.
+	if variant == 2 and not is_boss and arena != null and arena.ordinary_layout > 0:
+		action_left = 2.4
 	effect_key = StringName("sorrow_%d" % get_instance_id())
 	_shear_effect_key = StringName("sorrow_shear_%d" % get_instance_id())
 	health.damaged.connect(_on_damaged)
@@ -98,7 +101,8 @@ func _physics_process(delta: float) -> void:
 		_mourner_step(delta, distance, flat)
 	if variant != 0:
 		visual.quiet = relief_left > 0 or lamp_broken
-		visual.set_cast(_channel_progress() if warnings_enabled and action == 1 else 0.0)
+		var progress := 1.0 if variant == 3 else _channel_progress()
+		visual.set_cast(progress if warnings_enabled and action == 1 else 0.0)
 	_boon_move_and_slide()
 
 
@@ -168,7 +172,7 @@ func _spawn_mourner_cast_halo() -> void:
 	_cast_halo.material_override = EnemyVfxStyle.make_status_material(
 		0, Color(0.10, 0.64, 1.0), Color(0.80, 0.98, 1.0), 1.35)
 	_cast_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_cast_halo.position = Vector3(0.0, 0.78, 0.0)
+	_cast_halo.position = Vector3(0.0, 1.45 if variant == 3 else 0.78, 0.0)
 	add_child(_cast_halo)
 
 
@@ -215,7 +219,7 @@ func _sync_tidal_telegraph() -> void:
 
 
 func is_casting_channel() -> bool:
-	return not is_boss and (variant == 1 or variant == 2) and action == 1
+	return not is_boss and variant != 0 and action == 1
 
 
 func interrupt_cast_by_fear(_ctx: Dictionary) -> bool:

@@ -75,7 +75,7 @@ func _build() -> void:
 		model.position.y = 0.45
 		_drops()
 	var actor := get_parent() as Enemy
-	if kind != 0 and actor != null and not actor.is_boss:
+	if kind in [1, 2] and actor != null and not actor.is_boss:
 		regalia = Regalia.new()
 		_outfit.add_child(regalia)
 		regalia.build(kind == 1)
@@ -120,15 +120,23 @@ func _pose_kneeling() -> void:
 		var shoulder := Vector3(side*0.19,1.315,0.04)
 		var elbow := Vector3(side*0.365,0.953,-0.202)
 		var hand := Regalia.LAMP + Vector3(side*0.131,-0.135,0)
+		if kind == 3:
+			elbow = Vector3(side*0.35,1.15,-0.12)
+			hand = Vector3(side*0.10,1.39,-0.27)
 		_segment(prefix+"Arm",prefix+"ForeArm",shoulder,elbow)
 		_segment(prefix+"ForeArm",prefix+"Hand",elbow,hand)
 		_place_bone(prefix+"Hand",hand)
 		var hip := Vector3(side*0.1,0.82,0)
-		var knee := Vector3(side*0.115,0.3,-0.125)
+		var knee := Vector3(side*0.18,0.3,-0.38) if kind == 3 else Vector3(side*0.115,0.3,-0.125)
 		var foot := Vector3(side*0.18,0.1,0.05)
 		_segment(prefix+"UpLeg",prefix+"Leg",hip,knee)
 		_segment(prefix+"Leg",prefix+"Foot",knee,foot)
 		_place_bone(prefix+"Foot",foot)
+	if kind == 3:
+		var hands := _follow("Head","CoveringHands")
+		var head := skeleton.get_bone_global_rest(skeleton.find_bone("Head")).origin
+		for side in [-1.0,1.0]:
+			_plate(hands,head+Vector3(side*0.065,-0.035,-0.17),Vector3(0.14,0.23,0.12),_metal)
 
 func _drops() -> void:
 	drops = Node3D.new()
@@ -171,8 +179,8 @@ func _process(delta: float) -> void:
 		model.position.y = -0.35-immersion*1.6
 		model.visible = immersion < 0.85
 		_outfit.scale.y = 1.0-immersion*0.7
-	if kind == 2:
-		model.position.y = 0.45+sin(_time*1.4)*0.035
+	if kind == 2 or kind == 3:
+		model.position.y = 0.45+sin(_time*1.4)*(0.06 if kind == 3 else 0.035)
 		_outfit.transform = model.transform
 		if drops != null:
 			drops.position = model.transform*skeleton.get_bone_global_pose(skeleton.find_bone("Head")).origin+Vector3(0,-0.05,-0.08)

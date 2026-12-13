@@ -16,10 +16,10 @@ func _ready() -> void:
 	player.position = Vector3(0,0,17)
 	arena.add_child(player)
 	realm.set_player(player)
-	for i in 3:
+	for i in 4:
 		var actor := preload("res://actors/enemy/sorrow/sorrow_realm_enemy.tscn").instantiate() as SorrowRealmEnemy
 		actor.variant = i
-		actor.position = Vector3((i-1)*3.2,0,9)
+		actor.position = Vector3((i-1.5)*2.65,0,9)
 		actor.rotation.y = PI
 		actor.arena = realm
 		arena.add_child(actor)
@@ -44,7 +44,7 @@ func _ready() -> void:
 func _pause_bench() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	hint.text = "送别水庭   /   点击开始或继续   ·   Enter 重试\n溶蚀者潜水绕后   ·   躲过钟击解除压制   ·   蓄力时击碎泪灯阻止水刃"
+	hint.text = "四敌试玩   /   点击开始或继续   ·   Enter 重试\n1  送别水庭 · 两波      2  沉没回廊 · 三波\n溶蚀者潜水绕后   ·   躲开钟击解除压制   ·   打灭泪灯阻止水刃   ·   警惕哀泣者的远程哭波"
 
 
 func _notification(what: int) -> void:
@@ -55,6 +55,10 @@ func _notification(what: int) -> void:
 func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		_pause_bench()
+	elif get_tree().paused and event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_1, KEY_2]:
+		var room := 1 if event.keycode == KEY_1 else 2
+		get_tree().paused = false
+		get_tree().change_scene_to_file.call_deferred("res://maps/realms/sorrow_%d.tscn" % room)
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ENTER:
 		get_tree().paused = false
 		get_tree().reload_current_scene.call_deferred()

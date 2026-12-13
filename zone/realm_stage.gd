@@ -213,6 +213,7 @@ var _encounter: RealmEncounter
 var _waves_spawned := 0
 var _kiln_route: WrathRealm
 var _yard_route: SlothRealm
+var _court_route: SorrowRealm
 ## The reclaimed-talent orb that rises in front of the player once a combat room
 ## is clear. The player walks up and presses interact to open the reward offer.
 var talent_orb: TalentOrb
@@ -520,6 +521,13 @@ func _spawn_encounter() -> void:
 		_spawn_wave(0)
 		set_physics_process(true)
 		return
+	var court := geometry as SorrowRealm
+	if court != null and court.ordinary_layout > 0:
+		_court_route = court
+		_encounter = RealmEncounter.new(depth, court.ordinary_layout - 1, &"sorrow", false, _edict_elite_quota_multiplier())
+		_spawn_wave(0)
+		set_physics_process(true)
+		return
 	if geometry is SlothRealm or _multi_wave_enabled():
 		if _has_counterweight_yard():
 			_yard_route = geometry as SlothRealm
@@ -633,6 +641,9 @@ func _has_counterweight_yard() -> bool:
 	return geometry is SlothRealm and (geometry as SlothRealm).counterweight_yard
 
 func _wave_points(wave_index: int, count: int) -> Array[Vector3]:
+	if is_instance_valid(_court_route):
+		var court_points := _court_route.court_wave_points(wave_index)
+		return court_points.slice(0, count) if wave_index == 0 else _pick_reinforcement_points(count, court_points, true)
 	if wave_index == 0:
 		return _wave_pool().slice(0,count)
 	if is_instance_valid(_kiln_route):
@@ -642,6 +653,7 @@ func _wave_points(wave_index: int, count: int) -> Array[Vector3]:
 		var pool := yard.middle_spawn_points() if wave_index == 1 else yard.rear_spawn_points()
 		return _pick_reinforcement_points(count, pool, true)
 	if geometry is SorrowRealm and (geometry as SorrowRealm).ordinary_layout == 2:
+		# Miniboss escorts still arrive on kills, from the original rear positions.
 		return _pick_reinforcement_points(count,(geometry as SorrowRealm).rear_spawn_points(),true)
 	return _pick_reinforcement_points(count, _wave_pool())
 
@@ -819,7 +831,13 @@ func awaiting_yard_advance() -> bool:
 	return is_instance_valid(_yard_route) and has_pending_waves() and living_enemies() == 0
 
 
+func awaiting_court_advance() -> bool:
+	return is_instance_valid(_court_route) and has_pending_waves() and living_enemies() == 0
+
+
 func _crossed_wave_threshold() -> bool:
+	if is_instance_valid(_court_route) and has_pending_waves():
+		return _court_route.to_local(player.global_position).z < _court_route.court_wave_threshold(_waves_spawned)
 	if _kiln_wave_pending():
 		return _kiln_route.to_local(player.global_position).z < _kiln_route.kiln_wave_threshold(_waves_spawned)
 	if is_instance_valid(_yard_route) and has_pending_waves():
@@ -883,7 +901,7 @@ func _check_clear() -> void:
 			_finish_boss_defeat()
 		return
 	if has_pending_waves():
-		if not is_instance_valid(_kiln_route) and not is_instance_valid(_yard_route) and living_enemies() <= 2:
+		if not is_instance_valid(_kiln_route) and not is_instance_valid(_yard_route) and not is_instance_valid(_court_route) and living_enemies() <= 2:
 			_spawn_wave(_waves_spawned)
 		return
 	if living_enemies() > 0:
@@ -2693,6 +2711,10 @@ func objective_text() -> String:
 				return "接受心魔的馈赠"
 	if boss_room:
 		return "击败聚合体 · 留意招式间隙"
+	if awaiting_court_advance():
+		if _court_route.ordinary_layout == 1:
+			return "穿过水庭，前往送别钟下"
+		return "踏入环廊，穿过前方浅水" if current_wave() == 1 else "越过环廊，前往对岸"
 	if awaiting_yard_advance():
 		return "穿过金色刻线，进入配重庭" if current_wave() == 1 else "绕过钟楼，前往大钟下方"
 	if awaiting_deep_kiln():

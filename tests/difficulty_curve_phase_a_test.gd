@@ -515,7 +515,7 @@ func _authored_base_stats(actor: Enemy) -> Dictionary:
 		return {"hp":[90.0,220.0,160.0,90.0][v],"speed":[3.2,1.6,5.0,WrathRealmEnemy.READER_WALK_SPEED][v]}
 	if actor is SorrowRealmEnemy:
 		var v := (actor as SorrowRealmEnemy).variant
-		return {"hp":[110.0,230.0,130.0][v],"speed":[2.7,1.6,0.7][v]}
+		return {"hp":[110.0,230.0,130.0,130.0][v],"speed":[2.7,1.6,0.7,0.7][v]}
 	return {"hp":actor.health.max_health,"speed":actor.run_speed}
 
 

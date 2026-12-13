@@ -56,6 +56,12 @@ func _room(scene: PackedScene, index: int) -> void:
 	player.health.invulnerable = true
 	player.set_physics_process(false)
 	player.set_process_unhandled_input(false)
+	if not _baseline and not _visual_only:
+		_check("court opens with four roles before camera moves", stage.living_enemies() == 4)
+	stage.wave_spawned.connect(func(s: RealmStage, _wave: int, _total: int) -> void:
+		for actor in s.enemies:
+			actor.set_physics_process(false)
+			actor.collision_layer = CollisionLayers.NONE)
 	for actor in stage.enemies:
 		actor.set_physics_process(false)
 	await _frames(10)
@@ -119,8 +125,8 @@ func _capture_cry(stage: RealmStage) -> void:
 func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 	var room := "Sorrow %d: " % (index + 1)
 	var court := realm.get_node_or_null("FloodedCourt") as Node3D
-	_check(room + "formal basin has the new court and original encounter size",
-		is_instance_valid(court) and stage.living_enemies() == (3 if index == 0 else 5))
+	_check(room + "formal basin has position waves",
+		is_instance_valid(court) and stage.total_waves() == index + 2)
 	if court == null:
 		return
 	var masonry := court.find_children("*", "StaticBody3D", false, false)
@@ -199,6 +205,7 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 		var gate := await _walk(player,[Vector3(0,0,-18.5)])
 		_check(room + "the rear crescent ramp descends straight to the gate",gate and player.position.y < 0.16)
 	_check(room + "real movement adds ripples on the wet floor", realm.movement_ripple_count > 4)
+	_check(room + "walking the route triggered all reinforcements", not stage.has_pending_waves())
 	player.set_physics_process(false)
 	if index == 1:
 		await _verify_guard_route(stage)

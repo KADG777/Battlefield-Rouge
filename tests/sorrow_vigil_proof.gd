@@ -27,7 +27,7 @@ func _ready() -> void:
 	for actor in stage.enemies:
 		actor.set_physics_process(false)
 		actor.hide()
-	for i in [1, 2]:
+	for i in [1, 2, 3]:
 		var enemy := stage.enemies[i] as SorrowRealmEnemy
 		enemy.show()
 		enemy.position = Vector3(0, 0.04, 10.5)
@@ -35,7 +35,7 @@ func _ready() -> void:
 		for part in ["HeadHitbox", "CoreHitbox", "TorsoHitbox"]:
 			print(i, " ", part, " ", enemy.get_node(part).position)
 		var center := enemy.position + Vector3.UP * (1.32 if i == 1 else 1.46)
-		var label := "bell" if i == 1 else "vigil"
+		var label: String = ["", "bell", "vigil", "mourner"][i]
 		await _shot(label, center, Vector3(1.42, 0.23, 4.35))
 		await _shot(label + "-back", center, Vector3(-3.4, 0.6, -3.18))
 		enemy.action_left = 0
@@ -44,8 +44,10 @@ func _ready() -> void:
 			await get_tree().physics_frame
 		await _shot(label + "-cast", center, Vector3(-0.4, 0.32, 4.85))
 		enemy.set_physics_process(false)
-		enemy.hide()
-		enemy._clear_owned()
+		enemy.health.apply_damage(10000, Hitbox.BodyPart.BODY, stage.player, {"true_damage":true})
+		await _shot(label + "-shatter", center, Vector3(0, 0.32, 4.85))
+		for tick in 120:
+			await get_tree().physics_frame
 	stage.queue_free()
 	await get_tree().process_frame
 	await get_tree().process_frame
