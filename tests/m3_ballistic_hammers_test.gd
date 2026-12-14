@@ -626,8 +626,10 @@ func _test_shotgun_h1_rail_slug() -> void:
 	var d1 := 1000.0 - e1.health.health
 	var d2 := 1000.0 - e2.health.health
 	var d3 := 1000.0 - e3.health.health
-	check("Shotgun H1 Rail Slug: 1.35x total dmg (183.6) at 2x range, pierces 2 enemies (hits 3), strong knockback",
-		absf(d1 - 183.6) <= 2.0 and d2 >= 165.0 and d3 >= 150.0 and e1.last_impact_force >= 12.0,
+	var base_shotgun := load("res://weapons/shotgun/shotgun.tres") as WeaponData
+	var expected_slug := base_shotgun.damage * float(base_shotgun.pellets) * 1.35
+	check("Shotgun H1 Rail Slug: 1.35x total dmg (%.1f) at 2x range, pierces 2 enemies (hits 3), strong knockback" % expected_slug,
+		absf(d1 - expected_slug) <= 2.0 and d2 >= expected_slug * 0.90 and d3 >= expected_slug * 0.80 and e1.last_impact_force >= 12.0,
 		"d1=%.1f d2=%.1f d3=%.1f kb=%.1f" % [d1, d2, d3, e1.last_impact_force])
 	_cleanup_arena(arena)
 	await step_frames(2)

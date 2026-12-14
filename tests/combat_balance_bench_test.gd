@@ -556,7 +556,8 @@ func _run_suite() -> void:
 	var syn_rifle_dps := _calc_sustained_dps("rifle", 5, player.stats)
 	var d3_boss_hp := BASE_BOSS_HP * RunDirector.hp_scale(3)
 	var syn_boss_ttk := d3_boss_hp / syn_rifle_dps
-	var max_single_shot := 17.0 * 8.0 * 1.70 * player.stats.get_value(Stats.DAMAGE) * player.stats.get_value(Stats.PRIMARY_DAMAGE) * (1.30 * 1.25 / 1.5) * player.stats.get_value(Stats.CRIT_MULTIPLIER)
+	var shotgun_data := _load_weapon("shotgun")
+	var max_single_shot := shotgun_data.damage * float(shotgun_data.pellets) * 1.70 * player.stats.get_value(Stats.DAMAGE) * player.stats.get_value(Stats.PRIMARY_DAMAGE) * (1.30 * 1.25 / 1.5) * player.stats.get_value(Stats.CRIT_MULTIPLIER)
 	_check(
 		"P4 Depth-3 TTK bounds: Lv5 0-boon trash TTK <= 1.2s, synergy Boss TTK >= 2.0s & no 1-shot",
 		d3_pistol_ttk <= 1.20 and syn_boss_ttk >= 2.0 and max_single_shot < d3_boss_hp * 0.5,
