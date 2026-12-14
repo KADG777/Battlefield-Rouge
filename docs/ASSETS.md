@@ -128,6 +128,10 @@
 
 `docs/proof/fear-reaper/` 的3张JPEG来自Godot 4.7.2正式恐惧房间的真实玩家相机，仅将原生PNG转为JPEG，没有重绘。源码、图片和验证日志的逐文件SHA-256及字节数见同目录 `validation.json`。
 
+## 恐惧双厅与悬钟前庭（2026-12-14，#419）
+
+`environments/fear/vault_finishing.gd`、`sanctum.gd`、`realm.gd` 和 `castle_glass.gdshader` 以项目原有石材、黑曜石材质与原创程序几何构建紫晶眼灯、空心悬钟、彩窗花饰、烛台、垂旗、柱廊、石龛与架空通路。未引入外部模型、贴图或音频。代码与 [Godot 原生截图及验证记录](proof/fear-eclipse/README.md) 沿用项目许可。
+
 ## 恐惧白色圣殿与高空幽魂（2026-11-15，#211）
 
 `environments/fear/sanctum.gd` 通过 Godot 基础网格和原创程序几何生成柱廊、断墙、巨眼、侧台及6只漂浮幽魂，使用本项目原创材质与静态天空着色器。无下载模型、纹理、采样、字体或旧工程素材。源码及取证文件的 SHA-256 记录在 `docs/proof/fear-sanctum/validation.json`。

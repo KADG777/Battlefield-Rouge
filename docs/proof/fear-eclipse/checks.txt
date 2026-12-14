@@ -1,0 +1,24 @@
+fear_sanctum_test.tscn  FEAR SANCTUM: 100 checks, 0 failed
+fear_playtest_test.tscn  FEAR PLAYTEST: ALL PASSED (55 checks, 0 failures)
+fear_morph_crawler_test.tscn  FEAR MORPH CRAWLER: 20 checks, 0 failed
+fear_reaper_test.tscn  FEAR REAPER: 27 checks, 0 failed
+fear_realm_test.tscn  FEAR REALM: ALL PASSED (36 checks, 0 failures)
+fear_hitches_test.tscn  FEAR HITCHES: 27 checks, 0 failed
+fear_audio_test.tscn  FEAR AUDIO: 24 checks, 0 failures
+fear_oculus_test.tscn  FEAR OCULUS: ALL PASSED (40 checks, 0 failures)
+realm_wave_encounter_test.tscn  REALM WAVE ENCOUNTER: 119 checks, 0 failed
+difficulty_curve_phase_b_test.tscn  DIFFICULTY CURVE PHASE B: ALL PASSED (161 checks, 0 failed)
+campaign_realms_test.tscn  ALL PASSED (262 checks)
+talent_orb_ingame_test.tscn  ALL PASSED (118 checks, 0 failed)
+monument_optics_test.tscn  ALL PASSED (monument_optics_test)
+meta_campaign_test.tscn  META CAMPAIGN: 26 checks, 0 failures
+
+PR #420 follow-up (Godot 4.7.2, default and --fixed-fps 23 / 60 / 120):
+difficulty_curve_phase_a_test.tscn  DIFFICULTY CURVE PHASE A: ALL PASSED (93 checks, 0 failed)
+mind_resonance_test.tscn  MIND RESONANCE TEST: ALL PASSED (53 checks)
+Fixed 60 FPS resonance run reported 5 ObjectDB instances at exit.
+
+Baseline 3b10b7e and PR head, default headless run:
+combat_balance_bench_test.tscn  COMBAT BALANCE BENCH: 27 checks, 0 failed
+Both printed ERROR: Parameter "material" is null.
+at: material_get_instance_shader_parameters (servers/rendering/dummy/storage/material_storage.cpp:264)

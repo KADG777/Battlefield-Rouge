@@ -571,11 +571,14 @@ func _prepare_watcher(stage: RealmStage) -> FearRealmEnemy:
 	var watcher := _find_watcher(stage)
 	if watcher==null:
 		return null
-	stage.player.global_position = Vector3(0,0.2,0)
+	# Measure on the opening spine. Crossing into the second wave would
+	# introduce live attackers after the rest of the room was frozen.
+	stage.player.global_position = Vector3(0,0.2,26)
 	stage.player.rotation.y = 0.0
-	watcher.global_position = Vector3(0,0.05,10)
+	watcher.global_position = Vector3(0,0.05,36)
 	watcher.set_physics_process(true)
 	await _frames(3)
+	check("watcher timing stays in the opening wave",stage.current_wave() == 1 and watcher.has_line_of_sight())
 	return watcher
 
 

@@ -35,7 +35,8 @@ func _room(name: String) -> void:
 	var realm := stage.geometry as FearRealm
 	var player := stage.player
 	player.set_process_unhandled_input(false)
-	for actor in stage.enemies: actor.set_physics_process(false)
+	stage.wave_spawned.connect(_freeze)
+	_freeze(stage, 1, stage.total_waves())
 	player.health.invulnerable = true
 	await frames(5)
 	check(name+" the raised exit landing reaches the rear castle wall",
@@ -53,7 +54,7 @@ func _room(name: String) -> void:
 	check(name+" bounds static decorative mesh work",realm.sanctum.decor_instances < 220)
 	var windows := realm.sanctum.scenery.find_children("Lancet*", "MeshInstance3D", false, false)
 	check(name+" has glazed lancets and a rose window built into the castle walls",
-		windows.size() == 20 and realm.sanctum.scenery.has_node("RoseWindow")
+		windows.size() == (40 if realm.broken_crossing else 20) and realm.sanctum.scenery.has_node("RoseWindow")
 		and realm.sanctum.scenery.has_node("BatchedMasonry"))
 	check(name+" the floor and flip slabs share the castle masonry material",
 		realm.tiles.all(func(tile: FearFlipTile): return tile.stone_material == realm.sanctum.walk_stone))
@@ -71,9 +72,28 @@ func _room(name: String) -> void:
 	check(name+" keeps the abyss outside combat genuinely empty",stage.get_world_3d().direct_space_state.intersect_ray(ray).is_empty())
 	player.aim_at(Vector3(0,7.0,-16))
 	await capture(name)
+	if realm.broken_crossing:
+		check("direct crossing entry starts the bell wave", stage.current_wave() == 1
+			and stage.total_waves() == 3 and stage.enemies.size() == 5 and stage.enemies[4] is FearReaper)
+		player.recover_from_fall(Vector3(-8.35, 1.66, 30.5))
+		player.aim_at(Vector3(5, 5.6, 19))
+		await capture("fear_2_loft")
+		player.recover_from_fall(Vector3(0, 0.08, 14))
+		player.aim_at(Vector3(0, 3.2, -10))
+		await frames(3)
+		await capture("fear_2_crossing")
+		player.recover_from_fall(Vector3(2.1, 0.08, -30.4))
+		player.aim_at(Vector3(-1, 5.2, -49.5))
+		await frames(3)
+		await capture("fear_2_chancel")
+	elif not stage.boss_room:
+		player.recover_from_fall(Vector3(-3.86,0.08,10.98))
+		player.aim_at(Vector3(0,5.8,0))
+		await capture("fear_1_iris")
 	await _walk_off_entry(name, realm, player)
 	await _climb_stairs(name, stage, realm, player)
 	if realm.broken_crossing:
+		await _verify_choir(stage, realm, player)
 		await _verify_broken_crossing(stage, realm, player)
 	elif not stage.boss_room:
 		# Real body motion along the new ramps, without teleporting onto the balcony.
@@ -95,7 +115,7 @@ func _room(name: String) -> void:
 		var map := stage._region.get_navigation_map()
 		var path := NavigationServer3D.map_get_path(map,Vector3(9,0,8),Vector3(9,1.2,0),true)
 		check(name+" AI navigation reaches the upper balcony",path.size() > 1 and Array(path).any(func(point):return point.y > 1))
-		check(name+" second chamber changes the layout of the reliquaries",realm.chamber_style == (1 if name == "fear_2" else 0))
+		check(name+" keeps the compact reliquary layout",realm.chamber_style == 0)
 		var ray_to_cover := PhysicsRayQueryParameters3D.create(
 			Vector3(5.28, 0.8, 7.0), Vector3(5.28, 0.8, 11.0), CollisionLayers.WORLD)
 		var cover := stage.get_world_3d().direct_space_state.intersect_ray(ray_to_cover).get("collider") as Node
@@ -107,6 +127,46 @@ func _room(name: String) -> void:
 	stage.queue_free()
 	await frames(3)
 	finished += 1
+
+
+func _freeze(stage: RealmStage, _wave: int, _total: int) -> void:
+	for actor in stage.enemies:
+		actor.set_physics_process(false)
+		actor.collision_layer = CollisionLayers.NONE
+
+
+func _verify_choir(stage: RealmStage, realm: FearRealm, player: Player) -> void:
+	var map := stage._region.get_navigation_map()
+	var physics := stage.get_world_3d().direct_space_state
+	var query := PhysicsShapeQueryParameters3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.40
+	capsule.height = 1.94
+	query.shape = capsule
+	query.collision_mask = CollisionLayers.WORLD
+	for wave in 3:
+		for point in realm.crossing_points(wave):
+			query.transform = Transform3D(Basis.IDENTITY, point + Vector3.UP * 1.02)
+			var path := NavigationServer3D.map_get_path(map, point, realm.player_spawn(), true)
+			var floor_hit := physics.intersect_ray(PhysicsRayQueryParameters3D.create(
+				point + Vector3.UP * 0.1, point + Vector3.DOWN * 0.18, CollisionLayers.WORLD))
+			check("clear and connected choir spawn %s" % point, not floor_hit.is_empty()
+				and floor_hit.collider.get_meta("walkable_surface", false) and physics.intersect_shape(query).is_empty()
+				and path.size() > 1 and path[0].distance_to(point) < 0.8
+				and path[-1].distance_to(realm.player_spawn()) < 0.8)
+	for loft: Vector3 in [Vector3(-10, 1.6, 29.2), Vector3(11, 2.1, -23.4)]:
+		player.recover_from_fall(Vector3(loft.x, 0.08, loft.z + 10))
+		await frames(6)
+		player.aim_at(Vector3(loft.x, player.eye_position().y, loft.z - 12))
+		Input.action_press("move_forward")
+		var peak := 0.0
+		for tick in 380:
+			await get_tree().physics_frame
+			peak = maxf(peak, player.position.y)
+			if player.position.z < loft.z - 9.3: break
+		Input.action_release("move_forward")
+		check("cross raised gallery %s without jumping" % loft, peak > loft.y - 0.1
+			and player.position.z < loft.z - 9.2 and player.position.y > -0.1)
 
 
 func _verify_broken_crossing(stage: RealmStage, realm: FearRealm, player: Player) -> void:
@@ -216,38 +276,42 @@ func _walk_off_entry(name: String, realm: FearRealm, player: Player) -> void:
 
 
 func _climb_stairs(name: String, stage: RealmStage, realm: FearRealm, player: Player) -> void:
-	player.recover_from_fall(Vector3(0, 0.08, -11.5))
-	player.aim_at(Vector3(0, player.eye_position().y, -26.0))
+	var shift := FearRealm.REAR_EXTENSION if realm.broken_crossing else 0.0
+	player.recover_from_fall(Vector3(0, 0.08, -11.5 - shift))
+	player.aim_at(Vector3(0, player.eye_position().y, -26.0 - shift))
 	await frames(5)
 	Input.action_press("move_forward")
 	for tick in 340:
 		await get_tree().physics_frame
-		if player.position.z < -25.5:
+		if player.position.z < -25.5 - shift:
 			break
 	Input.action_release("move_forward")
 	check(name+" Player climbs the eighteen steps to the raised landing without jumping",
-		player.position.z < -25.5 and player.position.y > FearRealm.LANDING_HEIGHT - 0.05)
+		player.position.z < -25.5 - shift and player.position.y > FearRealm.LANDING_HEIGHT - 0.05)
 	var stair_ground := stage.get_world_3d().direct_space_state
 	var central_stairs := true
 	for x: float in [-4.8, 4.8]:
-		var center_ray := PhysicsRayQueryParameters3D.create(Vector3(x, 5.5, -18.5),
-			Vector3(x, -2.0, -18.5), CollisionLayers.WORLD)
+		var center_ray := PhysicsRayQueryParameters3D.create(Vector3(x, 5.5, -18.5 - shift),
+			Vector3(x, -2.0, -18.5 - shift), CollisionLayers.WORLD)
 		var edge_x := signf(x) * 7.5
-		var void_ray := PhysicsRayQueryParameters3D.create(Vector3(edge_x, 5.5, -18.5),
-			Vector3(edge_x, -2.0, -18.5), CollisionLayers.WORLD)
+		var void_ray := PhysicsRayQueryParameters3D.create(Vector3(edge_x, 5.5, -18.5 - shift),
+			Vector3(edge_x, -2.0, -18.5 - shift), CollisionLayers.WORLD)
 		central_stairs = central_stairs and stair_ground.intersect_ray(center_ray).get("collider") == realm.get_node("ExitSlope")
 		central_stairs = central_stairs and stair_ground.intersect_ray(void_ray).is_empty()
 	check(name+" central stairs are physically supported with exposed void on both sides", central_stairs)
 	var path := NavigationServer3D.map_get_path(stage._region.get_navigation_map(),
-		Vector3(0, 0, -11.5), realm.exit_position() + Vector3.FORWARD, true)
+		Vector3(0, 0, -11.5 - shift), realm.exit_position() + Vector3.FORWARD, true)
 	check(name+" rear stairs connect the bridge and landing in the AI navigation mesh",
-		path.size() > 1 and path[-1].y > FearRealm.LANDING_HEIGHT - 0.22 and path[-1].z < -26.2)
+		path.size() > 1 and path[-1].y > FearRealm.LANDING_HEIGHT - 0.22 and path[-1].z < -26.2 - shift)
 
 
 func _verify_ceiling_enclosure(name: String, stage: RealmStage, player: Player) -> void:
 	var physics := stage.get_world_3d().direct_space_state
 	var ceiling_sealed := true
-	for z: float in [22.0, 0.0, -27.0]:
+	var long_hall := (stage.geometry as FearRealm).broken_crossing
+	var front := 29.5 if long_hall else 0.0
+	var rear := FearRealm.REAR_EXTENSION if long_hall else 0.0
+	for z: float in [22.0 + front, 0.0, -27.0 - rear]:
 		for x: float in [-16.0, -8.0, 0.0, 8.0, 16.0]:
 			var hit := physics.intersect_ray(PhysicsRayQueryParameters3D.create(
 				Vector3(x, 5.0, z), Vector3(x, 26.0, z), CollisionLayers.WORLD))
@@ -258,9 +322,9 @@ func _verify_ceiling_enclosure(name: String, stage: RealmStage, player: Player) 
 				break
 	check(name + " vaulted ceiling seals the nave without polluting navigation", ceiling_sealed)
 	var front_gable := physics.intersect_ray(PhysicsRayQueryParameters3D.create(
-		Vector3(0.0, 21.0, 21.0), Vector3(0.0, 21.0, 26.0), CollisionLayers.WORLD))
+		Vector3(0.0, 21.0, 21.0 + front), Vector3(0.0, 21.0, 26.0 + front), CollisionLayers.WORLD))
 	var back_gable := physics.intersect_ray(PhysicsRayQueryParameters3D.create(
-		Vector3(0.0, 21.0, -26.0), Vector3(0.0, 21.0, -31.0), CollisionLayers.WORLD))
+		Vector3(0.0, 21.0, -26.0 - rear), Vector3(0.0, 21.0, -31.0 - rear), CollisionLayers.WORLD))
 	check(name + " front and rear gable peaks seal up to the vault ridge",
 		front_gable.get("collider") != null and front_gable.get("collider").name == "ChancelFrontWall"
 		and back_gable.get("collider") != null and back_gable.get("collider").name == "ChancelBackWall")

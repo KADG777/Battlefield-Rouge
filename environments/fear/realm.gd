@@ -10,10 +10,13 @@ const STAIR_END := -24.40
 const STAIR_WIDTH := 10.8
 const LANDING_WIDTH := 16.4
 const LANDING_HEIGHT := 2.90
-const WEST_GALLERY_X := -8.63
+const WEST_GALLERY_X := -8.94
 const WEST_GALLERY_HEIGHT := 1.50
 const EAST_BRIDGE_X := 9.75
 const SHORTCUT_GAP_HALF := 0.78
+const CHOIR_LINES := [19.0, -13.5]
+const REAR_EXTENSION := 23.7
+const LONG_SPAWN := 47.0
 var sanctum: FearSanctum
 var tiles: Array[FearFlipTile] = []
 var abyss: Area3D
@@ -41,10 +44,11 @@ func _ready() -> void:
 	sanctum.landing_height = LANDING_HEIGHT
 	add_child(sanctum)
 	var stone := sanctum.walk_stone
-	_floor("Entry", Vector3(0, -0.3, 17.35), Vector3(9, 0.6, 11.0), stone)
+	_floor("Entry", Vector3(0, -0.3, LONG_SPAWN if broken_crossing else 17.35), Vector3(9, 0.6, 11.0), stone)
 	_build_exit_stair(stone)
 	if broken_crossing:
 		_build_broken_crossing(stone)
+		_processional_halls(stone)
 	else:
 		_build_bridge(stone)
 	var tile_positions := [5.0, -5.0] if broken_crossing else [5.0, 0.0, -5.0]
@@ -100,6 +104,55 @@ func _build_broken_crossing(stone: Material) -> void:
 		ramp.rotation.x = angle
 
 
+# The middle keeps the original physical gap. Each new hall fans out from
+# an exposed spine into two lateral approaches, joined only at the ends.
+func _processional_halls(stone: Material) -> void:
+	_floor("ChoirApron", Vector3(0,-0.36,38), Vector3(26,0.72,7.2),stone)
+	_floor("ChoirCross", Vector3(0,-0.36,20), Vector3(31,0.72,8),stone)
+	_floor("Neck", Vector3(0,-0.3,13.93), Vector3(6.4,0.6,4.26),stone)
+	_floor("ChoirSpine", Vector3(0,-0.3,29.2), Vector3(5.6,0.6,10.54),stone)
+	_floor("RearSpine", Vector3(0,-0.3,-23.85), Vector3(5.4,0.6,23.5),stone)
+	_floor("BellCross", Vector3(0,-0.36,-15.6), Vector3(29,0.72,6.9),stone)
+	_floor("BellCourt", Vector3(0,-0.36,-31.85), Vector3(32,0.72,8.24),stone)
+	# Flat eastern processional lane and western escape route.
+	_floor("ChoirAisle",Vector3(10,-0.3,29.2),Vector3(4.2,0.6,10.6),stone)
+	_floor("BellAisle",Vector3(-11,-0.3,-23.4),Vector3(4.6,0.6,9.0),stone)
+	_loft(Vector3(-10,1.6,29.2),6.2,stone)
+	_loft(Vector3(11,2.1,-23.4),6.0,stone)
+	for side: float in [-1,1]:
+		for z: float in [20,-31.85]:
+			_floor("ChapelWing",Vector3(side*19,-0.32,z),Vector3(7.2,0.64,6.2),stone)
+
+
+func _loft(center: Vector3, length: float, stone: Material) -> void:
+	var width := 5.2
+	var run := 5.6
+	_floor("HighChoir",center-Vector3.UP*0.28,Vector3(width,0.56,length),stone)
+	for side: float in [-1,1]:
+		var tilt := side * atan(center.y / run)
+		var mid := Vector3(center.x, center.y*0.5, center.z + side*(length+run)*0.5)
+		var ramp := _floor("ChoirRamp",mid - Basis(Vector3.RIGHT,tilt).y*0.16,
+			Vector3(width,0.32,Vector2(run,center.y).length()+0.025),stone)
+		ramp.rotation.x = tilt
+
+
+func crossing_points(wave: int) -> Array[Vector3]:
+	match wave:
+		0:
+			return [Vector3(-5,0.06,37),Vector3(6,0.06,36),Vector3(0,0.06,30),
+				Vector3(10,0.06,27),Vector3(-10,1.66,29),Vector3(1,0.06,21),
+				Vector3(-7,0.06,19),Vector3(7,0.06,21)]
+		1:
+			return [Vector3(-7.1,0.06,8.0), Vector3(7.7,0.06,8.2),
+				Vector3(-7.25,0.06,-8.9), Vector3(7.55,0.06,-8.9),
+				Vector3(WEST_GALLERY_X,1.56,0), Vector3(EAST_BRIDGE_X-0.52,0.06,-1.25),
+				Vector3(0,0.06,-10.7)]
+		_:
+			return [Vector3(-11,0.06,-24),Vector3(11,2.16,-24),Vector3(0,0.06,-29),
+				Vector3(-8,0.06,-33),Vector3(8,0.06,-33),Vector3(-13,0.06,-34),
+				Vector3(13,0.06,-34)]
+
+
 func _physics_process(_delta: float) -> void:
 	if not is_instance_valid(_crossing_player) or not _crossing_player.is_on_floor():
 		return
@@ -116,17 +169,18 @@ func _build_exit_stair(stone: Material) -> void:
 	var angle := atan2(LANDING_HEIGHT, run)
 	var basis := Basis(Vector3.RIGHT, angle)
 	var thickness := 0.25
-	var middle := Vector3(0, LANDING_HEIGHT * 0.5, (STAIR_START + STAIR_END) * 0.5)
+	var shift := REAR_EXTENSION if broken_crossing else 0.0
+	var middle := Vector3(0, LANDING_HEIGHT * 0.5, (STAIR_START + STAIR_END) * 0.5 - shift)
 	var ramp := _floor("ExitSlope", middle - basis.y * thickness * 0.5,
 		Vector3(STAIR_WIDTH, thickness, sqrt(run * run + LANDING_HEIGHT * LANDING_HEIGHT)), null)
 	ramp.rotation.x = angle
-	var landing_edge := STAIR_END + 0.015
-	var landing_back := -28.0
+	var landing_edge := STAIR_END + 0.015 - shift
+	var landing_back := -28.0 - shift
 	_floor("Exit", Vector3(0, LANDING_HEIGHT - 0.3, (landing_edge + landing_back) * 0.5),
 		Vector3(LANDING_WIDTH, 0.6, landing_edge - landing_back), stone)
-	var back_wall := _floor("ChancelBackWall", Vector3(0, 7.7, -28.30), Vector3(35.4, 31.4, 0.60), null)
+	var back_wall := _floor("ChancelBackWall", Vector3(0, 7.7, -28.30 - shift), Vector3(72.0 if broken_crossing else 35.4, 31.4, 0.60), null)
 	back_wall.set_meta("walkable_surface", false)
-	sanctum.dress_stairs(STAIR_START, STAIR_END, STAIR_WIDTH)
+	sanctum.dress_stairs(STAIR_START - shift, STAIR_END - shift, STAIR_WIDTH)
 
 
 func _floor(label: String, pos: Vector3, size: Vector3, mat: Material) -> StaticBody3D:
@@ -146,6 +200,8 @@ func _floor(label: String, pos: Vector3, size: Vector3, mat: Material) -> Static
 		# Shared collision stays flush. Separate only the visible tops where slabs overlap.
 		match label:
 			"Entry", "Exit": mesh.position.y = -0.006
+			"ChoirApron", "ChoirCross", "BellCourt", "BellCross": mesh.position.y = -0.012
+			"ChapelWing", "Neck": mesh.position.y = -0.021
 			"Island": mesh.position.y = -0.010
 			"Crossing": mesh.position.y = -0.015
 			"SideBridge": mesh.position.y = -0.020
@@ -190,13 +246,7 @@ func set_deprivation(active: bool) -> void:
 
 func spawn_points() -> Array[Vector3]:
 	if broken_crossing:
-		return [
-			Vector3(-7.1, 0, 8.0), Vector3(7.7, 0, 8.2),
-			Vector3(-7.25, 0, -8.9), Vector3(7.55, 0, -8.9),
-			Vector3(WEST_GALLERY_X, WEST_GALLERY_HEIGHT, 0.0),
-			Vector3(EAST_BRIDGE_X - 0.52, 0, -1.25),
-			Vector3(0, 0, -10.7), Vector3(0, _stair_height(-15.5), -15.5),
-		]
+		return crossing_points(0)
 	# Islands first (legacy single-room layout), then side bridges and the two
 	# stable rear bridge segments. Never on a gap or a FearFlipTile.
 	return [
@@ -210,7 +260,7 @@ func _stair_height(z: float) -> float:
 
 
 func player_spawn() -> Vector3:
-	return Vector3(0, 0, 17.5)
+	return Vector3(0, 0, LONG_SPAWN if broken_crossing else 17.5)
 
 func exit_position() -> Vector3:
-	return Vector3(0, LANDING_HEIGHT, -25.8)
+	return Vector3(0, LANDING_HEIGHT, -25.8 - (REAR_EXTENSION if broken_crossing else 0.0))

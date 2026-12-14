@@ -47,18 +47,31 @@ func capture(name: String) -> void:
 	DirAccess.make_dir_recursive_absolute(output)
 	check("native capture " + name,get_viewport().get_texture().get_image().save_png(output.path_join(name+".png")) == OK)
 
+func advance_crossing(stage: RealmStage) -> void:
+	var wave := stage.current_wave()
+	var route: Array[Vector2] = [Vector2(0, 18)]
+	if wave == 2:
+		route.assign([Vector2(0, 10.25), Vector2(FearRealm.EAST_BRIDGE_X, 10.25),
+			Vector2(FearRealm.EAST_BRIDGE_X, -10.2), Vector2(0, -10.2), Vector2(0, -14.5)])
+	var hp := stage.player.health.health
+	for target in route:
+		if not await walk_to_waypoint(stage.player, target, hp):
+			check("walk to choir marker %s stopped at %s" % [target, stage.player.position], false)
+			return
+	await frames(3)
+	stop_attacks(stage)
+	check("crossing advances exactly one wave without a fall", stage.current_wave() == wave + 1
+		and is_equal_approx(hp, stage.player.health.health))
+
+
 func walk_to_gate(stage: RealmStage) -> void:
 	var player := stage.player
 	player._visual_kick = Vector2.ZERO
 	var route: Array[Vector2] = []
 	var realm := stage.geometry as FearRealm
 	if realm != null:
-		if realm.broken_crossing:
-			# Turn on the two causeways to stay on supported stone all the way around.
-			route.assign([Vector2(0, 10.25), Vector2(FearRealm.EAST_BRIDGE_X, 10.25),
-				Vector2(FearRealm.EAST_BRIDGE_X, -10.2), Vector2(0, -10.2)])
-		# Stay on the central bridge and rear stairs until reaching the wide exit landing.
-		route.append(Vector2(0.0, FearRealm.STAIR_END - 0.6))
+		var shift := FearRealm.REAR_EXTENSION if realm.broken_crossing else 0.0
+		route.append(Vector2(0.0, FearRealm.STAIR_END - shift - 0.6))
 	route.append(Vector2(stage.gate.position.x, stage.gate.position.z + 1.4))
 	var starting_health := player.health.health
 	var reached := true
@@ -143,6 +156,8 @@ func _ready() -> void:
 					if is_instance_valid(enemy) and not enemy.health.is_dead():
 						enemy.health.apply_damage(100000,Hitbox.BodyPart.BODY,stage.player,{"true_damage":true})
 				await frames(4)
+				if stage.awaiting_crossing_advance():
+					await advance_crossing(stage)
 			if not stage.boss_room:
 				if stage.orb_pending():
 					stage.claim_talent()

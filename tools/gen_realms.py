@@ -44,6 +44,7 @@ def generate(root: Path) -> list[Path]:
                     spawn = "Vector3(0, 0.1, 43)"
                 if name == "fear" and room == 1:
                     geometry_options += "broken_crossing = true\n"
+                    spawn = "Vector3(0, 0.1, 47)"
                 if name == "wrath" and room == 0:
                     geometry_options += "divided_kiln = true\n"
                     spawn = "Vector3(0, 0.1, 26)"

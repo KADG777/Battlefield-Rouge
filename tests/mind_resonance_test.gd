@@ -558,8 +558,15 @@ func _test_offer_counts_fallback_and_realm_stage() -> void:
 		for actor in camp_stage.enemies.duplicate():
 			if is_instance_valid(actor) and not actor.health.is_dead():
 				actor.health.apply_damage(99999.0, Hitbox.BodyPart.BODY, camp_stage.player)
-		await get_tree().process_frame
-		await get_tree().process_frame
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		if camp_stage.awaiting_crossing_advance():
+			var line: float = FearRealm.CHOIR_LINES[camp_stage.current_wave() - 1]
+			camp_stage.player.position = Vector3(0, 0.1, line - 1.0)
+			await get_tree().physics_frame
+			await get_tree().physics_frame
+	_check("Campaign resonance room clears all waves before claiming the orb",
+		camp_stage.cleared and not camp_stage.has_pending_waves() and camp_stage.orb_pending())
 	camp_stage.claim_talent()
 	await get_tree().process_frame
 	_check("Campaign 0-card RESONANCE fallback grants +60 Mind Dust via RunDirector and unlocks gate",

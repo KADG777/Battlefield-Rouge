@@ -2,11 +2,12 @@ class_name RealmEncounter
 extends RefCounted
 ## Deterministic depth-driven wave tables. Pure data: no nodes, no RNG, no timers.
 
+## Fear's second room always moves through the bell, the break and the chancel.
 const WAVES := [
-	[[5],[4,4]],
-	[[4,4],[5,4]],
-	[[5,4],[5,5]],
-	[[5,5],[5,4,4]],
+	[[5],[5,4,4]],
+	[[4,4],[5,4,4]],
+	[[5,4],[5,5,4]],
+	[[5,5],[5,5,5]],
 ]
 const SLOTH_WAVES := [
 	[[5],[4,4,5]],
