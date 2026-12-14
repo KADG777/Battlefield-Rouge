@@ -1,7 +1,7 @@
 extends Node
 ## Regression and repro suite for Fear Hound (FearRealmEnemy.Variant.FALLER) terrain trapping,
 ## ramp/pillar NavMesh bottlenecks, ledge-guard false positives, and pounce stalls across
-## fear_1.tscn and fear_2.tscn.
+## fear_1.tscn, fear_2.tscn, and fear_boss.tscn.
 
 var checks := 0
 var failures := 0
@@ -151,6 +151,36 @@ func _run_pursuit_case(
 	await _frames(2)
 
 
+func _run_hit_case(stage: RealmStage, label: String, start: Vector3, goal: Vector3, max_ticks: int) -> void:
+	var player := stage.player
+	player.position = goal
+	player.velocity = Vector3.ZERO
+	var hp_before := player.health.health
+	var hound := _spawn_hound(stage, start)
+	hound.velocity = Vector3.ZERO
+	hound._finish_attack(0.0)
+	hound.set_physics_process(true)
+	await _frames(3)
+	var hit := false
+	var fell := false
+	for _tick in max_ticks:
+		await _frames(1)
+		if hound.health.is_dead() or hound.global_position.y < -0.5:
+			fell = true
+			break
+		if player.health.health < hp_before or hound.pounce_hits > 0:
+			hit = true
+			break
+	var detail := "start=%s goal=%s end=(%.2f,%.2f,%.2f) hits=%d hp_delta=%.1f" % [
+		start, goal, hound.global_position.x, hound.global_position.y, hound.global_position.z,
+		hound.pounce_hits, hp_before - player.health.health
+	]
+	_check(label, hit and not fell, detail)
+	hound.set_physics_process(false)
+	hound.queue_free()
+	await _frames(2)
+
+
 func _run_fear_1() -> void:
 	var stage := await _load_stage("res://maps/realms/fear_1.tscn")
 	var realm := stage.geometry as FearRealm
@@ -178,9 +208,29 @@ func _run_fear_1() -> void:
 	await _run_pursuit_case(stage, "fear_1: hound climbs from rear island up ExitSlope to raised landing",
 		Vector3(-7.0, 0.05, -8.0), Vector3(0.0, FearRealm.LANDING_HEIGHT + 0.05, -25.8), 420, true)
 
-	# 5. Open central FlipTile mid-chase: must not fall into open gap and must resume to reach player
+	# 5. Close-range occlusion behind ReliquaryCover (flat_dist = 1.90m <= 2.0m): must route around and hit
+	await _run_hit_case(stage, "fear_1: hound within 2m behind ReliquaryCover routes around cover to land hit",
+		Vector3(6.25, 0.05, 9.5), Vector3(4.35, 0.05, 9.5), 240)
+
+	# 6. Open central FlipTile diagonal approach: rotated vertical slab (AnimatableBody3D) must not
+	# let ledge guard slip the hound into the open gap, and hound must resume once restored.
 	realm.tiles[1].trigger()
-	await _frames(60)
+	await _frames(70)
+	var edge_hound := _spawn_hound(stage, Vector3(0.52, 0.05, 2.08))
+	stage.player.position = Vector3(0.58, 0.05, -2.2)
+	edge_hound._finish_attack(0.0)
+	edge_hound.set_physics_process(true)
+	var edge_fell := false
+	for _t in 100:
+		await _frames(1)
+		if edge_hound.health.is_dead() or edge_hound.global_position.y < -0.3:
+			edge_fell = true
+			break
+	_check("fear_1: diagonal approach against open vertical FlipTile does not drop hound into abyss",
+		not edge_fell, "end=%s dead=%s" % [edge_hound.global_position, edge_hound.health.is_dead()])
+	edge_hound.set_physics_process(false)
+	edge_hound.queue_free()
+	await _frames(2)
 	await _run_pursuit_case(stage, "fear_1: hound stays safe at open FlipTile and resumes once restored",
 		Vector3(0.0, 0.05, 2.5), Vector3(0.0, 0.05, -3.2), 360, true)
 
@@ -215,6 +265,8 @@ func _run_fear_2() -> void:
 		Vector3(0.0, 0.05, 9.2), Vector3(0.0, 0.05, -9.5), 540, true)
 	await _run_pursuit_case(stage, "fear_2: hound off-NavMesh on ShortcutLanding escapes and crosses break",
 		Vector3(0.0, 0.05, 2.2), Vector3(0.0, 0.05, -2.5), 760, true)
+	await _run_hit_case(stage, "fear_2: hound within 2m across permanent break lips routes around to land hit",
+		Vector3(0.0, 0.05, 0.98), Vector3(0.0, 0.05, -0.98), 840)
 	await _run_pursuit_case(stage, "fear_2: hound beside WestGalleryRamp side climbs to WestGallery behind parapet",
 		Vector3(-5.8, 0.05, 5.5), Vector3(FearRealm.WEST_GALLERY_X, FearRealm.WEST_GALLERY_HEIGHT + 0.05, 0.0), 360, true)
 

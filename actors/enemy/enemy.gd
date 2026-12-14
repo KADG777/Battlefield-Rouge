@@ -1186,8 +1186,8 @@ func _can_step_safely(flat_dir: Vector3, reach: float) -> bool:
 			var wall_hit := space.intersect_ray(wall_ray)
 			# A static wall/pillar/cover blocks the capsule from falling past it; only verify floor
 			# up to the wall so obstacles are never misread as abyss drops. Exclude AnimatableBody3D
-			# (e.g. rotated open flip traps) which must still be treated as hazards.
-			if not wall_hit.is_empty() and wall_hit.collider is StaticBody3D:
+			# (which inherits StaticBody3D, e.g. rotated open flip traps) so hazards stay guarded.
+			if not wall_hit.is_empty() and wall_hit.collider is StaticBody3D and not (wall_hit.collider is AnimatableBody3D):
 				var hit_pos: Vector3 = wall_hit.position
 				var hit_dist := Vector2(hit_pos.x - global_position.x, hit_pos.z - global_position.z).length()
 				if hit_dist <= 0.40:
@@ -1204,7 +1204,9 @@ func _can_step_safely(flat_dir: Vector3, reach: float) -> bool:
 ## External hit knockback (_impact_left > 0) intentionally bypasses this guard so
 ## impacts (e.g. Wrath bullets) can still knock enemies off ledges.
 func _guard_self_ledge(delta: float) -> void:
-	if _impact_left > 0.0 or not is_on_floor():
+	if _impact_left > 0.0:
+		return
+	if not is_on_floor() and not (velocity.y <= 0.5 and _has_safe_floor_at(global_position)):
 		return
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
 	var speed := flat.length()

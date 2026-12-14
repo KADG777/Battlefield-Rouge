@@ -148,13 +148,17 @@ func _physics_process(delta: float) -> void:
 	elif variant != Variant.WATCHER and attack_elapsed < 0.0:
 		var flat_dist := Vector2(target.global_position.x - global_position.x, target.global_position.z - global_position.z).length()
 		var vertical_gap := absf(target.global_position.y - global_position.y)
-		if flat_dist > 2.0 or vertical_gap > 0.9:
+		var can_engage_here := flat_dist <= 2.0 and vertical_gap <= 0.9 and has_line_of_sight() \
+			and (variant != Variant.FALLER or _can_pounce_target())
+		if not can_engage_here:
 			if _unstuck_left > 0.0:
 				_unstuck_left = maxf(0.0, _unstuck_left - delta)
 				velocity.x = _unstuck_dir.x * run_speed
 				velocity.z = _unstuck_dir.z * run_speed
 				if _unstuck_left <= 0.0:
 					_force_nav_repath(_resolve_nav_goal())
+			elif _step_off_nav_to_safe_mesh():
+				pass
 			else:
 				var nav_goal := _resolve_nav_goal()
 				_move_to(nav_goal, run_speed)
@@ -213,10 +217,8 @@ func _can_pounce_target() -> bool:
 	var flat_offset := Vector3(target.global_position.x - global_position.x, 0.0, target.global_position.z - global_position.z)
 	var flat_dist := flat_offset.length()
 	var dy := absf(target.global_position.y - global_position.y)
-	if flat_dist <= 2.2 and dy <= 0.9:
-		return true
-	if flat_dist < 0.05:
-		return false
+	if flat_dist < 0.35:
+		return dy <= 0.9
 	# Do not blindly pounce horizontally at a target perched on a higher/lower terrace.
 	if dy > 0.9 and flat_dist < dy * 2.5:
 		return false
@@ -230,9 +232,14 @@ func _can_pounce_target() -> bool:
 		)
 		if not space.intersect_ray(body_ray).is_empty():
 			return false
-	# Verify continuous walkable floor along the pounce corridor so gaps/traps route around via NavMesh.
+	# Verify continuous walkable floor along the pounce corridor (including close-range gaps
+	# such as the 1.56m permanent break) so gaps/traps route around via NavMesh.
 	var flat_dir := flat_offset / flat_dist
-	var max_probe := minf(flat_dist - 0.35, 4.4)
+	if flat_dist >= 0.85:
+		var mid_y := lerpf(global_position.y, target.global_position.y, 0.5)
+		if not _has_safe_floor_at(global_position + flat_dir * (flat_dist * 0.5), mid_y):
+			return false
+	var max_probe := flat_dist - 0.35
 	var probe := 1.0
 	while probe <= max_probe:
 		var frac := clampf(probe / flat_dist, 0.0, 1.0)
@@ -359,6 +366,37 @@ func _resolve_nav_goal() -> Vector3:
 	return best
 
 
+func _step_off_nav_to_safe_mesh() -> bool:
+	if _agent == null:
+		return false
+	var nav_map := _agent.get_navigation_map()
+	if not _is_nav_map_ready(nav_map):
+		return false
+	var closest := NavigationServer3D.map_get_closest_point(nav_map, global_position)
+	var to_nav := Vector3(closest.x - global_position.x, 0.0, closest.z - global_position.z)
+	if to_nav.length() <= 0.85:
+		return false
+	# Hound stands off-NavMesh (e.g. on an isolated shortcut landing or FlipTile):
+	# if target is directly reachable along solid floor, close directly; otherwise walk back
+	# onto the main NavMesh along continuous walkable floor instead of steering across an abyss.
+	var to_target := Vector3(target.global_position.x - global_position.x, 0.0, target.global_position.z - global_position.z)
+	if absf(target.global_position.y - global_position.y) <= 0.9 and to_target.length() > 0.35 and to_target.length() <= 6.5:
+		var t_dir := to_target.normalized()
+		if _is_walkable_corridor(t_dir, to_target.length() - 0.25):
+			velocity.x = t_dir.x * run_speed
+			velocity.z = t_dir.z * run_speed
+			return true
+	var return_dir := _pick_off_nav_return_direction(nav_map)
+	if return_dir.length_squared() > 0.01:
+		_unstuck_dir = return_dir
+		_unstuck_left = 0.45
+		velocity.x = return_dir.x * run_speed
+		velocity.z = return_dir.z * run_speed
+		return true
+	_stop()
+	return true
+
+
 func _reset_stuck_tracker() -> void:
 	_stuck_anchor = global_position
 	_stuck_anchor_set = true
@@ -451,14 +489,26 @@ func _pick_off_nav_return_direction(nav_map: RID) -> Vector3:
 		Vector3(1.0, 0.0, -1.0).normalized(), Vector3(-1.0, 0.0, -1.0).normalized(),
 	]
 	for dir in dirs:
-		if not _is_walkable_corridor(dir, 1.6):
+		if not _is_walkable_corridor(dir, 1.4):
 			continue
 		var side := Vector3(-dir.z, 0.0, dir.x)
 		var centered := _has_safe_floor_at(global_position + dir * 0.9 + side * 0.35) \
 			and _has_safe_floor_at(global_position + dir * 0.9 - side * 0.35)
-		var probe := global_position + dir * 3.0
-		var nav_pt := NavigationServer3D.map_get_closest_point(nav_map, probe)
-		var score := Vector2(nav_pt.x - probe.x, nav_pt.z - probe.z).length() + (0.0 if centered else 0.75)
+		# March along continuous walkable floor so we only score NavMesh points actually reachable
+		# on foot, never Euclidean-closer islands across an abyss.
+		var furthest := global_position + dir * 1.4
+		var step := 2.0
+		while step <= 6.8:
+			var pt := global_position + dir * step
+			if not _has_safe_floor_at(pt):
+				break
+			furthest = pt
+			var snap := NavigationServer3D.map_get_closest_point(nav_map, pt)
+			if Vector2(snap.x - pt.x, snap.z - pt.z).length() <= 0.85:
+				break
+			step += 0.6
+		var nav_pt := NavigationServer3D.map_get_closest_point(nav_map, furthest)
+		var score := Vector2(nav_pt.x - furthest.x, nav_pt.z - furthest.z).length() + (0.0 if centered else 0.75)
 		if score < best_score:
 			best_score = score
 			best_dir = dir
@@ -506,6 +556,9 @@ func _try_safe_nav_recover() -> bool:
 		CollisionLayers.WORLD
 	)
 	if not space.intersect_ray(wall).is_empty():
+		return false
+	var mid := (global_position + Vector3(closest.x, global_position.y, closest.z)) * 0.5
+	if not _has_safe_floor_at(mid, global_position.y):
 		return false
 	var ground := PhysicsRayQueryParameters3D.create(
 		Vector3(closest.x, global_position.y + 1.2, closest.z),
