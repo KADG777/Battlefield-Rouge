@@ -24,6 +24,8 @@ var pause_layer: CanvasLayer
 var inspector: BuildInspector
 var pause_menu: PauseMenu
 var mind_dust_badge: MindDustBadge
+var minimap: Minimap
+var _top_left_plaque: PanelContainer
 var _boss_header: PanelContainer
 var _boss_name: Label
 var _boss_hp: Label
@@ -63,6 +65,7 @@ func _ready() -> void:
 	enemy_bars.setup(player, player.get_parent())
 
 	_build_top_left_plaque()
+	_build_top_left_minimap()
 	_build_boss_ruler()
 	_build_top_right_slots()
 
@@ -139,6 +142,7 @@ func _ready() -> void:
 
 func _build_top_left_plaque() -> void:
 	var plaque := PanelContainer.new()
+	_top_left_plaque = plaque
 	plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	plaque.position = Vector2(28, 24)
 	CrystalStyle.attach_crystal_slab(plaque, {
@@ -178,6 +182,17 @@ func _build_top_left_plaque() -> void:
 	row.add_child(col)
 	col.add_child(CrystalStyle.make_etched_label("CLIMAX  /  心智终局", 11, CrystalStyle.TEXT_SECONDARY, 700, true, 1))
 	col.add_child(CrystalStyle.make_etched_label("减速破盾 · 破绽暴击 · 撞墙", 16, CrystalStyle.TEXT_PRIMARY, 700))
+
+
+func _build_top_left_minimap() -> void:
+	minimap = Minimap.new()
+	minimap.name = "Minimap"
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	minimap.position = Vector2(28, 102)
+	minimap.custom_minimum_size = Vector2(154, 154)
+	minimap.size = Vector2(154, 154)
+	combat_root.add_child(minimap)
+	minimap.setup_room(player.get_parent(), player, boss, 36.0, CrystalStyle.MUTED_BRONZE)
 
 
 func _build_boss_ruler() -> void:
@@ -386,6 +401,8 @@ func _process(_delta: float) -> void:
 	combat_root.visible = combat_visible and not player.health.is_dead()
 	if not combat_root.visible:
 		return
+	if is_instance_valid(minimap) and is_instance_valid(_top_left_plaque):
+		minimap.position.y = maxf(102.0, _top_left_plaque.position.y + _top_left_plaque.size.y + 10.0)
 	_update_boss_readout()
 	if is_instance_valid(ability_tray):
 		ability_tray.chrome_allowed = combat_root.visible

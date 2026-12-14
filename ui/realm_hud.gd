@@ -18,6 +18,7 @@ var damage_indicator: DamageIndicator
 var inspector: BuildInspector
 var pause_menu: PauseMenu
 var mind_dust_badge: MindDustBadge
+var minimap: Minimap
 var _objective: Label
 var _time_warp: SlumberTimeWarp
 var _ammo: Label
@@ -124,6 +125,7 @@ func _ready() -> void:
 	enemy_bars.setup(stage.player, stage, stage.enemies, EditorialStyle.realm_accent(stage.realm))
 
 	_build_top_left_plaque()
+	_build_top_left_minimap()
 	_build_boss_ruler()
 	_build_top_right_slots()
 	_build_bottom_chrome()
@@ -270,6 +272,17 @@ func _build_top_left_plaque() -> void:
 
 	_objective = CrystalStyle.make_etched_label("", 17, CrystalStyle.TEXT_PRIMARY, 700)
 	text_col.add_child(_objective)
+
+
+func _build_top_left_minimap() -> void:
+	minimap = Minimap.new()
+	minimap.name = "Minimap"
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	minimap.position = Vector2(28, 102)
+	minimap.custom_minimum_size = Vector2(154, 154)
+	minimap.size = Vector2(154, 154)
+	_root.add_child(minimap)
+	minimap.setup_stage(stage, stage.player, Minimap.DEFAULT_STAGE_RANGE_METERS, CrystalStyle.sin_accent(stage.realm))
 
 
 func _build_boss_ruler() -> void:
@@ -864,6 +877,9 @@ func _process(delta: float) -> void:
 		if is_instance_valid(hurt_feedback):
 			hurt_feedback.clear()
 	_realm_plaque.visible = show_chrome
+	if is_instance_valid(minimap):
+		minimap.visible = show_chrome
+		minimap.position.y = maxf(102.0, _realm_plaque.position.y + _realm_plaque.size.y + 10.0)
 	_boon_strip.visible = show_chrome
 	mind_dust_badge.visible = show_chrome
 	vitals.visible = show_chrome
