@@ -12,3 +12,13 @@ campaign_realms_test.tscn  ALL PASSED (262 checks)
 talent_orb_ingame_test.tscn  ALL PASSED (118 checks, 0 failed)
 monument_optics_test.tscn  ALL PASSED (monument_optics_test)
 meta_campaign_test.tscn  META CAMPAIGN: 26 checks, 0 failures
+
+PR #420 follow-up (Godot 4.7.2, default and --fixed-fps 23 / 60 / 120):
+difficulty_curve_phase_a_test.tscn  DIFFICULTY CURVE PHASE A: ALL PASSED (93 checks, 0 failed)
+mind_resonance_test.tscn  MIND RESONANCE TEST: ALL PASSED (53 checks)
+Fixed 60 FPS resonance run reported 5 ObjectDB instances at exit.
+
+Baseline 3b10b7e and PR head, default headless run:
+combat_balance_bench_test.tscn  COMBAT BALANCE BENCH: 27 checks, 0 failed
+Both printed ERROR: Parameter "material" is null.
+at: material_get_instance_shader_parameters (servers/rendering/dummy/storage/material_storage.cpp:264)
