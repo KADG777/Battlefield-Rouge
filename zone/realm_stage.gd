@@ -126,6 +126,7 @@ var resonance_selection: RewardPicker
 var hammer_selection: RewardPicker
 var rift_selection: Node
 var rift_portal: RiftPortal
+var _rift_portal_ground_pending := false
 var rift_reward_claimed := false
 var rift_reroll_count := 0
 var _rift_entry_rollback_hp := -1.0
@@ -863,10 +864,13 @@ func _physics_process(_delta: float) -> void:
 	if fallen or transitioning:
 		set_physics_process(false)
 		return
+	if _rift_portal_ground_pending and is_instance_valid(rift_portal):
+		_rift_portal_ground_pending = false
+		rift_portal.position = _resolve_floor_rift_portal_position()
 	if shop_room:
 		_update_shop_pedestals()
 	if is_instance_valid(rift_portal) and is_instance_valid(player):
-		rift_portal.refresh_for_player(player)
+		_sync_rift_portal_state()
 	if is_instance_valid(keepsake_box) and is_instance_valid(player):
 		var show_box_prompt := not fallen and not transitioning and not get_tree().paused \
 			and not is_instance_valid(keepsake_selection) and keepsake_box.is_in_range(player)
@@ -894,8 +898,7 @@ func was_player_damaged_in_room() -> bool:
 func refresh_keepsake_runtime() -> void:
 	if is_instance_valid(rift_portal):
 		rift_portal.set_free_entry(keepsake_free_rift)
-		if is_instance_valid(player):
-			rift_portal.refresh_for_player(player)
+		_sync_rift_portal_state()
 	if is_instance_valid(keepsake_box):
 		var rank := MetaProgression.keepsake_rank(active_keepsake_id)
 		keepsake_box.setup(active_keepsake_id, rank, boss_keepsake_swap_available)
@@ -922,6 +925,7 @@ func _check_clear() -> void:
 	if living_enemies() > 0:
 		return
 	cleared = true
+	_sync_rift_portal_state()
 	var is_combat_room := not rest_room and not shop_room and not rift_room
 	if is_combat_room and is_instance_valid(player) and player.boons != null:
 		player.boons.apply_mirror_room_clear_mend("%d:%d:%d" % [depth, realm, room_index])
@@ -2826,43 +2830,130 @@ func _build_gate() -> void:
 	gate.add_child(_gate_label)
 
 
-func _probe_walkable_floor(candidates: Array[Vector3], fallback: Vector3) -> Vector3:
+func _probe_walkable_floor(
+	candidates: Array[Vector3],
+	fallback: Vector3,
+	footprint_radius := 0.0,
+	clearance_radius := 0.0,
+	max_step_delta := INF
+) -> Vector3:
 	if not is_inside_tree() or get_world_3d() == null:
 		return fallback
 	var space := get_world_3d().direct_space_state
+	var ray_top := 2.5 if footprint_radius > 0.0 else 4.0
+	var min_normal_y := 0.75 if footprint_radius > 0.0 else 0.7
+	var clearance_shape: CylinderShape3D = null
+	if clearance_radius > 0.0:
+		clearance_shape = CylinderShape3D.new()
+		clearance_shape.radius = clearance_radius
+		clearance_shape.height = 1.8
 	for cand in candidates:
-		var from := to_global(Vector3(cand.x, cand.y + 4.0, cand.z))
+		var from := to_global(Vector3(cand.x, cand.y + ray_top, cand.z))
 		var to := to_global(Vector3(cand.x, cand.y - 6.0, cand.z))
 		var ray := PhysicsRayQueryParameters3D.create(from, to, CollisionLayers.WORLD)
 		var hit := space.intersect_ray(ray)
 		if hit.is_empty():
 			continue
-		if (hit["normal"] as Vector3).y < 0.7:
+		if (hit["normal"] as Vector3).y < min_normal_y:
 			continue
 		var local_hit := to_local(hit["position"] as Vector3)
+		if absf(local_hit.y - cand.y) > max_step_delta:
+			continue
+		if footprint_radius > 0.0:
+			var rim_ok := true
+			for i in 8:
+				var ang := float(i) * (TAU / 8.0)
+				var rx := cand.x + cos(ang) * footprint_radius
+				var rz := cand.z + sin(ang) * footprint_radius
+				var rim_ray := PhysicsRayQueryParameters3D.create(
+					to_global(Vector3(rx, local_hit.y + 1.5, rz)),
+					to_global(Vector3(rx, local_hit.y - 4.0, rz)),
+					CollisionLayers.WORLD
+				)
+				var rim_hit := space.intersect_ray(rim_ray)
+				if rim_hit.is_empty() or (rim_hit["normal"] as Vector3).y < 0.7:
+					rim_ok = false
+					break
+				var rim_local_y := to_local(rim_hit["position"] as Vector3).y
+				if absf(rim_local_y - local_hit.y) > 0.08:
+					rim_ok = false
+					break
+			if not rim_ok:
+				continue
+		if clearance_shape != null:
+			var sq := PhysicsShapeQueryParameters3D.new()
+			sq.shape = clearance_shape
+			sq.collision_mask = CollisionLayers.WORLD
+			sq.transform = Transform3D(Basis.IDENTITY, to_global(Vector3(cand.x, local_hit.y + 1.05, cand.z)))
+			if not space.intersect_shape(sq, 1).is_empty():
+				continue
 		return Vector3(cand.x, local_hit.y, cand.z)
 	return fallback
+
+
+func _rift_portal_base_spawn() -> Vector3:
+	if geometry != null and geometry.has_method("player_spawn"):
+		return geometry.call("player_spawn")
+	if is_instance_valid(player):
+		return Vector3(player.position.x, player.position.y - 0.1, player.position.z)
+	return Vector3(0.0, 0.0, 12.0)
+
+
+func _resolve_floor_rift_portal_position() -> Vector3:
+	var base_spawn := _rift_portal_base_spawn()
+	var candidates: Array[Vector3] = [
+		Vector3(base_spawn.x + 3.2, base_spawn.y, base_spawn.z - 5.2),
+		Vector3(base_spawn.x - 3.2, base_spawn.y, base_spawn.z - 5.2),
+		Vector3(base_spawn.x, base_spawn.y, base_spawn.z - 5.2),
+		Vector3(base_spawn.x + 2.2, base_spawn.y, base_spawn.z - 4.5),
+		Vector3(base_spawn.x - 2.2, base_spawn.y, base_spawn.z - 4.5),
+		Vector3(base_spawn.x, base_spawn.y, base_spawn.z - 4.0),
+		Vector3(base_spawn.x, base_spawn.y, base_spawn.z - 2.6),
+	]
+	var strict_pos := _probe_walkable_floor(candidates, Vector3.INF, 1.82, 1.55, 0.85)
+	if strict_pos != Vector3.INF:
+		return strict_pos
+	var relaxed_pos := _probe_walkable_floor(candidates, Vector3.INF, 1.2, 1.2, 1.2)
+	if relaxed_pos != Vector3.INF:
+		return relaxed_pos
+	return _probe_walkable_floor(
+		[Vector3(base_spawn.x, base_spawn.y, base_spawn.z - 4.0), base_spawn],
+		base_spawn,
+		0.0,
+		0.0,
+		2.0
+	)
+
+
+func is_rift_portal_combat_locked() -> bool:
+	if rift_room or rest_room or shop_room:
+		return false
+	return not cleared or awaiting_entry_boon or has_pending_waves() or living_enemies() > 0
+
+
+func _sync_rift_portal_state() -> void:
+	if not is_instance_valid(rift_portal):
+		return
+	rift_portal.set_combat_locked(is_rift_portal_combat_locked())
+	if is_instance_valid(player):
+		rift_portal.refresh_for_player(player)
 
 
 func _build_floor_rift_portal() -> void:
 	if is_instance_valid(rift_portal):
 		return
-	var spawn := player.position if is_instance_valid(player) else Vector3(0.0, 0.0, 12.0)
-	var candidates: Array[Vector3] = [
-		Vector3(spawn.x + 3.2, spawn.y, spawn.z - 5.2),
-		Vector3(spawn.x - 3.2, spawn.y, spawn.z - 5.2),
-		Vector3(0.0, spawn.y, 4.0),
-		Vector3(spawn.x, spawn.y, spawn.z - 4.5),
-	]
-	var pos := _probe_walkable_floor(candidates, Vector3(spawn.x + 3.0, spawn.y, spawn.z - 4.8))
+	var base_spawn := _rift_portal_base_spawn()
 	rift_portal = RiftPortal.new()
 	rift_portal.name = "SubconsciousRiftPortal"
 	rift_portal.altar_mode = false
 	rift_portal.free_entry = keepsake_free_rift
-	rift_portal.position = pos
+	rift_portal.combat_locked = is_rift_portal_combat_locked()
+	# Initial placement uses the room's known spawn elevation; the first physics
+	# tick snaps & validates full plinth footprint once Jolt flushes geometry bodies.
+	rift_portal.position = Vector3(base_spawn.x + 3.2, base_spawn.y, base_spawn.z - 5.2)
+	_rift_portal_ground_pending = true
 	add_child(rift_portal)
-	if is_instance_valid(player):
-		rift_portal.refresh_for_player(player)
+	_sync_rift_portal_state()
 
 
 func _build_rift_altar() -> void:
@@ -2879,7 +2970,7 @@ func _build_rift_altar() -> void:
 	add_child(rift_portal)
 
 
-func can_interact_rift_portal() -> bool:
+func _rift_portal_in_interact_context() -> bool:
 	if not is_instance_valid(rift_portal) or rift_portal.consumed:
 		return false
 	if fallen or transitioning or get_tree().paused:
@@ -2889,8 +2980,19 @@ func can_interact_rift_portal() -> bool:
 	return rift_portal.is_in_range(player)
 
 
+func can_interact_rift_portal() -> bool:
+	if not _rift_portal_in_interact_context():
+		return false
+	return not is_rift_portal_combat_locked()
+
+
 func request_rift_interact() -> bool:
-	if not can_interact_rift_portal():
+	if not _rift_portal_in_interact_context():
+		return false
+	if is_rift_portal_combat_locked():
+		_sync_rift_portal_state()
+		rift_portal.try_enter(player)
+		notify_rift_rejected(RiftPortal.COMBAT_LOCKED_MESSAGE)
 		return false
 	if rift_room:
 		open_rift_picker()
@@ -2917,8 +3019,7 @@ func rollback_rift_portal_entry() -> void:
 	_rift_entry_rollback_hp = -1.0
 	if is_instance_valid(rift_portal):
 		rift_portal.mark_consumed(false)
-		if is_instance_valid(player):
-			rift_portal.refresh_for_player(player)
+		_sync_rift_portal_state()
 
 
 func _roll_deterministic_rift_offers() -> Array[Dictionary]:

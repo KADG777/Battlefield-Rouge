@@ -66,11 +66,30 @@ func _spawn_combat_stage(rift_enabled := true, hp := 100.0) -> RealmStage:
 	return stage
 
 
+func _clear_stage_enemies(stage: RealmStage) -> void:
+	while not stage.cleared:
+		for actor in stage.enemies.duplicate():
+			if is_instance_valid(actor):
+				var h: Health = actor.get("health") as Health
+				if h != null and not h.is_dead():
+					h.apply_damage(99999.0, Hitbox.BodyPart.BODY)
+		await _frames(3)
+		if stage.cleared or (stage.living_enemies() == 0 and not stage.has_pending_waves()):
+			break
+
+
 func _test_hp_safety_gate_and_true_cost() -> void:
 	RunDirector.reset_run()
 	var stage := await _spawn_combat_stage(true, 100.0)
 	var portal := stage.rift_portal
 	_check("Combat stage spawns floor RiftPortal when enabled", is_instance_valid(portal))
+
+	# Combat lock: cannot enter while enemies remain alive; unlocks once room is cleared.
+	stage.player.position = portal.position + Vector3(0.0, 0.1, 1.2)
+	await _frames(2)
+	_check("Portal refuses entry while enemies remain alive",
+		not stage.can_interact_rift_portal() and not portal.can_enter(stage.player) and not stage.request_rift_interact())
+	await _clear_stage_enemies(stage)
 
 	# Case 1: hp == 20.0 strictly rejected with 0 HP lost, player alive.
 	stage.player.health.health = 20.0
@@ -657,15 +676,17 @@ func _test_codex_r1_regressions() -> void:
 	RunDirector.room_index = 0
 	RunDirector.current_room_type = RunDirector.ROOM_TYPE_COMBAT
 	var fail_stage := await _spawn_combat_stage(true, 100.0)
+	await _clear_stage_enemies(fail_stage)
+	fail_stage.player.health.health = 100.0
 	RunDirector.current_stage = fail_stage
 	fail_stage.rift_portal_entered.connect(RunDirector._stage_rift_entered)
 	fail_stage.player.position = fail_stage.rift_portal.position + Vector3(0.0, 0.1, 1.0)
 	await _frames(2)
-	fail_stage.request_rift_interact()
+	var fail_interacted := fail_stage.request_rift_interact()
 	await _frames(2)
 	_check("R1 #6: Checkpoint failure rolls back HP to 100 and unconsumes Rift portal",
-		is_equal_approx(fail_stage.player.health.health, 100.0) and not fail_stage.rift_portal.consumed and not fail_stage.transitioning,
-		"hp=%s consumed=%s" % [fail_stage.player.health.health, fail_stage.rift_portal.consumed])
+		fail_interacted and is_equal_approx(fail_stage.player.health.health, 100.0) and not fail_stage.rift_portal.consumed and not fail_stage.transitioning,
+		"interacted=%s hp=%s consumed=%s" % [fail_interacted, fail_stage.player.health.health, fail_stage.rift_portal.consumed])
 	fail_stage.queue_free()
 	await _frames(2)
 	if is_instance_valid(RunDirector._save_notice):

@@ -12,6 +12,7 @@ const ENTRY_HP_COST := 20.0
 const MIN_REQUIRED_HP := 20.0
 const INTERACT_DISTANCE := 3.8
 const REJECT_MESSAGE := "生命不足，无法承受裂隙撕裂"
+const COMBAT_LOCKED_MESSAGE := "需先清除房间内全部敌人"
 const RIFT_ICON: Texture2D = preload("res://assets/ui/boons/rift.svg")
 const OBSIDIAN_SHADER: Shader = preload("res://assets/materials/obsidian_crystal.gdshader")
 const VEIL_SHADER: Shader = preload("res://assets/shaders/obsidian_astrolabe_veil.gdshader")
@@ -24,12 +25,16 @@ const AMETHYST_EMBER := Color("8d5be0")
 const GOLD_GLINT := Color("e8cf90")
 const REJECT_GLINT := Color("ff7888")
 const REJECT_EMBER := Color("d9324b")
+const LOCKED_SILVER := Color("9d96a8")
+const LOCKED_VIOLET := Color("a89ec0")
+const LOCKED_EMBER := Color("352f42")
 
 @export var altar_mode := false
 @export var interact_radius := INTERACT_DISTANCE
 @export var free_entry := false
 
 var consumed := false
+var combat_locked := false
 var _age := 0.0
 var _sigil: Sprite3D
 var _title_label: Label3D
@@ -62,6 +67,14 @@ func set_free_entry(enabled: bool) -> void:
 	if free_entry == enabled:
 		return
 	free_entry = enabled
+	_refresh_labels(true if free_entry else _last_hp_ok)
+
+
+func set_combat_locked(locked: bool) -> void:
+	var next := locked and not altar_mode
+	if combat_locked == next:
+		return
+	combat_locked = next
 	_refresh_labels(true if free_entry else _last_hp_ok)
 
 
@@ -137,28 +150,31 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_age += delta
+	var locked_dormant := combat_locked and not altar_mode and not consumed
+	var motion_scale := 0.35 if locked_dormant else 1.0
 	if is_instance_valid(_orbit_node):
-		_orbit_node.rotation.y = _age * (0.28 if altar_mode else 0.42)
+		_orbit_node.rotation.y += delta * (0.28 if altar_mode else 0.42) * motion_scale
 	if is_instance_valid(_astrolabe_halo):
-		_astrolabe_halo.rotation.y = -_age * (0.34 if altar_mode else 0.54)
+		_astrolabe_halo.rotation.y -= delta * (0.34 if altar_mode else 0.54) * motion_scale
 	if is_instance_valid(_core_monolith):
-		_core_monolith.rotation.y = -_age * 0.36
-		_core_monolith.position.y = (1.18 if altar_mode else 0.86) + sin(_age * 1.9) * 0.07
+		_core_monolith.rotation.y -= delta * 0.36 * motion_scale
+		_core_monolith.position.y = (1.18 if altar_mode else 0.86) + sin(_age * 1.9) * (0.03 if locked_dormant else 0.07)
 	if is_instance_valid(_sigil):
-		_sigil.position.y = (2.08 if altar_mode else 1.70) + sin(_age * 2.1) * 0.06
+		_sigil.position.y = (2.08 if altar_mode else 1.70) + sin(_age * 2.1) * (0.03 if locked_dormant else 0.06)
 	for i in _floating_shards.size():
 		var shard := _floating_shards[i]
 		if not is_instance_valid(shard):
 			continue
 		var phase := float(i) * 0.85 + _age * 1.25
-		shard.position.y = _floating_bases[i] + sin(phase) * 0.09
-		shard.rotation.y = float(i) * 0.9 + _age * 0.48
+		shard.position.y = _floating_bases[i] + sin(phase) * (0.04 if locked_dormant else 0.09)
+		shard.rotation.y += delta * 0.48 * motion_scale
 	if is_instance_valid(_light):
-		_light.light_energy = (1.15 if not consumed else 0.35) + sin(_age * 2.2) * 0.14
+		var base_energy := 0.35 if consumed else (0.42 if locked_dormant else 1.15)
+		_light.light_energy = base_energy + sin(_age * 2.2) * (0.06 if locked_dormant else 0.14)
 
 
 func can_enter(player: Node) -> bool:
-	if consumed:
+	if consumed or (combat_locked and not altar_mode):
 		return false
 	if altar_mode:
 		return player != null and is_instance_valid(player)
@@ -188,6 +204,8 @@ func prompt_text_for(player: Node) -> String:
 		return "裂隙已归寂" if not altar_mode else "契约已立 · 请穿过归返单门"
 	if altar_mode:
 		return "按 F 开启潜意识裂隙 · 3 选 1 混沌契约"
+	if combat_locked:
+		return "裂隙封印中 · 清除全部敌人后开启"
 	if free_entry and can_player_enter(player, true):
 		return "按 F 免费踏入潜意识裂隙（静默沙漏庇护）"
 	if can_player_enter(player, false):
@@ -200,6 +218,15 @@ func prompt_text_for(player: Node) -> String:
 func try_enter(player: Node) -> Dictionary:
 	if consumed:
 		return {"ok": false, "reason": "consumed", "message": ""}
+	if combat_locked and not altar_mode:
+		_refresh_labels(true if free_entry else _last_hp_ok)
+		entry_rejected.emit(self, COMBAT_LOCKED_MESSAGE)
+		return {
+			"ok": false,
+			"reason": "combat_locked",
+			"message": COMBAT_LOCKED_MESSAGE,
+			"dealt": 0.0,
+		}
 	if altar_mode:
 		consumed = true
 		_refresh_labels(true)
@@ -541,6 +568,10 @@ func _refresh_labels(hp_ok: bool) -> void:
 		_title_label.modulate = Color("8c8794")
 		_status_label.text = "裂隙已归寂"
 		_status_label.modulate = Color("8c8794")
+	elif combat_locked:
+		_title_label.modulate = LOCKED_SILVER
+		_status_label.text = "封印中 · 清除全部敌人后开启"
+		_status_label.modulate = LOCKED_VIOLET
 	elif hp_ok:
 		_title_label.modulate = Color("ebe4f7")
 		_status_label.text = "按 F 免费踏入裂隙 · 静默沙漏庇护" if free_entry else "按 F 消耗 20 真血踏入裂隙"
@@ -553,6 +584,9 @@ func _refresh_labels(hp_ok: bool) -> void:
 		if consumed:
 			_amethyst_mat.set_shader_parameter("glint_color", Color("6b6675"))
 			_amethyst_mat.set_shader_parameter("ember_tint", Color("2d2936"))
+		elif combat_locked:
+			_amethyst_mat.set_shader_parameter("glint_color", Color("767085"))
+			_amethyst_mat.set_shader_parameter("ember_tint", LOCKED_EMBER)
 		elif hp_ok:
 			_amethyst_mat.set_shader_parameter("glint_color", AMETHYST_GLINT)
 			_amethyst_mat.set_shader_parameter("ember_tint", AMETHYST_EMBER)
@@ -560,13 +594,13 @@ func _refresh_labels(hp_ok: bool) -> void:
 			_amethyst_mat.set_shader_parameter("glint_color", REJECT_GLINT)
 			_amethyst_mat.set_shader_parameter("ember_tint", REJECT_EMBER)
 	if is_instance_valid(_fissure_mat):
-		_fissure_mat.emission = Color("6b3dc4") if hp_ok else Color("b52b42")
-		_fissure_mat.emission_energy_multiplier = 0.25 if consumed else (0.72 if hp_ok else 0.95)
+		_fissure_mat.emission = Color("4b3575") if combat_locked else (Color("6b3dc4") if hp_ok else Color("b52b42"))
+		_fissure_mat.emission_energy_multiplier = 0.25 if consumed else (0.28 if combat_locked else (0.72 if hp_ok else 0.95))
 	if is_instance_valid(_sigil):
-		_sigil.modulate = AMETHYST_GLINT if hp_ok else REJECT_GLINT
+		_sigil.modulate = Color("8a819e") if (consumed or combat_locked) else (AMETHYST_GLINT if hp_ok else REJECT_GLINT)
 	if is_instance_valid(_veil_mat):
-		_veil_mat.set_shader_parameter("locked_amount", 1.0 if consumed else 0.0)
-		_veil_mat.set_shader_parameter("accent_color", AMETHYST_EMBER if hp_ok else REJECT_EMBER)
-		_veil_mat.set_shader_parameter("rim_color", AMETHYST_GLINT if hp_ok else REJECT_GLINT)
+		_veil_mat.set_shader_parameter("locked_amount", 1.0 if consumed else (0.85 if combat_locked else 0.0))
+		_veil_mat.set_shader_parameter("accent_color", Color("4b3575") if combat_locked else (AMETHYST_EMBER if hp_ok else REJECT_EMBER))
+		_veil_mat.set_shader_parameter("rim_color", Color("8a819e") if combat_locked else (AMETHYST_GLINT if hp_ok else REJECT_GLINT))
 	if is_instance_valid(_light):
-		_light.light_color = Color("b99ef2") if hp_ok else Color("e0536a")
+		_light.light_color = Color("7d6fa3") if combat_locked else (Color("b99ef2") if hp_ok else Color("e0536a"))

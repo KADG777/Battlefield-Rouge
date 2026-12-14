@@ -63,11 +63,17 @@ func _shot_combat_portal_and_reject() -> void:
 	add_child(stage)
 	await _frames(6)
 
-	# Keep enemies out of camera sightline so the ground-torn portal is crisp and clear.
-	for e in stage.enemies:
-		if is_instance_valid(e):
-			e.set_physics_process(false)
-			e.visible = false
+	# Clear room enemies so the ground-torn portal is unlocked and crisp in sightline.
+	while not stage.cleared:
+		for e in stage.enemies.duplicate():
+			if is_instance_valid(e):
+				var h: Health = e.get("health") as Health
+				if h != null and not h.is_dead():
+					h.apply_damage(99999.0, Hitbox.BodyPart.BODY)
+		await _frames(3)
+		if stage.cleared or (stage.living_enemies() == 0 and not stage.has_pending_waves()):
+			break
+	stage.player.health.health = 85.0
 	stage.player.set_physics_process(false)
 	var p_pos := stage.rift_portal.global_position
 	stage.player.global_position = p_pos + Vector3(0.0, 0.1, 3.35)
