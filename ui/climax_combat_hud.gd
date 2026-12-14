@@ -18,6 +18,7 @@ var vitals: Vitals
 var weapon_panel: EditorialWeaponPanel
 var ammo: Label
 var combat_root: Control
+var hurt_feedback: RealmHurtFeedback
 var combat_feedback: CombatFeedbackLayer
 var pause_layer: CanvasLayer
 var inspector: BuildInspector
@@ -51,6 +52,11 @@ func _ready() -> void:
 	combat_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	EditorialStyle.apply_theme(combat_root)
 	add_child(combat_root)
+
+	hurt_feedback = RealmHurtFeedback.new()
+	hurt_feedback.health = player.health
+	combat_root.add_child(hurt_feedback)
+	combat_root.move_child(hurt_feedback, 0)
 
 	var enemy_bars := EnemyHealthBars.new()
 	combat_root.add_child(enemy_bars)
@@ -105,6 +111,7 @@ func _ready() -> void:
 	combat_feedback.name = "CombatFeedbackLayer"
 	add_child(combat_feedback)
 	combat_feedback.setup(player)
+	hurt_feedback.combat_feedback = combat_feedback
 
 	settings = GameSettings.new()
 	if DisplayServer.get_name() != "headless":
@@ -369,6 +376,8 @@ func set_combat_visible(value: bool) -> void:
 		combat_feedback.finish_with_kill_numbers()
 	else:
 		combat_feedback.set_enabled(combat_root.visible)
+	if not combat_root.visible and is_instance_valid(hurt_feedback):
+		hurt_feedback.clear()
 
 
 func _process(_delta: float) -> void:
@@ -399,6 +408,10 @@ func _apply_settings() -> void:
 	KeyBindings.apply(settings.bindings)
 	if _tab_badge != null:
 		_tab_badge.text = KeyHint.of("inspect_build")
+	if is_instance_valid(combat_feedback):
+		combat_feedback.reduced_motion = settings.reduced_motion
+	if is_instance_valid(vitals):
+		vitals.reduced_motion = settings.reduced_motion
 	var bus := AudioServer.get_bus_index(MusicDirector.BUS)
 	if bus >= 0:
 		AudioServer.set_bus_mute(bus, settings.music_volume <= 0.001)
@@ -411,6 +424,8 @@ func finish() -> void:
 		inspector.queue_free()
 	_finished = true
 	set_combat_visible(false)
+	if is_instance_valid(hurt_feedback):
+		hurt_feedback.clear()
 	vitals.set_process(false)
 	if is_instance_valid(ability_tray):
 		ability_tray.set_process_all(false)

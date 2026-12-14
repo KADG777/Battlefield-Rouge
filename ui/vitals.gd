@@ -6,7 +6,8 @@ extends Control
 ## continuous SHIFT dash energy channels.
 
 const SEGMENTS := 12
-const LOW_FRACTION := 0.3
+const LOW_FRACTION := LowHpState.WARNING_ENTER
+const CRITICAL_FRACTION := LowHpState.CRITICAL_ENTER
 const INK_BLOCK_WIDTH := 96.0
 const BAR_RECT := Rect2(114.0, 26.0, 214.0, 18.0)
 const DASH_CELL := Vector2(68.0, 6.0)
@@ -18,7 +19,10 @@ var displayed_health := 0.0
 var delayed_health := 0.0
 var max_health := 100.0
 var health_number := 0
+var low_hp_tier: LowHpState.Tier = LowHpState.Tier.NONE
 var warning := false
+var critical := false
+var reduced_motion := false
 var shield_visible := false
 var shield_fraction := 0.0
 var shield_amount := 0.0
@@ -45,6 +49,9 @@ func _ready() -> void:
 
 func setup(owner: Player) -> void:
 	player = owner
+	low_hp_tier = LowHpState.Tier.NONE
+	warning = false
+	critical = false
 	_trail.reset(player.health.health)
 	advance(0.0)
 
@@ -66,7 +73,9 @@ func advance(delta: float) -> void:
 	displayed_health = _trail.current
 	delayed_health = _trail.delayed
 	health_number = ceili(current)
-	warning = current > 0.0 and current / max_health < LOW_FRACTION
+	low_hp_tier = LowHpState.evaluate_tier(current, max_health, low_hp_tier)
+	warning = low_hp_tier != LowHpState.Tier.NONE
+	critical = low_hp_tier == LowHpState.Tier.CRITICAL
 
 	var shield := player.shield
 	shield_visible = shield != null and shield.is_active()
@@ -227,20 +236,43 @@ func _layout_metrics() -> Dictionary:
 	}
 
 
+func _tier_pulse() -> float:
+	match low_hp_tier:
+		LowHpState.Tier.WARNING:
+			return 0.55 if reduced_motion else 0.5 + 0.5 * sin(_pulse * 4.6)
+		LowHpState.Tier.CRITICAL:
+			return 0.78 if reduced_motion else 0.5 + 0.5 * sin(_pulse * 7.8)
+		_:
+			return 0.0
+
+
 func _sync_visuals() -> void:
 	_ensure_visuals()
 	if not is_instance_valid(_slab):
 		return
 	var m := _layout_metrics()
-	var warn_pulse := (0.5 + 0.5 * sin(_pulse * 9.0)) if warning else 0.0
+	var pulse := _tier_pulse()
+	var slab_glow := 0.0
+	var slab_accent := CrystalStyle.MUTED_BRONZE
+	var slab_border := Color(0.40, 0.45, 0.53, 1.0)
+	var groove_shimmer := 0.0
+	var hp_core := CrystalStyle.HP_CRIMSON_CORE
+	var hp_edge := CrystalStyle.HP_CRIMSON_EDGE
+	if low_hp_tier == LowHpState.Tier.CRITICAL:
+		slab_glow = 0.16 + pulse * 0.28
+		slab_accent = Color("b83a40")
+		slab_border = Color(0.74, 0.24, 0.27, 1.0)
+		groove_shimmer = 0.20 + pulse * 0.36
+		hp_core = Color("b2383e")
+		hp_edge = Color("6b1e23")
+	elif low_hp_tier == LowHpState.Tier.WARNING:
+		slab_glow = pulse * 0.24
+		slab_accent = CrystalStyle.HP_CRIMSON_CORE
+		slab_border = Color(0.56, 0.26, 0.29, 1.0)
+		groove_shimmer = pulse * 0.28
+
 	CrystalStyle.sync_slab_rect(_slab, Rect2(Vector2.ZERO, size))
-	CrystalStyle.update_slab_state(
-		_slab,
-		warn_pulse * 0.32 if warning else 0.0,
-		0.0,
-		CrystalStyle.HP_CRIMSON_CORE if warning else CrystalStyle.MUTED_BRONZE,
-		Color(0.56, 0.28, 0.30, 1.0) if warning else Color(0.40, 0.45, 0.53, 1.0)
-	)
+	CrystalStyle.update_slab_state(_slab, slab_glow, 0.0, slab_accent, slab_border)
 
 	var hp_frac := clampf(displayed_health / maxf(max_health, 1.0), 0.0, 1.0)
 	var trail_frac := clampf(delayed_health / maxf(max_health, 1.0), 0.0, 1.0)
@@ -249,7 +281,9 @@ func _sync_visuals() -> void:
 		m["hp_rect"],
 		hp_frac,
 		maxf(trail_frac, hp_frac),
-		warn_pulse * 0.35 if warning else 0.0
+		groove_shimmer,
+		hp_core,
+		hp_edge
 	)
 
 	_shield_groove.visible = shield_visible
@@ -305,16 +339,28 @@ func _draw() -> void:
 	# Carved vertical V-groove separating left numeric recess from right energy grooves
 	CrystalStyle.draw_vertical_v_divider(self, left_w + 4.0, 12.0, size.y - 12.0)
 
-	# Left low-HP warning hairline inlay inside obsidian plateau
-	if warning:
-		var blink := 0.45 + 0.55 * sin(_pulse * 9.0)
-		draw_rect(Rect2(7.0, 14.0, 2.5, size.y - 28.0),
-			Color(CrystalStyle.HP_CRIMSON_CORE.r, CrystalStyle.HP_CRIMSON_CORE.g, CrystalStyle.HP_CRIMSON_CORE.b, 0.55 + 0.35 * blink))
+	# Left low-HP hairline inlay inside obsidian plateau (two-stage)
+	if low_hp_tier != LowHpState.Tier.NONE:
+		var pulse := _tier_pulse()
+		if low_hp_tier == LowHpState.Tier.CRITICAL:
+			var inlay_col := Color(0.76, 0.24, 0.27, 0.62 + 0.34 * pulse)
+			draw_rect(Rect2(7.0, 13.0, 3.0, size.y - 26.0), inlay_col)
+			var tick_col := Color(0.72, 0.24, 0.27, 0.48 + 0.32 * pulse)
+			draw_rect(Rect2(10.0, 13.0, 8.0, 1.5), tick_col)
+			draw_rect(Rect2(10.0, size.y - 14.5, 8.0, 1.5), tick_col)
+		else:
+			var warn_col := Color(CrystalStyle.HP_CRIMSON_CORE.r, CrystalStyle.HP_CRIMSON_CORE.g, CrystalStyle.HP_CRIMSON_CORE.b, 0.48 + 0.34 * pulse)
+			draw_rect(Rect2(7.0, 14.0, 2.5, size.y - 28.0), warn_col)
 
 	# Crisp laser-etched numeric HP readout
 	var mono_heavy := EditorialStyle.font_mono(800)
 	var mono_sub := EditorialStyle.font_mono(600, 1)
-	var num_col := Color("d96b6f") if warning else CrystalStyle.TEXT_PRIMARY
+	var num_col := CrystalStyle.TEXT_PRIMARY
+	if low_hp_tier == LowHpState.Tier.CRITICAL:
+		num_col = Color("f25c63")
+	elif low_hp_tier == LowHpState.Tier.WARNING:
+		num_col = Color("e27b7d")
+	var sub_col := Color("b87376") if low_hp_tier == LowHpState.Tier.CRITICAL else CrystalStyle.TEXT_SECONDARY
 	CrystalStyle.draw_engraved_text(
 		self, mono_heavy, Vector2(16.0, size.y * 0.56),
 		str(health_number), 32, num_col, CrystalStyle.TEXT_SHADOW, CrystalStyle.TEXT_ETCH_HI,
@@ -322,7 +368,7 @@ func _draw() -> void:
 	)
 	CrystalStyle.draw_engraved_text(
 		self, mono_sub, Vector2(17.0, size.y - 14.0),
-		"HP / %d" % int(roundf(max_health)), 11, CrystalStyle.TEXT_SECONDARY
+		"HP / %d" % int(roundf(max_health)), 11, sub_col
 	)
 
 	# Restrained temporary/boon shield readout aligned cleanly right of shield groove

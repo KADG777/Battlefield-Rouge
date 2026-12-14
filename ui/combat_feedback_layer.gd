@@ -18,8 +18,10 @@ const KILL_TEXT_FADE_TIME := 0.22
 const GOLD := Color(1.0, 0.82, 0.25)
 const HURT_MERGE_TIME := 0.06
 const HURT_HEAVY_FRACTION := 0.20
-const LOW_HP_ENTER := 0.30
-const LOW_HP_EXIT := 0.35
+const LOW_HP_ENTER := LowHpState.WARNING_ENTER
+const LOW_HP_EXIT := LowHpState.WARNING_EXIT
+const CRITICAL_HP_ENTER := LowHpState.CRITICAL_ENTER
+const CRITICAL_HP_EXIT := LowHpState.CRITICAL_EXIT
 
 var hitmarker: Label
 var kill_text: Label
@@ -38,24 +40,30 @@ var kill_combo := 0
 var kill_combo_left := 0.0
 var kill_text_left := 0.0
 var hurt_sound_plays := 0
+var low_hp_state := LowHpState.new()
 var low_hp := false
+var low_hp_tier: LowHpState.Tier = LowHpState.Tier.NONE
+var low_hp_critical := false
 var low_health_alpha := 0.0
+var low_hp_critical_blend := 0.0
+var low_hp_pulse_time := 0.0
+var reduced_motion := false
 
 var _player: Player
 var _enabled := true
 var _immediate_hurt := false
+var _low_hp_suppressed := false
 var _marker_tween: Tween
 var _pitch_boost := 0.0
 var _pitch_left := 0.0
 var _hurt_pending := 0.0
 var _hurt_headshot := false
 var _hurt_merge_left := 0.0
-var _heartbeat_left := 0.0
-var _low_pulse := 0.0
 
 
 func setup(player: Player, options := {}) -> void:
 	_player = player
+	process_mode = Node.PROCESS_MODE_PAUSABLE
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_immediate_hurt = options.get("immediate_hurt", false)
@@ -83,7 +91,7 @@ func setup(player: Player, options := {}) -> void:
 	evaded_audio.pitch_scale = 1.65
 	hurt_audio = _voice("HurtAudio", ProceduralAudio.generate("player_hurt"))
 	hurt_heavy_audio = _voice("HurtHeavyAudio", ProceduralAudio.generate("player_hurt_heavy"))
-	heartbeat = _voice("Heartbeat", ProceduralAudio.generate("heartbeat"), -7.0)
+	heartbeat = _voice("Heartbeat", ProceduralAudio.generate("heartbeat"), -14.0)
 	player.weapon.hit_landed.connect(on_hit_landed)
 	player.melee.hit_landed.connect(on_hit_landed.bind(true))
 	for emitter: Node in [player.weapon, player.melee]:
@@ -266,29 +274,62 @@ func _play_hurt_sound(amount: float, headshot: bool) -> void:
 	hurt_sound_plays += 1
 
 
+func set_low_hp_suppressed(value: bool) -> void:
+	if _low_hp_suppressed == value:
+		return
+	_low_hp_suppressed = value
+	if value:
+		if is_instance_valid(heartbeat) and heartbeat.playing:
+			heartbeat.stop()
+		low_hp_state.tier = LowHpState.Tier.NONE
+		low_hp_state.heartbeat_left = 0.0
+		low_hp = false
+		low_hp_tier = LowHpState.Tier.NONE
+		low_hp_critical = false
+
+
+func clear_low_hp() -> void:
+	_clear_heartbeat()
+
+
+func _exit_tree() -> void:
+	_clear_feedback()
+
+
 func _update_low_health(delta: float) -> void:
 	var health := _player.health
-	var fraction := health.health / maxf(health.max_health, 1.0)
-	low_hp = fraction <= LOW_HP_EXIT if low_hp else fraction < LOW_HP_ENTER
-	if not low_hp:
-		_clear_heartbeat()
-		return
-	var rate := lerpf(1.0, 1.6, clampf((LOW_HP_ENTER - fraction) / LOW_HP_ENTER, 0.0, 1.0))
-	_low_pulse += TAU * rate * delta
-	_heartbeat_left -= delta
-	if _heartbeat_left <= 0.0:
-		heartbeat.play()
-		_heartbeat_left = 1.0 / rate
-	low_health_alpha = 0.35 + 0.20 * (0.5 + 0.5 * sin(_low_pulse))
+	var step_result := low_hp_state.step(
+		health.health, health.max_health, delta, _low_hp_suppressed, reduced_motion
+	)
+	low_hp_tier = low_hp_state.tier
+	low_hp = low_hp_tier != LowHpState.Tier.NONE
+	low_hp_critical = low_hp_tier == LowHpState.Tier.CRITICAL
+	low_health_alpha = low_hp_state.vignette_alpha
+	low_hp_critical_blend = low_hp_state.critical_blend
+	low_hp_pulse_time = low_hp_state.pulse_time
+	if step_result["stop_heartbeat"]:
+		if is_instance_valid(heartbeat) and heartbeat.playing:
+			heartbeat.stop()
+	elif step_result["trigger_heartbeat"]:
+		if is_instance_valid(heartbeat):
+			heartbeat.volume_db = step_result["heartbeat_db"]
+			heartbeat.pitch_scale = step_result["heartbeat_pitch"]
+			heartbeat.play()
+	elif is_instance_valid(heartbeat) and heartbeat.playing:
+		heartbeat.volume_db = step_result["heartbeat_db"]
+		heartbeat.pitch_scale = step_result["heartbeat_pitch"]
 
 
 func _clear_heartbeat() -> void:
-	if heartbeat.playing:
+	if is_instance_valid(heartbeat) and heartbeat.playing:
 		heartbeat.stop()
+	low_hp_state.reset()
 	low_hp = false
+	low_hp_tier = LowHpState.Tier.NONE
+	low_hp_critical = false
 	low_health_alpha = 0.0
-	_low_pulse = 0.0
-	_heartbeat_left = 0.0
+	low_hp_critical_blend = 0.0
+	low_hp_pulse_time = 0.0
 
 
 func _on_player_died(_source: Node) -> void:
@@ -299,17 +340,21 @@ func _clear_feedback(keep_numbers := false) -> void:
 	_clear_heartbeat()
 	for voice: AudioStreamPlayer in [hit_audio, kill_audio, kill_head_audio, tink_audio,
 			blocked_audio, evaded_audio, hurt_audio, hurt_heavy_audio]:
-		voice.stop()
+		if is_instance_valid(voice):
+			voice.stop()
 	if _marker_tween != null:
 		_marker_tween.kill()
 	if not keep_numbers and is_instance_valid(damage_numbers):
 		damage_numbers.clear()
-	hitmarker.modulate.a = 0.0
-	hitmarker.scale = Vector2.ONE
-	kill_text.modulate.a = 0.0
-	kill_text.scale = Vector2.ONE
-	kill_text.text = ""
-	hit_audio.pitch_scale = 1.0
+	if is_instance_valid(hitmarker):
+		hitmarker.modulate.a = 0.0
+		hitmarker.scale = Vector2.ONE
+	if is_instance_valid(kill_text):
+		kill_text.modulate.a = 0.0
+		kill_text.scale = Vector2.ONE
+		kill_text.text = ""
+	if is_instance_valid(hit_audio):
+		hit_audio.pitch_scale = 1.0
 	kill_combo = 0
 	kill_combo_left = 0.0
 	kill_text_left = 0.0

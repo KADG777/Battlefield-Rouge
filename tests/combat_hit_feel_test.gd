@@ -198,24 +198,29 @@ func _player_hurt(label: String, player: Player, layer: CombatFeedbackLayer) -> 
 	_check(label + " small headshot plays heavy hurt", layer.hurt_sound_plays == plays + 3
 		and layer.hurt_heavy_audio.playing)
 
-	health.health = max_hp * 0.30
+	health.health = max_hp * 0.36
 	await _seconds(0.03)
-	_check(label + " 30% HP stays outside the heartbeat state", not layer.low_hp and not layer.heartbeat.playing)
-	health.health = max_hp * 0.29
+	_check(label + " 36% HP stays outside the heartbeat state", not layer.low_hp and not layer.heartbeat.playing)
+	health.health = max_hp * 0.35
 	await _seconds(0.03)
-	_check(label + " below 30% HP starts the heartbeat", layer.low_hp and layer.heartbeat.playing)
+	_check(label + " 35% HP enters warning and starts the heartbeat", layer.low_hp
+		and not layer.low_hp_critical and layer.heartbeat.playing)
+	health.health = max_hp * 0.20
+	await _seconds(0.03)
+	_check(label + " 20% HP escalates to critical low-HP state", layer.low_hp
+		and layer.low_hp_critical and layer.heartbeat.playing)
 	var pulse := layer.low_health_alpha
 	get_tree().paused = true
 	await _seconds(0.12)
 	_check(label + " pause freezes the heartbeat pulse and stream", layer.low_health_alpha == pulse
 		and layer.heartbeat.stream_paused)
 	get_tree().paused = false
-	health.health = max_hp * 0.35
+	health.health = max_hp * 0.38
 	await _seconds(0.03)
-	_check(label + " heartbeat persists at 35% HP", layer.low_hp)
-	health.health = max_hp * 0.36
+	_check(label + " heartbeat persists at 38% HP", layer.low_hp and not layer.low_hp_critical)
+	health.health = max_hp * 0.39
 	await _seconds(0.03)
-	_check(label + " above 35% HP stops the heartbeat", not layer.low_hp and not layer.heartbeat.playing)
+	_check(label + " above 38% HP stops the heartbeat", not layer.low_hp and not layer.heartbeat.playing)
 	health.health = max_hp * 0.10
 	await _seconds(0.03)
 	health.apply_damage(max_hp * 0.01, Hitbox.BodyPart.BODY)

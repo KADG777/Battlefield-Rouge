@@ -118,6 +118,7 @@ func _ready() -> void:
 		"hitmarker": _hitmarker, "kill_text": _kill_text, "hit_audio": _audio,
 		"immediate_hurt": true,
 	})
+	combat_feedback.reduced_motion = settings.reduced_motion
 	_damage_indicator.setup(_player)
 	BoonHitstop.attach(self, _player)
 	_player.health.damaged.connect(_on_player_damaged)
@@ -212,6 +213,10 @@ func _apply_settings() -> void:
 	_player.set_look_sensitivity(_base_sensitivity * settings.mouse_sensitivity, settings.ads_sensitivity)
 	KeyBindings.apply(settings.bindings)
 	_crosshair.queue_redraw()
+	if is_instance_valid(combat_feedback):
+		combat_feedback.reduced_motion = settings.reduced_motion
+	if is_instance_valid(_vitals):
+		_vitals.reduced_motion = settings.reduced_motion
 	var bus := AudioServer.get_bus_index(MusicDirector.BUS)
 	if bus >= 0:
 		AudioServer.set_bus_mute(bus, settings.music_volume <= 0.001)
@@ -318,7 +323,7 @@ func _on_player_damaged(amount: float, _part: Hitbox.BodyPart, source: Node) -> 
 func _update_hurt(delta: float) -> void:
 	_hurt_merge_left = maxf(_hurt_merge_left - delta, 0.0)
 	_hurt_flash = maxf(_hurt_flash - delta / HURT_FLASH_DECAY, 0.0)
-	_damage_flash.color.a = maxf(_hurt_flash, combat_feedback.low_health_alpha)
+	_sync_damage_flash()
 
 
 ## The vignette follows the damage of the whole impact so far, never shrinking.
@@ -326,7 +331,30 @@ func _raise_hurt_flash() -> void:
 	var max_health := maxf(_player.health.max_health, 1.0)
 	_hurt_flash = maxf(_hurt_flash, clampf(HURT_FLASH_BASE + HURT_FLASH_PER_HP * _hurt_pending / max_health,
 		HURT_FLASH_BASE, HURT_FLASH_MAX))
-	_damage_flash.color.a = maxf(_damage_flash.color.a, _hurt_flash)
+	_sync_damage_flash()
+
+
+func _sync_damage_flash() -> void:
+	var low_alpha := combat_feedback.low_health_alpha if is_instance_valid(combat_feedback) else 0.0
+	var crit_blend := combat_feedback.low_hp_critical_blend if is_instance_valid(combat_feedback) else 0.0
+	var pulse_t := combat_feedback.low_hp_pulse_time if is_instance_valid(combat_feedback) else 0.0
+	_damage_flash.color.a = LowHpState.blend_vignette_alpha(_hurt_flash, low_alpha, HURT_FLASH_MAX)
+	_set_damage_flash_shader(low_alpha, crit_blend, pulse_t)
+
+
+func _set_damage_flash_shader(low_alpha: float, crit_blend: float, pulse_t: float) -> void:
+	if not is_instance_valid(_damage_flash):
+		return
+	var mat := _damage_flash.material as ShaderMaterial
+	if mat == null:
+		return
+	mat.set_shader_parameter("low_hp_strength", low_alpha)
+	mat.set_shader_parameter("critical_strength", crit_blend)
+	mat.set_shader_parameter("pulse_time", pulse_t)
+
+
+func _exit_tree() -> void:
+	_set_damage_flash_shader(0.0, 0.0, 0.0)
 
 
 func _on_player_died(_source: Node) -> void:
@@ -334,6 +362,7 @@ func _on_player_died(_source: Node) -> void:
 	_hurt_merge_left = 0.0
 	_hurt_flash = 0.0
 	_damage_flash.color.a = 0.0
+	_set_damage_flash_shader(0.0, 0.0, 0.0)
 
 
 func low_hp_active() -> bool:

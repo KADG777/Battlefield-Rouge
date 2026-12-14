@@ -143,6 +143,7 @@ func _ready() -> void:
 	combat_feedback.name = "CombatFeedbackLayer"
 	_root.add_child(combat_feedback)
 	combat_feedback.setup(stage.player)
+	hurt_feedback.combat_feedback = combat_feedback
 
 	stage.player.health.damaged.connect(_damaged)
 	BoonHitstop.attach(self, stage.player)
@@ -855,6 +856,13 @@ func _process(delta: float) -> void:
 	var player := stage.player
 	var selecting := is_instance_valid(stage.selection) or is_instance_valid(stage.resonance_selection) or is_instance_valid(stage.hammer_selection) or is_instance_valid(stage.rift_selection)
 	var show_chrome := not selecting and not stage.fallen
+	if is_instance_valid(combat_feedback):
+		combat_feedback.set_low_hp_suppressed(not show_chrome or stage.transitioning)
+	if stage.fallen or stage.transitioning:
+		if is_instance_valid(combat_feedback):
+			combat_feedback.clear_low_hp()
+		if is_instance_valid(hurt_feedback):
+			hurt_feedback.clear()
 	_realm_plaque.visible = show_chrome
 	_boon_strip.visible = show_chrome
 	mind_dust_badge.visible = show_chrome
@@ -1049,6 +1057,10 @@ func _apply_settings() -> void:
 	KeyBindings.apply(settings.bindings)
 	if _tab_badge != null:
 		_tab_badge.text = KeyHint.of("inspect_build")
+	if is_instance_valid(combat_feedback):
+		combat_feedback.reduced_motion = settings.reduced_motion
+	if is_instance_valid(vitals):
+		vitals.reduced_motion = settings.reduced_motion
 
 
 ## 沉睡共鸣（Q）的"子弹时间"观感。components 只发信号，屏幕效果归 UI 层。

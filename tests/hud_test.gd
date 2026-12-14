@@ -6,7 +6,7 @@ extends Node
 ## before the last check, so it cannot pass by accident.
 
 # Single-pistol HUD, blade, objectives and capacity-shield state coverage.
-const EXPECTED_CHECKS := 282
+const EXPECTED_CHECKS := 283
 
 var _checks := 0
 var _failures := 0
@@ -75,17 +75,20 @@ func _run() -> void:
 		and _vitals.delayed_health > 62.0)
 	_vitals.advance(1.0)
 	_check("the white trail settles on the real health", is_equal_approx(_vitals.delayed_health, 62.0))
-	_player.health.apply_damage(32.0, Hitbox.BodyPart.BODY, null)
+	_player.health.apply_damage(26.0, Hitbox.BodyPart.BODY, null)
 	_vitals.advance(0.016)
-	_check("30% does not turn the border warning red", _vitals.health_number == 30 and not _vitals.warning)
+	_check("36% does not turn the border warning red", _vitals.health_number == 36 and not _vitals.warning)
 	_player.health.apply_damage(1.0, Hitbox.BodyPart.BODY, null)
 	_vitals.advance(0.016)
-	_check("29% turns the border warning red", _vitals.health_number == 29 and _vitals.warning)
+	_check("35% turns the border warning red", _vitals.health_number == 35 and _vitals.warning and not _vitals.critical)
+	_player.health.apply_damage(15.0, Hitbox.BodyPart.BODY, null)
+	_vitals.advance(0.016)
+	_check("20% escalates the vitals slab to critical", _vitals.health_number == 20 and _vitals.warning and _vitals.critical)
 	_check("the white trail is still held before healing", _vitals.delayed_health > 40.0)
 	_player.health.health = 40.0
 	_vitals.advance(0.0)
 	_check("healing updates health and clears the warning", _vitals.health_number == 40
-		and is_equal_approx(_vitals.displayed_health, 40.0) and not _vitals.warning)
+		and is_equal_approx(_vitals.displayed_health, 40.0) and not _vitals.warning and not _vitals.critical)
 	_check("healing immediately resets the white trail", is_equal_approx(_vitals.delayed_health, 40.0))
 
 	print("== pistol magazine and crystal reconstruction")
