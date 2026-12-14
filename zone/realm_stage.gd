@@ -1061,6 +1061,11 @@ func _spawn_talent_orb(role: OrbRole = OrbRole.CLEAR) -> void:
 	var spot: Vector3 = spawn["position"]
 	talent_orb.set_ground_height(spawn["ground_y"])
 	talent_orb.position = Vector3(spot.x, talent_orb.hover_height(), spot.z)
+	if is_instance_valid(player):
+		var face := player.global_position - spot
+		face.y = 0.0
+		if face.length_squared() > 0.0001:
+			talent_orb.rotation.y = atan2(-face.x, -face.z)
 	talent_orb.set_idle_enabled(false)
 	add_child(talent_orb)
 	# Shatter the obsidian shell into its faceted plates, then rise & reassemble in front of the player.
@@ -1075,6 +1080,8 @@ func _spawn_talent_orb(role: OrbRole = OrbRole.CLEAR) -> void:
 		reward_marker.hint = _orb_marker_hint(room_reward)
 		talent_orb.add_child(reward_marker)
 		reward_marker.position = Vector3(0.0, 1.45, 0.0)
+		# TalentOrb turns its -Z aperture toward the player, while DoorRewardMarker faces +Z.
+		reward_marker.rotation.y = PI
 	orb_materializing.emit(self, talent_orb, last_orb_spawn_info)
 	_play_orb_arrival(accent, float(spawn["ground_y"]))
 

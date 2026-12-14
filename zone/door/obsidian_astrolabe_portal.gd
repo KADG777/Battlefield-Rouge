@@ -553,25 +553,25 @@ static func _quad(st: SurfaceTool, xf: Transform3D, a: Vector3, b: Vector3, c: V
 	var vd := xf * d
 	st.set_uv(Vector2(0.0, 1.0))
 	st.add_vertex(va)
+	st.set_uv(Vector2(1.0, 0.0))
+	st.add_vertex(vc)
 	st.set_uv(Vector2(1.0, 1.0))
 	st.add_vertex(vb)
-	st.set_uv(Vector2(1.0, 0.0))
-	st.add_vertex(vc)
 	st.set_uv(Vector2(0.0, 1.0))
 	st.add_vertex(va)
-	st.set_uv(Vector2(1.0, 0.0))
-	st.add_vertex(vc)
 	st.set_uv(Vector2(0.0, 0.0))
 	st.add_vertex(vd)
+	st.set_uv(Vector2(1.0, 0.0))
+	st.add_vertex(vc)
 
 
 static func _tri(st: SurfaceTool, xf: Transform3D, a: Vector3, b: Vector3, c: Vector3) -> void:
 	st.set_uv(Vector2(0.5, 0.5))
 	st.add_vertex(xf * a)
-	st.set_uv(Vector2(0.0, 1.0))
-	st.add_vertex(xf * b)
 	st.set_uv(Vector2(1.0, 1.0))
 	st.add_vertex(xf * c)
+	st.set_uv(Vector2(0.0, 1.0))
+	st.add_vertex(xf * b)
 
 
 static func _append_box(st: SurfaceTool, xf: Transform3D, sz: Vector3) -> void:
