@@ -27,3 +27,42 @@ func is_taken(point: Vector3, spacing: float, except: Object = null) -> bool:
 		if Vector2(claimed.x - point.x, claimed.z - point.z).length_squared() < spacing_sq:
 			return true
 	return false
+
+
+## Returns the NavMesh path when `to` is genuinely reachable from `from`, or empty otherwise.
+static func reachable_path(
+	nav_map: RID,
+	from: Vector3,
+	to: Vector3,
+	max_end_gap := 1.25,
+	max_end_height := 1.35
+) -> PackedVector3Array:
+	if not nav_map.is_valid() or NavigationServer3D.map_get_iteration_id(nav_map) == 0 \
+			or NavigationServer3D.map_get_regions(nav_map).is_empty():
+		return PackedVector3Array()
+	var path := NavigationServer3D.map_get_path(nav_map, from, to, true)
+	if path.is_empty():
+		return PackedVector3Array()
+	var last := path[path.size() - 1]
+	if Vector2(last.x - to.x, last.z - to.z).length() > max_end_gap or absf(last.y - to.y) > max_end_height:
+		return PackedVector3Array()
+	return path
+
+
+static func is_path_reachable(
+	nav_map: RID,
+	from: Vector3,
+	to: Vector3,
+	max_end_gap := 1.25,
+	max_end_height := 1.35
+) -> bool:
+	return not reachable_path(nav_map, from, to, max_end_gap, max_end_height).is_empty()
+
+
+static func path_length(path: PackedVector3Array) -> float:
+	if path.size() < 2:
+		return 0.0
+	var total := 0.0
+	for i in range(path.size() - 1):
+		total += path[i].distance_to(path[i + 1])
+	return total

@@ -504,7 +504,7 @@ func _authored_base_stats(actor: Enemy) -> Dictionary:
 	if actor is SlothMire:
 		return {"hp":105.0,"speed":2.45}
 	if actor is SlothChargeMage:
-		return {"hp":SlothChargeMage.BASE_HEALTH,"speed":0.0}
+		return {"hp":SlothChargeMage.BASE_HEALTH,"speed":SlothChargeMage.ADVANCE_SPEED}
 	if actor is FearReaper:
 		return {"hp":140.0,"speed":2.4}
 	if actor is FearRealmEnemy:

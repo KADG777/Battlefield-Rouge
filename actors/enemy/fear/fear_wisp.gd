@@ -23,6 +23,8 @@ static func prepare_visuals() -> void:
 
 func _ready() -> void:
 	enemy_realm = &"fear"
+	is_flying = true
+	ledge_guard_enabled = false
 	prepare_visuals()
 	health.max_health = 18.0*realm_hp_scale
 	health.health = health.max_health

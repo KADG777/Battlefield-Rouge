@@ -47,6 +47,7 @@ func _ready() -> void:
 	health.max_health = [110.0,230.0,130.0,130.0][variant]
 	health.health = health.max_health
 	run_speed = [2.7,1.6,0.7,0.7][variant]
+	engage_range = [18.0,9.5,18.0,18.0][variant]
 	# Let the original Mourner open first when both casters share a wave.
 	if variant == 2 and not is_boss and arena != null and arena.ordinary_layout > 0:
 		action_left = 2.4
@@ -154,7 +155,7 @@ func _mourner_step(delta: float, distance: float, flat: Vector3) -> void:
 			action_left = 3.4
 	else:
 		_chase(flat, 13.0)
-		if action_left <= 0.0 and distance < 18.0 and _line_clear(target.global_position + Vector3.UP):
+		if action_left <= 0.0 and _is_target_in_attack_range(engage_range) and _line_clear(target.global_position + Vector3.UP):
 			action = 1
 			lamp_broken = false
 			_channel_total = 1.05 * effective_windup_scale()
@@ -242,16 +243,12 @@ func _chase(flat: Vector3, stop_distance: float) -> void:
 		if not new_court or _line_clear(target.global_position+Vector3.UP):
 			_stop()
 			return
-	velocity.x = flat.normalized().x*run_speed
-	velocity.z = flat.normalized().z*run_speed
-	var nav := _agent.get_navigation_map()
-	if nav.is_valid() and NavigationServer3D.map_get_iteration_id(nav)>0:
-		_move_to(target.global_position,run_speed)
+	_move_or_direct(target.global_position, run_speed)
 
-func _corroding(distance: float, flat: Vector3) -> void:
+func _corroding(_distance: float, flat: Vector3) -> void:
 	if action == 0 or action == 3:
 		_chase(flat,6)
-		if distance < 18 and action_left <= 0:
+		if _is_target_in_attack_range(engage_range) and action_left <= 0:
 			start_dive()
 	elif action == 1:
 		_stop()
@@ -278,21 +275,47 @@ func start_dive() -> void:
 func resurface() -> void:
 	if not is_instance_valid(target):
 		return
-	var candidate := target.global_position+target.global_basis.z.normalized()*3.0
-	candidate.y = 0.0
-	var ray := PhysicsRayQueryParameters3D.create(target.global_position+Vector3.UP,candidate+Vector3.UP,CollisionLayers.WORLD)
-	var wall := get_world_3d().direct_space_state.intersect_ray(ray)
-	if not wall.is_empty():
-		candidate = wall.position+wall.normal*0.65-Vector3.UP
+	var base_dir := Vector3(target.global_basis.z.x, 0.0, target.global_basis.z.z)
+	if base_dir.length_squared() < 0.001:
+		base_dir = Vector3.BACK
+	else:
+		base_dir = base_dir.normalized()
+	var space := get_world_3d().direct_space_state
+	var nav_map := _agent.get_navigation_map() if _agent != null else RID()
+	var check_nav := _is_nav_map_ready(nav_map)
 	var query := PhysicsShapeQueryParameters3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.4
 	capsule.height = 1.9
 	query.shape = capsule
-	query.transform = Transform3D(Basis.IDENTITY,candidate+Vector3.UP)
 	query.collision_mask = CollisionLayers.WORLD
-	if get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():
-		global_position = candidate
+	var excl: Array[RID] = _hitbox_rids.duplicate()
+	excl.append(get_rid())
+	query.exclude = excl
+	for deg: float in [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0]:
+		var dir := base_dir.rotated(Vector3.UP, deg_to_rad(deg))
+		var candidate := target.global_position + dir * 3.0
+		var ray := PhysicsRayQueryParameters3D.create(
+			target.global_position + Vector3.UP,
+			candidate + Vector3.UP,
+			CollisionLayers.WORLD
+		)
+		var wall := space.intersect_ray(ray)
+		if not wall.is_empty():
+			candidate = (wall.position as Vector3) + (wall.normal as Vector3) * 0.65 - Vector3.UP
+		var floor_y := _probe_safe_floor_y(candidate, target.global_position.y, 1.5)
+		if is_inf(floor_y):
+			continue
+		candidate.y = floor_y
+		if check_nav:
+			var nav_pt := NavigationServer3D.map_get_closest_point(nav_map, candidate)
+			if Vector2(nav_pt.x - candidate.x, nav_pt.z - candidate.z).length() > 1.5 \
+					or absf(nav_pt.y - candidate.y) > 1.2:
+				continue
+		query.transform = Transform3D(Basis.IDENTITY, candidate + Vector3.UP)
+		if space.intersect_shape(query, 1).is_empty():
+			global_position = candidate
+			break
 	visual.set_submerged(false)
 	_set_hitboxes_layer(CollisionLayers.HITBOXES)
 	dives += 1
@@ -323,7 +346,7 @@ func spit() -> void:
 	bullet.effect_key = effect_key
 	bullet.damage = 22.0 * realm_damage_scale + ambush_bonus
 	bullet.speed = CORRODER_GLOB_SPEED
-	bullet.max_distance = 28
+	bullet.max_distance = 22.0
 	bullet.exclude = _hitbox_rids.duplicate()
 	get_parent().add_child(bullet)
 	bullet.global_position = global_position+Vector3.UP*1.1
@@ -359,7 +382,7 @@ func release_cry() -> void:
 				blade.effect_key = _shear_effect_key
 				blade.damage = SHEAR_DAMAGE * realm_damage_scale
 				blade.speed = SHEAR_SPEED
-				blade.max_distance = 32.0
+				blade.max_distance = 22.0
 				blade.exclude = _hitbox_rids.duplicate()
 				get_parent().add_child(blade)
 				blade.global_position = origin

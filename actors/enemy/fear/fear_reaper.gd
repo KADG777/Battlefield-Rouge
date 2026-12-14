@@ -25,6 +25,7 @@ func _ready() -> void:
 	health.max_health = 140.0
 	health.health = health.max_health
 	run_speed = 2.4
+	engage_range = 20.0
 	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
 	for box in find_children("*","Hitbox",true,false): _hitbox_rids.append((box as Hitbox).get_rid())
@@ -78,7 +79,7 @@ func _target_alive() -> bool:
 	return hp != null and not hp.is_dead()
 
 func _sight() -> bool:
-	return _target_alive() and get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(_eye(),_target_point(),CollisionLayers.WORLD)).is_empty()
+	return _target_alive() and _has_clear_sight_to_target(engage_range)
 
 func _physics_process(delta: float) -> void:
 	if state == State.DEAD or boon_stunned or boon_time_scale <= 0.0: return
@@ -87,7 +88,6 @@ func _physics_process(delta: float) -> void:
 	_stop()
 	if state == State.FLEE:
 		_process_flee(delta)
-		_guard_self_ledge(delta)
 		_boon_move_and_slide()
 		return
 	if not _target_alive():
@@ -98,8 +98,8 @@ func _physics_process(delta: float) -> void:
 	_face(target.global_position-global_position,delta)
 	attack_cooldown = maxf(0.0,attack_cooldown-delta*effective_attack_scale())
 	if attack_elapsed < 0:
-		if _distance_to_target() > 10.0 or not _sight(): _move_to(target.global_position,run_speed)
-		if attack_cooldown <= 0 and _distance_to_target() <= 22.0 and _sight(): start_attack()
+		if _flat_distance_to_target() > 10.0 or not _sight(): _move_or_direct(target.global_position,run_speed)
+		if attack_cooldown <= 0 and _is_target_in_attack_range(engage_range) and _sight(): start_attack()
 	else:
 		attack_elapsed += delta
 		var duration := (SCYTHE_WINDUP if melee else SUMMON_WINDUP)*effective_windup_scale()
@@ -114,7 +114,6 @@ func _physics_process(delta: float) -> void:
 		velocity.x = _impact_velocity.x
 		velocity.z = _impact_velocity.z
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO,IMPACT_DECAY*delta)
-	_guard_self_ledge(delta)
 	visual.play_motion("walk" if Vector2(velocity.x,velocity.z).length() > 0.3 else "idle")
 	_boon_move_and_slide()
 

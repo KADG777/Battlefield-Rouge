@@ -1,10 +1,13 @@
 class_name SlothChargeMage
 extends Enemy
-## Stationary caster. Its single shot becomes independent when it leaves the staff.
+## Advances along NavMesh into visible range, then holds ground to charge an independent homing orb.
 
 const CHARGE_SECONDS := 6.0
 const IMPACT_DAMAGE := 50.0
 const BASE_HEALTH := 60.0
+const ADVANCE_SPEED := 2.0
+const ENGAGE_RANGE := 20.0
+const CHARGE_BREAK_RANGE := 24.0
 const CONTACT_RADIUS := 0.76
 const LAUNCH_SPEED := 12.0
 const ACCELERATION := 12.0
@@ -52,13 +55,40 @@ func _ready() -> void:
 	health.damaged.connect(func(_amount: float, _part: Hitbox.BodyPart, _source: Node) -> void:
 		_enable_charge())
 	health.died.connect(_on_died)
-	run_speed = 0.0
+	run_speed = ADVANCE_SPEED
+	engage_range = ENGAGE_RANGE
+	eye_height = 1.55
+	collision_layer = CollisionLayers.ENEMIES
+	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
+	if get_node_or_null("BodyCollision") == null:
+		var body_col := CollisionShape3D.new()
+		body_col.name = "BodyCollision"
+		var cap := CapsuleShape3D.new()
+		cap.radius = 0.35
+		cap.height = 1.8
+		body_col.shape = cap
+		body_col.position = Vector3(0.0, 0.9, 0.0)
+		add_child(body_col)
+	_hitbox_rids = [get_rid(), $TorsoHitbox.get_rid(), _head.get_rid()]
 	_head.global_position = visual.head_center.global_position
 	_audio.stream = ProceduralAudio.generate("clock_hit")
 	_audio.volume_db = -10.0
 	_audio.global_position = visual.staff_tip.global_position
 	_build_visual()
 	Events.enemy_registered.emit(self)
+
+
+func setup(p_target: CharacterBody3D, p_cover_points: Array[CoverPoint],
+		p_firing_board: FiringPositionBoard = null) -> void:
+	super.setup(p_target, p_cover_points, p_firing_board)
+	_reset_nav_stuck_tracker()
+
+
+func _has_charge_sight(opponent: Player, max_range: float) -> bool:
+	if not _is_target_in_attack_range(max_range):
+		return false
+	var ray := PhysicsRayQueryParameters3D.create(_assembly.global_position, opponent.eye_position(), CollisionLayers.WORLD)
+	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 
 
 func _enable_charge() -> void:
@@ -68,6 +98,10 @@ func _enable_charge() -> void:
 
 func _physics_process(delta: float) -> void:
 	if released:
+		if not is_on_floor():
+			velocity.y -= gravity * delta
+		_stop()
+		_boon_move_and_slide()
 		_head.global_position = visual.head_center.global_position
 		return
 	var opponent := target as Player
@@ -76,17 +110,45 @@ func _physics_process(delta: float) -> void:
 	if boon_stunned or boon_time_scale <= 0.0:
 		return
 	delta *= boon_time_scale
-	if state == State.IDLE:
-		var ray := PhysicsRayQueryParameters3D.create(_assembly.global_position, opponent.eye_position(), CollisionLayers.WORLD)
-		if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
-			return
-		_enable_charge()
-	_face(opponent.global_position - global_position, delta)
+	if not is_on_floor():
+		velocity.y -= gravity * delta
+	if state == State.FLEE:
+		_process_flee(delta)
+		if not _departed:
+			_boon_move_and_slide()
+			_head.global_position = visual.head_center.global_position
+		return
+	if _impact_left > 0.0:
+		_impact_left -= delta
+		velocity.x = _impact_velocity.x
+		velocity.z = _impact_velocity.z
+		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO, IMPACT_DECAY * delta)
+		_boon_move_and_slide()
+		_head.global_position = visual.head_center.global_position
+		return
+	_stop()
+	var can_charge := _has_charge_sight(opponent, CHARGE_BREAK_RANGE if charge_elapsed > 0.0 else engage_range)
+	if can_charge:
+		if state == State.IDLE:
+			_enable_charge()
+		_face(opponent.global_position - global_position, delta)
+		charge_elapsed = minf(CHARGE_SECONDS, charge_elapsed + delta)
+		_show_charge()
+		visual.play_motion("idle")
+		if is_equal_approx(charge_elapsed, CHARGE_SECONDS):
+			_launch(opponent)
+	else:
+		if charge_elapsed > 0.0:
+			charge_elapsed = maxf(0.0, charge_elapsed - delta * 1.5)
+			_show_charge()
+		if state == State.IDLE:
+			_enable_charge()
+		_move_or_direct(opponent.global_position, run_speed)
+		var move_flat := Vector3(velocity.x, 0.0, velocity.z)
+		_face(move_flat if move_flat.length_squared() > 0.04 else opponent.global_position - global_position, delta)
+		visual.play_motion("walk" if move_flat.length() > 0.2 else "idle")
+	_boon_move_and_slide()
 	_head.global_position = visual.head_center.global_position
-	charge_elapsed = minf(CHARGE_SECONDS, charge_elapsed + delta)
-	_show_charge()
-	if is_equal_approx(charge_elapsed, CHARGE_SECONDS):
-		_launch(opponent)
 
 
 func _launch(opponent: Player) -> void:
@@ -109,6 +171,7 @@ func _launch(opponent: Player) -> void:
 
 func _on_died(source: Node) -> void:
 	state = State.DEAD
+	collision_layer = CollisionLayers.NONE
 	$TorsoHitbox.collision_layer = CollisionLayers.NONE
 	_head.collision_layer = CollisionLayers.NONE
 	visual.die()

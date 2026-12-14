@@ -8,6 +8,7 @@ const READER_COMBAT_SPEED := 4.5
 ## 射击距离区间：远了会靠近，进了区间就站定开火（不再后退）。
 
 const READER_KITE_MAX := 13.0
+const READER_FIRE_MAX := 18.0
 
 
 const READER_SHOT_DAMAGE := 8.0
@@ -82,6 +83,7 @@ func _ready() -> void:
 	health.max_health = [90.0, 220.0, 160.0, 90.0][variant]
 	health.health = health.max_health
 	run_speed = [3.2, 1.6, 5.0, READER_WALK_SPEED][variant]
+	engage_range = [16.0, 8.0, 4.5, READER_KITE_MAX][variant]
 	wall_min_slide_angle = 0.0
 	health.before_damage.connect(_before_damage)
 	health.damaged.connect(_on_damaged)
@@ -210,6 +212,10 @@ func _physics_process(delta: float) -> void:
 				if variant == Variant.PIERCER and object.collision_layer & CollisionLayers.WORLD:
 					detonate_at_wall(collision.get_position(), collision.get_normal())
 					break
+		elif variant == Variant.AGGRESSOR and _has_horizontal_wall_collision(target):
+			_stop()
+			attack_phase = Attack.RECOVER
+			attack_left = 0.65
 		if attack_phase == Attack.RUSH and attack_left <= 0:
 			attack_phase = Attack.RECOVER
 			attack_left = 1.0
@@ -245,13 +251,8 @@ func recover_from_slag(landing: Vector3) -> void:
 	attack_left = 0.75
 	_agent.target_position = landing
 
-func _pursue(flat: Vector3, speed: float) -> void:
-	var direction := flat.normalized()
-	velocity.x = direction.x * speed
-	velocity.z = direction.z * speed
-	var nav := _agent.get_navigation_map()
-	if nav.is_valid() and NavigationServer3D.map_get_iteration_id(nav) > 0:
-		_move_to(target.global_position, speed)
+func _pursue(_flat: Vector3, speed: float) -> void:
+	_move_or_direct(target.global_position, speed)
 	visual.play_motion("walk")
 
 
@@ -293,6 +294,10 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 			return
 		# 连发中：不再走前摇，直接补下一发；打完一轮进冷却。
 		if paper_torn and _burst_left > 0:
+			if distance > READER_FIRE_MAX or not _line_clear(target.global_position + Vector3.UP):
+				_burst_left = 0
+				attack_phase = Attack.APPROACH
+				return
 			_fire_reader_bolt()
 			_burst_left -= 1
 			attack_left = READER_BURST_INTERVAL if _burst_left > 0 else READER_BURST_COOLDOWN
@@ -304,8 +309,11 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 		_face(flat, delta)
 		visual.set_cast(1.0 if warnings_enabled else 0.0)
 		if attack_left <= 0.0:
-			_fire_reader_bolt()
 			visual.set_cast(0.0)
+			if distance > READER_FIRE_MAX or not _line_clear(target.global_position + Vector3.UP):
+				attack_phase = Attack.APPROACH
+				return
+			_fire_reader_bolt()
 			attack_phase = Attack.RECOVER
 			if paper_torn:
 				_burst_left = READER_BURST_COUNT - 1
@@ -346,7 +354,7 @@ func _fire_reader_bolt() -> void:
 	var bolt := Projectile.spawn(get_parent(), origin, direction, self,
 		READER_SHOT_DAMAGE * realm_damage_scale, READER_SHOT_SPEED,
 		_hitbox_rids, Projectile.realm_tint(&"wrath"))
-	bolt.max_distance = 40.0
+	bolt.max_distance = 24.0
 
 func start_attack() -> void:
 	if not is_instance_valid(target) or state == State.DEAD:

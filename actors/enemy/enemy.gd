@@ -18,14 +18,15 @@ const AIM_HEIGHT := 1.3
 var crystal_bursts := 0
 
 @export_category("Perception")
-@export var sight_range := 45.0
+@export var sight_range := 32.0
 ## Where it looks and shoots from, above its feet. A taller body raises this.
 @export var eye_height := 1.55
 @export var sight_fov_deg := 120.0
 @export var hearing_range := 35.0
 
 @export_category("Combat")
-@export var engage_range := 25.0
+@export var engage_range := 20.0
+@export var max_attack_vertical_diff := 6.0
 @export var reaction_time := 0.7
 @export var burst_size := 3
 @export var burst_interval := 0.14
@@ -74,6 +75,10 @@ var crystal_bursts := 0
 @export var strafe_speed := 1.8
 @export var turn_speed := 8.0
 @export var gravity := 18.0
+@export var is_flying := false
+@export var ledge_guard_enabled := true
+@export var ground_floor_max_angle_deg := 46.0
+@export var ground_floor_snap_length := 0.25
 
 @export_category("Cover")
 @export var cover_search_radius := 18.0
@@ -144,6 +149,18 @@ const BOSS_FLINCH_SCALE := 0.30
 @onready var health: Health = $Health
 @onready var _agent: NavigationAgent3D = $Agent
 var _nav_target_initialized := false
+var _nav_stuck_anchor := Vector3.ZERO
+var _nav_stuck_anchor_set := false
+var _nav_stuck_time := 0.0
+var _nav_stuck_stage := 0
+var _nav_unstuck_left := 0.0
+var _nav_unstuck_dir := Vector3.ZERO
+var _nav_unstuck_sign := 1.0
+var _nav_last_move_frame := -10
+var _sep_cache := Vector3.ZERO
+var _sep_cache_frame := -10
+var _sep_sphere: SphereShape3D
+var _nav_recover_capsule: CapsuleShape3D
 @onready var _anim: AnimationPlayer = $Model/AnimationPlayer
 @onready var _audio: AudioStreamPlayer3D = $GunAudio
 
@@ -253,6 +270,7 @@ var _counter_driver: CounterStatusDriver
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_READY:
 		ensure_hit_reaction()
+		_apply_ground_nav_defaults()
 		_ensure_counter_driver()
 		if not is_equal_approx(realm_tempo_scale, 1.0):
 			set_realm_tempo(realm_tempo_scale)
@@ -261,6 +279,18 @@ func _notification(what: int) -> void:
 		if _elite_pending:
 			_elite_pending = false
 			_finalize_elite()
+
+
+func _apply_ground_nav_defaults() -> void:
+	if is_boss or is_flying:
+		return
+	floor_max_angle = deg_to_rad(ground_floor_max_angle_deg)
+	floor_snap_length = maxf(floor_snap_length, ground_floor_snap_length)
+	wall_min_slide_angle = 0.0
+	if _agent != null:
+		_agent.path_height_offset = maxf(_agent.path_height_offset, 0.5)
+		_agent.path_desired_distance = maxf(_agent.path_desired_distance, 0.6)
+		_agent.target_desired_distance = maxf(_agent.target_desired_distance, 0.6)
 
 
 ## Every actor that has not authored its own HitReaction gets the shared one, so
@@ -370,6 +400,7 @@ func apply_fragment_impact(direction: Vector3, force: float, stagger: float) -> 
 		return
 	_impact_velocity = Vector3(direction.x, 0.0, direction.z).normalized() * force
 	_impact_left = maxf(_impact_left, stagger)
+	_reset_nav_stuck_tracker()
 
 
 func _physics_process(delta: float) -> void:
@@ -411,7 +442,7 @@ func _physics_process(delta: float) -> void:
 				_alert(_target_point())
 		State.CHASE:
 			_move_to(_last_known, run_speed)
-			if _sees_target and _distance_to_target() <= engage_range:
+			if _sees_target and _is_target_in_attack_range(engage_range):
 				_enter_engage()
 			elif _agent.is_navigation_finished() and not _sees_target and _seek_retry <= 0.0:
 				_start_seek(_last_known)
@@ -472,8 +503,8 @@ func _process_engage(delta: float) -> void:
 		_sight_lost = 0.0
 	else:
 		_sight_lost += delta
-	var distance := _distance_to_target()
-	if distance > engage_range * 1.2:
+	var distance := _flat_distance_to_target()
+	if distance > engage_range * 1.15 or _vertical_gap_to_target() > max_attack_vertical_diff:
 		_release_firing_position()
 		state = State.CHASE
 		return
@@ -534,7 +565,8 @@ func _process_cover(delta: float) -> void:
 func _update_sight() -> void:
 	var to_target := _target_point() - _eye()
 	_sees_target = false
-	if to_target.length() > sight_range:
+	var flat_dist := Vector2(to_target.x, to_target.z).length()
+	if flat_dist > sight_range or absf(to_target.y) > max_attack_vertical_diff * 1.5:
 		return
 	# Before the first alert the enemy only sees inside its view cone.
 	if state == State.IDLE:
@@ -601,13 +633,19 @@ func _find_firing_position() -> bool:
 		var player_gap := Vector2(point.x - _seek_center.x, point.z - _seek_center.z).length()
 		if player_gap < seek_min_player_distance or player_gap > seek_max_player_distance:
 			continue
+		if absf(point.y - _seek_center.y) > max_attack_vertical_diff:
+			continue
 		if _firing_board != null and _firing_board.is_taken(point, seek_spacing, self):
 			continue
 		var query := PhysicsRayQueryParameters3D.create(point + Vector3.UP * eye_height, aim, CollisionLayers.WORLD)
 		rays += 1
 		if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
 			continue
-		var score := Vector2(point.x - global_position.x, point.z - global_position.z).length()
+		var nav_path := FiringPositionBoard.reachable_path(map, global_position, point)
+		if nav_path.is_empty():
+			continue
+		var score := FiringPositionBoard.path_length(nav_path) if nav_path.size() >= 2 \
+			else Vector2(point.x - global_position.x, point.z - global_position.z).length()
 		if _cover_near(point):
 			score -= seek_cover_bonus
 		if score < best_score:
@@ -664,7 +702,7 @@ func _fire_shot() -> void:
 
 	var projectile := Projectile.spawn(get_parent(), origin + direction * 0.6, direction, self,
 		randf_range(damage_min, damage_max), projectile_speed, _hitbox_rids)
-	projectile.max_distance = sight_range
+	projectile.max_distance = engage_range * 1.25
 
 
 func _try_take_cover() -> bool:
@@ -1082,6 +1120,8 @@ func effective_external_slow_scale() -> float:
 
 
 func _boon_move_and_slide() -> void:
+	if ledge_guard_enabled and not is_boss and not is_flying and _impact_left <= 0.0:
+		_guard_self_ledge(get_physics_process_delta_time())
 	var scale_value := boon_time_scale * boon_movement_scale * effective_external_slow_scale()
 	if is_equal_approx(scale_value, 1.0):
 		move_and_slide()
@@ -1090,6 +1130,12 @@ func _boon_move_and_slide() -> void:
 	move_and_slide()
 	if scale_value > 0.00001:
 		velocity /= scale_value
+
+
+func _is_nav_map_ready(nav_map: RID) -> bool:
+	return nav_map.is_valid() and NavigationServer3D.map_get_iteration_id(nav_map) > 0 \
+		and not NavigationServer3D.map_get_regions(nav_map).is_empty()
+
 
 func _set_nav_target(position: Vector3) -> void:
 	_nav_target_initialized = true
@@ -1104,24 +1150,468 @@ func _force_nav_repath(position: Vector3) -> void:
 	_set_nav_target(position)
 
 
+func _reset_nav_stuck_tracker() -> void:
+	_nav_stuck_anchor = global_position
+	_nav_stuck_anchor_set = true
+	_nav_stuck_time = 0.0
+	_nav_stuck_stage = 0
+	_nav_unstuck_left = 0.0
+
+
+func _resolve_nav_goal(raw: Vector3) -> Vector3:
+	if _agent == null:
+		return raw
+	var nav_map := _agent.get_navigation_map()
+	if not _is_nav_map_ready(nav_map):
+		return raw
+	var snapped := NavigationServer3D.map_get_closest_point(nav_map, raw)
+	if Vector2(snapped.x - raw.x, snapped.z - raw.z).length() <= 0.85:
+		return raw
+	# Target stands off-NavMesh (e.g. an isolated shortcut landing): trace along solid floor
+	# from target to find the connected NavMesh entrance instead of snapping across abyss.
+	var best := snapped
+	var best_err := INF
+	for dir: Vector3 in [Vector3(0.0, 0.0, 1.0), Vector3(0.0, 0.0, -1.0), Vector3(1.0, 0.0, 0.0), Vector3(-1.0, 0.0, 0.0)]:
+		var dist := 1.0
+		var ok := true
+		while dist <= 6.0:
+			var pt := raw + dir * dist
+			if not _has_safe_floor_at(pt, raw.y):
+				ok = false
+				break
+			var near := NavigationServer3D.map_get_closest_point(nav_map, pt)
+			var err := Vector2(near.x - pt.x, near.z - pt.z).length()
+			if err <= 0.85:
+				if err < best_err:
+					best_err = err
+					best = near
+				break
+			dist += 1.0
+		if ok and best_err <= 0.85:
+			return best
+	return best
+
+
+func _is_holding_at_unreachable_perch(nav_map: RID, raw_goal: Vector3, nav_goal: Vector3) -> bool:
+	if absf(raw_goal.y - global_position.y) <= 1.6:
+		return false
+	if not _is_nav_map_ready(nav_map):
+		return false
+	var path := NavigationServer3D.map_get_path(nav_map, global_position, nav_goal, true)
+	if path.is_empty():
+		return false
+	var path_end := path[path.size() - 1]
+	var end_to_raw_flat := Vector2(path_end.x - raw_goal.x, path_end.z - raw_goal.z).length()
+	var end_to_raw_y := absf(path_end.y - raw_goal.y)
+	if end_to_raw_flat <= 1.8 and end_to_raw_y <= 1.4:
+		return false
+	var self_to_end := Vector2(path_end.x - global_position.x, path_end.z - global_position.z).length()
+	return self_to_end <= 1.15
+
+
+func _compute_enemy_separation(speed: float) -> Vector3:
+	if is_boss or is_flying or speed <= 0.1 or not is_inside_tree():
+		return Vector3.ZERO
+	var frame := Engine.get_physics_frames()
+	if frame - _sep_cache_frame < 3:
+		return _sep_cache
+	_sep_cache_frame = frame
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		_sep_cache = Vector3.ZERO
+		return Vector3.ZERO
+	if _sep_sphere == null:
+		_sep_sphere = SphereShape3D.new()
+		_sep_sphere.radius = 1.15
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _sep_sphere
+	query.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * 0.9)
+	query.collision_mask = CollisionLayers.ENEMIES
+	var self_excl: Array[RID] = [get_rid()]
+	query.exclude = self_excl
+	var hits := space.intersect_shape(query, 6)
+	var push := Vector3.ZERO
+	const SEP_RADIUS := 1.05
+	for hit in hits:
+		var other := hit.get("collider") as Node3D
+		if other == null or other == self:
+			continue
+		if absf(other.global_position.y - global_position.y) > 1.1:
+			continue
+		var away := Vector3(global_position.x - other.global_position.x, 0.0, global_position.z - other.global_position.z)
+		var dist := away.length()
+		if dist >= SEP_RADIUS:
+			continue
+		if dist < 0.001:
+			var tie := 1.0 if get_instance_id() > other.get_instance_id() else -1.0
+			away = Vector3(tie, 0.0, 0.0)
+			dist = 0.001
+		var weight := (SEP_RADIUS - dist) / SEP_RADIUS
+		push += (away / dist) * weight
+	var push_len := push.length()
+	if push_len > 0.0001:
+		var max_push := minf(speed * 0.35, 1.4)
+		push = (push / push_len) * minf(push_len, 1.0) * max_push
+	_sep_cache = push
+	return push
+
+
+func _apply_safe_separation(base_vel: Vector3, speed: float) -> Vector3:
+	var sep := _compute_enemy_separation(speed)
+	if sep.length_squared() < 0.0025:
+		return base_vel
+	var blended := base_vel + sep
+	var blended_len := blended.length()
+	if blended_len <= 0.01:
+		return base_vel
+	if blended_len > speed:
+		blended = (blended / blended_len) * speed
+	if ledge_guard_enabled and not is_boss and not is_flying:
+		if not _can_step_safely(blended.normalized(), 0.65):
+			return base_vel
+	return blended
+
+
+func _step_off_nav_to_safe_mesh(raw_goal: Vector3, speed: float) -> bool:
+	if is_boss or is_flying or _agent == null:
+		return false
+	var nav_map := _agent.get_navigation_map()
+	if not _is_nav_map_ready(nav_map):
+		return false
+	var closest := NavigationServer3D.map_get_closest_point(nav_map, global_position)
+	var to_nav := Vector3(closest.x - global_position.x, 0.0, closest.z - global_position.z)
+	if to_nav.length() <= 0.85:
+		return false
+	# Actor stands off-NavMesh (e.g. isolated shortcut landing or FlipTile):
+	# close directly along verified walkable floor if reachable; else walk back onto NavMesh.
+	var to_target := Vector3(raw_goal.x - global_position.x, 0.0, raw_goal.z - global_position.z)
+	if absf(raw_goal.y - global_position.y) <= 0.9 and to_target.length() > 0.35 and to_target.length() <= 6.5:
+		var t_dir := to_target.normalized()
+		if _is_walkable_corridor(t_dir, to_target.length() - 0.25):
+			velocity.x = t_dir.x * speed
+			velocity.z = t_dir.z * speed
+			return true
+	var return_dir := _pick_off_nav_return_direction(nav_map)
+	if return_dir.length_squared() > 0.01:
+		_nav_unstuck_dir = return_dir
+		_nav_unstuck_left = 0.45
+		velocity.x = return_dir.x * speed
+		velocity.z = return_dir.z * speed
+		return true
+	_stop()
+	return true
+
+
 func _move_to(position: Vector3, speed: float) -> void:
+	var delta := get_physics_process_delta_time()
+	var frame := Engine.get_physics_frames()
+	if frame - _nav_last_move_frame > 2:
+		_reset_nav_stuck_tracker()
+	_nav_last_move_frame = frame
+	var nav_goal := _resolve_nav_goal(position)
+	if _nav_unstuck_left > 0.0:
+		_nav_unstuck_left = maxf(0.0, _nav_unstuck_left - delta)
+		var move_vec := _apply_safe_separation(_nav_unstuck_dir * speed, speed)
+		velocity.x = move_vec.x
+		velocity.z = move_vec.z
+		if _nav_unstuck_left <= 0.0:
+			_force_nav_repath(nav_goal)
+		return
+	if _step_off_nav_to_safe_mesh(position, speed):
+		return
 	var path_empty := _agent.get_current_navigation_path().is_empty()
 	var needs_repath := not _nav_target_initialized \
-		or _agent.target_position.distance_to(position) > 0.5 \
-		or (path_empty and global_position.distance_to(position) > maxf(_agent.target_desired_distance, 0.6))
+		or _agent.target_position.distance_to(nav_goal) > 0.5 \
+		or (path_empty and global_position.distance_to(nav_goal) > maxf(_agent.target_desired_distance, 0.6))
 	if needs_repath:
-		_set_nav_target(position)
+		_set_nav_target(nav_goal)
+	var nav_map := _agent.get_navigation_map()
+	if _is_holding_at_unreachable_perch(nav_map, position, nav_goal):
+		_stop()
+		_reset_nav_stuck_tracker()
+		return
 	if _agent.is_navigation_finished():
 		_stop()
+		var goal_gap := Vector2(position.x - global_position.x, position.z - global_position.z).length()
+		if goal_gap > maxf(_agent.target_desired_distance, 0.9) and absf(position.y - global_position.y) <= 1.5:
+			_update_nav_stuck_watchdog(delta, position, nav_goal, speed)
 		return
-	var step_dist := maxf(speed * get_physics_process_delta_time(), 0.05)
-	var flat := _resolve_horizontal_nav_offset(position, step_dist)
+	var step_dist := maxf(speed * delta, 0.05)
+	var flat := _resolve_horizontal_nav_offset(nav_goal, step_dist)
 	if flat.length() <= 0.005:
 		_stop()
+		var goal_gap := Vector2(position.x - global_position.x, position.z - global_position.z).length()
+		if goal_gap > maxf(_agent.target_desired_distance, 0.9) and absf(position.y - global_position.y) <= 1.5:
+			_update_nav_stuck_watchdog(delta, position, nav_goal, speed)
 		return
-	flat = flat.normalized() * speed
-	velocity.x = flat.x
-	velocity.z = flat.z
+	var move_vec := _apply_safe_separation(flat.normalized() * speed, speed)
+	velocity.x = move_vec.x
+	velocity.z = move_vec.z
+	_update_nav_stuck_watchdog(delta, position, nav_goal, speed)
+
+
+func _move_or_direct(position: Vector3, speed: float) -> void:
+	if _agent != null and _is_nav_map_ready(_agent.get_navigation_map()):
+		_move_to(position, speed)
+		return
+	var flat := Vector3(position.x - global_position.x, 0.0, position.z - global_position.z)
+	if flat.length_squared() < 0.0001:
+		_stop()
+		return
+	var dir := flat.normalized()
+	velocity.x = dir.x * speed
+	velocity.z = dir.z * speed
+
+
+func _update_nav_stuck_watchdog(delta: float, raw_goal: Vector3, nav_goal: Vector3, speed: float) -> void:
+	if is_boss or is_flying or not is_on_floor() or speed <= 0.15:
+		return
+	if not _nav_stuck_anchor_set:
+		_nav_stuck_anchor = global_position
+		_nav_stuck_anchor_set = true
+		return
+	if global_position.distance_to(_nav_stuck_anchor) >= 0.35:
+		_nav_stuck_anchor = global_position
+		_nav_stuck_time = 0.0
+		_nav_stuck_stage = 0
+		return
+	_nav_stuck_time += delta
+	if _nav_stuck_time >= 0.45 and _nav_stuck_stage < 1:
+		_nav_stuck_stage = 1
+		var nav_map := _agent.get_navigation_map()
+		if _is_nav_map_ready(nav_map):
+			var closest := NavigationServer3D.map_get_closest_point(nav_map, global_position)
+			var to_nav := Vector3(closest.x - global_position.x, 0.0, closest.z - global_position.z)
+			if to_nav.length() > 0.85:
+				var return_dir := _pick_off_nav_return_direction(nav_map)
+				if return_dir.length_squared() > 0.01:
+					_nav_unstuck_dir = return_dir
+					_nav_unstuck_left = 0.65
+					return
+				# Off-NavMesh behind an open gap (e.g. open FlipTile): wait safely until walkable.
+				_nav_stuck_time = 0.0
+				_nav_stuck_stage = 0
+				return
+			# On NavMesh at edge while target stands on a connected off-NavMesh slab.
+			if _agent.is_navigation_finished():
+				var goal_nav := NavigationServer3D.map_get_closest_point(nav_map, raw_goal)
+				var goal_off_nav := Vector2(goal_nav.x - raw_goal.x, goal_nav.z - raw_goal.z).length()
+				if goal_off_nav > 0.85 and absf(raw_goal.y - global_position.y) <= 0.9:
+					var direct := Vector3(raw_goal.x - global_position.x, 0.0, raw_goal.z - global_position.z)
+					if direct.length() > 0.5:
+						var d := direct.normalized()
+						if _is_walkable_corridor(d, minf(direct.length() - 0.3, 1.8)):
+							_nav_unstuck_dir = d
+							_nav_unstuck_left = 0.55
+							return
+		_force_nav_repath(nav_goal)
+		var tangent := _pick_unstuck_direction(raw_goal)
+		if tangent.length_squared() > 0.01:
+			_nav_unstuck_dir = tangent
+			_nav_unstuck_left = 0.46
+			_nav_unstuck_sign = -_nav_unstuck_sign
+			return
+	if _nav_stuck_time >= 1.05 and _nav_stuck_stage < 2:
+		_nav_stuck_stage = 2
+		_force_nav_repath(nav_goal)
+		var alt := _pick_unstuck_direction(raw_goal)
+		if alt.length_squared() > 0.01:
+			_nav_unstuck_dir = alt
+			_nav_unstuck_left = 0.42
+			_nav_unstuck_sign = -_nav_unstuck_sign
+			return
+	if _nav_stuck_time >= 1.55:
+		_try_safe_nav_recover(nav_goal)
+		_nav_stuck_anchor = global_position
+		_nav_stuck_time = 0.0
+		_nav_stuck_stage = 0
+
+
+func _is_walkable_corridor(flat_dir: Vector3, length: float) -> bool:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return false
+	var ray := PhysicsRayQueryParameters3D.create(
+		global_position + Vector3.UP * 0.45,
+		global_position + Vector3.UP * 0.45 + flat_dir * minf(length, 1.4),
+		CollisionLayers.WORLD
+	)
+	if not space.intersect_ray(ray).is_empty():
+		return false
+	var step := 0.5
+	while step <= length:
+		if not _has_safe_floor_at(global_position + flat_dir * step):
+			return false
+		step += 0.6
+	return _has_safe_floor_at(global_position + flat_dir * length)
+
+
+func _pick_off_nav_return_direction(nav_map: RID) -> Vector3:
+	var best_dir := Vector3.ZERO
+	var best_score := INF
+	var dirs: Array[Vector3] = [
+		Vector3(0.0, 0.0, 1.0), Vector3(0.0, 0.0, -1.0),
+		Vector3(1.0, 0.0, 0.0), Vector3(-1.0, 0.0, 0.0),
+		Vector3(1.0, 0.0, 1.0).normalized(), Vector3(-1.0, 0.0, 1.0).normalized(),
+		Vector3(1.0, 0.0, -1.0).normalized(), Vector3(-1.0, 0.0, -1.0).normalized(),
+	]
+	for dir in dirs:
+		if not _is_walkable_corridor(dir, 1.4):
+			continue
+		var side := Vector3(-dir.z, 0.0, dir.x)
+		var centered := _has_safe_floor_at(global_position + dir * 0.9 + side * 0.35) \
+			and _has_safe_floor_at(global_position + dir * 0.9 - side * 0.35)
+		# March along continuous walkable floor so we only score NavMesh points actually reachable
+		# on foot, never Euclidean-closer islands across an abyss.
+		var furthest := global_position + dir * 1.4
+		var step := 2.0
+		while step <= 6.8:
+			var pt := global_position + dir * step
+			if not _has_safe_floor_at(pt):
+				break
+			furthest = pt
+			var snap := NavigationServer3D.map_get_closest_point(nav_map, pt)
+			if Vector2(snap.x - pt.x, snap.z - pt.z).length() <= 0.85:
+				break
+			step += 0.6
+		var nav_pt := NavigationServer3D.map_get_closest_point(nav_map, furthest)
+		var score := Vector2(nav_pt.x - furthest.x, nav_pt.z - furthest.z).length() + (0.0 if centered else 0.75)
+		if score < best_score:
+			best_score = score
+			best_dir = dir
+	return best_dir
+
+
+func _pick_unstuck_direction(goal_pos: Vector3) -> Vector3:
+	var base := Vector3(goal_pos.x - global_position.x, 0.0, goal_pos.z - global_position.z)
+	if base.length_squared() < 0.001:
+		base = Vector3.FORWARD
+	else:
+		base = base.normalized()
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return Vector3.ZERO
+	var angles := [55.0, -55.0, 95.0, -95.0, 135.0, -135.0]
+	for deg: float in angles:
+		var cand := base.rotated(Vector3.UP, deg_to_rad(deg * _nav_unstuck_sign))
+		var ray := PhysicsRayQueryParameters3D.create(
+			global_position + Vector3.UP * 0.5,
+			global_position + Vector3.UP * 0.5 + cand * 0.95,
+			CollisionLayers.WORLD
+		)
+		if not space.intersect_ray(ray).is_empty():
+			continue
+		if _has_safe_floor_at(global_position + cand * 0.5) and _has_safe_floor_at(global_position + cand * 0.9):
+			return cand
+	return Vector3.ZERO
+
+
+func _try_safe_nav_recover(nav_goal: Vector3) -> bool:
+	var nav_map := _agent.get_navigation_map()
+	if not _is_nav_map_ready(nav_map):
+		return false
+	var closest := NavigationServer3D.map_get_closest_point(nav_map, global_position)
+	var flat_dist := Vector2(closest.x - global_position.x, closest.z - global_position.z).length()
+	if flat_dist < 0.12 or flat_dist > 2.4:
+		return false
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return false
+	var wall := PhysicsRayQueryParameters3D.create(
+		global_position + Vector3.UP * 0.6,
+		Vector3(closest.x, global_position.y + 0.6, closest.z),
+		CollisionLayers.WORLD
+	)
+	if not space.intersect_ray(wall).is_empty():
+		return false
+	var mid := (global_position + Vector3(closest.x, global_position.y, closest.z)) * 0.5
+	if not _has_safe_floor_at(mid, global_position.y):
+		return false
+	var ground := PhysicsRayQueryParameters3D.create(
+		Vector3(closest.x, global_position.y + 1.2, closest.z),
+		Vector3(closest.x, global_position.y - 1.2, closest.z),
+		CollisionLayers.WORLD
+	)
+	var support := space.intersect_ray(ground)
+	if not _is_safe_floor_hit(support, global_position.y, 0.85):
+		return false
+	var dest := Vector3(closest.x, (support.position as Vector3).y + 0.03, closest.z)
+	for offset: Vector3 in [Vector3(0.30, 0, 0), Vector3(-0.30, 0, 0), Vector3(0, 0, 0.30), Vector3(0, 0, -0.30)]:
+		if not _has_safe_floor_at(dest + offset, (support.position as Vector3).y):
+			return false
+	if _nav_recover_capsule == null:
+		_nav_recover_capsule = CapsuleShape3D.new()
+		_nav_recover_capsule.radius = 0.36
+		_nav_recover_capsule.height = 1.9
+	var clearance := PhysicsShapeQueryParameters3D.new()
+	clearance.shape = _nav_recover_capsule
+	clearance.transform = Transform3D(Basis.IDENTITY, dest + Vector3.UP * 0.98)
+	clearance.collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS | CollisionLayers.ENEMIES
+	var excl: Array[RID] = _hitbox_rids.duplicate()
+	excl.append(get_rid())
+	clearance.exclude = excl
+	if not space.intersect_shape(clearance, 1).is_empty():
+		return false
+	global_position = dest
+	_force_nav_repath(nav_goal)
+	return true
+
+
+func _safe_retreat_step(away_flat: Vector3, speed: float) -> bool:
+	var flat := Vector3(away_flat.x, 0.0, away_flat.z)
+	if flat.length_squared() < 0.0001:
+		_stop()
+		return false
+	var base := flat.normalized()
+	var space := get_world_3d().direct_space_state if is_inside_tree() else null
+	for deg: float in [0.0, 35.0, -35.0, 70.0, -70.0]:
+		var dir := base.rotated(Vector3.UP, deg_to_rad(deg))
+		if space != null:
+			var wall_ray := PhysicsRayQueryParameters3D.create(
+				global_position + Vector3.UP * 0.5,
+				global_position + Vector3.UP * 0.5 + dir * 0.85,
+				CollisionLayers.WORLD
+			)
+			if not space.intersect_ray(wall_ray).is_empty():
+				continue
+		if not _can_step_safely(dir, 0.85):
+			continue
+		velocity.x = dir.x * speed
+		velocity.z = dir.z * speed
+		return true
+	_stop()
+	return false
+
+
+func _has_horizontal_wall_collision(exclude_node: Object = null) -> bool:
+	for i in get_slide_collision_count():
+		var col := get_slide_collision(i)
+		var collider := col.get_collider()
+		if collider == null or collider == exclude_node:
+			continue
+		if absf(col.get_normal().y) >= 0.5:
+			continue
+		var obj := collider as CollisionObject3D
+		if obj != null and (obj.collision_layer & (CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY)):
+			return true
+	return false
+
+
+func _probe_safe_floor_y(point: Vector3, reference_y: float, max_step := 1.5) -> float:
+	if not is_inside_tree():
+		return reference_y
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return reference_y
+	var ray := PhysicsRayQueryParameters3D.create(
+		Vector3(point.x, reference_y + 1.4, point.z),
+		Vector3(point.x, reference_y - maxf(max_step + 0.6, 1.8), point.z),
+		CollisionLayers.WORLD
+	)
+	var hit := space.intersect_ray(ray)
+	if not _is_safe_floor_hit(hit, reference_y, max_step):
+		return INF
+	return (hit.position as Vector3).y
 
 
 func _resolve_horizontal_nav_offset(target_pos: Vector3, step_dist: float) -> Vector3:
@@ -1149,7 +1639,7 @@ func _stop() -> void:
 
 
 func _is_safe_floor_hit(hit: Dictionary, reference_y: float, max_step := 0.75) -> bool:
-	if hit.is_empty() or hit.normal.y < 0.7:
+	if hit.is_empty() or hit.normal.y < 0.68:
 		return false
 	if absf(hit.position.y - reference_y) > max_step:
 		return false
@@ -1276,6 +1766,35 @@ func _target_point() -> Vector3:
 
 func _distance_to_target() -> float:
 	return global_position.distance_to(target.global_position)
+
+
+func _flat_distance_to_target() -> float:
+	if not is_instance_valid(target):
+		return INF
+	return Vector2(target.global_position.x - global_position.x, target.global_position.z - global_position.z).length()
+
+
+func _vertical_gap_to_target() -> float:
+	if not is_instance_valid(target):
+		return INF
+	return absf(target.global_position.y - global_position.y)
+
+
+func _is_target_in_attack_range(max_range: float = -1.0, max_height_diff: float = -1.0) -> bool:
+	if not is_instance_valid(target):
+		return false
+	var limit := engage_range if max_range < 0.0 else max_range
+	var v_limit := max_attack_vertical_diff if max_height_diff < 0.0 else max_height_diff
+	return _flat_distance_to_target() <= limit and _vertical_gap_to_target() <= v_limit
+
+
+func _has_clear_sight_to_target(max_range: float = -1.0, max_height_diff: float = -1.0) -> bool:
+	if not is_instance_valid(target):
+		return false
+	if max_range >= 0.0 and not _is_target_in_attack_range(max_range, max_height_diff):
+		return false
+	var query := PhysicsRayQueryParameters3D.create(_eye(), _target_point(), CollisionLayers.WORLD)
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 
 static func _random_in_cone(direction: Vector3, half_angle: float) -> Vector3:

@@ -191,7 +191,10 @@ var saved_hp := -1.0
 var saved_boons: Array = []
 var saved_boon_levels: Dictionary = {}
 var _offer_rng := RandomNumberGenerator.new()
+const NAV_REBAKE_COOLDOWN := 0.35
 var _region: NavigationRegion3D
+var _nav_rebake_dirty := false
+var _nav_rebake_cooldown := 0.0
 var _sealed_portal: ObsidianAstrolabePortal
 var _gate_label: Label3D
 var _sealed_gate_label: Label3D
@@ -860,10 +863,16 @@ func _crossed_wave_threshold() -> bool:
 	return false
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if fallen or transitioning:
 		set_physics_process(false)
 		return
+	if _nav_rebake_cooldown > 0.0:
+		_nav_rebake_cooldown = maxf(0.0, _nav_rebake_cooldown - delta)
+	if _nav_rebake_dirty and _nav_rebake_cooldown <= 0.0 and is_instance_valid(_region) and not _region.is_baking():
+		_nav_rebake_dirty = false
+		_nav_rebake_cooldown = NAV_REBAKE_COOLDOWN
+		_region.bake_navigation_mesh(true)
 	if _rift_portal_ground_pending and is_instance_valid(rift_portal):
 		_rift_portal_ground_pending = false
 		rift_portal.position = _resolve_floor_rift_portal_position()
@@ -878,6 +887,7 @@ func _physics_process(_delta: float) -> void:
 	if _crossed_wave_threshold():
 		_spawn_wave(_waves_spawned)
 		if not has_pending_waves() and not shop_room and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box) \
+				and not _nav_rebake_dirty and _nav_rebake_cooldown <= 0.0 \
 				and (floor_timer == null or not floor_timer.enabled):
 			set_physics_process(false)
 
@@ -2800,11 +2810,44 @@ func _bake_navigation() -> void:
 	nav.geometry_source_group_name = "navigation_geometry"
 	nav.agent_radius = 0.5
 	nav.agent_height = 2.0
-	nav.cell_size = 0.5
+	nav.agent_max_climb = 0.50
+	nav.agent_max_slope = 46.0
+	nav.cell_size = 0.25
 	nav.cell_height = 0.25
+	nav.region_min_size = 2.0
+	nav.edge_max_error = 1.0
+	nav.detail_sample_distance = 4.0
+	nav.detail_sample_max_error = 0.5
 	_region.navigation_mesh = nav
 	add_child(_region)
+	if is_instance_valid(geometry):
+		geometry.force_update_transform()
+	_region.force_update_transform()
 	_region.bake_navigation_mesh(false)
+	_wire_dynamic_navigation_sources()
+
+
+func _wire_dynamic_navigation_sources() -> void:
+	if not is_instance_valid(geometry):
+		return
+	for node in geometry.find_children("*", "", true, false):
+		if not node.is_in_group("navigation_geometry"):
+			continue
+		if node.has_signal("flipped"):
+			var on_flip := Callable(self, "request_navigation_rebake")
+			if not node.is_connected("flipped", on_flip):
+				node.connect("flipped", on_flip)
+		if node.has_signal("restored"):
+			var on_restore := Callable(self, "request_navigation_rebake")
+			if not node.is_connected("restored", on_restore):
+				node.connect("restored", on_restore)
+
+
+func request_navigation_rebake() -> void:
+	if fallen or transitioning or not is_instance_valid(_region):
+		return
+	_nav_rebake_dirty = true
+	set_physics_process(true)
 
 func _build_gate() -> void:
 	_exit_anchor = geometry.call("exit_position") if geometry.has_method("exit_position") else Vector3(0, 0, -20)

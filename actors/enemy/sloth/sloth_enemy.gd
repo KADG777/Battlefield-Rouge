@@ -48,7 +48,7 @@ func _ready() -> void:
 	cooldown_left = opening_delay
 	eye_height = 1.65
 	min_engage_distance = 4.0
-	engage_range = [24.0, 18.0, 6.0][kind]
+	engage_range = [20.0, 18.0, 6.0][kind]
 	_cache_hitboxes()
 	health.max_health = [90.0, 140.0, 180.0][kind]
 	health.health = health.max_health
@@ -141,7 +141,7 @@ func _physics_process(delta: float) -> void:
 	set_core_exposed(_exposed_left > 0.0 or cloak_recover_left > 0.0)
 	# A clear shot should not wait for a distant cover marker. Reserve the
 	# actual stopping place, retaining the shared 3.5 m separation contract.
-	if _sees_target and _distance_to_target() <= engage_range and _can_fight_here():
+	if _sees_target and _is_target_in_attack_range(engage_range) and _can_fight_here():
 		if state != State.ENGAGE:
 			firing_position = global_position
 			if _firing_board != null:

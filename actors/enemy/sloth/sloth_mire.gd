@@ -87,6 +87,7 @@ func _ready() -> void:
 	health.headshot_multiplier = 1.5
 	health.died.connect(_on_died)
 	run_speed = 2.45
+	engage_range = 18.0
 	eye_height = 1.35
 	_agent.path_height_offset = 0.5
 	$CoreHitbox.collision_layer = CollisionLayers.NONE
@@ -129,8 +130,8 @@ func _physics_process(delta: float) -> void:
 		_update_sight()
 		if cast_left > 0.0:
 			_update_cast(delta * effective_attack_scale())
-		elif not _sees_target or _distance_to_target() > 18.0:
-			_move_to(target.global_position,run_speed)
+		elif not _sees_target or not _is_target_in_attack_range(engage_range):
+			_move_or_direct(target.global_position,run_speed)
 		elif cooldown_left <= 0.0:
 			start_cast()
 	visual.play_motion("walk" if Vector2(velocity.x,velocity.z).length() > 0.2 else "idle")
@@ -196,7 +197,7 @@ func _release_ball() -> void:
 	ball.exclude = _hitbox_rids.duplicate()
 	ball.damage = 0.0
 	ball.speed = 12.0
-	ball.max_distance = 30.0
+	ball.max_distance = 24.0
 	get_parent().add_child(ball)
 	ball.global_position = start
 	ball.face_step(ball.landing_point - start + Vector3.UP * 4.0 * ball.arc_height)

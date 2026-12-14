@@ -36,7 +36,7 @@ func _ready() -> void:
 	enable_crystal_feedback(0)
 	visual = $Model
 	run_speed = [2.2,0.0,2.8][variant]
-	engage_range = [22.0,8.0,16.0][variant]
+	engage_range = [20.0,8.0,16.0][variant]
 	eye_height = 1.5
 	health.max_health = [110.0,190.0,125.0][variant]
 	health.health = health.max_health
@@ -108,15 +108,11 @@ func _physics_process(delta: float) -> void:
 		if cast_left <= 0.0:
 			_release_volley()
 	elif retreat_left > 0.0:
-		var away := global_position-target.global_position
-		away.y = 0.0
-		away = away.normalized()
-		velocity.x = away.x*run_speed*1.8
-		velocity.z = away.z*run_speed*1.8
-		if cooldown_left <= 0.0:
+		_safe_retreat_step(global_position - target.global_position, run_speed * 1.8)
+		if cooldown_left <= 0.0 and _is_target_in_attack_range(engage_range * 1.15) and clear_path(_eye(), _target_point()):
 			_release_retaliation()
-	elif _distance_to_target() > engage_range or not clear_path(_eye(),_target_point()):
-		_move_to(target.global_position,run_speed)
+	elif not _is_target_in_attack_range(engage_range) or not clear_path(_eye(),_target_point()):
+		_move_or_direct(target.global_position,run_speed)
 	elif cooldown_left <= 0.0:
 		if variant == Variant.LAGGARD:
 			start_volley()
