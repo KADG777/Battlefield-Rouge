@@ -606,9 +606,10 @@ func _cover(st: SurfaceTool, center: Vector3, size: Vector3, axis := Basis.IDENT
 		_box(st,center+axis*Vector3.UP*(size.y*0.5-0.10),Vector3(size.x+0.075,0.12,size.z+0.08),MARBLE,axis)
 	_solid(center,size,axis)
 
-func _stone_body(label: String) -> StaticBody3D:
+func _stone_body(label: String, xform := Transform3D.IDENTITY) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = label
+	body.transform = xform
 	body.collision_layer = CollisionLayers.WORLD
 	body.collision_mask = CollisionLayers.NONE
 	body.add_to_group("navigation_geometry")
@@ -616,8 +617,7 @@ func _stone_body(label: String) -> StaticBody3D:
 	return body
 
 func _solid(center: Vector3, size: Vector3, axis := Basis.IDENTITY, label := "ProcessionMasonry") -> void:
-	var body := _stone_body(label)
-	body.transform = Transform3D(axis,center)
+	var body := _stone_body(label, Transform3D(axis, center))
 	var shape := BoxShape3D.new()
 	shape.size = size
 	var collider := CollisionShape3D.new()

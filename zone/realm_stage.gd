@@ -1034,10 +1034,16 @@ func _orb_spawn_position() -> Dictionary:
 
 
 ## Places the opening room's initial boon orb safely in front of the player.
+## Waits one physics frame so Jolt static colliders, previous-stage teardown,
+## player grounding and navigation sync have flushed before resolving ground height.
 ## No enemies are active yet; claiming this orb opens the opening 3-core picker,
 ## and confirming a choice spawns the first room's combat encounter.
 func _spawn_entry_talent_orb() -> void:
 	if not awaiting_entry_boon or fallen or cleared or is_instance_valid(talent_orb):
+		return
+	if is_inside_tree():
+		await get_tree().physics_frame
+	if not is_inside_tree() or not awaiting_entry_boon or fallen or cleared or is_instance_valid(talent_orb):
 		return
 	_spawn_talent_orb(OrbRole.ENTRY)
 

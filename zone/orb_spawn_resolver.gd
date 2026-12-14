@@ -28,7 +28,13 @@ const FOOTPLATE_OFFSETS := [
 
 const MIN_FLOOR_NORMAL_Y := 0.75
 const MIN_FOOTPLATE_NORMAL_Y := 0.70
-const MAX_STEP_DELTA_Y := 2.0
+const MAX_STEP_UP_Y := 0.45
+const MAX_STEP_DOWN_Y := 1.0
+const PROBE_UP_MARGIN := 1.15
+const PROBE_DOWN_MARGIN := 4.5
+const PLAYER_FLOOR_UP_MARGIN := 0.85
+const PLAYER_FLOOR_MAX_UP := 0.25
+const MAX_FLOOR_PIERCE_STEPS := 6
 const MAX_FOOTPLATE_STEP_Y := 0.45
 const MIN_LOCAL_GROUND_Y := -8.0
 const CLEARANCE_RADIUS := 0.68
@@ -59,12 +65,14 @@ static func resolve(
 	var player_world := player.global_position
 	var forward := _player_flat_forward(player, stage.to_global(gate_local) - player_world)
 	var exclude_rids := _player_exclude_rids(player)
+	var player_floor_y := _resolve_player_floor_y(space, player_world, exclude_rids)
+	var player_floor_world := Vector3(player_world.x, player_floor_y, player_world.z)
 	var use_nav := _nav_map_ready(nav_map)
 
 	# 1. Primary sightline directly in front of the player.
 	for dist in FORWARD_DISTANCES:
 		var cand := _validate_candidate(
-			stage, space, player_world, player_world + forward * dist,
+			stage, space, player_floor_world, player_floor_world + forward * dist,
 			nav_map, use_nav, exclude_rids, &"forward", dist, 0.0
 		)
 		if not cand.is_empty():
@@ -75,7 +83,7 @@ static func resolve(
 		var dir := forward.rotated(Vector3.UP, deg_to_rad(angle_deg))
 		for dist in FAN_DISTANCES:
 			var cand := _validate_candidate(
-				stage, space, player_world, player_world + dir * dist,
+				stage, space, player_floor_world, player_floor_world + dir * dist,
 				nav_map, use_nav, exclude_rids, &"forward_fan", dist, angle_deg
 			)
 			if not cand.is_empty():
@@ -86,7 +94,7 @@ static func resolve(
 		var dir := forward.rotated(Vector3.UP, deg_to_rad(angle_deg))
 		for dist in SURROUND_DISTANCES:
 			var cand := _validate_candidate(
-				stage, space, player_world, player_world + dir * dist,
+				stage, space, player_floor_world, player_floor_world + dir * dist,
 				nav_map, use_nav, exclude_rids, &"surround_fallback", dist, angle_deg
 			)
 			if not cand.is_empty():
@@ -95,18 +103,18 @@ static func resolve(
 	# 4. Navigation mesh closest walkable point near the player's front or position.
 	if use_nav:
 		for probe_world in [
-			player_world + forward * 3.0,
-			player_world - forward * 2.4,
-			player_world,
+			player_floor_world + forward * 3.0,
+			player_floor_world - forward * 2.4,
+			player_floor_world,
 		]:
 			var snapped := NavigationServer3D.map_get_closest_point(nav_map, probe_world)
 			if snapped == Vector3.ZERO and probe_world.length() > 4.0:
 				continue
-			var delta_xz := Vector2(snapped.x - player_world.x, snapped.z - player_world.z)
+			var delta_xz := Vector2(snapped.x - player_floor_world.x, snapped.z - player_floor_world.z)
 			if delta_xz.length() < 0.8:
 				continue
 			var cand := _validate_candidate(
-				stage, space, player_world, snapped,
+				stage, space, player_floor_world, snapped,
 				nav_map, use_nav, exclude_rids, &"nav_fallback",
 				delta_xz.length(), _signed_angle_deg(forward, Vector3(delta_xz.x, 0.0, delta_xz.y))
 			)
@@ -118,14 +126,17 @@ static func resolve(
 		var dir := forward.rotated(Vector3.UP, deg_to_rad(angle_deg))
 		for dist in [2.2, 1.5]:
 			var cand := _validate_candidate(
-				stage, space, player_world, player_world + dir * dist,
+				stage, space, player_floor_world, player_floor_world + dir * dist,
 				nav_map, false, exclude_rids, &"surround_fallback", dist, angle_deg, false
 			)
 			if not cand.is_empty():
 				return cand
 
 	# 6. Ultimate fallback: player's own standing floor or gate anchor.
-	var under := _probe_floor(space, player_world, exclude_rids)
+	var under := _probe_floor(
+		space, player_floor_world, exclude_rids,
+		PLAYER_FLOOR_UP_MARGIN, PROBE_DOWN_MARGIN, player_floor_y + PLAYER_FLOOR_MAX_UP
+	)
 	if not under.is_empty():
 		var local_under := stage.to_local(under["position"] as Vector3)
 		if local_under.y >= MIN_LOCAL_GROUND_Y:
@@ -147,14 +158,22 @@ static func _validate_candidate(
 	angle_deg: float,
 	require_footplate := true
 ) -> Dictionary:
-	# 1. Floor hit beneath candidate XZ.
-	var floor_hit := _probe_floor(space, Vector3(probe_world.x, player_world.y, probe_world.z), exclude_rids)
+	# 1. Floor hit beneath candidate XZ, piercing past overhead arches/ledges above reachable step-up.
+	var floor_hit := _probe_floor(
+		space,
+		Vector3(probe_world.x, player_world.y, probe_world.z),
+		exclude_rids,
+		PROBE_UP_MARGIN,
+		PROBE_DOWN_MARGIN,
+		player_world.y + MAX_STEP_UP_Y
+	)
 	if floor_hit.is_empty():
 		return {}
 	if (floor_hit["normal"] as Vector3).y < MIN_FLOOR_NORMAL_Y:
 		return {}
 	var floor_world: Vector3 = floor_hit["position"]
-	if absf(floor_world.y - player_world.y) > MAX_STEP_DELTA_Y:
+	var step_dy := floor_world.y - player_world.y
+	if step_dy > MAX_STEP_UP_Y or step_dy < -MAX_STEP_DOWN_Y:
 		return {}
 	var floor_local := stage.to_local(floor_world)
 	if floor_local.y < MIN_LOCAL_GROUND_Y:
@@ -168,7 +187,8 @@ static func _validate_candidate(
 				Vector3(floor_world.x + offset.x, floor_world.y, floor_world.z + offset.z),
 				exclude_rids,
 				0.9,
-				1.2
+				1.2,
+				floor_world.y + MAX_FOOTPLATE_STEP_Y
 			)
 			if edge_hit.is_empty():
 				return {}
@@ -220,18 +240,50 @@ static func _validate_candidate(
 	return _result(floor_local, floor_local.y, source, actual_xz if actual_xz > 0.01 else distance, angle_deg)
 
 
+static func _resolve_player_floor_y(
+	space: PhysicsDirectSpaceState3D,
+	player_world: Vector3,
+	exclude_rids: Array[RID]
+) -> float:
+	var hit := _probe_floor(
+		space,
+		player_world,
+		exclude_rids,
+		PLAYER_FLOOR_UP_MARGIN,
+		PROBE_DOWN_MARGIN,
+		player_world.y + PLAYER_FLOOR_MAX_UP
+	)
+	if hit.is_empty():
+		return player_world.y
+	return (hit["position"] as Vector3).y
+
+
 static func _probe_floor(
 	space: PhysicsDirectSpaceState3D,
 	reference_world: Vector3,
 	exclude_rids: Array[RID],
-	up_margin := 2.4,
-	down_margin := 4.5
+	up_margin := PROBE_UP_MARGIN,
+	down_margin := PROBE_DOWN_MARGIN,
+	max_hit_y := INF
 ) -> Dictionary:
-	var from := reference_world + Vector3.UP * up_margin
-	var to := reference_world - Vector3.UP * down_margin
-	var ray := PhysicsRayQueryParameters3D.create(from, to, CollisionLayers.WORLD)
-	ray.exclude = exclude_rids
-	return space.intersect_ray(ray)
+	var top_y := reference_world.y + up_margin
+	var bot_y := reference_world.y - down_margin
+	for _step in MAX_FLOOR_PIERCE_STEPS:
+		if top_y <= bot_y + 0.05:
+			return {}
+		var from := Vector3(reference_world.x, top_y, reference_world.z)
+		var to := Vector3(reference_world.x, bot_y, reference_world.z)
+		var ray := PhysicsRayQueryParameters3D.create(from, to, CollisionLayers.WORLD)
+		ray.exclude = exclude_rids
+		var hit := space.intersect_ray(ray)
+		if hit.is_empty():
+			return {}
+		var hit_y := (hit["position"] as Vector3).y
+		var normal_y := (hit["normal"] as Vector3).y
+		if hit_y <= max_hit_y + 0.001 and normal_y >= MIN_FOOTPLATE_NORMAL_Y:
+			return hit
+		top_y = hit_y - 0.05
+	return {}
 
 
 static func _player_flat_forward(player: Node3D, fallback_dir: Vector3) -> Vector3:
@@ -283,10 +335,13 @@ static func _fallback_near_anchor(
 	var offset_world := anchor_world + Vector3(0.0, 0.0, 1.95)
 	if forward_world.length_squared() > 0.01:
 		offset_world = anchor_world + forward_world.normalized() * 1.95
-	var hit := _probe_floor(space, offset_world, [])
+	var hit := _probe_floor(
+		space, offset_world, [], PROBE_UP_MARGIN, PROBE_DOWN_MARGIN, anchor_world.y + MAX_STEP_UP_Y
+	)
 	if not hit.is_empty() and (hit["normal"] as Vector3).y >= MIN_FOOTPLATE_NORMAL_Y:
 		var local_pt := stage.to_local(hit["position"] as Vector3)
-		return _result(local_pt, local_pt.y, source, 0.0, 0.0)
+		if local_pt.y >= anchor_local.y - MAX_STEP_DOWN_Y and local_pt.y >= MIN_LOCAL_GROUND_Y:
+			return _result(local_pt, local_pt.y, source, 0.0, 0.0)
 	var fallback_pt := anchor_local + Vector3(0.0, 0.0, 1.95)
 	return _result(fallback_pt, anchor_local.y, source, 0.0, 0.0)
 

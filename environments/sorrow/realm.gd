@@ -805,14 +805,14 @@ func _block(label: String, pos: Vector3, size_value: Vector3) -> StaticBody3D:
 	visual.mesh = mesh
 	visual.material_override = _white
 	node.add_child(visual)
-	add_child(node)
 	node.position = pos
+	add_child(node)
 	return node
 
 func _column(pos: Vector3) -> void:
 	var root := Node3D.new()
-	add_child(root)
 	root.position = pos
+	add_child(root)
 	columns.append(root)
 	for tier in 6:
 		var mesh := CylinderMesh.new()

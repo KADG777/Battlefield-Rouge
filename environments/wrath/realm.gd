@@ -336,8 +336,8 @@ func _block(label: String, pos: Vector3, size_value: Vector3, solid: bool) -> St
 	body.collision_layer = CollisionLayers.WORLD if solid else 0
 	body.collision_mask = 0
 	body.add_to_group("navigation_geometry")
-	add_child(body)
 	body.position = pos
+	add_child(body)
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size_value

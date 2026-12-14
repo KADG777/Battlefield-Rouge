@@ -549,9 +549,10 @@ func _glow(point: Vector3, reach: float, energy: float) -> void:
 	_lamps.append(lamp)
 
 
-func _world_body(label: String, bake: bool) -> StaticBody3D:
+func _world_body(label: String, bake: bool, point := Vector3.ZERO) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = label
+	body.position = point
 	body.collision_layer = CollisionLayers.WORLD
 	body.collision_mask = CollisionLayers.NONE
 	if bake:
@@ -561,8 +562,7 @@ func _world_body(label: String, bake: bool) -> StaticBody3D:
 
 
 func _block(label: String, point: Vector3, size: Vector3, material: Material, bake := true) -> StaticBody3D:
-	var body := _world_body(label,bake)
-	body.position = point
+	var body := _world_body(label, bake, point)
 	var box := BoxShape3D.new()
 	box.size = size
 	_collision(body,box)

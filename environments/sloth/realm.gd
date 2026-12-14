@@ -283,8 +283,8 @@ static func material(color: Color,metallic: float,roughness: float,emission := 0
 
 static func box(parent: Node3D,pos: Vector3,size: Vector3,mat: Material,solid: bool) -> Node3D:
 	var holder := StaticBody3D.new() if solid else Node3D.new()
-	parent.add_child(holder)
 	holder.position = pos
+	parent.add_child(holder)
 	var mesh := MeshInstance3D.new()
 	var shape := BoxMesh.new()
 	shape.size = size
@@ -324,8 +324,8 @@ static func line(parent: Node3D,a: Vector3,b: Vector3,width: float,mat: Material
 	mesh.radial_segments = 5
 	result.mesh = mesh
 	result.material_override = mat
-	parent.add_child(result)
 	result.position = (a+b)*0.5
+	parent.add_child(result)
 	var up := (b-a).normalized()
 	var side := up.cross(Vector3.FORWARD)
 	if side.length_squared()<0.001:
