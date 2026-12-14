@@ -2,6 +2,7 @@ class_name FearSanctum
 extends Node3D
 ## A vaulted castle built around the playable bridges. Only the balconies and cover
 ## own collision. The dark crypt below is empty and never joins navigation.
+const FINERY := preload("res://environments/fear/vault_finishing.gd")
 const STONE := preload("res://environments/fear/castle_stone.gdshader")
 const GLASS := preload("res://environments/fear/castle_glass.gdshader")
 
@@ -46,6 +47,7 @@ func _ready() -> void:
 	_glass = ShaderMaterial.new()
 	_glass.shader = GLASS
 	_glass.set_shader_parameter("tint_shift", float(chamber) * 2.0)
+	_glass.set_shader_parameter("tracery", not boss_room)
 	_medallion = _glass.duplicate() as ShaderMaterial
 	_medallion.set_shader_parameter("medallion", 1.0)
 	scenery = Node3D.new()
@@ -65,6 +67,8 @@ func _ready() -> void:
 	_crypt()
 	if not boss_room and not broken_crossing:
 		_balconies()
+	if not boss_room:
+		FINERY.new().build(self)
 	_ghosts()
 	_commit_architecture()
 
@@ -98,7 +102,8 @@ func _build_environment() -> void:
 	sun.name = "MoonKeyLight"
 	MonumentOptics.configure_sun(sun, preset["sun_rot"], preset["sun_color"], preset["sun_energy"])
 	add_child(sun)
-	for z_pos: float in [10.0, -2.0, -14.0]:
+	var lamps := [41.0, 27.0, 12.0, -2.0, -17.0, -31.0, -42.0] if broken_crossing else [10.0, -2.0, -14.0]
+	for z_pos: float in lamps:
 		var nave_light := OmniLight3D.new()
 		nave_light.name = "NaveLight_%d" % int(z_pos)
 		nave_light.position = Vector3(0.0, 7.2, z_pos)
@@ -113,7 +118,8 @@ func _build_environment() -> void:
 			self, Vector3(side * 12.8, 7.6, 3.5), Vector3(-side * 1.5, 0.0, 1.0),
 			Color("c2abff"), 11.5, 3.6, 30.0, 44.0, true
 		)
-	MonumentOptics.add_reflection_probe(self, Vector3(44.0, 26.0, 62.0), Vector3(0.0, 7.0, -2.0), 1.0)
+	var bounds := Vector3(74,26,110) if broken_crossing else Vector3(44,26,62)
+	MonumentOptics.add_reflection_probe(self, bounds, Vector3(0.0, 7.0, -2.0), 1.0)
 
 func _box(point: Vector3, size: Vector3, mat: Material, orientation := Basis.IDENTITY) -> void:
 	if not _batches.has(mat):
@@ -145,45 +151,53 @@ func _rib(start: Vector3, finish: Vector3, width: float, mat: Material) -> void:
 		mat, Basis.looking_at(direction, up))
 
 func _vault() -> void:
+	var span := 2.08 if broken_crossing else 1.0
+	var mid := 0.5 if broken_crossing else -3.0
+	var length := 108.0 if broken_crossing else 53.0
+	var bays := 9 if broken_crossing else 4
+	var first := 49.0 if broken_crossing else 19.0
 	var profile: Array[Vector2] = [
 		Vector2(-17, 9.35), Vector2(-13, 12.7), Vector2(-8.8, 16.3), Vector2(-4.4, 18.7), Vector2(0, 21.7),
 		Vector2(4.4, 18.7), Vector2(8.8, 16.3), Vector2(13, 12.7), Vector2(17, 9.35),
 	]
+	for i in profile.size():
+		profile[i].x *= span
 	for i in profile.size() - 1:
 		var start := profile[i]
 		var end := profile[i + 1]
 		var middle := (start + end) * 0.5
-		_box(Vector3(middle.x, middle.y + 0.34, -3), Vector3(start.distance_to(end) + 0.50, 0.62, 53),
+		_box(Vector3(middle.x, middle.y + 0.34, mid), Vector3(start.distance_to(end) + 0.50, 0.62, length),
 			_wall, Basis(Vector3.BACK, (end - start).angle()))
-		_wall_solid("NaveVaultCeiling", Vector3(middle.x, middle.y + 0.34, -3),
-			Vector3(start.distance_to(end) + 0.50, 0.62, 54.0), Vector3(0.0, 0.0, (end - start).angle()), false)
-	for z: float in [19.0, 8.0, -3.0, -14.0, -25.0]:
+		_wall_solid("NaveVaultCeiling", Vector3(middle.x, middle.y + 0.34, mid),
+			Vector3(start.distance_to(end) + 0.50, 0.62, length + 1.0), Vector3(0.0, 0.0, (end - start).angle()), false)
+	for bay in bays + 1:
+		var z := first - bay * 11.0
 		for i in profile.size() - 1:
 			var start := Vector3(profile[i].x, profile[i].y, z)
 			var end := Vector3(profile[i + 1].x, profile[i + 1].y, z)
 			_rib(start, end, 0.70, _ashlar)
 			_rib(start + Vector3.DOWN * 0.41, end + Vector3.DOWN * 0.41, 0.17, _frame)
 		for side: float in [-1.0, 1.0]:
-			var x := side * 16.6
+			var x := side * 16.6 * span
 			_box(Vector3(x, -0.9, z), Vector3(2.2, 21, 1.95), _ashlar)
 			_box(Vector3(x - side * 0.9, 2.0, z), Vector3(0.65, 15, 1.05), _frame)
 			_box(Vector3(x - side * 0.5, 9.05, z), Vector3(2.05, 0.60, 2.65), _ashlar)
 			_box(Vector3(x - side * 0.7, 8.59, z), Vector3(1.85, 0.15, 2.45), _brass)
-			if z != -25.0:
+			if bay != bays:
 				var capital := Vector3(x, 9.15, z)
-				_rib(capital, Vector3(side * 8.8, 15.9, z - 5.5), 0.30, _frame)
+				_rib(capital, Vector3(side * 8.8 * span, 15.9, z - 5.5), 0.30, _frame)
 	for side: float in [-1.0, 1.0]:
-		_box(Vector3(side * 17.3, -1.4, -3), Vector3(1.0, 22.25, 54), _wall)
-		_wall_solid("NaveSideWall", Vector3(side * 17.3, -1.4, -3), Vector3(1.0, 22.25, 54))
+		_box(Vector3(side * 17.3 * span, -1.4, mid), Vector3(1.0, 22.25, length + 1.0), _wall)
+		_wall_solid("NaveSideWall", Vector3(side * 17.3 * span, -1.4, mid), Vector3(1.0, 22.25, length + 1.0))
 		for y: float in [-5.8, 1.0, 6.0]:
-			_box(Vector3(side * 16.64, y, -3), Vector3(0.34, 0.18, 53), _frame)
-		for bay in 4:
-			var z := 13.5 - bay * 11.0
+			_box(Vector3(side * (17.3 * span - 0.66), y, mid), Vector3(0.34, 0.18, length), _frame)
+		for bay in bays:
+			var z := first - 5.5 - bay * 11.0
 			var axis := Vector3.BACK * side
-			var window := Vector3(side * 16.67, 2.25, z)
+			var window := Vector3(side * (17.3 * span - 0.63), 2.25, z)
 			_lancet(window - axis * 1.75, axis, 2.85, 7.0)
 			_lancet(window + axis * 1.75, axis, 2.85, 7.0)
-			_omni(Vector3(side * 13.2, 5.3, z), Color("a882ed"), 1.68, 12.0)
+			_omni(Vector3(side * (17.3 * span - 4.1), 5.3, z), Color("a882ed"), 1.68, 12.0)
 
 func _lancet(base: Vector3, axis: Vector3, width: float, height: float) -> void:
 	var profile := PackedVector2Array([
@@ -212,11 +226,14 @@ func _pane(base: Vector3, axis: Vector3, size: Vector2, edge: PackedVector2Array
 	_mesh(face.commit(), mat, base, label)
 
 func _chancel() -> void:
-	_box(Vector3(0, 1.4, -28.3), Vector3(35.4, 40, 0.8), _wall)
-	_box(Vector3(0, 1.4, 23.5), Vector3(35.4, 40, 1.0), _wall)
-	_wall_solid("ChancelFrontWall", Vector3(0, 2.4, 23.5), Vector3(35.4, 42.0, 1.0))
+	var shift := FearRealm.REAR_EXTENSION if broken_crossing else 0.0
+	var front := 53.0 if broken_crossing else 23.5
+	var breadth := 72.0 if broken_crossing else 35.4
+	_box(Vector3(0, 1.4, -28.3 - shift), Vector3(breadth, 40, 0.8), _wall)
+	_box(Vector3(0, 1.4, front), Vector3(breadth, 40, 1.0), _wall)
+	_wall_solid("ChancelFrontWall", Vector3(0, 2.4, front), Vector3(breadth, 42.0, 1.0))
 	var width := 13.2 if boss_room else 9.6
-	var center := Vector3(0, 11.7 if boss_room else 10.4, -27.79)
+	var center := Vector3(0, 11.7 if boss_room else 10.4, -27.79 - shift)
 	var profile := PackedVector2Array()
 	for i in 48:
 		var angle := TAU * float(i) / 48.0
@@ -236,15 +253,15 @@ func _chancel() -> void:
 		_rib(center + Vector3(0, -1.8, 0.29), center + Vector3(0, 1.8, 0.29), 0.20, _rim)
 	for side: float in [-1.0, 1.0]:
 		for index in 2:
-			_lancet(Vector3(side * (8.4 + index * 3.7), 3.15, -27.78), Vector3.RIGHT, 2.15, 8.5 - index)
-		var plinth := Vector3(side * 4.35, landing_height, -27.0)
+			_lancet(Vector3(side * (8.4 + index * 3.7), 3.15, -27.78 - shift), Vector3.RIGHT, 2.15, 8.5 - index)
+		var plinth := Vector3(side * 4.35, landing_height, -27.0 - shift)
 		_box(plinth + Vector3.UP * 2.35, Vector3(1.25, 7.3, 1.25), _ashlar)
 		_box(plinth + Vector3.UP * 5.9, Vector3(1.68, 0.44, 1.68), _frame)
-		_rib(plinth + Vector3.UP * 5.9, Vector3(side * 2.25, landing_height + 7.0, -27.0), 0.6, _ashlar)
-		_rib(Vector3(side * 2.25, landing_height + 7.0, -27.0), Vector3(0, landing_height + 8.3, -27.0), 0.6, _ashlar)
-		_brazier(Vector3(side * 4.2, landing_height + 1.35, -25.9))
-		_brazier(Vector3(side * 3.20, 1.50, 13.4))
-	_omni(Vector3(0, 7.0, -24.3), Color("cf9bea"), 4.2, 13.0)
+		_rib(plinth + Vector3.UP * 5.9, Vector3(side * 2.25, landing_height + 7.0, -27.0 - shift), 0.6, _ashlar)
+		_rib(Vector3(side * 2.25, landing_height + 7.0, -27.0 - shift), Vector3(0, landing_height + 8.3, -27.0 - shift), 0.6, _ashlar)
+		_brazier(Vector3(side * 4.2, landing_height + 1.35, -25.9 - shift))
+		_brazier(Vector3(side * 3.20, 1.50, 43.0 if broken_crossing else 13.4))
+	_omni(Vector3(0, 7.0, -24.3 - shift), Color("cf9bea"), 4.2, 13.0)
 	var light := SpotLight3D.new()
 	light.light_color = Color("a394d5")
 	light.light_energy = 2.65
@@ -454,7 +471,7 @@ func _wall_solid(label: String, point: Vector3, dimensions: Vector3, angles := V
 	body.position = point
 	body.rotation = angles
 	body.collision_layer = CollisionLayers.WORLD
-	body.collision_mask = 0
+	body.collision_mask = CollisionLayers.NONE
 	if in_navigation:
 		body.add_to_group("navigation_geometry")
 	body.set_meta("walkable_surface", false)
@@ -546,6 +563,11 @@ func _ghosts() -> void:
 		_make_ghost_route([Vector3(-7, 9.2, 14), Vector3(7, 11.4, 10),
 			Vector3(10, 10.1, -6), Vector3(3, 13.3, -21), Vector3(-8, 10.4, -13)]),
 	]
+	if broken_crossing:
+		_ghost_routes.append(_make_ghost_route([Vector3(-14,9,42),Vector3(-9,12,18),
+			Vector3(7,10,21),Vector3(13,8,36),Vector3(0,12,45)]))
+		_ghost_routes.append(_make_ghost_route([Vector3(10,10,-16),Vector3(15,8,-32),
+			Vector3(-3,13,-45),Vector3(-16,11,-29),Vector3(-9,10,-17)]))
 	for index in 6:
 		ghosts.append(_make_ghost(robe_mesh, hood, cloth, "DriftingGhost"))
 	if broken_crossing:

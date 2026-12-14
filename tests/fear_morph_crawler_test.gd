@@ -41,6 +41,9 @@ func run() -> void:
 		actor.set_physics_process(false)
 		if actor is FearRealmEnemy and actor.variant == 2: crawler = actor
 		if actor is FearReaper: master = actor
+	room.wave_spawned.connect(func(stage: RealmStage, _wave: int, _total: int) -> void:
+		for enemy in stage.enemies:
+			if enemy != crawler: enemy.set_physics_process(false))
 	var player := room.player
 	player.set_physics_process(false)
 	player.set_process_unhandled_input(false)
@@ -50,7 +53,7 @@ func run() -> void:
 	master._summon()
 	var ghost := master.living_wisps()[0]
 	for wisp in master.living_wisps(): wisp.set_physics_process(false)
-	ghost.position = Vector3(0,1.4,13.7)
+	ghost.position = player.position + Vector3(0,1.3,-3.8)
 	ghost._face(player.position-ghost.position,100)
 	player.aim_at(ghost.position)
 	ghost.visual.advance(0,0,false)
@@ -91,6 +94,19 @@ func run() -> void:
 	ghost.boon_stunned = false
 	master._dismiss_wisps()
 	await frames(2)
+	for loft: Vector3 in [Vector3(-10,1.6,29.2), Vector3(11,2.1,-23.4)]:
+		crawler.position = Vector3(loft.x, 0.05, loft.z + 10.0)
+		crawler.velocity = Vector3.ZERO
+		crawler._finish_attack(999)
+		player.position = loft + Vector3.UP * 0.05
+		crawler.set_physics_process(true)
+		await frames(6)
+		for tick in 240:
+			await frames(1)
+			if crawler.position.distance_to(player.position) < 2.1: break
+		check("crawler pursues up the gallery %s" % loft, crawler.position.distance_to(player.position) < 2.1
+			and absf(crawler.position.y - loft.y) < 0.15)
+		crawler.set_physics_process(false)
 	for side in [-1,1]:
 		for end in [-1,1]:
 			var x := FearRealm.WEST_GALLERY_X if side < 0 else FearRealm.EAST_BRIDGE_X

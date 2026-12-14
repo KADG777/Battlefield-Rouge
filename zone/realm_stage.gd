@@ -214,6 +214,7 @@ var _waves_spawned := 0
 var _kiln_route: WrathRealm
 var _yard_route: SlothRealm
 var _court_route: SorrowRealm
+var _crossing_route: FearRealm
 ## The reclaimed-talent orb that rises in front of the player once a combat room
 ## is clear. The player walks up and presses interact to open the reward offer.
 var talent_orb: TalentOrb
@@ -513,6 +514,13 @@ func _spawn_encounter() -> void:
 		_encounter = RealmEncounter.new(depth, encounter_room, StringName(REALMS[realm]), true, _edict_elite_quota_multiplier())
 		_spawn_wave(0)
 		return
+	var crossing := geometry as FearRealm
+	if crossing != null and crossing.broken_crossing:
+		_crossing_route = crossing
+		_encounter = RealmEncounter.new(depth, 1, &"fear", false, _edict_elite_quota_multiplier())
+		_spawn_wave(0)
+		set_physics_process(true)
+		return
 	var kiln := geometry as WrathRealm
 	if kiln != null and (kiln.divided_kiln or kiln.furnace_terraces):
 		_kiln_route = kiln
@@ -560,10 +568,7 @@ func _spawn_encounter() -> void:
 		_register_actor(actor)
 	if realm == 1:
 		var reaper := preload("res://actors/enemy/fear/fear_reaper.tscn").instantiate() as FearReaper
-		if geometry is FearRealm and (geometry as FearRealm).broken_crossing:
-			reaper.position = (geometry as FearRealm).spawn_points()[4] + Vector3.UP * 0.05
-		else:
-			reaper.position = Vector3(7,0.05,-8) if room_index == 0 else Vector3(-9.8,1.25,0)
+		reaper.position = Vector3(7,0.05,-8) if room_index == 0 else Vector3(-9.8,1.25,0)
 		add_child(reaper)
 		_register_actor(reaper)
 
@@ -641,6 +646,9 @@ func _has_counterweight_yard() -> bool:
 	return geometry is SlothRealm and (geometry as SlothRealm).counterweight_yard
 
 func _wave_points(wave_index: int, count: int) -> Array[Vector3]:
+	if is_instance_valid(_crossing_route):
+		var crossing_points := _crossing_route.crossing_points(wave_index)
+		return crossing_points.slice(0, count) if wave_index == 0 else _pick_reinforcement_points(count, crossing_points, true)
 	if is_instance_valid(_court_route):
 		var court_points := _court_route.court_wave_points(wave_index)
 		return court_points.slice(0, count) if wave_index == 0 else _pick_reinforcement_points(count, court_points, true)
@@ -835,7 +843,13 @@ func awaiting_court_advance() -> bool:
 	return is_instance_valid(_court_route) and has_pending_waves() and living_enemies() == 0
 
 
+func awaiting_crossing_advance() -> bool:
+	return is_instance_valid(_crossing_route) and has_pending_waves() and living_enemies() == 0
+
+
 func _crossed_wave_threshold() -> bool:
+	if is_instance_valid(_crossing_route) and has_pending_waves():
+		return _crossing_route.to_local(player.global_position).z < FearRealm.CHOIR_LINES[_waves_spawned - 1]
 	if is_instance_valid(_court_route) and has_pending_waves():
 		return _court_route.to_local(player.global_position).z < _court_route.court_wave_threshold(_waves_spawned)
 	if _kiln_wave_pending():
@@ -901,7 +915,8 @@ func _check_clear() -> void:
 			_finish_boss_defeat()
 		return
 	if has_pending_waves():
-		if not is_instance_valid(_kiln_route) and not is_instance_valid(_yard_route) and not is_instance_valid(_court_route) and living_enemies() <= 2:
+		if not is_instance_valid(_kiln_route) and not is_instance_valid(_yard_route) and not is_instance_valid(_court_route) \
+				and not is_instance_valid(_crossing_route) and living_enemies() <= 2:
 			_spawn_wave(_waves_spawned)
 		return
 	if living_enemies() > 0:
@@ -2711,6 +2726,8 @@ func objective_text() -> String:
 				return "接受心魔的馈赠"
 	if boss_room:
 		return "击败聚合体 · 留意招式间隙"
+	if awaiting_crossing_advance():
+		return "穿过悬钟下方，前往断桥" if current_wave() == 1 else "跳过断口或走两翼，前往后殿"
 	if awaiting_court_advance():
 		if _court_route.ordinary_layout == 1:
 			return "穿过水庭，前往送别钟下"

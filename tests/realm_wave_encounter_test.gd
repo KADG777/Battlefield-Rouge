@@ -34,7 +34,7 @@ func _ready() -> void:
 	get_tree().quit(1 if failures else 0)
 
 func _check_tables() -> void:
-	var expected := [[[5],[4,4]],[[4,4],[5,4]],[[5,4],[5,5]],[[5,5],[5,4,4]]]
+	var expected := [[[5],[5,4,4]],[[4,4],[5,4,4]],[[5,4],[5,5,4]],[[5,5],[5,5,5]]]
 	var sloth_expected := [[[5],[4,4,5]],[[5,3],[5,4,5]],[[5,4],[5,4,6]],[[5,4],[6,5,6]]]
 	var elites := [[[0],[0,0]],[[0,1],[1,1]],[[1,1],[1,1]],[[1,1],[1,1,1]]]
 	var table_ok := true
@@ -277,7 +277,7 @@ func _check_wrath_multi_wave() -> Array[Vector3]:
 func _check_fear_signatures() -> void:
 	var stage := _make_stage("res://maps/realms/fear_2.tscn",2,1.85,1.32,1.18)
 	await frames(4)
-	check("fear wave one embeds the reaper within five total",stage.enemies.size() == 5 and stage.enemies[4] is FearReaper and stage.remaining_encounter_enemies() == 10)
+	check("fear wave one embeds the reaper within five total",stage.enemies.size() == 5 and stage.enemies[4] is FearReaper and stage.remaining_encounter_enemies() == 14)
 	# 恐惧的精英现在优先落在凝视者身上（它是唯一会放反向操作的单位），
 	# 所以不再固定在尾部那只——这一波只要"精英恰好一只、且不是死神"。
 	var fear_elites := 0
@@ -289,7 +289,18 @@ func _check_fear_signatures() -> void:
 	for index in 3:
 		_kill(stage,stage.enemies[index])
 	await frames(3)
+	check("two survivors wait for the crossing",stage.current_wave() == 1)
+	stage.player.position = Vector3(0,0.1,18)
+	await frames(3)
 	check("fear wave two adds a flank reaper within five total",stage.enemies.size() == 10 and stage.enemies[9] is FearReaper and stage.living_enemies() == 7)
+	for z in [22,18,-12]:
+		stage.player.position = Vector3(0,0.1,z)
+		await frames(3)
+	check("backtracking and re-entry do not repeat bridge spawns",stage.enemies.size() == 10)
+	stage.player.position = Vector3(0,0.1,-14.5)
+	await frames(3)
+	check("rear crossing triggers the final wave while seven still live",
+		stage.current_wave() == 3 and stage.enemies.size() == 14 and not stage.has_pending_waves())
 	var reapers := 0
 	var elites := 0
 	for actor in stage.enemies:

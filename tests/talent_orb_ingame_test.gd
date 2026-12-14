@@ -73,6 +73,13 @@ func _check_scene(path: String) -> void:
 			await get_tree().physics_frame
 		_check(stage.current_wave() == 2 and not stage.has_pending_waves(), "crossing the vigil activates its wave")
 
+	if stage.geometry is FearRealm and stage.geometry.broken_crossing:
+		for z in [18.0,-14.5]:
+			stage.player.position = Vector3(0, 0.1, z)
+			for tick in 4:
+				await get_tree().physics_frame
+		_check(stage.current_wave() == 3 and not stage.has_pending_waves(), "all three choir waves activated")
+
 	# empty the roster the way a full clear leaves it, then let the stage run its
 	# own clear check on the next frame
 	for actor in stage.enemies:

@@ -197,9 +197,9 @@ func _run_reinforcement_trigger() -> void:
 				actor.set_physics_process(false))
 		var clears: Array = []
 		stage.stage_cleared.connect(func(_s: RealmStage) -> void: clears.append(1))
-		check("depth 2 fear room 2 opens with five of nine enemies",
-			stage.enemies.size() == 5 and stage.total_waves() == 2
-			and stage.remaining_encounter_enemies() == 9)
+		check("depth 2 fear room 2 opens with five of thirteen enemies",
+			stage.enemies.size() == 5 and stage.total_waves() == 3
+			and stage.remaining_encounter_enemies() == 13)
 		_kill(stage, stage.enemies[0])
 		_kill(stage, stage.enemies[1])
 		await _frames(2)
@@ -207,9 +207,12 @@ func _run_reinforcement_trigger() -> void:
 			stage.enemies.size() == 5 and stage.current_wave() == 1 and not stage.cleared)
 		_kill(stage, stage.enemies[2])
 		await _frames(3)
-		check("living enemies at two immediately trigger the next wave",
+		check("kills alone do not summon the bridge wave",stage.current_wave() == 1)
+		stage.player.position = Vector3(0,0.1,18)
+		await _frames(3)
+		check("reaching the bridge summons the next wave",
 			stage.current_wave() == 2 and stage.enemies.size() == 9 and stage.living_enemies() == 6)
-		check("wave_spawned reports one-based indices", events == [[2, 2]])
+		check("wave_spawned reports one-based indices", events == [[2, 3]])
 		check("reinforcements stay at least ten meters from the player",
 			_reinforcements_safe(stage, 5))
 		check("reinforcements never share or stack spawn points",
@@ -218,9 +221,14 @@ func _run_reinforcement_trigger() -> void:
 			not stage.cleared and clears.is_empty() and not is_instance_valid(stage.talent_orb))
 		await _settle()
 		check("the HUD counts the live reinforcement wave",
-			stage.hud._objective.text == "第 2/2 波 · 剩余 6")
+			stage.hud._objective.text == "第 2/3 波 · 剩余 10")
 		check("the HUD announces the reinforcement toast",
-			stage.hud._wave_notice.visible and stage.hud._wave_notice.text == "增援抵达 · 第 2/2 波")
+			stage.hud._wave_notice.visible and stage.hud._wave_notice.text == "增援抵达 · 第 2/3 波")
+		stage.player.position = Vector3(0,0.1,-14.5)
+		await _frames(3)
+		check("the last four guards spawn safely beyond the crossing",
+			events == [[2, 3],[3, 3]] and stage.enemies.size() == 13
+			and _reinforcements_safe(stage, 9) and _reinforcements_distinct(stage, 9))
 		await _clear_all_waves(stage)
 		check("clearing every wave opens the gate and drops the orb",
 			stage.cleared and clears.size() == 1 and is_instance_valid(stage.talent_orb))
@@ -259,18 +267,18 @@ func _run_reinforcement_trigger() -> void:
 
 
 func _run_legacy_single_room() -> void:
-	var stage := (load("res://maps/realms/fear_2.tscn") as PackedScene).instantiate() as RealmStage
+	var stage := (load("res://maps/realms/fear_1.tscn") as PackedScene).instantiate() as RealmStage
 	add_child(stage)
 	stage.player.set_physics_process(false)
 	stage.player.set_process_unhandled_input(false)
 	for actor in stage.enemies:
 		actor.set_physics_process(false)
 	await _frames(3)
-	check("the standalone room keeps its legacy five-enemy single wave",
-		stage.enemies.size() == 5 and stage.total_waves() == 1 and not stage.has_pending_waves()
-		and stage.remaining_encounter_enemies() == 5)
+	check("the standalone room keeps its legacy four-enemy single wave",
+		stage.enemies.size() == 4 and stage.total_waves() == 1 and not stage.has_pending_waves()
+		and stage.remaining_encounter_enemies() == 4)
 	check("the standalone room fields no elites", stage.enemies.all(func(actor: Enemy) -> bool: return not actor.is_elite))
-	check("the standalone room keeps the signature reaper", stage.enemies[4] is FearReaper)
+	check("the standalone room keeps the signature reaper", stage.enemies[3] is FearReaper)
 	stage.queue_free()
 	await _frames(3)
 
