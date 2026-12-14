@@ -1,17 +1,31 @@
 class_name SorrowCry
 extends Node3D
+## Expanding low abyssal ring aligned with WrathShockwave's jump/dash-dodgeable envelope.
+const HIT_HEIGHT := 0.7
+const HIT_LOWER_BOUND := -1.8
+const OUTER_MARGIN := 0.5
+const INNER_MARGIN := 0.8
+const WAVE_BLUE := Color(0.06, 0.42, 0.95)
+
 var source: Enemy
 var target: Player
 var effect_key: StringName
 var damage := 0.0
+var max_radius := 18.0
+var speed := 12.0
+var hit_height := HIT_HEIGHT
+var effect_duration := 3.0
+var reload_multiplier := 0.4
+var cooldown_multiplier := 2.0
 var radius := 0.0
 var hit_player := false
+var _resolved_player := false
 var ring: MeshInstance3D
 var audio: AudioStreamPlayer3D
 var _wave_vfx: MeshInstance3D
 var _wave_mat: ShaderMaterial
 var _mist_vfx: MeshInstance3D
-const WAVE_BLUE := Color(0.06,0.42,0.95)
+var _mist_mat: ShaderMaterial
 static var _ring_mesh: TorusMesh
 static var _voice_stream: AudioStreamWAV
 
@@ -57,25 +71,26 @@ func _ready() -> void:
 	_wave_mat.set_shader_parameter("wave_radius", 0.5)
 	_wave_vfx.material_override = _wave_mat
 	_wave_vfx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_wave_vfx.position.y = -0.45
+	_wave_vfx.position.y = -0.46
 	ring.add_child(_wave_vfx)
 
 	if surge >= 0.5:
 		_mist_vfx = MeshInstance3D.new()
 		_mist_vfx.name = "CryMistWake"
 		_mist_vfx.mesh = EnemyVfxStyle.radial_wave_band_mesh(0.45, PI, 48, 3)
-		var mist_mat := EnemyVfxStyle.make_shockwave_material(
+		_mist_mat = EnemyVfxStyle.make_shockwave_material(
 			1,
 			Color(0.10, 0.58, 0.96),
 			Color(0.80, 0.96, 1.0),
 			Color(0.006, 0.018, 0.042),
 			0.81
 		)
-		mist_mat.set_shader_parameter("preset_surge", 0.45)
-		_mist_vfx.material_override = mist_mat
+		_mist_mat.set_shader_parameter("preset_surge", 0.45)
+		_mist_mat.set_shader_parameter("wave_radius", 0.5)
+		_mist_vfx.material_override = _mist_mat
 		_mist_vfx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_mist_vfx.position.y = -0.42
-		_mist_vfx.scale = Vector3(0.95, 1.45, 0.95)
+		_mist_vfx.position.y = -0.46
+		_mist_vfx.scale = Vector3(0.94, 0.78, 0.94)
 		ring.add_child(_mist_vfx)
 
 	audio = AudioStreamPlayer3D.new()
@@ -92,23 +107,59 @@ func _physics_process(delta: float) -> void:
 	if source.boon_stunned:
 		return
 	delta *= source.boon_time_scale
-	radius += delta*12
+	if delta <= 0.0:
+		return
+	radius += delta * speed
 	var r_scale := maxf(radius, 0.05)
-	ring.scale = Vector3(r_scale, 1, r_scale)
+	ring.scale = Vector3(r_scale, 1.0, r_scale)
+	var prog := clampf(radius / maxf(max_radius, 0.01), 0.0, 1.0)
 	if _wave_mat != null:
 		_wave_mat.set_shader_parameter("wave_radius", r_scale)
-		_wave_mat.set_shader_parameter("progress", clampf(radius / 18.0, 0.0, 1.0))
-	if is_instance_valid(target) and not hit_player:
-		var distance := global_position.distance_to(target.global_position)
-		if distance <= radius+0.6 and distance >= radius-delta*12-1:
-			var ray := PhysicsRayQueryParameters3D.create(global_position+Vector3.UP,target.global_position+Vector3.UP,CollisionLayers.WORLD)
+		_wave_mat.set_shader_parameter("progress", prog)
+	if _mist_mat != null:
+		_mist_mat.set_shader_parameter("wave_radius", r_scale * 0.94)
+		_mist_mat.set_shader_parameter("progress", prog)
+	if is_instance_valid(target) and not _resolved_player:
+		var offset := target.global_position - global_position
+		var flat := Vector3(offset.x, 0.0, offset.z)
+		var distance := flat.length()
+		if distance <= radius + OUTER_MARGIN and distance >= radius - speed * delta - INNER_MARGIN \
+				and offset.y < hit_height and offset.y > HIT_LOWER_BOUND:
+			var ray := PhysicsRayQueryParameters3D.create(
+				global_position + Vector3.UP * 0.4,
+				target.global_position + Vector3.UP * 0.4,
+				CollisionLayers.WORLD
+			)
 			if get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
-				hit_player = true
-				target.set_realm_effect(effect_key,{"owner":source,"duration":3.0,"reload_multiplier":0.4,"cooldown_multiplier":2.0,"monochrome":1.0})
-				if damage > 0.0 and is_instance_valid(target.health) and not target.health.is_dead():
-					target.health.apply_damage(damage, Hitbox.BodyPart.BODY, source, {"tag": &"sorrow_cry"})
-	if radius > 18:
+				_resolve_player_contact()
+	if radius > max_radius:
 		queue_free()
+
+func _is_target_invulnerable() -> bool:
+	if not is_instance_valid(target) or not is_instance_valid(target.health):
+		return false
+	var hp := target.health
+	return hp.dash_invulnerable or hp.revival_invulnerable or (hp.invulnerable and not hp.unbuffered)
+
+func _resolve_player_contact() -> void:
+	_resolved_player = true
+	var hp := target.health if is_instance_valid(target.health) else null
+	if hp != null and hp.is_dead():
+		return
+	if _is_target_invulnerable():
+		if damage > 0.0 and hp != null:
+			hp.apply_damage(damage, Hitbox.BodyPart.BODY, source, {"tag": &"sorrow_cry"})
+		return
+	hit_player = true
+	target.set_realm_effect(effect_key, {
+		"owner": source,
+		"duration": effect_duration,
+		"reload_multiplier": reload_multiplier,
+		"cooldown_multiplier": cooldown_multiplier,
+		"monochrome": 1.0,
+	})
+	if damage > 0.0 and hp != null and not hp.is_dead():
+		hp.apply_damage(damage, Hitbox.BodyPart.BODY, source, {"tag": &"sorrow_cry"})
 
 func _voice() -> AudioStreamWAV:
 	if _voice_stream == null:

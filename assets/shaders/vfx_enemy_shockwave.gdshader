@@ -42,7 +42,7 @@ void vertex() {
 		float a = atan(v_polar.y, v_polar.x);
 		float swell = 0.76 + 0.16 * sin(a * 6.0 + t * 4.5)
 			+ 0.10 * cos(a * 13.0 - wave_radius * 2.0 + t * 2.2);
-		float crest_h = mix(0.42, 0.76, preset_surge) * profile * swell;
+		float crest_h = mix(0.52, 0.64, preset_surge) * profile * swell;
 		p.y += crest_h;
 		v_crest = profile * clamp(swell, 0.0, 1.2);
 	}
@@ -93,20 +93,20 @@ void fragment() {
 
 		vec3 n_view = normalize(NORMAL);
 		float ndv = clamp(abs(dot(n_view, normalize(VIEW))), 0.0, 1.0);
-		float fres = vfx_fresnel(ndv, 2.8);
+		float fres = vfx_fresnel(ndv, 4.2);
 
-		// Deep midnight-navy water body so cyan caustics & threat edge pop dramatically
-		ALBEDO = mix(vec3(0.004, 0.016, 0.045), vec3(0.015, 0.10, 0.26), caustic * 0.6);
-		ROUGHNESS = 0.06;
-		METALLIC = 0.18;
+		// Deep obsidian-abyssal water body so electric-blue caustics & threat edge pop sharply
+		ALBEDO = mix(vec3(0.003, 0.012, 0.036), vec3(0.012, 0.08, 0.22), caustic * 0.55);
+		ROUGHNESS = 0.08;
+		METALLIC = 0.22;
 		CLEARCOAT = 1.0;
 
-		vec3 abyss_blue = vec3(0.04, 0.38, 0.96);
+		vec3 abyss_blue = vec3(0.04, 0.36, 0.96);
 		vec3 foam_cyan = vec3(0.45, 0.88, 1.0);
-		vec3 cry_em = abyss_blue * (caustic * mix(1.45, 2.1, surge) + v_crest * 0.42 + lead_crest * mix(2.2, 3.0, surge))
-			+ foam_cyan * (fres * mix(0.85, 1.35, surge) + lead_crest * 0.95 + pow(caustic, 2.0) * 0.65);
+		vec3 cry_em = abyss_blue * (caustic * mix(1.45, 2.05, surge) + v_crest * 0.16 + lead_crest * mix(2.2, 3.0, surge))
+			+ foam_cyan * (fres * mix(0.38, 0.75, surge) + lead_crest * 0.90 + pow(caustic, 2.2) * 0.60);
 		EMISSION = cry_em * hdr;
-		ALPHA = clamp(fade_tail * outer_cut * (0.66 + caustic * 0.26 + lead_crest * 0.34 + fres * 0.18), 0.0, 0.95);
+		ALPHA = clamp(fade_tail * outer_cut * (0.82 + caustic * 0.14 + lead_crest * 0.22 + fres * 0.12), 0.0, 0.96);
 
 	} else if (wave_mode == 2) {
 		// SPIRE ERUPTION GROUND FISSURE WARNING DISC

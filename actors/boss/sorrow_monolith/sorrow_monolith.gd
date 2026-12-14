@@ -1091,13 +1091,11 @@ class ChokingCry extends SorrowCry:
 	const DURATION := 2.2
 	const RELOAD_MULTIPLIER := 0.55
 	const COOLDOWN_MULTIPLIER := 1.6
-	var _landed := false
 
-	func _physics_process(delta: float) -> void:
-		_landed = hit_player
-		super._physics_process(delta)
-		if hit_player and not _landed and is_instance_valid(target):
-			target.set_realm_effect(effect_key,{"owner":source,"duration":DURATION,"reload_multiplier":RELOAD_MULTIPLIER,"cooldown_multiplier":COOLDOWN_MULTIPLIER,"monochrome":1.0})
+	func _init() -> void:
+		effect_duration = DURATION
+		reload_multiplier = RELOAD_MULTIPLIER
+		cooldown_multiplier = COOLDOWN_MULTIPLIER
 
 
 ## 3D breaking crest ring spawned on breach eruption, lifted cleanly above opaque SSR water.
