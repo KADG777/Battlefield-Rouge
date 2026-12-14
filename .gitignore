@@ -9,7 +9,8 @@ export_presets.cfg
 Thumbs.db
 
 # Local verification output and user/editor configuration.
-/verification/
+/verification/*
+!/verification/.gdignore
 /import.log
 /.local-user/
 tools/crystal_enemy/_out/
