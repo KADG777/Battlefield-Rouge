@@ -1096,11 +1096,33 @@ func _move_to(position: Vector3, speed: float) -> void:
 	if _agent.is_navigation_finished():
 		_stop()
 		return
-	var direction := _agent.get_next_path_position() - global_position
-	direction.y = 0.0
-	direction = direction.normalized() * speed
-	velocity.x = direction.x
-	velocity.z = direction.z
+	var step_dist := maxf(speed * get_physics_process_delta_time(), 0.05)
+	var flat := _resolve_horizontal_nav_offset(position, step_dist)
+	if flat.length() <= 0.005:
+		_stop()
+		return
+	flat = flat.normalized() * speed
+	velocity.x = flat.x
+	velocity.z = flat.z
+
+
+func _resolve_horizontal_nav_offset(target_pos: Vector3, step_dist: float) -> Vector3:
+	var next_point := _agent.get_next_path_position()
+	var flat := Vector3(next_point.x - global_position.x, 0.0, next_point.z - global_position.z)
+	if flat.length() > step_dist:
+		return flat
+	# NavMesh waypoints sit above/below feet (cell_height), so NavigationAgent3D can stall on
+	# a vertical offset while XZ distance collapses below one frame's step and flips 180 deg.
+	var path := _agent.get_current_navigation_path()
+	var idx := _agent.get_current_navigation_path_index()
+	for i in range(maxi(idx + 1, 0), path.size()):
+		var candidate := Vector3(path[i].x - global_position.x, 0.0, path[i].z - global_position.z)
+		if candidate.length() > step_dist:
+			return candidate
+	var to_target := Vector3(target_pos.x - global_position.x, 0.0, target_pos.z - global_position.z)
+	if to_target.length() > step_dist and absf(target_pos.y - global_position.y) < 1.5:
+		return to_target
+	return Vector3.ZERO
 
 
 func _stop() -> void:

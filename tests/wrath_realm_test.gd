@@ -169,6 +169,40 @@ func _run() -> void:
 	actual_wave.queue_free()
 	caster.queue_free()
 	await _frames(2)
+
+	# 友方小怪挡在读报者前方时，敌方弹体应穿过友军判定箱命中玩家，不被队友空吞。
+	player.position = Vector3(0, 0.04, 12.0)
+	player.velocity = Vector3.ZERO
+	var blocker := _enemy(WrathRealmEnemy.Variant.AGGRESSOR, Vector3(0, 0.04, 8.0))
+	blocker.set_physics_process(false)
+	var shooter := _enemy(WrathRealmEnemy.Variant.READER, Vector3(0, 0.04, 2.0))
+	shooter.setup(player, [])
+	shooter.set_physics_process(false)
+	shooter.look_at(player.position, Vector3.UP)
+	var hp_before_ally_shot := player.health.health
+	shooter._fire_reader_bolt()
+	await _frames(28)
+	_check("enemy projectile passes through allied hitbox to damage player",
+		player.health.health < hp_before_ally_shot)
+	blocker.queue_free()
+	shooter.queue_free()
+	await _frames(2)
+
+	# 激进者对保持横向走位的玩家发起扑击，仍应命中并造成接触伤害。
+	var rush_aggressor := _enemy(WrathRealmEnemy.Variant.AGGRESSOR, Vector3(0, 0.04, 3.8))
+	rush_aggressor.setup(player, [])
+	player.position = Vector3(0, 0.04, 0.0)
+	var hp_before_rush := player.health.health
+	for tick in 95:
+		var t := float(tick) / 60.0
+		player.position = Vector3(sin(t * 2.2) * 1.4, 0.04, 0.0)
+		await _frames(1)
+		if player.health.health < hp_before_rush:
+			break
+	_check("aggressor rush connects with a strafing player", player.health.health < hp_before_rush)
+	rush_aggressor.queue_free()
+	await _frames(2)
+
 	var realm := WrathRealm.new()
 	add_child(realm)
 	await _frames(2)

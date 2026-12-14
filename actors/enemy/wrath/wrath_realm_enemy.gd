@@ -82,6 +82,7 @@ func _ready() -> void:
 	health.max_health = [90.0, 220.0, 160.0, 90.0][variant]
 	health.health = health.max_health
 	run_speed = [3.2, 1.6, 5.0, READER_WALK_SPEED][variant]
+	wall_min_slide_angle = 0.0
 	health.before_damage.connect(_before_damage)
 	health.damaged.connect(_on_damaged)
 	health.died.connect(_on_died)
@@ -159,35 +160,26 @@ func _physics_process(delta: float) -> void:
 			start_attack()
 	elif attack_phase == Attack.WINDUP:
 		_stop()
+		if variant == Variant.AGGRESSOR and flat.length_squared() > 0.01:
+			locked_direction = flat.normalized()
 		if attack_left <= 0:
 			attack_phase = Attack.RUSH if variant != Variant.ACCUMULATOR else Attack.RELEASE
 			attack_left = 1.6 if variant == Variant.PIERCER else 0.42
+			_rush_elapsed = 0.0
 			if variant == Variant.ACCUMULATOR:
 				release_wave()
 	elif attack_phase == Attack.RUSH:
+		_rush_elapsed += delta
 		var speed_value := 14.0
 		if variant == Variant.PIERCER:
-			_rush_elapsed += delta
 			# 疯狗咬人：冲刺前段小幅追踪，之后方向锁死，留一个能躲的窗口。
-			if _rush_elapsed <= HOMING_WINDOW and flat.length_squared() > 0.01:
-				var to_target := flat.normalized()
-				var turn := locked_direction.signed_angle_to(to_target, Vector3.UP)
-				locked_direction = locked_direction.rotated(Vector3.UP,
-					clampf(turn, -HOMING_RATE * delta, HOMING_RATE * delta))
+			_steer_rush_direction(delta, flat, HOMING_WINDOW)
 			speed_value = 23.0 + frenzy * FRENZY_SPEED
+		elif variant == Variant.AGGRESSOR:
+			_steer_rush_direction(delta, flat, 0.18)
 		velocity.x = locked_direction.x * speed_value
 		velocity.z = locked_direction.z * speed_value
-		if distance < 1.3 and not _contact_hit:
-			_contact_hit = true
-			var hp := target.get_node_or_null("Health") as Health
-			if hp != null:
-				var damp := charge_damage_damp_scale if charge_damage_damp_left > 0.0 else 1.0
-				hp.apply_damage((22.0 if variant == Variant.PIERCER else 13.0) * realm_damage_scale * damp, Hitbox.BodyPart.BODY, self, {"tag": &"wrath_contact"})
-			if target.has_method("apply_external_impulse"):
-				target.call("apply_external_impulse", locked_direction, 8.0, 0.18)
-		if attack_left <= 0:
-			attack_phase = Attack.RECOVER
-			attack_left = 1.0
+		_try_rush_contact_hit(offset, distance, false)
 	else:
 		_stop()
 		if attack_left <= 0:
@@ -195,20 +187,54 @@ func _physics_process(delta: float) -> void:
 			attack_phase = Attack.APPROACH
 			attack_left = 1.8 if variant == Variant.PIERCER else 0.8
 	_boon_move_and_slide()
-	if attack_phase == Attack.RUSH and (variant == Variant.PIERCER or use_slag_boundary):
+	if attack_phase == Attack.RUSH:
+		var hit_player_body := false
 		for i in get_slide_collision_count():
-			var collision := get_slide_collision(i)
-			var object := collision.get_collider() as CollisionObject3D
-			if object == null or absf(collision.get_normal().y) >= 0.5:
-				continue
-			if object.collision_layer & CollisionLayers.ENEMY_TERRAIN_BOUNDARY:
-				_stop()
-				attack_phase = Attack.RECOVER
-				attack_left = 1.0
+			if get_slide_collision(i).get_collider() == target:
+				hit_player_body = true
 				break
-			if variant == Variant.PIERCER and object.collision_layer & CollisionLayers.WORLD:
-				detonate_at_wall(collision.get_position(), collision.get_normal())
-				break
+		var post_offset := target.global_position - global_position
+		var post_distance := Vector3(post_offset.x, 0.0, post_offset.z).length()
+		_try_rush_contact_hit(post_offset, post_distance, hit_player_body)
+		if variant == Variant.PIERCER or use_slag_boundary:
+			for i in get_slide_collision_count():
+				var collision := get_slide_collision(i)
+				var object := collision.get_collider() as CollisionObject3D
+				if object == null or absf(collision.get_normal().y) >= 0.5:
+					continue
+				if object.collision_layer & CollisionLayers.ENEMY_TERRAIN_BOUNDARY:
+					_stop()
+					attack_phase = Attack.RECOVER
+					attack_left = 1.0
+					break
+				if variant == Variant.PIERCER and object.collision_layer & CollisionLayers.WORLD:
+					detonate_at_wall(collision.get_position(), collision.get_normal())
+					break
+		if attack_phase == Attack.RUSH and attack_left <= 0:
+			attack_phase = Attack.RECOVER
+			attack_left = 1.0
+
+
+func _steer_rush_direction(delta: float, flat: Vector3, window: float) -> void:
+	if _rush_elapsed <= window and flat.length_squared() > 0.01:
+		var to_target := flat.normalized()
+		var turn := locked_direction.signed_angle_to(to_target, Vector3.UP)
+		locked_direction = locked_direction.rotated(Vector3.UP,
+			clampf(turn, -HOMING_RATE * delta, HOMING_RATE * delta))
+
+
+func _try_rush_contact_hit(offset: Vector3, distance: float, hit_player_body: bool) -> void:
+	if _contact_hit or not is_instance_valid(target):
+		return
+	if absf(offset.y) >= 2.0 or (distance >= 1.3 and not hit_player_body):
+		return
+	_contact_hit = true
+	var hp := target.get_node_or_null("Health") as Health
+	if hp != null:
+		var damp := charge_damage_damp_scale if charge_damage_damp_left > 0.0 else 1.0
+		hp.apply_damage((22.0 if variant == Variant.PIERCER else 13.0) * realm_damage_scale * damp, Hitbox.BodyPart.BODY, self, {"tag": &"wrath_contact"})
+	if target.has_method("apply_external_impulse"):
+		target.call("apply_external_impulse", locked_direction, 8.0, 0.18)
 
 func recover_from_slag(landing: Vector3) -> void:
 	global_position = landing
@@ -306,8 +332,16 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 func _fire_reader_bolt() -> void:
 	if not is_instance_valid(target):
 		return
-	var origin := visual.muzzle_position() if is_instance_valid(visual) else global_position + Vector3.UP * 1.15
+	var chest := global_position + Vector3.UP * 1.3
 	var aim := target.global_position + Vector3.UP * 0.9
+	var origin := visual.muzzle_position() if is_instance_valid(visual) else global_position + Vector3.UP * 1.15
+	if chest.distance_squared_to(aim) <= chest.distance_squared_to(origin):
+		origin = chest
+	else:
+		var wall_hit := get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(chest, origin, CollisionLayers.WORLD))
+		if not wall_hit.is_empty():
+			origin = (wall_hit["position"] as Vector3) + (wall_hit["normal"] as Vector3) * 0.08
 	var direction := (aim - origin).normalized()
 	var bolt := Projectile.spawn(get_parent(), origin, direction, self,
 		READER_SHOT_DAMAGE * realm_damage_scale, READER_SHOT_SPEED,

@@ -668,6 +668,27 @@ func _check_wrath_trench_combat() -> void:
 	runner.set_physics_process(false)
 	check("a live guard pursues the player across the open dry causeway",
 		runner.position.z < -11.8 and runner.position.y >= -0.12)
+
+	# 桥侧斜坡外的守卫应绕行坡口上桥，且不会卡死或高频原地左右抽搐。
+	player.position = Vector3(-14.0, 2.1, -5.0)
+	runner.position = Vector3(-22.0, 0.08, -15.0)
+	runner.velocity = Vector3.ZERO
+	runner.attack_phase = WrathRealmEnemy.Attack.APPROACH
+	runner.set_physics_process(true)
+	var flips := 0
+	var last_v := Vector2.ZERO
+	for tick in 420:
+		await get_tree().physics_frame
+		var v := Vector2(runner.velocity.x, runner.velocity.z)
+		if v.length() > 0.1 and last_v.length() > 0.1 and v.normalized().dot(last_v.normalized()) < 0.0:
+			flips += 1
+		last_v = v
+		if runner.position.y >= 1.5 and runner.position.distance_to(player.position) < 4.5:
+			break
+	runner.set_physics_process(false)
+	check("a flank guard routes around the bridge ramp onto the raised deck without twitching",
+		runner.position.y >= 1.5 and flips == 0)
+
 	stage.queue_free()
 	await frames(4)
 

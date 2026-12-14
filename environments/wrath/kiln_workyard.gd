@@ -108,6 +108,33 @@ func _platform(label: String, x: float, width: float, profile: Array) -> void:
 			_detail_box(Vector3(x, y + 0.020, z), Vector3(width - 0.52, 0.025, 0.055), _iron)
 	_render_surface(body, sides, _basalt)
 	_render_surface(body, top, _deck)
+	_platform_side_nav_curbs(label, lo, hi, profile)
+
+
+func _platform_side_nav_curbs(label: String, lo: float, hi: float, profile: Array) -> void:
+	var curb := StaticBody3D.new()
+	curb.name = label + "SideNavCurb"
+	curb.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	curb.collision_mask = CollisionLayers.NONE
+	curb.add_to_group("navigation_geometry")
+	add_child(curb)
+	for i in range(profile.size() - 1):
+		var a: Vector2 = profile[i]
+		var b: Vector2 = profile[i + 1]
+		var z_len := absf(a.x - b.x)
+		if z_len <= 0.05:
+			continue
+		var top_y := maxf(a.y, b.y) + 1.2
+		var height := top_y + 0.2
+		var center_y := (top_y - 0.2) * 0.5
+		var center_z := (a.x + b.x) * 0.5
+		for side_x in [lo + 0.08, hi - 0.08]:
+			var node := CollisionShape3D.new()
+			var box := BoxShape3D.new()
+			box.size = Vector3(0.16, height, z_len)
+			node.shape = box
+			node.position = Vector3(side_x, center_y, center_z)
+			curb.add_child(node)
 
 
 func _build_tipped_skip() -> void:

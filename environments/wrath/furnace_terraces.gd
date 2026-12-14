@@ -467,6 +467,33 @@ func _deck(label: String, x: float, width: float, profile: Array[Vector2]) -> vo
 	roof.mesh = finish.commit()
 	roof.material_override = _clinker
 	body.add_child(roof)
+	_deck_side_nav_curbs(label, left, right, profile)
+
+
+func _deck_side_nav_curbs(label: String, left: float, right: float, profile: Array[Vector2]) -> void:
+	var curb := StaticBody3D.new()
+	curb.name = label + "SideNavCurb"
+	curb.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	curb.collision_mask = CollisionLayers.NONE
+	curb.add_to_group("navigation_geometry")
+	add_child(curb, true)
+	for i in range(profile.size() - 1):
+		var a := profile[i]
+		var b := profile[i + 1]
+		var z_len := absf(a.x - b.x)
+		if z_len <= 0.05:
+			continue
+		var top_y := maxf(a.y, b.y) + 1.2
+		var height := top_y + 0.2
+		var center_y := (top_y - 0.2) * 0.5
+		var center_z := (a.x + b.x) * 0.5
+		for side_x in [left + 0.08, right - 0.08]:
+			var node := CollisionShape3D.new()
+			var box := BoxShape3D.new()
+			box.size = Vector3(0.16, height, z_len)
+			node.shape = box
+			node.position = Vector3(side_x, center_y, center_z)
+			curb.add_child(node)
 
 
 func _quad(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3) -> void:

@@ -154,14 +154,19 @@ func _physics_process(delta: float) -> void:
 	query.hit_from_inside = true
 	var space := get_world_3d().direct_space_state
 	var hit := space.intersect_ray(query)
-	# An inactive/rear-facing blade is transparent to the projectile. Exclude
-	# only that area for this sweep, then continue to the actual world/body hit.
-	while not hit.is_empty() and hit.collider is Area3D:
-		var area := hit.collider as Area3D
-		if area.has_method("try_parry") and area.try_parry(self, hit.position):
-			return
+	# Skip inactive parry blades and allied hitboxes (unless friendly fire is enabled)
+	# so enemy teammates standing in front never absorb shots meant for the player.
+	while not hit.is_empty():
+		if hit.collider is Area3D:
+			var area := hit.collider as Area3D
+			if area.has_method("try_parry") and area.try_parry(self, hit.position):
+				return
+		elif hit.collider is Hitbox and not allow_friendly_fire and _is_same_team_hitbox(hit.collider as Hitbox):
+			pass
+		else:
+			break
 		var skipped := query.exclude
-		skipped.append(area.get_rid())
+		skipped.append((hit.collider as CollisionObject3D).get_rid())
 		query.exclude = skipped
 		hit = space.intersect_ray(query)
 	if not hit.is_empty():
@@ -203,6 +208,11 @@ func _collision_mask() -> int:
 	if reflected or (is_instance_valid(source) and "team" in source and int(source.team) == 0):
 		return MASK
 	return MASK | CollisionLayers.DECOY_HITBOXES
+
+
+func _is_same_team_hitbox(box: Hitbox) -> bool:
+	return box.health != null and is_instance_valid(source) and "team" in source \
+		and int(source.team) == box.health.team
 
 
 func _hit_world(point: Vector3, normal: Vector3) -> void:
