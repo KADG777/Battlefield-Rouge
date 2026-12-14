@@ -487,8 +487,11 @@ func _balconies() -> void:
 	for side: float in [-1.0, 1.0]:
 		_solid("Balcony", Vector3(side * 9, 1.08, 0), Vector3(3, 0.24, 6))
 		for end: float in [-1.0, 1.0]:
-			_solid("Ramp", Vector3(side * 9, 0.6 - cos(angle) * 0.1, end * 5),
-				Vector3(3, 0.2, sqrt(17.44)), Vector3(end * angle, 0, 0))
+			var ramp_basis := Basis(Vector3.RIGHT, end * angle)
+			var ramp_center := Vector3(side * 9.0, 0.6, end * 5.0) - ramp_basis.y * 0.1
+			_solid("Ramp", ramp_center,
+				Vector3(3, 0.2, sqrt(17.44) + 0.08), Vector3(end * angle, 0, 0))
+			_ramp_side_nav_curb("BalconyRampNavCurb", side * 7.58, end * 3.0, end * 6.75, 1.2)
 			_box(Vector3(side * 10.36, 0.68, end * 5), Vector3(0.07, 0.038, sqrt(17.44)),
 				_rim, Basis(Vector3.RIGHT, end * angle))
 		_solid("Cover", Vector3(side * 7.7, 1.7, 0), Vector3(0.28, 1, 3.6))
@@ -499,6 +502,26 @@ func _balconies() -> void:
 		_solid("ReliquaryCover", cover, Vector3(1.2, 1.52, 1.48))
 		_box(cover + Vector3.UP * 0.76, Vector3(1.32, 0.14, 1.63), _frame)
 		_box(cover + Vector3.BACK * 0.752, Vector3(0.13, 0.75, 0.03), _brass)
+
+
+func _ramp_side_nav_curb(label: String, edge_x: float, z_a: float, z_b: float, top_y: float) -> void:
+	var z_len := absf(z_b - z_a)
+	if z_len <= 0.05:
+		return
+	var curb := StaticBody3D.new()
+	curb.name = label
+	curb.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	curb.collision_mask = CollisionLayers.NONE
+	curb.add_to_group("navigation_geometry")
+	curb.set_meta("walkable_surface", false)
+	combat.add_child(curb, true)
+	var height := top_y + 1.4
+	var node := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.16, height, z_len)
+	node.shape = box
+	node.position = Vector3(edge_x, (top_y + 1.0) * 0.5, (z_a + z_b) * 0.5)
+	curb.add_child(node)
 
 func _process(delta: float) -> void:
 	_ghost_time += delta

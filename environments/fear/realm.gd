@@ -86,7 +86,9 @@ func _build_broken_crossing(stone: Material) -> void:
 	var landing_depth := 3.11 - SHORTCUT_GAP_HALF
 	for side: float in [-1.0, 1.0]:
 		var z := side * (SHORTCUT_GAP_HALF + landing_depth * 0.5)
-		_floor("ShortcutLanding", Vector3(0, -0.225, z), Vector3(4.0, 0.45, landing_depth), stone)
+		var landing := _floor("ShortcutLanding", Vector3(0, -0.225, z), Vector3(4.0, 0.45, landing_depth), stone)
+		# Isolated between the permanent break and non-navigable FlipTiles; keep out of NavMesh.
+		landing.remove_from_group("navigation_geometry")
 	for side: float in [-1.0, 1.0]:
 		for z: float in [-8.0, 8.0]:
 			_floor("CrossingIsland", Vector3(side * 7.22, -0.4, z), Vector3(7.42, 0.8, 7.05), stone)
@@ -102,6 +104,8 @@ func _build_broken_crossing(stone: Material) -> void:
 		var ramp := _floor("WestGalleryRamp", center - basis.y * RAMP_DEPTH * 0.5,
 			Vector3(3.94, RAMP_DEPTH, Vector2(RAMP_RUN, WEST_GALLERY_HEIGHT).length()), stone)
 		ramp.rotation.x = angle
+		_ramp_side_nav_curbs("WestGalleryRamp", WEST_GALLERY_X - 1.97, WEST_GALLERY_X + 1.97,
+			side * 3.15, side * 7.55, WEST_GALLERY_HEIGHT)
 
 
 # The middle keeps the original physical gap. Each new hall fans out from
@@ -134,6 +138,33 @@ func _loft(center: Vector3, length: float, stone: Material) -> void:
 		var ramp := _floor("ChoirRamp",mid - Basis(Vector3.RIGHT,tilt).y*0.16,
 			Vector3(width,0.32,Vector2(run,center.y).length()+0.025),stone)
 		ramp.rotation.x = tilt
+		var z_top := center.z + side * length * 0.5
+		var z_foot := center.z + side * (length * 0.5 + run - 0.28)
+		_ramp_side_nav_curbs("ChoirRamp", center.x - width * 0.5, center.x + width * 0.5,
+			z_top, z_foot, center.y)
+
+
+func _ramp_side_nav_curbs(label: String, left_x: float, right_x: float, z_a: float, z_b: float, top_y: float) -> void:
+	var z_len := absf(z_b - z_a)
+	if z_len <= 0.05:
+		return
+	var curb := StaticBody3D.new()
+	curb.name = label + "SideNavCurb"
+	curb.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	curb.collision_mask = CollisionLayers.NONE
+	curb.add_to_group("navigation_geometry")
+	curb.set_meta("walkable_surface", false)
+	add_child(curb, true)
+	var height := top_y + 1.4
+	var center_y := (top_y + 1.0) * 0.5
+	var center_z := (z_a + z_b) * 0.5
+	for side_x: float in [left_x + 0.08, right_x - 0.08]:
+		var node := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(0.16, height, z_len)
+		node.shape = box
+		node.position = Vector3(side_x, center_y, center_z)
+		curb.add_child(node)
 
 
 func crossing_points(wave: int) -> Array[Vector3]:

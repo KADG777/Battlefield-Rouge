@@ -143,6 +143,7 @@ const BOSS_FLINCH_SCALE := 0.30
 
 @onready var health: Health = $Health
 @onready var _agent: NavigationAgent3D = $Agent
+var _nav_target_initialized := false
 @onready var _anim: AnimationPlayer = $Model/AnimationPlayer
 @onready var _audio: AudioStreamPlayer3D = $GunAudio
 
@@ -1090,9 +1091,26 @@ func _boon_move_and_slide() -> void:
 	if scale_value > 0.00001:
 		velocity /= scale_value
 
+func _set_nav_target(position: Vector3) -> void:
+	_nav_target_initialized = true
+	if _agent.target_position.is_equal_approx(position):
+		_agent.target_position = position + Vector3(0.0, -1000.0, 0.0)
+	_agent.target_position = position
+
+
+func _force_nav_repath(position: Vector3) -> void:
+	if _agent == null:
+		return
+	_set_nav_target(position)
+
+
 func _move_to(position: Vector3, speed: float) -> void:
-	if _agent.target_position.distance_to(position) > 0.5:
-		_agent.target_position = position
+	var path_empty := _agent.get_current_navigation_path().is_empty()
+	var needs_repath := not _nav_target_initialized \
+		or _agent.target_position.distance_to(position) > 0.5 \
+		or (path_empty and global_position.distance_to(position) > maxf(_agent.target_desired_distance, 0.6))
+	if needs_repath:
+		_set_nav_target(position)
 	if _agent.is_navigation_finished():
 		_stop()
 		return
@@ -1158,6 +1176,23 @@ func _has_safe_floor_at(point: Vector3, reference_y := INF) -> bool:
 
 
 func _can_step_safely(flat_dir: Vector3, reach: float) -> bool:
+	if is_inside_tree():
+		var space := get_world_3d().direct_space_state
+		if space != null:
+			var origin := global_position + Vector3.UP * 0.45
+			var wall_ray := PhysicsRayQueryParameters3D.create(
+				origin, origin + flat_dir * reach, CollisionLayers.WORLD
+			)
+			var wall_hit := space.intersect_ray(wall_ray)
+			# A static wall/pillar/cover blocks the capsule from falling past it; only verify floor
+			# up to the wall so obstacles are never misread as abyss drops. Exclude AnimatableBody3D
+			# (e.g. rotated open flip traps) which must still be treated as hazards.
+			if not wall_hit.is_empty() and wall_hit.collider is StaticBody3D:
+				var hit_pos: Vector3 = wall_hit.position
+				var hit_dist := Vector2(hit_pos.x - global_position.x, hit_pos.z - global_position.z).length()
+				if hit_dist <= 0.40:
+					return true
+				return _has_safe_floor_at(global_position + flat_dir * (hit_dist - 0.15))
 	if not _has_safe_floor_at(global_position + flat_dir * reach):
 		return false
 	if reach > 0.6 and not _has_safe_floor_at(global_position + flat_dir * (reach * 0.5)):
@@ -1182,15 +1217,24 @@ func _guard_self_ledge(delta: float) -> void:
 	var z_reach := clampf(absf(velocity.z) * delta * 3.0, 0.55, 1.15)
 	var x_ok := absf(velocity.x) > 0.01 and _can_step_safely(Vector3(signf(velocity.x), 0.0, 0.0), x_reach)
 	var z_ok := absf(velocity.z) > 0.01 and _can_step_safely(Vector3(0.0, 0.0, signf(velocity.z)), z_reach)
+	var slide_speed := minf(speed, maxf(run_speed, 3.0))
 	if x_ok and z_ok:
 		if absf(velocity.z) >= absf(velocity.x):
 			velocity.x = 0.0
+			if absf(velocity.z) > 0.15:
+				velocity.z = signf(velocity.z) * maxf(absf(velocity.z), slide_speed)
 		else:
 			velocity.z = 0.0
+			if absf(velocity.x) > 0.15:
+				velocity.x = signf(velocity.x) * maxf(absf(velocity.x), slide_speed)
 	elif x_ok:
 		velocity.z = 0.0
+		if absf(velocity.x) > 0.15:
+			velocity.x = signf(velocity.x) * maxf(absf(velocity.x), slide_speed)
 	elif z_ok:
 		velocity.x = 0.0
+		if absf(velocity.z) > 0.15:
+			velocity.z = signf(velocity.z) * maxf(absf(velocity.z), slide_speed)
 	else:
 		velocity.x = 0.0
 		velocity.z = 0.0
