@@ -17,6 +17,12 @@ const SHORTCUT_GAP_HALF := 0.78
 const CHOIR_LINES := [19.0, -13.5]
 const REAR_EXTENSION := 23.7
 const LONG_SPAWN := 47.0
+const TRANSEPT_LANE := 20.0
+const ORGAN_HEIGHT := 3.2
+const MOON_HEIGHT := -2.2
+const HALL_CENTER_Z := 1.0
+const HALL_HALF_DEPTH := 7.0
+const WING_RUN := 8.9
 var sanctum: FearSanctum
 var tiles: Array[FearFlipTile] = []
 var abyss: Area3D
@@ -123,9 +129,67 @@ func _processional_halls(stone: Material) -> void:
 	_floor("BellAisle",Vector3(-11,-0.3,-23.4),Vector3(4.6,0.6,9.0),stone)
 	_loft(Vector3(-10,1.6,29.2),6.2,stone)
 	_loft(Vector3(11,2.1,-23.4),6.0,stone)
+	_transepts(stone)
+
+
+func _transepts(stone: Material) -> void:
+	# Offset the outer approaches. Only the west route reaches the apron,
+	# only the east route continues directly to the rear court.
+	_floor("OrganLanding", Vector3(-18.4,-0.36,38), Vector3(11,0.72,6.4), stone)
+	_floor("OrganBridge", Vector3(-TRANSEPT_LANE,-0.3,29), Vector3(5.2,0.6,12), stone)
+	_floor("MoonBridge", Vector3(TRANSEPT_LANE,-0.3,-24.6), Vector3(5.2,0.6,8.6), stone)
 	for side: float in [-1,1]:
 		for z: float in [20,-31.85]:
-			_floor("ChapelWing",Vector3(side*19,-0.32,z),Vector3(7.2,0.64,6.2),stone)
+			_floor("ChapelWing",Vector3(side*19.8,-0.32,z),Vector3(9,0.64,6.2),stone)
+		_floor("TranseptReturn",Vector3(side*19.3,-0.32,-17.65),Vector3(10,0.64,5.5),stone)
+		var height := ORGAN_HEIGHT if side < 0 else MOON_HEIGHT
+		_octagonal_floor(Vector3(side*24, height, HALL_CENTER_Z), stone)
+		for end: float in [-1,1]:
+			var x := side * TRANSEPT_LANE
+			var z := HALL_CENTER_Z + end * HALL_HALF_DEPTH
+			var tilt := end * atan(height / WING_RUN)
+			var mid := Vector3(x, height*0.5, z + end*WING_RUN*0.5)
+			var ramp := _floor("TranseptRamp", mid - Basis(Vector3.RIGHT,tilt).y*0.16,
+				Vector3(4.8,0.32,Vector2(WING_RUN,height).length()), stone)
+			ramp.rotation.x = tilt
+			_ramp_side_nav_curbs("Transept", x-2.4, x+2.4, z, z+end*WING_RUN, height)
+
+
+func _octagonal_floor(center: Vector3, stone: Material) -> void:
+	# Build a flat-topped convex prism with shared rendering and collision edges.
+	# The 4.8 m ramps meet a full straight edge on both ends.
+	var outline := PackedVector2Array([Vector2(-6.5,-7),Vector2(6.5,-7),
+		Vector2(8,-5.5),Vector2(8,5.5),Vector2(6.5,7),Vector2(-6.5,7),
+		Vector2(-8,5.5),Vector2(-8,-5.5)])
+	var prism := SurfaceTool.new()
+	prism.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var down := Vector3.DOWN * 0.85
+	for i in outline.size():
+		var a := Vector3(outline[i-1].x,0,outline[i-1].y)
+		var b := Vector3(outline[i].x,0,outline[i].y)
+		for p: Vector3 in [Vector3.ZERO,a,b,down,b+down,a+down]:
+			prism.set_uv(Vector2(p.x/16.0, p.z/14.0) + Vector2.ONE*0.5)
+			prism.add_vertex(p)
+		for p: Vector3 in [a,a+down,b, b,a+down,b+down]:
+			prism.set_uv(Vector2((p-a).dot((b-a).normalized())/a.distance_to(b), -p.y/0.85))
+			prism.add_vertex(p)
+	prism.generate_normals()
+	prism.generate_tangents()
+	var body := StaticBody3D.new()
+	body.name = "OrganLoft" if center.x < 0 else "MoonCrypt"
+	body.position = center
+	body.collision_layer = CollisionLayers.WORLD
+	body.collision_mask = CollisionLayers.NONE
+	body.set_meta("walkable_surface", true)
+	body.add_to_group("navigation_geometry")
+	add_child(body)
+	var visual := MeshInstance3D.new()
+	visual.mesh = prism.commit()
+	visual.material_override = stone
+	body.add_child(visual)
+	var collider := CollisionShape3D.new()
+	collider.shape = visual.mesh.create_convex_shape()
+	body.add_child(collider)
 
 
 func _loft(center: Vector3, length: float, stone: Material) -> void:
@@ -155,7 +219,7 @@ func _ramp_side_nav_curbs(label: String, left_x: float, right_x: float, z_a: flo
 	curb.add_to_group("navigation_geometry")
 	curb.set_meta("walkable_surface", false)
 	add_child(curb, true)
-	var height := top_y + 1.4
+	var height := absf(top_y) + 1.4
 	var center_y := (top_y + 1.0) * 0.5
 	var center_z := (z_a + z_b) * 0.5
 	for side_x: float in [left_x + 0.08, right_x - 0.08]:
@@ -167,7 +231,15 @@ func _ramp_side_nav_curbs(label: String, left_x: float, right_x: float, z_a: flo
 		curb.add_child(node)
 
 
-func crossing_points(wave: int) -> Array[Vector3]:
+func crossing_points(wave: int, approach_x := 0.0) -> Array[Vector3]:
+	# Keep the bridge fight for central approaches. Entering an outer hall
+	# instead moves that wave into the chosen hall, never a second encounter.
+	if wave == 1 and absf(approach_x) >= 14.0:
+		var side := signf(approach_x)
+		var y := (ORGAN_HEIGHT if side < 0 else MOON_HEIGHT) + 0.06
+		return [Vector3(side*20,y,4), Vector3(side*20,y,-3.6),
+			Vector3(side*24,y,5.4), Vector3(side*24,y,-3.4),
+			Vector3(side*28,y,3.8), Vector3(side*28,y,-1.8)]
 	match wave:
 		0:
 			return [Vector3(-5,0.06,37),Vector3(6,0.06,36),Vector3(0,0.06,30),
@@ -232,7 +304,7 @@ func _floor(label: String, pos: Vector3, size: Vector3, mat: Material) -> Static
 		match label:
 			"Entry", "Exit": mesh.position.y = -0.006
 			"ChoirApron", "ChoirCross", "BellCourt", "BellCross": mesh.position.y = -0.012
-			"ChapelWing", "Neck": mesh.position.y = -0.021
+			"ChapelWing", "Neck", "OrganLanding", "TranseptReturn": mesh.position.y = -0.021
 			"Island": mesh.position.y = -0.010
 			"Crossing": mesh.position.y = -0.015
 			"SideBridge": mesh.position.y = -0.020

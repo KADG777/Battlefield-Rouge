@@ -309,6 +309,27 @@ func _check_fear_signatures() -> void:
 	check("fear room two fields two reapers and two elites overall",reapers == 2 and elites == 2)
 	stage.queue_free()
 	await frames(4)
+	for side: float in [-1,1]:
+		stage = _make_stage("res://maps/realms/fear_2.tscn",2,1.85,1.32,1.18)
+		await frames(4)
+		var x := side*FearRealm.TRANSEPT_LANE
+		stage.player.position = Vector3(x,0.1,18)
+		await frames(3)
+		var in_wing := stage.current_wave() == 2 and stage.enemies.size() == 10
+		for actor in stage.enemies.slice(5):
+			in_wing = in_wing and actor.position.x*side >= 16.0 and absf(actor.position.z) < 8.0
+		check("five reinforcements follow the chosen outer route at x=%s" % x,in_wing)
+		stage.player.position = Vector3(x,0.1,21)
+		await frames(3)
+		stage.player.position = Vector3(-x,0.1,18)
+		await frames(3)
+		check("changing sides never doubles the middle wave",stage.enemies.size() == 10)
+		stage.player.position = Vector3(-x,0.1,-16)
+		await frames(3)
+		check("outer return reaches wave three with both earlier waves alive",
+			stage.current_wave() == 3 and stage.enemies.size() == 14 and not stage.has_pending_waves())
+		stage.queue_free()
+		await frames(4)
 
 func _check_sloth_depth_zero() -> void:
 	var stage := _make_stage("res://maps/realms/sloth_1.tscn",0,1.0,1.0,1.0)

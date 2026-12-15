@@ -128,6 +128,10 @@
 
 `docs/proof/fear-reaper/` 的3张JPEG来自Godot 4.7.2正式恐惧房间的真实玩家相机，仅将原生PNG转为JPEG，没有重绘。源码、图片和验证日志的逐文件SHA-256及字节数见同目录 `validation.json`。
 
+## 恐惧第二关两翼（2026-12-15，#434）
+
+`environments/fear/realm.gd` 和 `vault_finishing.gd` 以原创程序几何制作八角平台、分层管风琴、月轮刻度、吊晶和掩体，复用现有石材和金属材质。`environments/fear/eclipse.gdshader` 以数学函数绘制月牙、暗面和辉光。未引入外部素材。代码和 [Godot 原生对照图](proof/fear-transept/README.md) 沿用仓库许可。
+
 ## 恐惧双厅与悬钟前庭（2026-12-14，#419）
 
 `environments/fear/vault_finishing.gd`、`sanctum.gd`、`realm.gd` 和 `castle_glass.gdshader` 以项目原有石材、黑曜石材质与原创程序几何构建紫晶眼灯、空心悬钟、彩窗花饰、烛台、垂旗、柱廊、石龛与架空通路。未引入外部模型、贴图或音频。代码与 [Godot 原生截图及验证记录](proof/fear-eclipse/README.md) 沿用项目许可。
