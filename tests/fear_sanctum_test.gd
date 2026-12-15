@@ -82,6 +82,25 @@ func _room(name: String) -> void:
 		player.aim_at(Vector3(0, 3.2, -10))
 		await frames(3)
 		await capture("fear_2_crossing")
+		if not output.is_empty():
+			player.recover_from_fall(Vector3(-8.5, 1.56, 2.6))
+			player.aim_at(Vector3(-28, 6.4, 0))
+			await capture("organ")
+			player.recover_from_fall(Vector3(9.4, 0.08, 3.6))
+			player.aim_at(Vector3(27, 1.4, 0))
+			await capture("moon")
+			player.recover_from_fall(Vector3(-13.0, 0.08, 21.8))
+			player.aim_at(Vector3(-22, 4.9, 2))
+			await capture("northwest")
+			player.recover_from_fall(Vector3(13.2, 0.08, -16.2))
+			player.aim_at(Vector3(21, 0.4, -1))
+			await capture("southeast")
+			player.recover_from_fall(Vector3(-19.0, FearRealm.ORGAN_HEIGHT + 0.06, 5.3))
+			player.aim_at(Vector3(-31.6, 6.42, 1))
+			await capture("pipes")
+			player.recover_from_fall(Vector3(20.0, FearRealm.MOON_HEIGHT + 0.06, 5.8))
+			player.aim_at(Vector3(31.6, 2.6, 1))
+			await capture("crypt")
 		player.recover_from_fall(Vector3(2.1, 0.08, -30.4))
 		player.aim_at(Vector3(-1, 5.2, -49.5))
 		await frames(3)
@@ -145,7 +164,11 @@ func _verify_choir(stage: RealmStage, realm: FearRealm, player: Player) -> void:
 	query.shape = capsule
 	query.collision_mask = CollisionLayers.WORLD
 	for wave in 3:
-		for point in realm.crossing_points(wave):
+		var points := realm.crossing_points(wave)
+		if wave == 1:
+			for side: float in [-1,1]:
+				points.append_array(realm.crossing_points(wave,side*FearRealm.TRANSEPT_LANE))
+		for point in points:
 			query.transform = Transform3D(Basis.IDENTITY, point + Vector3.UP * 1.02)
 			var path := NavigationServer3D.map_get_path(map, point, realm.player_spawn(), true)
 			var floor_hit := physics.intersect_ray(PhysicsRayQueryParameters3D.create(
@@ -167,6 +190,35 @@ func _verify_choir(stage: RealmStage, realm: FearRealm, player: Player) -> void:
 		Input.action_release("move_forward")
 		check("cross raised gallery %s without jumping" % loft, peak > loft.y - 0.1
 			and player.position.z < loft.z - 9.2 and player.position.y > -0.1)
+	for side: float in [-1,1]:
+		var x := side * FearRealm.TRANSEPT_LANE
+		var start := 38.0 if side < 0 else 21.8
+		var end := -17.5 if side < 0 else -31.5
+		var y := FearRealm.ORGAN_HEIGHT if side < 0 else FearRealm.MOON_HEIGHT
+		player.recover_from_fall(Vector3(x,0.08,start))
+		await frames(6)
+		player.aim_at(Vector3(x,player.eye_position().y,end))
+		var crossed := false
+		var safe := true
+		Input.action_press("move_forward")
+		for tick in 1100:
+			await get_tree().physics_frame
+			var pos := player.position
+			if absf(pos.x-x) > 0.45 or pos.y < minf(y,0.0)-0.3:
+				safe = false
+				break
+			if absf(pos.z-FearRealm.HALL_CENTER_Z) < 0.35:
+				crossed = absf(pos.y-y) < 0.14
+			if pos.z <= end: break
+		Input.action_release("move_forward")
+		check("walk the entire outer route at x=%s across both slopes, end %s" % [x,player.position],
+			safe and crossed and player.position.z <= end and absf(player.position.y) < 0.14)
+		var cover_z := -1.58 if side < 0 else 1.15
+		var ray := PhysicsRayQueryParameters3D.create(Vector3(x,y+1.3,cover_z),
+			Vector3(side*29,y+1.3,cover_z),CollisionLayers.WORLD)
+		var cover := physics.intersect_ray(ray).get("collider") as Node
+		check("wing screen blocks line of sight at x=%s" % x,
+			cover != null and cover.name.begins_with("TranseptScreen"))
 
 
 func _verify_broken_crossing(stage: RealmStage, realm: FearRealm, player: Player) -> void:

@@ -123,7 +123,7 @@ func _run_pursuit_case(
 	for tick in max_ticks:
 		await _frames(1)
 		var pos := hound.global_position
-		if hound.health.is_dead() or pos.y < -0.5:
+		if hound.health.is_dead() or pos.y < minf(0.0,minf(start.y,goal.y)) - 0.5:
 			fell = true
 			break
 		var dist := pos.distance_to(goal)
@@ -243,6 +243,10 @@ func _run_fear_2() -> void:
 	var realm := stage.geometry as FearRealm
 	for wave in 3:
 		_audit_spawn_points(stage, "fear_2 wave %d" % wave, realm.crossing_points(wave))
+	await _run_pursuit_case(stage, "fear_2: hound climbs into organ gallery",
+		Vector3(-20,0.05,19),Vector3(-20,FearRealm.ORGAN_HEIGHT+0.05,1),460,true)
+	await _run_pursuit_case(stage, "fear_2: hound leaves submerged lunar gallery",
+		Vector3(20,FearRealm.MOON_HEIGHT+0.05,2),Vector3(20,0.05,-17.4),460,true)
 
 	# 1. Wave 0 Choir Hall: ChoirScreen and BellGatePier obstacles
 	await _run_pursuit_case(stage, "fear_2: hound routes around ChoirScreen in ChoirApron",

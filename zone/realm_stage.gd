@@ -651,7 +651,7 @@ func _has_counterweight_yard() -> bool:
 
 func _wave_points(wave_index: int, count: int) -> Array[Vector3]:
 	if is_instance_valid(_crossing_route):
-		var crossing_points := _crossing_route.crossing_points(wave_index)
+		var crossing_points := _crossing_route.crossing_points(wave_index, _crossing_route.to_local(player.global_position).x)
 		return crossing_points.slice(0, count) if wave_index == 0 else _pick_reinforcement_points(count, crossing_points, true)
 	if is_instance_valid(_court_route):
 		var court_points := _court_route.court_wave_points(wave_index)

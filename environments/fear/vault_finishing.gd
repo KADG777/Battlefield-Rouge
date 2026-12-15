@@ -1,6 +1,6 @@
 extends RefCounted
-## Non-interactive ornament shares the nave's material batches. Only the
-## stone choir screens and the feet of the bell gates enter the nav bake.
+## Non-interactive ornament shares the nave's material batches. Solid
+## screens, altar bases and gate piers also enter the nav bake.
 const SIDES := [-1.0, 1.0]
 var hall: FearSanctum
 var gilt: Material
@@ -55,16 +55,23 @@ func build(castle: FearSanctum) -> void:
 		for bay in (9 if deep else 4):
 			var z := (43.5 if deep else 13.5) - 11.0*bay
 			var base := Vector3(side*(25.8 if deep else 14.25),0,z)
+			if deep and bay == 4:
+				continue # The transepts open under a double-width arch.
 			_pillar(base,9.1)
 			if bay % 2 == 0:
 				_streamer(base+Vector3(0,8.5,0.90),1.64,6.8)
-			if bay > 0:
+			if deep and bay == 5:
+				_ogive(base+Vector3(0,8.8,11),Vector3.BACK,10.96,4.0,0.56,hall._ashlar)
+				_ogive(base+Vector3(-side*0.32,8.7,11),Vector3.BACK,10.74,3.8,0.1,gilt)
+			elif bay > 0:
 				_ogive(base+Vector3(0,8.8,5.5),Vector3.BACK,5.45,4.0,0.46,hall._ashlar)
 				_ogive(base+Vector3(-side*0.30,8.7,5.5),Vector3.BACK,5.28,3.86,0.076,gilt)
 
 
 func _long_hall() -> void:
 	_bell(Vector3(0,8.4,29.0))
+	_transept(-1.0,FearRealm.ORGAN_HEIGHT)
+	_transept(1.0,FearRealm.MOON_HEIGHT)
 	for side: float in SIDES:
 		for z in [38.3,20.1,-15.3,-32.2]:
 			var foot := Vector3(side*5.6,0,z)
@@ -72,7 +79,7 @@ func _long_hall() -> void:
 			hall._solid("ChoirScreen",foot+Vector3.UP*height*0.5,Vector3(1.45,height,1.24))
 			_shrine(foot,height)
 		for z in [19.7,-32.0]:
-			var shrine := Vector3(side*19.9,0,z)
+			var shrine := Vector3(side*22.85,0,z)
 			hall._solid("VesperAltar",shrine+Vector3.UP*1.15,Vector3(1.5,2.3,1.36))
 			_shrine(shrine,2.3)
 			_pinnacle(shrine+Vector3.UP*2.38,2.3)
@@ -105,7 +112,10 @@ func _long_hall() -> void:
 		var shelf := Vector3(side*21,6.9 if side < 0 else 5.85,-8.3 if side < 0 else -8.85)
 		hall._box(shelf,Vector3(9.1,0.72,2.04),hall._ashlar)
 		hall._box(shelf+Vector3.UP*0.43,Vector3(9.1,0.15,2.1),jet)
-		hall._rib(shelf+Vector3(side*4.8,-6,0),shelf-Vector3.RIGHT*side*4,0.66,hall._ashlar)
+		for end: float in SIDES:
+			var anchor := shelf+Vector3(end*3.95,0,0)
+			hall._rib(anchor,anchor+Vector3.UP*10,0.13,jet)
+			_gem(anchor+Vector3.DOWN*0.86,0.23,1.04)
 		for i in 7:
 			var post := shelf+Vector3((i-3)*1.42,0.9,0.86)
 			_turn(post,0.12,0.19,0.9,jet)
@@ -124,6 +134,132 @@ func _long_hall() -> void:
 		_frame_arch(7.25,z,7.0,7.8)
 	for z in [30.0,-24.0]:
 		hall._omni(Vector3(0,-5,z),Color("9453ef"),4.8,16.0)
+
+
+func _transept(side: float, y: float) -> void:
+	var center := Vector3(side*24,y,FearRealm.HALL_CENTER_Z)
+	var lane := side*FearRealm.TRANSEPT_LANE
+	var light := pearl if side < 0 else amethyst
+	# Octagonal platform, recessed corbels and two interrupted floor circles.
+	_turn(center+Vector3.DOWN*1.2,6.25,4.3,1.9,jet,8)
+	_turn(center+Vector3.DOWN*8,4.2,2.9,12,hall._ashlar,8)
+	for radius in [4.35,4.56,4.94]:
+		_circle(center+Vector3.UP*0.025,radius,0.042,gilt if radius != 4.56 else hall._rim,false)
+	for i in 16:
+		var pose := Basis(Vector3.UP,i*TAU/16.0)
+		var p := center+pose*Vector3(0,0.034,4.76)
+		hall._box(p,Vector3(0.18,0.025,0.18),light,pose*Basis(Vector3.UP,PI/4))
+	for end: float in SIDES:
+		var lip := Vector3(lane,y,center.z+end*FearRealm.HALL_HALF_DEPTH)
+		var foot := lip+Vector3(0,-y,end*FearRealm.WING_RUN)
+		for edge: float in SIDES:
+			var offset := Vector3(edge*2.24,0.035,0)
+			hall._rib(lip+offset,foot+offset,0.067,gilt)
+			hall._rib(lip+offset*0.94,foot+offset*0.94,0.048,hall._rim)
+			var post := foot+Vector3(edge*3.24,0,end*0.72)
+			hall._solid("TranseptPost",post+Vector3.UP*0.57,Vector3(0.67,1.14,0.67))
+			hall._box(post+Vector3.UP*1.14,Vector3(0.72,0.075,0.72),gilt)
+			_candles(post+Vector3.UP*1.18,4)
+		var a := center+Vector3(-side*7.82,0.034,end*5.4)
+		var b := center+Vector3(-side*6.4,0.034,end*6.82)
+		hall._rib(a,a-Vector3.BACK*end*5.41,0.07,hall._rim)
+		hall._rib(a,b,0.07,hall._rim)
+		hall._rib(lip+Vector3(side*2.3,0.034,-end*0.18),b+Vector3(side*12.8,0,0),0.07,hall._rim)
+		var link := Vector3(lane+end*2.39,0.023,29 if side < 0 else -24.6)
+		hall._box(link,Vector3(0.11,0.039,11.9 if side < 0 else 8.4),gilt)
+		for k in [-1.0,0.0,1.0]:
+			_candles(link+Vector3(0,0.022,k*3.4),3)
+	# Staggered cover, leaving the ramp-to-ramp path clear for both bodies.
+	var screen_z := 2.58 if side < 0 else 0.15
+	for offset: Vector3 in [Vector3(-1,1.76,screen_z),Vector3(3,2.22,5.32),Vector3(-6.74,1.2,-4.57)]:
+		var foot := center+Vector3(side*offset.x,0,side*offset.z)
+		hall._solid("TranseptScreen",foot+Vector3.UP*offset.y*0.5,Vector3(1.5,offset.y,1.46))
+		_shrine(foot,offset.y)
+		var face := foot+Vector3(-side*0.76,offset.y*0.5,0)
+		hall._box(face,Vector3(0.045,offset.y*0.86,1.10),jet)
+		for edge: float in SIDES:
+			var corner := face+Vector3(-side*0.04,0,edge*0.44)
+			for end: float in SIDES:
+				hall._rib(corner,face+Vector3(-side*0.04,end*offset.y*0.38,0),0.048,gilt)
+		_gem(face+Vector3.LEFT*side*0.09,0.125,offset.y*0.42)
+	var dais := center+Vector3.RIGHT*side*7.52
+	hall._solid("TranseptAltar",dais+Vector3.UP*0.65,Vector3(1.14,1.3,10))
+	hall._box(dais+Vector3.UP*1.31,Vector3(1.24,0.11,10.14),jet)
+	hall._box(dais+Vector3.UP*1.39,Vector3(1.26,0.05,10.15),gilt)
+	if side < 0:
+		_organ(dais)
+	else:
+		_eclipse(dais)
+
+
+func _organ(dais: Vector3) -> void:
+	var silver := hall._material(Color("c1aed1"),0.24,0.13)
+	# Each stop has a conical foot, dark cut mouth and two narrow brass collars.
+	for bank in range(-1,2):
+		var base := dais+Vector3(-0.53,1.4,bank*3.25)
+		var peak := 5.94 if bank == 0 else 4.62
+		hall._box(base+Vector3(-0.54,1.48,0),Vector3(0.56,3.0,3.34),jet)
+		_ogive(base+Vector3(0.28,peak-1.37,0),Vector3.BACK,1.62,1.53,0.19,jet)
+		_ogive(base+Vector3(0.4,peak-1.39,0),Vector3.BACK,1.63,1.54,0.05,gilt)
+		for i in range(-4,5):
+			var root := base+Vector3(0.23*cos(i*0.70),0,i*0.335)
+			var h := peak-0.39-0.38*absi(i)
+			var mat := gilt if i%3 == 0 else silver
+			_turn(root+Vector3.UP*0.34,0.155,0.044,0.68,mat)
+			_turn(root+Vector3.UP*(h+0.68)*0.5,0.155,0.155,h-0.68,mat,12,true)
+			for level in [0.67,1.1,h-0.13]:
+				_turn(root+Vector3.UP*level,0.167,0.167,0.052,gilt)
+			hall._box(root+Vector3(0.146,0.88,0),Vector3(0.025,0.27,0.174),jet)
+			hall._box(root+Vector3(0.16,0.77,0),Vector3(0.023,0.031,0.162),pearl)
+		for end: float in SIDES:
+			if bank != 0 and bank*end < 0: continue
+			var post := base+Vector3(0.29,0,end*1.615)
+			_turn(post+Vector3.UP*0.44,0.13,0.19,0.88,jet)
+			hall._rib(post,post+Vector3.UP*(peak-1.38),0.18,jet)
+			_pinnacle(post+Vector3.UP*(peak-1.38),1.3)
+		_gem(base+Vector3(0.51,peak-0.36,0),0.126,0.6)
+		hall._omni(base+Vector3(1.36,1.25,0),Color("ffbb88"),2.8,5.5)
+	for row in 2:
+		var keyboard := dais+Vector3(0.54-row*0.22,1.46+row*0.14,0)
+		hall._box(keyboard,Vector3(0.41,0.116,4.38),jet)
+		for i in 35:
+			var key := keyboard+Vector3(0.04,0.07,(i-17)*0.12)
+			hall._box(key,Vector3(0.36,0.035,0.112),wax)
+			if i%7 not in [2,6]:
+				hall._box(key+Vector3(-0.062,0.043,0.06),Vector3(0.22,0.063,0.059),jet)
+	for i in [-4,-3,3,4]:
+		_candles(dais+Vector3(0.28,1.41,i),4)
+
+
+func _eclipse(dais: Vector3) -> void:
+	var center := dais+Vector3(1.48,6.84,0)
+	var disk := QuadMesh.new()
+	disk.size = Vector2(13,13)
+	var corona := ShaderMaterial.new()
+	corona.shader = preload("res://environments/fear/eclipse.gdshader")
+	hall._mesh(disk,corona,center,"DrownedMoon").rotation.y = -PI*0.5
+	for i in 64:
+		var a := TAU*i/64.0
+		var radial := Vector3(0,cos(a),sin(a))
+		var next := Vector3(0,cos(a+TAU/64),sin(a+TAU/64))
+		var p := center+Vector3.LEFT*0.35
+		if i%16 < 14:
+			hall._rib(p+radial*4.85,p+next*4.85,0.105,gilt)
+		hall._rib(p+radial*5.09,p+next*5.09,0.18,jet)
+		var extent := 0.88 if i%8 == 0 else (0.42 if i%2 == 0 else 0.21)
+		hall._rib(p+radial*5.12,p+radial*(5.12+extent),0.065,gilt)
+		if i%8 == 0:
+			_gem(p+radial*4.85,0.17,0.58)
+	for end: float in SIDES:
+		for i in 4:
+			var foot := dais+Vector3(0,1.42,end*(3.0+i*0.54))
+			_pinnacle(foot,1.8+i*0.89)
+			_candles(foot+Vector3.LEFT*0.40,3)
+			var anchor := center+Vector3(-0.62,0,end*(2.47+i*0.59))
+			var pendant := anchor+Vector3.UP*(3.05-i*0.79)
+			hall._rib(anchor+Vector3.UP*6.4,pendant,0.038,gilt)
+			_gem(pendant,0.105,1.08)
+		hall._omni(dais+Vector3(-2.35,3.42,end*3),Color("9675ff"),4.2,9.4)
 
 
 func _frame_arch(radius: float,z: float,y: float,rise: float) -> void:

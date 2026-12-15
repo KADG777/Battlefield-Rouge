@@ -413,7 +413,7 @@ func _crossing_details() -> void:
 		_box(Vector3(east + 1.99, -0.49, z), Vector3(0.20, 0.61, 0.78), _ashlar,
 			Basis(Vector3.FORWARD, 0.02 + index * 0.024))
 	_box(Vector3(west + 1.86, high + 0.014, 0), Vector3(0.084, 0.028, 6.20), _rim)
-	_torn_banner(Vector3(west - 2.45, 7.28, 4.42), 2.16, 4.12)
+	_torn_banner(Vector3(west - 2.45, 9.4, 4.42), 2.16, 4.12)
 	_torn_banner(Vector3(east + 2.16, 6.32, -4.82), 1.74, 3.60)
 
 
