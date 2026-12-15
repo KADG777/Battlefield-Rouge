@@ -264,6 +264,13 @@ func _process(delta: float) -> void:
 	elif move_kind == 2 and active >= 0.0:
 		var sweep_rate := SlothColossusAttack.RAY_RATE * (2.0 if boss.boss_phase >= 2 else 1.0)
 		tick = sin(active * sweep_rate) * SlothColossusAttack.RAY_SWEEP
+	elif move_kind == 6:
+		if active < 0.0 and boss.warnings_enabled:
+			pendulum_angle = smoothstep(0.0, 0.85, windup) * 0.58
+			tick = -smoothstep(0.0, 1.0, windup) * 0.72
+		elif active >= 0.0:
+			pendulum_angle = 0.20 * (1.0 - smoothstep(0.0, 0.35, active))
+			tick = -0.72 * (1.0 - smoothstep(0.0, 0.50, active))
 	elif move_kind >= 0 and active < 0.0 and boss.warnings_enabled:
 		tick = -floor(windup * 5.0) * 0.125
 
@@ -273,7 +280,7 @@ func _process(delta: float) -> void:
 	_hour_hand.rotation.z = REST_HOUR + tick * 0.12
 	for i in _gears.size():
 		_gears[i].rotate_z(step * (0.22 + _closed * 1.5 + _rise * 0.40) * (1 if i == 0 else -1))
-	var clock_heat := maxf(_closed * 0.52, 0.65 if move_kind == 2 and active >= 0.0 else _rise * 0.28)
+	var clock_heat := maxf(_closed * 0.52, 0.65 if (move_kind == 2 or move_kind == 6) and active >= 0.0 else _rise * 0.28)
 	var em_boost := 0.24 if _extreme_active else 0.0
 	_amber_armor.set_shader_parameter("emission_strength", 0.12 + 0.28 * clock_heat + em_boost)
 	_glow.emission_energy_multiplier = 0.38 + clock_heat * 1.1 + em_boost * 1.6

@@ -46,7 +46,7 @@ func _ready() -> void:
 	check("expanding slam hits the player's actual Health",player.health.health==78 and slam.hit_count==1)
 	await frames(80)
 	check("slam ends and gives a recovery window",not is_instance_valid(boss.active_attack) and boss.recovery_left>0)
-	check("phase 1 recovery and cooldown tighten to 0.58/0.52",is_equal_approx(boss.recovery_left,SlothColossus.RECOVERY_PHASE1) and is_equal_approx(boss.cooldown_left,SlothColossus.COOLDOWN_PHASE1))
+	check("phase 1 recovery and cooldown breathe at 1.25/1.15",is_equal_approx(boss.recovery_left,SlothColossus.RECOVERY_PHASE1) and is_equal_approx(boss.cooldown_left,SlothColossus.COOLDOWN_PHASE1))
 	player.health.health = 100
 	player.position = Vector3(0,1.3,8)
 	boss.start_attack(0)

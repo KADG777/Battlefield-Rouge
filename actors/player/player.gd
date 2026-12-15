@@ -569,6 +569,14 @@ func panic_remaining() -> float:
 	return realm_effects.panic_remaining() if realm_effects != null else 0.0
 
 
+func is_lethargic() -> bool:
+	return realm_effects != null and realm_effects.lethargy_active
+
+
+func lethargy_remaining() -> float:
+	return realm_effects.lethargy_remaining() if realm_effects != null else 0.0
+
+
 func movement_input() -> Vector2:
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	return -input if is_controls_inverted() else input
@@ -721,6 +729,8 @@ func _on_melee_lunge(direction: Vector3, speed: float, duration: float) -> void:
 func _on_dash(direction: Vector3, speed: float, duration: float) -> void:
 	_dash_velocity = direction.normalized() * speed
 	_dash_left = duration
+	if realm_effects != null:
+		realm_effects.break_dash_effects()
 	if is_instance_valid(weapon) and is_instance_valid(weapon.ballistic_hammers):
 		weapon.ballistic_hammers.on_dash_started()
 

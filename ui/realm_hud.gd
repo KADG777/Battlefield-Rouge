@@ -4,6 +4,7 @@ extends CanvasLayer
 
 const SLOT_SHORT: Array[String] = ["枪", "刃", "步", "脉"]
 const PANIC_BANNER_HALF_WIDTH := 178.0
+const LETHARGY_BANNER_HALF_WIDTH := 162.0
 
 const RESONANCE_PICKER := preload("res://ui/boon_picker/resonance_picker.tscn")
 const RIFT_PICKER := preload("res://ui/boon_picker/rift_picker.tscn")
@@ -39,6 +40,10 @@ var _panic_banner: PanelContainer
 var _panic_title: Label
 var _panic_detail: Label
 var _panic_bar: ColorRect
+var _lethargy_banner: PanelContainer
+var _lethargy_title: Label
+var _lethargy_detail: Label
+var _lethargy_bar: ColorRect
 var _base_sensitivity := 0.0022
 var _root: Control
 var _realm_plaque: HBoxContainer
@@ -180,6 +185,7 @@ func _ready() -> void:
 	_refresh_rift_curses()
 	_build_exit_and_death_feedback()
 	_build_panic_banner()
+	_build_lethargy_banner()
 	_root.move_child(inspector, _root.get_child_count() - 1)
 	_root.move_child(pause_menu, _root.get_child_count() - 1)
 	stage.wave_spawned.connect(_on_wave_spawned)
@@ -653,6 +659,73 @@ func _build_panic_banner() -> void:
 	_panic_banner.hide()
 
 
+func _build_lethargy_banner() -> void:
+	_lethargy_banner = PanelContainer.new()
+	_lethargy_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lethargy_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_lethargy_banner.offset_left = -LETHARGY_BANNER_HALF_WIDTH
+	_lethargy_banner.offset_right = LETHARGY_BANNER_HALF_WIDTH
+	_lethargy_banner.offset_top = 114
+	_lethargy_banner.offset_bottom = 176
+	var sloth_accent := CrystalStyle.sin_accent(CrystalStyle.SinKind.SLOTH)
+	CrystalStyle.attach_crystal_slab(_lethargy_banner, {
+		"cuts": Vector4(9.0, 4.0, 9.0, 4.0),
+		"bevel_width": 3.8,
+		"shadow_pad": 12.0,
+		"accent": sloth_accent,
+		"accent_inlay_width": 2.0,
+		"inner_groove_alpha": 0.28,
+		"pad_left": 16.0,
+		"pad_right": 16.0,
+		"pad_top": 8.0,
+		"pad_bottom": 8.0,
+	})
+
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 3)
+	_lethargy_banner.add_child(column)
+
+	_lethargy_title = CrystalStyle.make_etched_label("怠惰重枷  ·  移速骤降", 15, Color("f0c478"), 800, false, 1)
+	_lethargy_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_lethargy_title)
+
+	_lethargy_detail = CrystalStyle.make_etched_label("按 [Shift] 冲刺挣脱  ·  0.0 s", 12, CrystalStyle.TEXT_PRIMARY, 700, false, 1)
+	_lethargy_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_lethargy_detail)
+
+	var bar_track := ColorRect.new()
+	bar_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar_track.custom_minimum_size = Vector2(0, 3)
+	bar_track.color = Color(0.22, 0.14, 0.05, 0.85)
+	column.add_child(bar_track)
+
+	_lethargy_bar = ColorRect.new()
+	_lethargy_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lethargy_bar.anchor_left = 0.0
+	_lethargy_bar.anchor_top = 0.0
+	_lethargy_bar.anchor_right = 1.0
+	_lethargy_bar.anchor_bottom = 1.0
+	_lethargy_bar.color = Color(0.96, 0.64, 0.18)
+	bar_track.add_child(_lethargy_bar)
+
+	_root.add_child(_lethargy_banner)
+	_lethargy_banner.hide()
+
+
+func _update_lethargy_feedback(player: Player, selecting: bool) -> void:
+	if _lethargy_banner == null:
+		return
+	var active := not player.health.is_dead() and not selecting and not stage.fallen and player.is_lethargic()
+	_lethargy_banner.visible = active
+	if active:
+		var dash_key := KeyHint.of("dash") if InputMap.has_action("dash") else "Shift"
+		_lethargy_detail.text = "按 [%s] 冲刺挣脱  ·  %.1f s" % [dash_key, player.lethargy_remaining()]
+		if _lethargy_bar != null and player.realm_effects != null:
+			_lethargy_bar.anchor_right = player.realm_effects.lethargy_fraction()
+
+
 func _update_panic_feedback(delta: float, player: Player, selecting: bool) -> void:
 	if _panic_overlay == null or _panic_banner == null:
 		return
@@ -932,11 +1005,14 @@ func _process(delta: float) -> void:
 	_monochrome.visible = player.realm_effects.monochrome > 0
 	(_monochrome.material as ShaderMaterial).set_shader_parameter("amount", player.realm_effects.monochrome)
 	if _stasis != null:
-		var strength := 0.0 if player.health.is_dead() else (1.0 - player.stasis_multiplier()) / 0.25
+		var stasis_ratio := (1.0 - player.stasis_multiplier()) / 0.25
+		var lethargy_ratio := 0.72 if player.is_lethargic() else 0.0
+		var strength := 0.0 if player.health.is_dead() else maxf(stasis_ratio, lethargy_ratio)
 		_stasis_strength = move_toward(_stasis_strength, strength, delta * 7.0)
 		_stasis.visible = _stasis_strength > 0.0
 		(_stasis.material as ShaderMaterial).set_shader_parameter("amount", _stasis_strength)
 	_update_panic_feedback(delta, player, selecting)
+	_update_lethargy_feedback(player, selecting)
 	if "unbuffered" in player.health and player.health.get("unbuffered"):
 		vitals.delayed_health = player.health.health
 		vitals._trail.reset(player.health.health)

@@ -1,16 +1,17 @@
 class_name SlothColossusAttack
 extends Node3D
-## One pausable clock drives six authored attacks. Kind 3 drops resin pools on
+## One pausable clock drives seven authored attacks. Kind 3 drops resin pools on
 ## the ground the player is actually standing on; kind 4 trades offence for an
 ## amber shell; kind 5 punishes long-range camping (>14m) with a Gravity Anchor
-## Well beneath the player plus a predictive heavy cannon burst across the arena.
-const WARNING_TIMES := [0.90, 1.05, 1.20, 0.95, 0.40, 0.78]
+## Well beneath the player plus a predictive heavy cannon burst across the arena;
+## kind 6 applies a heavy Lethargy slow and drops a Shift-dodgeable collapse seal.
+const WARNING_TIMES := [0.90, 1.05, 1.20, 0.95, 0.40, 0.78, 0.65]
 const WAVE_DAMAGE := 22.0
 const WAVE_SPEED := 12.5
 const WAVE_SECOND_SPEED := 16.5
-const WAVE_SECOND_DELAY := 0.50
+const WAVE_SECOND_DELAY := 0.68
 const WAVE_THIRD_SPEED := 19.5
-const WAVE_THIRD_DELAY := 0.92
+const WAVE_THIRD_DELAY := 1.25
 const WAVE_MAX_RADIUS := 24.0
 const WAVE_MAX_RADIUS_PHASE2 := 44.0
 const WAVE_DURATION := 1.95
@@ -26,10 +27,11 @@ const HIBERNATION_FIELD_RADIUS := 9.0
 const HIBERNATION_MOVE := 0.65
 const CANNON_SPEED := 27.0
 const CANNON_MAX_DISTANCE := 58.0
-const CANNON_INTERVAL := 0.20
+const CANNON_INTERVAL := 0.28
 const CANNON_DAMAGE := 16.0
 const CANNON_ROUNDS_PHASE1 := 3
-const CANNON_ROUNDS_PHASE2 := 5
+const CANNON_ROUNDS_PHASE2 := 4
+const LETHARGY_FOLLOW_THROUGH := 0.22
 var caster: SlothColossus
 var target: CharacterBody3D
 var kind := 0
@@ -56,6 +58,8 @@ var _effect_source := StringName()
 var _cannon_shots_left := 0
 var _cannon_next_at := 0.0
 var _cannon_fired := 0
+var _lethargy_collapse: SlothLethargyCollapse
+var _lethargy_after_detonate := -1.0
 
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -154,6 +158,8 @@ func _physics_process(delta: float) -> void:
 			_update_hibernation(delta)
 		5:
 			_update_gravity_cannon(active)
+		6:
+			_update_lethargy_collapse(delta)
 
 func _release() -> void:
 	phase = 1
@@ -189,6 +195,8 @@ func _release() -> void:
 			_begin_hibernation()
 		5:
 			_launch_gravity_cannon()
+		6:
+			_launch_lethargy_collapse()
 
 
 func _wave_max_radius() -> float:
@@ -342,6 +350,40 @@ func _update_gravity_cannon(active: float) -> void:
 		finish()
 
 
+## Kind 6: Snaps a heavy Lethargy slow onto the player and drops a calibrated
+## collapse seal directly over them. Walking under the slow cannot escape; a
+## single Shift dash breaks Lethargy and clears the blast radius cleanly.
+func _launch_lethargy_collapse() -> void:
+	if not is_instance_valid(target):
+		finish()
+		return
+	var parent := caster.get_parent()
+	if parent != null and caster.warnings_enabled:
+		EnemyVfxStyle.spawn_ground_ripple(
+			parent, _center, 7.5, 4,
+			Color(0.98, 0.58, 0.14), Color(1.0, 0.92, 0.58), Color(0.05, 0.03, 0.01), 0.42
+		)
+	_lethargy_collapse = caster.spawn_lethargy_collapse(target.global_position)
+	_lethargy_after_detonate = -1.0
+	if not is_instance_valid(_lethargy_collapse):
+		finish()
+
+
+func _update_lethargy_collapse(delta: float) -> void:
+	if not is_instance_valid(_lethargy_collapse) or _lethargy_collapse.is_queued_for_deletion():
+		finish()
+		return
+	if _lethargy_collapse.detonated:
+		if _lethargy_collapse.hit_player and hit_count == 0:
+			hit_count = 1
+		if _lethargy_after_detonate < 0.0:
+			_lethargy_after_detonate = 0.0
+		else:
+			_lethargy_after_detonate += delta
+		if _lethargy_after_detonate >= LETHARGY_FOLLOW_THROUGH:
+			finish()
+
+
 func _fire_predictive_cannon(shot_index: int) -> void:
 	if not is_instance_valid(target) or not is_instance_valid(caster):
 		return
@@ -485,6 +527,9 @@ func cancel() -> void:
 		return
 	cancelled = true
 	_release_channel()
+	if is_instance_valid(_lethargy_collapse) and not _lethargy_collapse.detonated:
+		_lethargy_collapse.queue_free()
+	_lethargy_collapse = null
 	for pool in _pending_pools:
 		if is_instance_valid(pool):
 			pool.queue_free()

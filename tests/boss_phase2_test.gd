@@ -78,7 +78,7 @@ func _sloth() -> void:
 	_check("phase 2 armour barrage escalates to a nine-shot fan",shots==9)
 	if is_instance_valid(boss.active_attack):
 		boss.active_attack.finish()
-	_check("phase 2 recovery and cooldown tighten to 0.50/0.48",is_equal_approx(boss.recovery_left,SlothColossus.RECOVERY_PHASE2) and is_equal_approx(boss.cooldown_left,SlothColossus.COOLDOWN_PHASE2))
+	_check("phase 2 recovery and cooldown breathe at 1.05/0.98",is_equal_approx(boss.recovery_left,SlothColossus.RECOVERY_PHASE2) and is_equal_approx(boss.cooldown_left,SlothColossus.COOLDOWN_PHASE2))
 	var fresh := preload("res://actors/boss/sloth_colossus/sloth_colossus.tscn").instantiate() as SlothColossus
 	fresh.arena = realm
 	fresh.position = Vector3(6,0,-8)

@@ -490,11 +490,12 @@ func _run_review_edge_guards() -> void:
 		colossus.attack_finished()
 		var before_attacks := colossus.attacks_started
 		var wait_ticks := 0
-		while colossus.attacks_started == before_attacks and wait_ticks < 110:
+		var expected_ticks := roundi(maxf(SlothColossus.RECOVERY_PHASE1, SlothColossus.COOLDOWN_PHASE1) / 1.4 * 60.0)
+		while colossus.attacks_started == before_attacks and wait_ticks < 140:
 			await get_tree().physics_frame
 			wait_ticks += 1
-		check("SlothColossus recovery scales with 1.4x tempo (%d ticks)" % wait_ticks,
-			wait_ticks >= 23 and wait_ticks <= 27)
+		check("SlothColossus recovery scales with 1.4x tempo (%d ticks, expected ~%d)" % [wait_ticks, expected_ticks],
+			abs(wait_ticks - expected_ticks) <= 3)
 
 
 func _authored_base_stats(actor: Enemy) -> Dictionary:

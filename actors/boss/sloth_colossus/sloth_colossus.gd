@@ -10,13 +10,15 @@ const CLOCK_RAY_ORIGIN := Vector3(0.0, 3.34, -1.17)
 const PHASE_SHIELD_RATIO := 0.15
 const EXTREME_PHASE2_RATIO := 0.75
 const EXTREME_PHASE2_TEMPO := 1.32
-const RECOVERY_PHASE1 := 0.58
-const COOLDOWN_PHASE1 := 0.52
-const RECOVERY_PHASE2 := 0.50
-const COOLDOWN_PHASE2 := 0.48
-const RECOVERY_EXTREME := 0.45
-const COOLDOWN_EXTREME := 0.42
+const RECOVERY_PHASE1 := 1.25
+const COOLDOWN_PHASE1 := 1.15
+const RECOVERY_PHASE2 := 1.05
+const COOLDOWN_PHASE2 := 0.98
+const RECOVERY_EXTREME := 0.90
+const COOLDOWN_EXTREME := 0.85
 const LONG_RANGE_DISTANCE := 14.0
+const LETHARGY_COOLDOWN_PHASE1 := 6.5
+const LETHARGY_COOLDOWN_PHASE2 := 5.5
 const PYLON_THRESHOLDS := [0.70, 0.35]
 const PYLON_WAVE_COUNTS := [2, 3]
 const MAX_ACTIVE_PYLONS := 3
@@ -30,7 +32,7 @@ const HIBERNATION_BREAK_DAMAGE := 180.0
 const STAGGER_TIME := 1.2
 const HIBERNATION_COOLDOWN := 8.0
 const TURN_SCALE := 2.4
-const ATTACK_KINDS := 6
+const ATTACK_KINDS := 7
 var arena: Node3D
 var active_attack: SlothColossusAttack
 var attacks_started := 0
@@ -44,12 +46,15 @@ var extreme_combos_triggered := 0
 var hibernating := false
 var hibernation_damage := 0.0
 var hibernation_cooldown_left := 0.0
+var lethargy_cooldown_left := 0.0
 var stagger_left := 0.0
 var pylons_spawned := 0
 var gravity_wells_spawned := 0
+var lethargy_collapses_spawned := 0
 var _projectiles: Array[SlothRealmProjectile] = []
 var _pools: Array[SlothResinPool] = []
 var _gravity_wells: Array[SlothGravityWell] = []
+var _lethargy_collapses: Array[SlothLethargyCollapse] = []
 var _pylons: Array[SlothShieldPylon] = []
 var _pylon_waves_triggered: Array[bool] = [false, false]
 
@@ -66,7 +71,7 @@ func _ready() -> void:
 	health.headshot_multiplier = 1.5
 	run_speed = 0.0
 	eye_height = 3.8
-	cooldown_left = 1.2
+	cooldown_left = 1.45
 	visual.play_motion("CowerIdle")
 	health.before_damage.connect(_before_damage)
 	health.after_damage.connect(_on_phase_damage)
@@ -107,6 +112,7 @@ func _physics_process(delta: float) -> void:
 		return
 	stagger_left = maxf(0,stagger_left-delta*effective_attack_scale())
 	hibernation_cooldown_left = maxf(0,hibernation_cooldown_left-delta*effective_attack_scale())
+	lethargy_cooldown_left = maxf(0.0, lethargy_cooldown_left - delta)
 	# The titan never walks, but it keeps its shoulders square instead of
 	# freezing on the facing it spawned with.
 	_face(target.global_position-global_position,delta*TURN_SCALE)
@@ -117,26 +123,30 @@ func _physics_process(delta: float) -> void:
 	if cooldown_left <= 0 and recovery_left <= 0:
 		start_attack(_choose_next_attack())
 
-## Tactical pick over kinds 0..5. No random source: the order only depends on
+## Tactical pick over kinds 0..6. No random source: the order only depends on
 ## the live distance and health, so a replay keeps the same sequence.
 ## Beyond LONG_RANGE_DISTANCE (14m), immediately opens with Gravity Anchor Well
 ## + Predictive Heavy Cannon Burst (kind 5) to eliminate passive long-range camping.
+## At normal engagement ranges, kind 6 (Lethargy Snare -> Shift-dodge Collapse)
+## enters the rotation naturally whenever its Shift-matched cooldown is ready.
 func _choose_next_attack() -> int:
 	var offset := target.global_position - global_position
 	var distance := Vector2(offset.x, offset.z).length()
 	var order: Array[int]
 	if distance > LONG_RANGE_DISTANCE:
-		order = [5, 1, 3, 0, 2]
+		order = [5, 6, 1, 3, 0, 2]
 	elif health.health <= health.max_health * 0.35:
-		order = [4, 5, 3, 0, 1, 2]
+		order = [4, 6, 3, 0, 1, 2, 5]
 	elif distance <= 9.0:
-		order = [0, 2, 4, 1, 3, 5]
+		order = [6, 0, 2, 4, 1, 3, 5]
 	else:
-		order = [2, 3, 5, 1, 0, 4]
+		order = [6, 2, 3, 1, 0, 4, 5]
 	for kind in order:
 		if kind == last_attack_kind:
 			continue
 		if kind == 4 and hibernation_cooldown_left > 0:
+			continue
+		if kind == 6 and lethargy_cooldown_left > 0.0:
 			continue
 		return kind
 	return 5 if distance > LONG_RANGE_DISTANCE else 0
@@ -160,6 +170,8 @@ func start_attack(kind: int) -> bool:
 
 func attack_finished() -> void:
 	active_attack = null
+	if last_attack_kind == 6:
+		lethargy_cooldown_left = LETHARGY_COOLDOWN_PHASE2 if boss_phase >= 2 else LETHARGY_COOLDOWN_PHASE1
 	if extreme_measures_active and boss_phase >= 2:
 		recovery_left = RECOVERY_EXTREME
 		cooldown_left = COOLDOWN_EXTREME
@@ -399,6 +411,35 @@ func spawn_gravity_well(at: Vector3) -> SlothGravityWell:
 	return well
 
 
+func spawn_lethargy_collapse(at: Vector3) -> SlothLethargyCollapse:
+	var parent := get_parent_node_3d()
+	if parent == null:
+		return null
+	var landing := at
+	var world := get_world_3d()
+	if world != null:
+		var query := PhysicsRayQueryParameters3D.create(
+			at + Vector3.UP * 2.5,
+			at - Vector3.UP * 5.0,
+			CollisionLayers.WORLD
+		)
+		var hit := world.direct_space_state.intersect_ray(query)
+		if not hit.is_empty() and (hit.normal as Vector3).y >= 0.72:
+			landing = hit.position
+	var collapse := SlothLethargyCollapse.new()
+	collapse.name = "ColossusLethargyCollapse_%d" % (lethargy_collapses_spawned + 1)
+	collapse.caster = self
+	collapse.victim = target
+	collapse.damage_scale = realm_damage_scale
+	collapse.warnings_enabled = warnings_enabled
+	collapse.position = parent.to_local(landing)
+	parent.add_child(collapse)
+	_prune_owned()
+	_lethargy_collapses.append(collapse)
+	lethargy_collapses_spawned += 1
+	return collapse
+
+
 func _prune_owned() -> void:
 	var shots: Array[SlothRealmProjectile] = []
 	for shot in _projectiles:
@@ -415,6 +456,11 @@ func _prune_owned() -> void:
 		if is_instance_valid(well) and not well.is_queued_for_deletion():
 			wells.append(well)
 	_gravity_wells = wells
+	var collapses: Array[SlothLethargyCollapse] = []
+	for collapse in _lethargy_collapses:
+		if is_instance_valid(collapse) and not collapse.is_queued_for_deletion():
+			collapses.append(collapse)
+	_lethargy_collapses = collapses
 	var live_pylons: Array[SlothShieldPylon] = []
 	for pylon in _pylons:
 		if is_instance_valid(pylon) and not pylon.is_destroyed and not pylon.is_queued_for_deletion():
@@ -434,6 +480,10 @@ func _clear_owned() -> void:
 		if is_instance_valid(well):
 			well.queue_free()
 	_gravity_wells.clear()
+	for collapse in _lethargy_collapses:
+		if is_instance_valid(collapse):
+			collapse.queue_free()
+	_lethargy_collapses.clear()
 	for pylon in _pylons:
 		if is_instance_valid(pylon):
 			pylon.destroy_quietly()
@@ -455,6 +505,7 @@ func _on_died(source: Node) -> void:
 	_clear_owned()
 	stagger_left = 0.0
 	hibernation_cooldown_left = 0.0
+	lethargy_cooldown_left = 0.0
 	super._on_died(source)
 	if is_instance_valid(arena) and arena.has_method("set_deprivation"):
 		arena.call("set_deprivation",true)
