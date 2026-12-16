@@ -12,15 +12,15 @@ const LINGER_SHOT_DAMAGE := 9.0
 const LINGER_RELEASE_TAIL := 0.10
 const LINGER_FORMATION_FORWARD := 0.45
 const FIELD_RADIUS := 3.2
-const FIELD_DURATION := 2.6
-const ANCHOR_PULSE_INTERVAL := 1.0
-const ANCHOR_PULSE_DAMAGE := 11.0
-const ANCHOR_PULSE_FIRST_DELAY := 0.35
+const FIELD_DURATION := 2.2
+const ANCHOR_BELL_DELAY := 0.55
+const ANCHOR_PULSE_DAMAGE := 14.0
 const WAVE_RADIUS := 7.0
 const WAVE_SPEED := 9.0
 const WAVE_DURATION := 0.95
 const GAP_HALF_ANGLE := deg_to_rad(22.0)
 const GOLD_CHARGE := Color(1.0, 0.63, 0.19, 0.72)
+const GOLD_DETAIL := Color(1.0, 0.84, 0.52, 0.6)
 const GOLD_LOCK := Color(1.0, 0.89, 0.57, 0.95)
 const GOLD_RELEASE := Color(1.0, 0.69, 0.24, 0.8)
 const GOLD_PROJECTILE := Color("ffbc4f")
@@ -30,7 +30,7 @@ var target: CharacterBody3D
 var elapsed := 0.0
 var phase := 0
 var pulse_count := 0
-var _next_pulse_time := ANCHOR_PULSE_FIRST_DELAY
+var _bell_detonated := false
 var locked_direction := Vector3.FORWARD
 var field_center := Vector3.ZERO
 var _origin := Vector3.ZERO
@@ -42,8 +42,11 @@ var _released := 0
 var _hit := false
 var _cancelled := false
 var _graphics: Node3D
+var _cast_rig: Node3D
 var _ring: MeshInstance3D
 var _time_field: SlothTimeField
+var _anchor_conduit: RealmCounterVfx.BastionTetherFx
+var _anchor_prism: MeshInstance3D
 var _orbs: Array[MeshInstance3D] = []
 var _audio: AudioStreamPlayer3D
 var _mat: StandardMaterial3D
@@ -77,8 +80,8 @@ func _ready() -> void:
 	_graphics = Node3D.new()
 	add_child(_graphics)
 	_graphics.visible = caster.warnings_enabled
-	_mat = _material(GOLD_CHARGE if caster.realm_encounter else Color(0.18, 0.40, 0.62, 0.72))
-	_detail_mat = _material(Color(1.0, 0.84, 0.52, 0.6) if caster.realm_encounter else Color(0.65, 0.79, 0.88, 0.6))
+	_mat = _material(GOLD_CHARGE)
+	_detail_mat = _material(GOLD_DETAIL)
 	if kind == 0:
 		_build_volley()
 	elif caster.realm_encounter:
@@ -91,6 +94,8 @@ func _ready() -> void:
 		_graphics.add_child(_time_field)
 	else:
 		_build_field()
+	if kind == 1:
+		_build_anchor_visuals()
 	_audio = AudioStreamPlayer3D.new()
 	_audio.stream = _tone(false)
 	_audio.position = _origin
@@ -116,6 +121,8 @@ func _physics_process(delta: float) -> void:
 	delta *= caster.boon_time_scale * caster.effective_attack_scale()
 	elapsed += delta
 	_graphics.visible = caster.warnings_enabled or (_time_field != null and elapsed >= warning_time())
+	if is_instance_valid(_cast_rig):
+		_cast_rig.visible = _graphics.visible
 	if elapsed < warning_time():
 		var progress := elapsed / warning_time()
 		_mat.emission_energy_multiplier = 0.35 + progress * 0.5
@@ -127,10 +134,7 @@ func _physics_process(delta: float) -> void:
 					_audio.pitch_scale = 1.4
 					if caster.warnings_enabled:
 						_audio.play()
-			if caster.realm_encounter:
-				_set_gold_color(GOLD_LOCK if aim_locked else GOLD_CHARGE)
-			else:
-				_mat.albedo_color = Color(0.75,0.9,1.0,0.95) if aim_locked else Color(0.18,0.40,0.62,0.65)
+			_set_gold_color(GOLD_LOCK if aim_locked else GOLD_CHARGE)
 			caster.visual.set_mantle_open(smoothstep(0.45, 0.9, progress))
 			caster.set_core_exposed(progress > 0.65)
 			for orb in _orbs:
@@ -142,16 +146,15 @@ func _physics_process(delta: float) -> void:
 			else:
 				_ring.scale = Vector3.ONE
 				_mat.albedo_color.a = 0.22 + progress * 0.45
+			if kind == 1:
+				_update_anchor_visuals_charge(progress)
 			caster.visual.set_shell_open(progress if kind == 2 else 0.0)
 			if kind == 2:
 				caster.set_core_exposed(progress > 0.65)
 		return
 	if phase == 0:
 		phase = 1
-		if caster.realm_encounter:
-			_set_gold_color(GOLD_RELEASE)
-		else:
-			_mat.albedo_color = Color(0.32, 0.62, 0.82, 0.8)
+		_set_gold_color(GOLD_RELEASE)
 		_audio.pitch_scale = 1.0
 		_audio.stream = _tone(true)
 		_audio.play()
@@ -160,7 +163,7 @@ func _physics_process(delta: float) -> void:
 	var active_time := elapsed - warning_time()
 	match kind:
 		0:
-			var projectile_color := GOLD_PROJECTILE if caster.realm_encounter else Color(0.40, 0.70, 0.90)
+			var projectile_color := GOLD_PROJECTILE
 			while _released < LINGER_VOLLEY_COUNT and active_time >= float(_released) * LINGER_SHOT_INTERVAL:
 				var from := _volley[_released]
 				Projectile.spawn(caster.get_parent(), from, _volley_directions[_released], caster,
@@ -175,9 +178,11 @@ func _physics_process(delta: float) -> void:
 			else:
 				_ring.scale = Vector3.ONE
 			_update_stasis()
-			while active_time >= _next_pulse_time and _next_pulse_time <= FIELD_DURATION:
+			_update_anchor_visuals_active(active_time)
+			if not _bell_detonated and active_time >= ANCHOR_BELL_DELAY:
+				_bell_detonated = true
 				_fire_anchor_pulse()
-				_next_pulse_time += ANCHOR_PULSE_INTERVAL
+				_hide_anchor_cast_rig()
 			if active_time >= FIELD_DURATION:
 				_finish()
 		2:
@@ -269,6 +274,8 @@ func cancel() -> void:
 	_clear_stasis()
 	if is_instance_valid(_graphics):
 		_graphics.hide()
+	if is_instance_valid(_cast_rig):
+		_cast_rig.hide()
 	set_physics_process(false)
 	queue_free()
 
@@ -382,6 +389,57 @@ func _build_field() -> void:
 			edge.position = _project_mark_to_ground(field_center + Vector3(sin(angle), 0.0, cos(angle)) * radius * 0.5) + Vector3.UP * 0.03
 			edge.rotation.y = angle
 			_graphics.add_child(edge)
+
+
+func _build_anchor_visuals() -> void:
+	_cast_rig = Node3D.new()
+	_cast_rig.name = "AnchorCastRig"
+	_cast_rig.visible = _graphics.visible
+	add_child(_cast_rig)
+	_anchor_conduit = RealmCounterVfx.build_bastion_tether()
+	_anchor_conduit.name = "AnchorCastBeam"
+	_cast_rig.add_child(_anchor_conduit)
+	_anchor_prism = RealmCounterVfx.build_anchor_bell_prism()
+	_anchor_prism.position = field_center + Vector3.UP * 2.55
+	_anchor_prism.scale = Vector3.ONE * 0.55
+	_cast_rig.add_child(_anchor_prism)
+	_update_anchor_visuals_charge(0.0)
+
+
+func _update_anchor_visuals_charge(progress: float) -> void:
+	var from := caster.global_position + Vector3.UP * 1.48 if is_instance_valid(caster) else _origin
+	var anchor_height := lerpf(2.55, 1.05, progress)
+	var prism_pos := field_center + Vector3.UP * anchor_height
+	if is_instance_valid(_anchor_conduit):
+		_anchor_conduit.update_endpoints(from, prism_pos, elapsed, 0.85 + progress * 0.45)
+	if is_instance_valid(_anchor_prism):
+		_anchor_prism.visible = true
+		_anchor_prism.position = prism_pos
+		_anchor_prism.rotation.y = elapsed * 3.2
+		_anchor_prism.scale = Vector3.ONE * lerpf(0.55, 1.0, progress)
+
+
+func _update_anchor_visuals_active(active_time: float) -> void:
+	if _bell_detonated:
+		return
+	var bell_p := clampf(active_time / ANCHOR_BELL_DELAY, 0.0, 1.0)
+	var drop := pow(bell_p, 2.4)
+	var prism_pos := field_center + Vector3.UP * lerpf(1.05, 0.18, drop)
+	var from := caster.global_position + Vector3.UP * 1.48 if is_instance_valid(caster) else _origin
+	if is_instance_valid(_anchor_conduit):
+		_anchor_conduit.update_endpoints(from, prism_pos, elapsed, 1.25 + bell_p * 0.55)
+	if is_instance_valid(_anchor_prism):
+		_anchor_prism.visible = true
+		_anchor_prism.position = prism_pos
+		_anchor_prism.rotation.y = elapsed * 6.5
+		_anchor_prism.scale = Vector3.ONE * lerpf(1.0, 1.28, drop)
+
+
+func _hide_anchor_cast_rig() -> void:
+	if is_instance_valid(_anchor_conduit):
+		_anchor_conduit.visible = false
+	if is_instance_valid(_anchor_prism):
+		_anchor_prism.visible = false
 
 
 func _project_mark_to_ground(point: Vector3) -> Vector3:

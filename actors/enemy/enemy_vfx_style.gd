@@ -399,9 +399,9 @@ class GroundRippleFx extends MeshInstance3D:
 	var radius := 1.4
 	var duration := 0.55
 	var wave_mode := 4
-	var primary_color := Color(0.14, 0.68, 0.96)
-	var core_color := Color(0.75, 0.95, 1.0)
-	var dark_color := Color(0.01, 0.03, 0.06)
+	var primary_color := Color(0.96, 0.68, 0.18)
+	var core_color := Color(1.0, 0.92, 0.68)
+	var dark_color := Color(0.05, 0.03, 0.01)
 	var _elapsed := 0.0
 	var _mat: ShaderMaterial
 

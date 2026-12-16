@@ -1142,11 +1142,12 @@ func _ensure_elite_halo() -> void:
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	halo.position = Vector3(0.0, eye_height + (0.78 if is_miniboss_elite else 0.55), 0.0)
 	if is_miniboss_elite:
+		var crown_palette := _miniboss_crown_palette()
 		var inner_ring := MeshInstance3D.new()
 		inner_ring.name = "MinibossInnerCrown"
 		inner_ring.mesh = EnemyVfxStyle.carved_halo_mesh(0.22, 0.32, 0.075, 12)
 		inner_ring.material_override = EnemyVfxStyle.make_status_material(
-			2, Color(0.28, 0.86, 1.0), Color(0.84, 0.98, 1.0), 1.0
+			2, crown_palette["primary"], crown_palette["core"], 1.0
 		)
 		inner_ring.rotation_degrees = Vector3(26.0, 0.0, 18.0)
 		inner_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1154,7 +1155,7 @@ func _ensure_elite_halo() -> void:
 
 		var aura := OmniLight3D.new()
 		aura.name = "MinibossAura"
-		aura.light_color = Color("ffbe4f")
+		aura.light_color = crown_palette["light"]
 		aura.light_energy = 1.6
 		aura.omni_range = 6.5
 		halo.add_child(aura)
@@ -1170,7 +1171,8 @@ func _ensure_elite_halo() -> void:
 		var amat := StandardMaterial3D.new()
 		amat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		amat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		var acol := Color("8b6ce0") if elite_affix == &"blink" else (Color("c94848") if elite_affix == &"split_shot" else Color("4bc2d4"))
+		var regen_color := Color("e8a634") if enemy_realm == &"sloth" else Color("4bc2d4")
+		var acol := Color("8b6ce0") if elite_affix == &"blink" else (Color("c94848") if elite_affix == &"split_shot" else regen_color)
 		amat.albedo_color = Color(acol.r, acol.g, acol.b, 0.88)
 		amat.emission_enabled = true
 		amat.emission = acol
@@ -1181,6 +1183,39 @@ func _ensure_elite_halo() -> void:
 		halo.add_child(affix_ring)
 	add_child(halo)
 	_elite_halo = halo
+
+func _miniboss_crown_palette() -> Dictionary:
+	match enemy_realm:
+		&"sloth":
+			return {
+				"primary": Color(1.0, 0.72, 0.18),
+				"core": Color(1.0, 0.95, 0.72),
+				"light": Color("ffbe4f"),
+			}
+		&"wrath":
+			return {
+				"primary": Color(1.0, 0.28, 0.08),
+				"core": Color(1.0, 0.86, 0.44),
+				"light": Color("ff5e2b"),
+			}
+		&"fear":
+			return {
+				"primary": Color(0.74, 0.30, 1.0),
+				"core": Color(0.96, 0.86, 1.0),
+				"light": Color("b86eff"),
+			}
+		&"sorrow":
+			return {
+				"primary": Color(0.18, 0.74, 1.0),
+				"core": Color(0.84, 0.98, 1.0),
+				"light": Color("4dc8ff"),
+			}
+		_:
+			return {
+				"primary": Color(0.98, 0.72, 0.22),
+				"core": Color(1.0, 0.94, 0.74),
+				"light": Color("ffbe4f"),
+			}
 
 func _snapshot_run_speed() -> void:
 	if _base_run_speed < 0.0:

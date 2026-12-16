@@ -74,6 +74,25 @@ static func build_bastion_halo() -> MeshInstance3D:
 	return halo
 
 
+static func build_bastion_tether() -> BastionTetherFx:
+	return BastionTetherFx.new()
+
+
+static func build_anchor_bell_prism() -> MeshInstance3D:
+	var prism := MeshInstance3D.new()
+	prism.name = "AnchorBellPrism"
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.22
+	mesh.height = 0.64
+	mesh.radial_segments = 6
+	mesh.rings = 2
+	prism.mesh = mesh
+	prism.material_override = EnemyVfxStyle.make_status_material(
+		2, Color(0.96, 0.48, 0.04), Color(1.0, 0.80, 0.20), 1.18)
+	prism.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return prism
+
+
 class CounterBurstFx extends Node3D:
 	var counter_id: StringName = &"sloth_vs_wrath"
 	var label_text := ""
@@ -159,7 +178,7 @@ class CounterBurstFx extends Node3D:
 			"mode_dome": 0.0,
 			"amber_deep": Color(0.18, 0.12, 0.04, 1.0),
 			"amber_gold": Color(0.96, 0.76, 0.24, 1.0),
-			"glint_color": Color(0.92, 0.97, 1.0, 1.0),
+			"glint_color": Color(1.0, 0.94, 0.72, 1.0),
 			"intensity": 1.45,
 		})
 		ring.material_override = _ring_mat
@@ -427,44 +446,136 @@ class TidalEruptionFx extends Node3D:
 			queue_free()
 
 
+class BastionTetherFx extends Node3D:
+	var _beam: MeshInstance3D
+	var _core: MeshInstance3D
+	var _bead: MeshInstance3D
+	var _beam_mat: ShaderMaterial
+
+	func _init() -> void:
+		top_level = true
+		process_mode = Node.PROCESS_MODE_PAUSABLE
+
+	func _ready() -> void:
+		_beam_mat = EnemyVfxStyle.make_status_material(
+			2, Color(0.96, 0.46, 0.03), Color(1.0, 0.78, 0.18), 1.12)
+
+		_beam = MeshInstance3D.new()
+		_beam.name = "AmberTetherShaft"
+		var outer := CylinderMesh.new()
+		outer.top_radius = 0.028
+		outer.bottom_radius = 0.028
+		outer.height = 1.0
+		outer.radial_segments = 6
+		_beam.mesh = outer
+		_beam.rotation.x = PI * 0.5
+		_beam.material_override = _beam_mat
+		_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_beam)
+
+		_core = MeshInstance3D.new()
+		_core.name = "AmberTetherCore"
+		var inner := CylinderMesh.new()
+		inner.top_radius = 0.012
+		inner.bottom_radius = 0.012
+		inner.height = 1.0
+		inner.radial_segments = 6
+		_core.mesh = inner
+		_core.rotation.x = PI * 0.5
+		_core.material_override = EnemyVfxStyle.make_status_material(
+			2, Color(1.0, 0.66, 0.08), Color(1.0, 0.88, 0.36), 1.32)
+		_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_core)
+
+		_bead = MeshInstance3D.new()
+		_bead.name = "AmberTetherNode"
+		var diamond := SphereMesh.new()
+		diamond.radius = 0.085
+		diamond.height = 0.22
+		diamond.radial_segments = 4
+		diamond.rings = 2
+		_bead.mesh = diamond
+		_bead.rotation.x = PI * 0.5
+		_bead.material_override = _beam_mat
+		_bead.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_bead)
+
+	func update_endpoints(from_world: Vector3, to_world: Vector3,
+			pulse_phase := 0.0, thickness := 1.0) -> void:
+		var delta_vec := to_world - from_world
+		var dist := delta_vec.length()
+		if dist < 0.05:
+			visible = false
+			return
+		visible = true
+		var dir := delta_vec / dist
+		var up := Vector3.RIGHT if absf(dir.y) > 0.98 else Vector3.UP
+		var x_axis := up.cross(-dir).normalized()
+		var y_axis := (-dir).cross(x_axis).normalized()
+		global_transform = Transform3D(Basis(x_axis, y_axis, -dir), (from_world + to_world) * 0.5)
+		var breath := thickness * (0.90 + 0.16 * sin(pulse_phase * 5.0))
+		if is_instance_valid(_beam):
+			_beam.scale = Vector3(breath, dist, breath)
+		if is_instance_valid(_core):
+			_core.scale = Vector3(breath * 0.85, dist, breath * 0.85)
+		if is_instance_valid(_bead):
+			var slide := sin(pulse_phase * 2.8) * minf(dist * 0.24, 1.2)
+			_bead.position = Vector3(0.0, 0.0, slide)
+			_bead.rotation = Vector3(PI * 0.5, 0.0, pulse_phase * 2.4)
+
+
 class GravityPulseFx extends Node3D:
 	var radius := 4.5
 	var _elapsed := 0.0
 	const DURATION := 0.62
 	var _stasis_mat: ShaderMaterial
 	var _shock_mat: ShaderMaterial
+	var _bell_crest: MeshInstance3D
 
 	func _init() -> void:
 		process_mode = Node.PROCESS_MODE_PAUSABLE
 
 	func _ready() -> void:
 		var stasis_disk := MeshInstance3D.new()
+		stasis_disk.name = "AmberStasisDisk"
 		stasis_disk.mesh = BoonVfxStyle.ground_quad(radius)
 		_stasis_mat = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SLOTH_STASIS, {
 			"progress": 0.0,
 			"fade": 1.0,
 			"mode_dome": 0.0,
 			"amber_deep": Color(0.24, 0.12, 0.02, 1.0),
-			"amber_gold": Color(0.95, 0.68, 0.16, 1.0),
+			"amber_gold": Color(0.96, 0.68, 0.16, 1.0),
 			"glint_color": Color(1.0, 0.94, 0.72, 1.0),
-			"intensity": 1.45,
+			"intensity": 1.55,
 		})
 		stasis_disk.material_override = _stasis_mat
 		stasis_disk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(stasis_disk)
 
 		var shock := MeshInstance3D.new()
+		shock.name = "AmberBellShockwave"
 		var plane := PlaneMesh.new()
 		plane.size = Vector2(radius * 2.1, radius * 2.1)
 		shock.mesh = plane
 		_shock_mat = EnemyVfxStyle.make_shockwave_material(
-			1, Color(0.96, 0.66, 0.14), Color(1.0, 0.94, 0.72), Color(0.08, 0.05, 0.02), 0.12)
+			5, Color(0.96, 0.46, 0.03), Color(1.0, 0.80, 0.22), Color(0.05, 0.025, 0.008), 0.12)
 		_shock_mat.set_shader_parameter("progress", 0.0)
 		_shock_mat.set_shader_parameter("wave_radius", radius)
 		shock.material_override = _shock_mat
 		shock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		shock.position = Vector3(0.0, 0.04, 0.0)
 		add_child(shock)
+
+		_bell_crest = MeshInstance3D.new()
+		_bell_crest.name = "AmberBellCrest"
+		_bell_crest.mesh = EnemyVfxStyle.carved_halo_mesh(
+			maxf(0.55, radius * 0.88), maxf(0.70, radius * 0.96), 0.06, 32)
+		_bell_crest.material_override = EnemyVfxStyle.make_status_material(
+			2, Color(0.96, 0.48, 0.04), Color(1.0, 0.80, 0.22), 1.15)
+		_bell_crest.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_bell_crest.position = Vector3(0.0, 0.14, 0.0)
+		_bell_crest.scale = Vector3(0.28, 0.85, 0.28)
+		add_child(_bell_crest)
 
 	func _physics_process(delta: float) -> void:
 		_elapsed += delta
@@ -474,5 +585,12 @@ class GravityPulseFx extends Node3D:
 			_stasis_mat.set_shader_parameter("fade", 1.0 - p)
 		if _shock_mat != null:
 			_shock_mat.set_shader_parameter("progress", p)
+		if is_instance_valid(_bell_crest):
+			var ease_p := 1.0 - pow(1.0 - p, 2.2)
+			var xz := lerpf(0.28, 1.08, ease_p)
+			var y_s := maxf(0.08, (1.0 - p) * 1.15)
+			_bell_crest.scale = Vector3(xz, y_s, xz)
+			_bell_crest.position.y = lerpf(0.12, 0.56, ease_p)
+			_bell_crest.rotation.y = p * 1.4
 		if _elapsed >= DURATION:
 			queue_free()

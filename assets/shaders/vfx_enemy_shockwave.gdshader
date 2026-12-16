@@ -3,11 +3,12 @@ render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_burley, specular
 
 #include "res://assets/shaders/vfx_enemy_common.gdshaderinc"
 
-// 0 = Wrath volcanic basalt ridge + deep magma fissures (seamless polar 3D ring/fan)
+// 0 = Radial volcanic/amber ridge + deep fissures (seamless polar 3D ring/fan, tinted by primary/core/dark)
 // 1 = Sorrow abyssal obsidian-sapphire water curtain (seamless polar 3D ring)
-// 2 = SpireEruption ground fissure warning disc (planar UV 0..1)
+// 2 = Ground fissure warning disc (planar UV 0..1, tinted by primary/core/dark)
 // 3 = SorrowMonolith abyssal vortex/move telegraph (planar UV 0..1)
 // 4 = CrystalBurst jagged shattered impact ring (planar UV 0..1, zero wagon spokes)
+// 5 = Sloth amber clockwork gravity / bell detonation pulse disc (planar UV 0..1, tinted by primary/core/dark)
 uniform int wave_mode = 0;
 uniform float preset_surge : hint_range(0.0, 1.0) = 0.0;
 uniform float progress : hint_range(0.0, 1.0) = 0.5;
@@ -69,15 +70,15 @@ void fragment() {
 		float back_erode = smoothstep(0.04 + ash_n * 0.30, 0.42, UV.y);
 		float outer_cut = 1.0 - smoothstep(0.96, 1.0, UV.y);
 
-		// Deep dark charred obsidian-basalt body (no salmon washout under AgX!)
-		ALBEDO = mix(vec3(0.012, 0.007, 0.006), vec3(0.055, 0.014, 0.008), fissure * 0.55);
+		// Deep dark obsidian-basalt body tinted subtly toward primary_color so both Wrath magma and Sloth amber read richly under AgX
+		ALBEDO = mix(dark_color.rgb * 0.55, dark_color.rgb + primary_color.rgb * 0.06, fissure * 0.55);
 		ROUGHNESS = mix(0.84, 0.22, fissure);
 		METALLIC = 0.20;
 
-		vec3 deep_magma = vec3(0.98, 0.11, 0.008);
-		vec3 molten_gold = vec3(1.0, 0.68, 0.18);
-		vec3 lava_em = deep_magma * (fissure * mix(1.75, 2.55, surge) + lead_edge * mix(2.6, 3.4, surge) + v_crest * 0.22)
-			+ molten_gold * (white_hot * mix(2.1, 3.0, surge) + lead_edge * 0.85);
+		vec3 ridge_primary = primary_color.rgb;
+		vec3 ridge_core = core_color.rgb;
+		vec3 lava_em = ridge_primary * (fissure * mix(1.75, 2.55, surge) + lead_edge * mix(2.6, 3.4, surge) + v_crest * 0.22)
+			+ ridge_core * (white_hot * mix(2.1, 3.0, surge) + lead_edge * 0.85);
 		EMISSION = lava_em * hdr;
 		ALPHA = clamp(back_erode * outer_cut * (0.86 + fissure * 0.14 + lead_edge * 0.25), 0.0, 0.98);
 
@@ -126,11 +127,11 @@ void fragment() {
 		float inner_countdown = 1.0 - smoothstep(0.016, 0.042, abs(r - (1.0 - progress * 0.84)));
 		float pulse = 0.84 + 0.16 * sin(t * (10.0 + progress * 22.0));
 
-		ALBEDO = vec3(0.014, 0.008, 0.007);
+		ALBEDO = dark_color.rgb;
 		ROUGHNESS = 0.86;
 
-		vec3 em = vec3(0.98, 0.13, 0.012) * (fissures * (1.5 + progress * 2.4) + outer_ring * 2.6 + inner_countdown * 1.9)
-			+ vec3(1.0, 0.72, 0.22) * (pow(fissures, 2.2) * (1.0 + progress * 2.2) + outer_ring * 0.72);
+		vec3 em = primary_color.rgb * (fissures * (1.5 + progress * 2.4) + outer_ring * 2.6 + inner_countdown * 1.9)
+			+ core_color.rgb * (pow(fissures, 2.2) * (1.0 + progress * 2.2) + outer_ring * 0.72);
 		EMISSION = em * pulse * hdr;
 		ALPHA = clamp(scorching * (0.36 + 0.34 * progress) + fissures * 0.74 + outer_ring * 0.94 + inner_countdown * 0.70, 0.0, 0.98);
 
@@ -165,6 +166,42 @@ void fragment() {
 			+ smoothstep(0.96, 0.0, r) * mix(0.18, 0.30, surge),
 			0.0, 0.96
 		);
+
+	} else if (wave_mode == 5) {
+		// SLOTH AMBER CLOCKWORK GRAVITY / BELL PULSE DISC (planar UV 0..1, 100% palette-driven)
+		vec2 p = UV * 2.0 - 1.0;
+		float r = length(p);
+		if (r > 1.0) { discard; }
+		float ang = atan(p.y, p.x);
+
+		float ease_p = 1.0 - pow(1.0 - clamp(progress, 0.0, 1.0), 2.2);
+		float crest_r = clamp(0.10 + ease_p * 0.85, 0.0, 0.96);
+		float crest_w = mix(0.11, 0.045, ease_p) * (0.90 + 0.30 * surge);
+		float crest = 1.0 - smoothstep(0.0, crest_w, abs(r - crest_r));
+
+		float echo_r = max(0.04, crest_r - 0.19);
+		float echo = (1.0 - smoothstep(0.0, 0.036, abs(r - echo_r))) * smoothstep(0.14, 0.36, crest_r) * 0.62;
+
+		float outer_bezel = smoothstep(0.90, 0.945, r) * (1.0 - smoothstep(0.975, 1.0, r));
+		float inner_bezel = (1.0 - smoothstep(0.008, 0.022, abs(r - 0.80))) * 0.55;
+		float tick_band = smoothstep(0.81, 0.84, r) * (1.0 - smoothstep(0.92, 0.95, r));
+		float dial_ticks = smoothstep(0.86, 0.96, cos(ang * 12.0)) * tick_band;
+
+		vec2 crystal_uv = p * 3.8 + vec2(cos(ang), sin(ang)) * (0.28 - ease_p * 0.35);
+		vec2 vor = vfx_voronoi2(crystal_uv);
+		float facet_veins = (1.0 - smoothstep(0.015, 0.12, vor.y)) * smoothstep(crest_r + 0.06, max(0.0, crest_r - 0.38), r);
+
+		float core_flash = smoothstep(0.32, 0.0, r) * (1.0 - smoothstep(0.0, 0.45, progress));
+		float life_fade = 1.0 - smoothstep(0.32, 1.0, progress);
+
+		ALBEDO = dark_color.rgb;
+		ROUGHNESS = 0.46;
+		METALLIC = 0.32;
+
+		vec3 em = primary_color.rgb * (crest * mix(2.2, 2.9, surge) + echo * 1.45 + outer_bezel * 1.9 + inner_bezel * 0.95 + dial_ticks * 1.6 + facet_veins * 0.95)
+			+ core_color.rgb * (pow(crest, 2.0) * 1.45 + core_flash * 1.85 + outer_bezel * 0.55 + dial_ticks * 0.45);
+		EMISSION = em * hdr;
+		ALPHA = clamp((crest * 0.90 + echo * 0.52 + outer_bezel * 0.86 + inner_bezel * 0.45 + dial_ticks * 0.68 + facet_veins * 0.34 + core_flash * 0.58) * life_fade, 0.0, 0.95);
 
 	} else {
 		// CRYSTAL BURST IMPACT SHOCKWAVE: jagged organic shatter burst (zero wagon-wheel spokes)
