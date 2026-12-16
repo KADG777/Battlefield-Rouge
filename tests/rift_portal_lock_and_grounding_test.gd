@@ -81,6 +81,7 @@ func _ready() -> void:
 
 	await _test_combat_lock_and_segmented_waves_wrath2()
 	await _test_entry_boon_lock_sloth1()
+	await _test_opening_room_and_resume_determinism()
 	await _test_keepsake_free_rift_entry()
 	await _test_enemy_never_stuck_at_rift_portal()
 	await _test_rift_sanctuary_altar_and_return_door()
@@ -219,6 +220,61 @@ func _test_entry_boon_lock_sloth1() -> void:
 
 	stage.queue_free()
 	await _frames(2)
+
+
+func _test_opening_room_and_resume_determinism() -> void:
+	for path: String in [
+		"res://maps/realms/wrath_1.tscn",
+		"res://maps/realms/sorrow_1.tscn",
+		"res://maps/realms/fear_2.tscn",
+	]:
+		var packed := load(path) as PackedScene
+		var map_name := path.get_file()
+		var test_seed := 1001
+
+		RunDirector.reset_run()
+		var stage_entry := packed.instantiate() as RealmStage
+		stage_entry.campaign = true
+		stage_entry.depth = 0
+		stage_entry.room_index = 0
+		stage_entry.room_type = RunDirector.ROOM_TYPE_COMBAT
+		stage_entry.rift_portal_enabled = true
+		stage_entry.skip_entry_reward = false
+		stage_entry.run_seed = test_seed
+		stage_entry.configure_run(0, [], [], 100.0, [])
+		add_child(stage_entry)
+		await _frames(5)
+		var entry_pts := stage_entry._collect_rift_spawn_points().size()
+		var entry_pos := stage_entry.rift_portal.position if is_instance_valid(stage_entry.rift_portal) else Vector3.INF
+		var entry_band: StringName = stage_entry.rift_portal_spawn_info.get("zone_band", &"")
+		var entry_awaiting := stage_entry.awaiting_entry_boon
+		stage_entry.queue_free()
+		await _frames(2)
+
+		RunDirector.reset_run()
+		var stage_resume := packed.instantiate() as RealmStage
+		stage_resume.campaign = true
+		stage_resume.depth = 0
+		stage_resume.room_index = 0
+		stage_resume.room_type = RunDirector.ROOM_TYPE_COMBAT
+		stage_resume.rift_portal_enabled = true
+		stage_resume.skip_entry_reward = true
+		stage_resume.run_seed = test_seed
+		stage_resume.configure_run(0, [], [], 100.0, [])
+		add_child(stage_resume)
+		await _frames(5)
+		var resume_pts := stage_resume._collect_rift_spawn_points().size()
+		var resume_pos := stage_resume.rift_portal.position if is_instance_valid(stage_resume.rift_portal) else Vector3.INF
+		var resume_band: StringName = stage_resume.rift_portal_spawn_info.get("zone_band", &"")
+		stage_resume.queue_free()
+		await _frames(2)
+
+		_check("%s 0:0 entry-orb vs resumed skip_entry_reward collects identical multi-wave points and reproduces exact portal coordinates" % map_name,
+			entry_awaiting and entry_pts == resume_pts and entry_pts >= 10
+			and entry_pos.is_equal_approx(resume_pos) and entry_band == resume_band,
+			"awaiting=%s pts=%d/%d pos=%s/%s band=%s/%s" % [
+				entry_awaiting, entry_pts, resume_pts, entry_pos, resume_pos, entry_band, resume_band
+			])
 
 
 func _test_keepsake_free_rift_entry() -> void:

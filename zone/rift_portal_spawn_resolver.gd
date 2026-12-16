@@ -293,7 +293,7 @@ static func _resolve_rest_or_shop(
 	var fb := _probe_candidate_pool(
 		stage, space, relaxed_clearance_shape, fallback_pool,
 		player_spawn, exit_anchor, axis_dir,
-		exit_door_positions, [],
+		exit_door_positions, fixture_positions,
 		nav_map, use_nav, nav_refs,
 		3.8, false, 3.5
 	)

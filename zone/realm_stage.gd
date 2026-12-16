@@ -3173,17 +3173,22 @@ func _collect_rift_spawn_points() -> Array[Vector3]:
 				for p in pts:
 					if p is Vector3:
 						raw.append(p)
-		if geometry is SorrowRealm and (geometry as SorrowRealm).ordinary_layout == 2:
-			raw.append_array((geometry as SorrowRealm).rear_spawn_points())
-	if is_instance_valid(_crossing_route):
-		for w in 3:
-			raw.append_array(_crossing_route.crossing_points(w, 0.0))
-	if is_instance_valid(_court_route):
-		for w in 3:
-			raw.append_array(_court_route.court_wave_points(w))
-	if is_instance_valid(_kiln_route):
-		for w in [1, 2]:
-			raw.append_array(_kiln_route.encounter_wave_points(w))
+		if geometry is FearRealm and (geometry as FearRealm).broken_crossing:
+			var crossing := geometry as FearRealm
+			for w in 3:
+				raw.append_array(crossing.crossing_points(w, 0.0))
+		if geometry is SorrowRealm:
+			var court := geometry as SorrowRealm
+			if court.ordinary_layout == 2:
+				raw.append_array(court.rear_spawn_points())
+			if court.ordinary_layout > 0:
+				for w in 3:
+					raw.append_array(court.court_wave_points(w))
+		if geometry is WrathRealm:
+			var kiln := geometry as WrathRealm
+			if kiln.divided_kiln or kiln.furnace_terraces:
+				for w in [1, 2]:
+					raw.append_array(kiln.encounter_wave_points(w))
 	var deduped: Array[Vector3] = []
 	for pt in raw:
 		var dup := false
@@ -3199,12 +3204,10 @@ func _collect_rift_spawn_points() -> Array[Vector3]:
 func _rift_portal_resolver_context() -> Dictionary:
 	var base_spawn := _rift_portal_base_spawn()
 	var avoid: Array[Vector3] = []
-	if is_instance_valid(talent_orb):
-		avoid.append(talent_orb.position)
-	elif awaiting_entry_boon:
+	if campaign and depth == 0 and room_index == 0 and not boss_room and not rest_room and not shop_room and not rift_room:
 		var axis_flat := Vector3(_exit_anchor.x - base_spawn.x, 0.0, _exit_anchor.z - base_spawn.z)
 		var dir := axis_flat.normalized() if axis_flat.length() >= 1.0 else Vector3(0.0, 0.0, -1.0)
-		avoid.append(base_spawn + dir * 3.2)
+		avoid.append(base_spawn + dir * 3.4)
 	var rest_pos := Vector3(0.0, 0.0, -2.0)
 	if geometry != null and geometry.has_method("rest_position"):
 		rest_pos = geometry.call("rest_position")
