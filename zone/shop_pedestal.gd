@@ -201,14 +201,58 @@ static func model_path_for(kind: int, realm_id: int = -1) -> String:
 	return str(meta.get("model", "res://assets/models/orbs/orb_sloth.glb"))
 
 
+static func _has_boon_offer_for_realm(manager: BoonManager, realm_id: int) -> bool:
+	if manager == null:
+		return true
+	var owned_sins := BoonOffers.owned_core_sins(manager)
+	var slots_full := BoonOffers.all_core_slots_filled(manager)
+	var pool_locked := BoonOffers.is_god_pool_locked(manager)
+	if (slots_full or pool_locked) and not owned_sins.has(realm_id):
+		return false
+	for card in BoonCatalog.eligible(manager):
+		if card == null:
+			continue
+		if card.sin >= 4 and card.rarity != BoonData.Rarity.DUAL:
+			continue
+		if slots_full and card.core and card.rarity != BoonData.Rarity.DUAL \
+				and manager.slots[card.slot].data != null:
+			continue
+		if slots_full or pool_locked:
+			if card.rarity == BoonData.Rarity.DUAL:
+				var all_owned := not card.required_sins.is_empty()
+				for req_sin in card.required_sins:
+					if not owned_sins.has(req_sin):
+						all_owned = false
+						break
+				if not all_owned:
+					continue
+			elif not owned_sins.has(card.sin):
+				continue
+		if card.sin == realm_id or (card.rarity == BoonData.Rarity.DUAL and card.required_sins.has(realm_id)):
+			return true
+	return false
+
+
 static func pick_boon_realm(rng: RandomNumberGenerator, fallback_realm: int = 0,
-		manager: BoonManager = null) -> int:
+		manager: BoonManager = null, previous_realm: int = -1) -> int:
 	var candidates: Array[int] = []
 	for r in 4:
-		if manager == null or not BoonCatalog.eligible(manager, r).is_empty():
+		if _has_boon_offer_for_realm(manager, r):
 			candidates.append(r)
 	if candidates.is_empty():
-		candidates = [0, 1, 2, 3]
+		if manager != null:
+			for s in BoonOffers.owned_core_sins(manager):
+				if s >= 0 and s < 4:
+					candidates.append(s)
+		if candidates.is_empty():
+			candidates = [0, 1, 2, 3]
+	if previous_realm >= 0 and candidates.size() > 1:
+		var alternatives: Array[int] = []
+		for r in candidates:
+			if r != previous_realm:
+				alternatives.append(r)
+		if not alternatives.is_empty():
+			candidates = alternatives
 	if rng == null:
 		return candidates[clampi(fallback_realm, 0, candidates.size() - 1)]
 	return candidates[rng.randi_range(0, candidates.size() - 1)]
@@ -284,6 +328,7 @@ static func build_shop_offers(run_seed: int, depth: int, realm: int, room_index:
 	var slot1_kind := -1
 	var slot2_kind := -1
 	var slot3_kind := -1
+	var slot_realms: Array[int] = [-1, -1, -1]
 	for step in reroll_count + 1:
 		var rng := RandomNumberGenerator.new()
 		var seed_val := run_seed + 42719 + realm * 131 + depth * 1009 + room_index * 17
@@ -293,13 +338,19 @@ static func build_shop_offers(run_seed: int, depth: int, realm: int, room_index:
 		slot1_kind = _pick_slot_kind(rng, slot1_pool, slot1_kind)
 		slot2_kind = _pick_slot_kind(rng, slot2_pool, slot2_kind)
 		slot3_kind = _pick_slot_kind(rng, slot3_pool, slot3_kind)
+		var step_realm_rng := RandomNumberGenerator.new()
+		step_realm_rng.seed = run_seed + 91813 + realm * 197 + depth * 1543 + room_index * 31 + step * 65537
+		var step_kinds: Array[int] = [slot1_kind, slot2_kind, slot3_kind]
+		for i in step_kinds.size():
+			if step_kinds[i] == ItemKind.BOON:
+				slot_realms[i] = pick_boon_realm(step_realm_rng, realm, manager, slot_realms[i])
+			else:
+				slot_realms[i] = -1
 
 	var kinds: Array[int] = [slot1_kind, slot2_kind, slot3_kind]
 	var result: Array[Dictionary] = []
 	for i in kinds.size():
-		var kind := kinds[i]
-		var chosen_realm := pick_boon_realm(realm_rng, realm, manager) if kind == ItemKind.BOON else -1
-		result.append(make_offer(i, kind, price_mult, chosen_realm))
+		result.append(make_offer(i, kinds[i], price_mult, slot_realms[i]))
 	return result
 
 

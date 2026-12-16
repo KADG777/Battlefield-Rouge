@@ -56,6 +56,7 @@ func _ready() -> void:
 
 	_test_crystal_orb_assets_and_materials()
 	_test_shop_offer_realms_and_minimal_signage()
+	_test_shop_boon_realm_respects_god_pool_lock_and_depletion()
 	await _test_shop_targeted_boon_purchase_and_hud_prompt()
 	await _test_psyche_shard_pickup_four_realms()
 
@@ -190,6 +191,54 @@ func _test_shop_offer_realms_and_minimal_signage() -> void:
 		"far=%s focus=%s poor=%s sold=%s relic=%s" % [far_text, focus_text, poor_text, sold_text, relic_path])
 
 
+func _test_shop_boon_realm_respects_god_pool_lock_and_depletion() -> void:
+	# Repro A: 3-god pool locked (Sloth GUN + Fear DASH + Wrath BLADE) -> shop never offers Sorrow (3)
+	var locked_mgr := BoonManager.new()
+	locked_mgr.equip(load("res://buffs/resources/sloth/sloth_gun_pulse.tres") as BoonData)
+	locked_mgr.equip(load("res://buffs/resources/fear/tremor_decoy.tres") as BoonData)
+	locked_mgr.equip(load("res://buffs/resources/wrath/wrath_blade_sweep.tres") as BoonData)
+	var excluded_seen := false
+	for s in range(1, 60):
+		var shelf := ShopPedestal.build_shop_offers(s, 1, 3, 2, locked_mgr, {"pride_pool_available": false})
+		if int(shelf[0]["boon_realm"]) == 3:
+			excluded_seen = true
+			break
+	_check("God-pool lock (3 sins owned) excludes 4th sin from shop BOON offers",
+		BoonOffers.is_god_pool_locked(locked_mgr) and not excluded_seen)
+
+	# Repro B: 4 core slots filled (Sloth GUN + Fear BLADE/DASH/PULSE) and all Sloth traits + Sloth/Fear duals depleted -> shop avoids Sloth (0)
+	var depleted_mgr := BoonManager.new()
+	depleted_mgr.equip(load("res://buffs/resources/sloth/sloth_gun_pulse.tres") as BoonData)
+	depleted_mgr.equip(load("res://buffs/resources/fear/flash_backstab.tres") as BoonData)
+	depleted_mgr.equip(load("res://buffs/resources/fear/tremor_decoy.tres") as BoonData)
+	depleted_mgr.equip(load("res://buffs/resources/fear/fear_pulse.tres") as BoonData)
+	for card in BoonCatalog.all():
+		if card == null or card.core:
+			continue
+		if card.sin == 0 or (card.rarity == BoonData.Rarity.DUAL and card.required_sins.has(0)):
+			depleted_mgr.equip(card)
+	var depleted_sloth_seen := false
+	for s in range(1, 40):
+		var shelf := ShopPedestal.build_shop_offers(s, 2, 0, 2, depleted_mgr, {"pride_pool_available": false})
+		if int(shelf[0]["boon_realm"]) != 1:
+			depleted_sloth_seen = true
+			break
+	_check("Full core slots with depleted Sloth pool skips Sloth and offers Fear only",
+		BoonOffers.all_core_slots_filled(depleted_mgr) and not depleted_sloth_seen)
+
+	# Shop reroll avoids repeating the exact same boon_realm when alternatives exist
+	var reroll_changed := true
+	for s in range(1, 20):
+		var before := ShopPedestal.build_shop_offers(s, 0, 0, 2, null, {"pride_pool_available": false, "reroll_count": 0})
+		var after := ShopPedestal.build_shop_offers(s, 0, 0, 2, null, {"pride_pool_available": false, "reroll_count": 1})
+		if int(before[0]["boon_realm"]) == int(after[0]["boon_realm"]):
+			reroll_changed = false
+			break
+	_check("Shop reroll cycles BOON pedestal to a different sin crystal orb", reroll_changed)
+	locked_mgr.free()
+	depleted_mgr.free()
+
+
 func _test_shop_targeted_boon_purchase_and_hud_prompt() -> void:
 	RunDirector.reset_run()
 	RunDirector.add_mind_dust(400)
@@ -262,7 +311,14 @@ func _test_shop_targeted_boon_purchase_and_hud_prompt() -> void:
 		bought_wrath and is_instance_valid(stage.selection) and all_wrath,
 		"offered_count=%d" % wrath_offered.size())
 	if is_instance_valid(stage.selection) and not wrath_offered.is_empty():
-		stage.selection._choose(wrath_offered[0])
+		var pick_card: BoonData = wrath_offered[0]
+		for candidate in wrath_offered:
+			if candidate != null and (not candidate.core or stage.player.boons.slots[candidate.slot].data == null):
+				pick_card = candidate
+				break
+		stage.selection._choose(pick_card)
+		if is_instance_valid(stage.selection) and stage.selection.has_method("confirm_replacement"):
+			stage.selection.confirm_replacement(true)
 		await _frames(2)
 
 	stage.queue_free()
