@@ -16,17 +16,29 @@ func release(owner: Object) -> void:
 	_claims.erase(owner)
 
 
-## Whether another owner has reserved a spot within `spacing` metres on the
-## ground plane. Freed owners are skipped without touching the dictionary.
+## Whether another owner has reserved a spot within `spacing` metres in 3D
+## space (prevents cross-floor false blocking on stacked walkways/balconies).
+## Freed owners are skipped without touching the dictionary.
 func is_taken(point: Vector3, spacing: float, except: Object = null) -> bool:
 	var spacing_sq := spacing * spacing
 	for owner in _claims:
 		if owner == except or not is_instance_valid(owner):
 			continue
 		var claimed: Vector3 = _claims[owner]
-		if Vector2(claimed.x - point.x, claimed.z - point.z).length_squared() < spacing_sq:
+		if claimed.distance_squared_to(point) < spacing_sq:
 			return true
 	return false
+
+
+## Returns all active 3D claimed positions excluding `except` for TacticalQuery3D
+## spacing and ally-spread scoring.
+func get_claimed_positions(except: Object = null) -> Array[Vector3]:
+	var positions: Array[Vector3] = []
+	for owner in _claims:
+		if owner == except or not is_instance_valid(owner):
+			continue
+		positions.append(_claims[owner] as Vector3)
+	return positions
 
 
 ## Returns the NavMesh path when `to` is genuinely reachable from `from`, or empty otherwise.

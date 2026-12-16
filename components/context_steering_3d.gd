@@ -71,11 +71,21 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 	var frame := Engine.get_physics_frames()
 	var force_refresh := bool(params.get("force_refresh", false))
 	var stride := maxi(1, int(params.get("eval_stride", eval_stride)))
+	var obstacle_mask := int(params.get("obstacle_mask", CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY))
 	if not force_refresh and _cached_dir.length_squared() > 0.0001 \
 			and (frame - _last_eval_frame) < stride \
 			and _last_desired.dot(flat_desired) > 0.90 \
 			and not body.is_on_wall():
-		return _cached_dir
+		var cached_world := body.get_world_3d()
+		var cached_space := cached_world.direct_space_state if cached_world != null else null
+		var check_dynamic_boundary := (obstacle_mask & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0
+		if not check_dynamic_boundary or cached_space == null or not _has_immediate_dynamic_boundary(
+				cached_space,
+				body.global_position,
+				_cached_dir,
+				float(params.get("probe_distance", DEFAULT_PROBE_DISTANCE)) + 0.45
+			):
+			return _cached_dir
 
 	_last_eval_frame = frame
 	_last_desired = flat_desired
@@ -92,7 +102,6 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 
 	var capsule_r := float(params.get("capsule_radius", GroundLocomotion3D.extract_body_capsule_radius(body, 0.40)))
 	var capsule_h := float(params.get("capsule_height", GroundLocomotion3D.extract_body_capsule_height(body, 1.80)))
-	var obstacle_mask := int(params.get("obstacle_mask", CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY))
 	var probe_dist := float(params.get("probe_distance", DEFAULT_PROBE_DISTANCE))
 	var ledge_dist := float(params.get("ledge_probe_distance", DEFAULT_LEDGE_PROBE_DISTANCE))
 	var check_ledge := bool(params.get("check_ledge_and_lava", true))
@@ -279,8 +288,10 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 		else:
 			chosen = chosen.normalized()
 
-	# Smooth directional damping unless the chosen slot flips abruptly away from danger.
-	if _prev_dir.length_squared() > 0.0001 and _prev_dir.dot(chosen) > 0.25:
+	# Smooth directional damping unless the chosen slot flips abruptly away from danger
+	# or the forward primary slot just became hard-blocked (e.g. FlipTile opening).
+	if _prev_dir.length_squared() > 0.0001 and _prev_dir.dot(chosen) > 0.25 \
+			and last_danger[primary_slot] < DANGER_HARD_CUTOFF:
 		var blended := _prev_dir.lerp(chosen, SMOOTH_BLEND)
 		if blended.length_squared() > 0.0001:
 			chosen = blended.normalized()
@@ -406,7 +417,11 @@ func _probe_slot_floor_and_lava(
 		var rim_hit := space.intersect_ray(rim_ray)
 		if not rim_hit.is_empty():
 			var h_col: Object = rim_hit.get("collider")
-			if h_col is Node and bool((h_col as Node).get_meta("lava_hazard", false)):
+			if h_col is Node and (
+				bool((h_col as Node).get_meta("lava_hazard", false))
+				or bool((h_col as Node).get_meta("flip_tile_hazard", false))
+				or not GroundLocomotion3D.is_walkable_collider(h_col)
+			):
 				return 1.0
 
 	var floor_ray := PhysicsRayQueryParameters3D.create(
@@ -426,3 +441,25 @@ func _probe_slot_floor_and_lava(
 	if not GroundLocomotion3D.is_walkable_collider(hit.get("collider")):
 		return 1.0
 	return 0.0
+
+
+func _has_immediate_dynamic_boundary(
+	space: PhysicsDirectSpaceState3D,
+	origin: Vector3,
+	dir: Vector3,
+	dist: float
+) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(
+		origin + Vector3.UP * 0.65,
+		origin + Vector3.UP * 0.65 + dir * dist,
+		CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	)
+	if not space.intersect_ray(ray).is_empty():
+		return true
+	var ahead := origin + dir * dist
+	var down_ray := PhysicsRayQueryParameters3D.create(
+		Vector3(ahead.x, origin.y + 1.2, ahead.z),
+		Vector3(ahead.x, origin.y - 0.9, ahead.z),
+		CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+	)
+	return not space.intersect_ray(down_ray).is_empty()

@@ -31,6 +31,9 @@ func _ready() -> void:
 		attack_cooldown = opening_delay
 	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
+	terrain_boundary_enabled = not is_boss and not is_flying
+	if terrain_boundary_enabled:
+		collision_mask |= CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	for box in find_children("*","Hitbox",true,false): _hitbox_rids.append((box as Hitbox).get_rid())
 	_hitbox_rids.append(get_rid())
 	health.died.connect(_on_died)

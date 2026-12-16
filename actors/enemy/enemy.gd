@@ -166,6 +166,20 @@ var _boundary_probe_capsule: CapsuleShape3D
 var _off_nav_goal_cache := Vector3.ZERO
 var _off_nav_raw_cache := Vector3.INF
 var _off_nav_cache_frame := -20
+var _target_last_grounded_pos := Vector3.INF
+var _target_airborne_started_at := -1.0
+const AIRBORNE_BANK_FALLBACK_DELAY := 0.35
+const TACTICAL_ARRIVE_DISTANCE := 0.25
+const STANDALONE_ATTACK_TOKEN_META := &"_standalone_attack_token_pool"
+var _tactical_queries: TacticalQuery3D
+var _attack_tokens: AttackTokenPool
+var _vantage_points: Array[Node3D] = []
+var _tactical_goal := Vector3.INF
+var _tactical_query_pending := false
+var _tactical_query_cooldown := 0.0
+var _tactical_goal_age := 0.0
+var _tactical_last_target := Vector3.INF
+var _tactical_local_eval_frame := -10
 ## When true, self-driven movement collides with ENEMY_TERRAIN_BOUNDARY (lava/ramp curbs),
 ## while external knockback temporarily clears that mask so players can score trap kills.
 var terrain_boundary_enabled := false
@@ -180,8 +194,18 @@ var _has_engaged_once := false
 
 var boon_movement_scale := 1.0
 var _external_slow_sources: Dictionary = {}
-var boon_time_scale := 1.0
-var boon_stunned := false
+var boon_time_scale := 1.0:
+	set(value):
+		boon_time_scale = value
+		if value <= 0.0:
+			_release_attack_token()
+			_cancel_tactical_query()
+var boon_stunned := false:
+	set(value):
+		boon_stunned = value
+		if value:
+			_release_attack_token()
+			_cancel_tactical_query()
 var boon_windup_scale := 1.0
 var boon_attack_scale := 1.0
 
@@ -285,6 +309,7 @@ func _notification(what: int) -> void:
 		ensure_hit_reaction()
 		_apply_ground_nav_defaults()
 		_ensure_counter_driver()
+		_bind_tactical_death_cleanup()
 		if not is_equal_approx(realm_tempo_scale, 1.0):
 			set_realm_tempo(realm_tempo_scale)
 		if not is_equal_approx(edict_haste_scale, 1.0):
@@ -292,6 +317,10 @@ func _notification(what: int) -> void:
 		if _elite_pending:
 			_elite_pending = false
 			_finalize_elite()
+	elif what == NOTIFICATION_EXIT_TREE:
+		_release_firing_position()
+		_release_attack_token()
+		_cancel_tactical_query()
 
 
 func _ensure_locomotion() -> GroundLocomotion3D:
@@ -393,11 +422,102 @@ func _swap_model() -> void:
 	_anim = model.get_node("AnimationPlayer")
 
 
+func set_tactical_context(
+	p_queries: TacticalQuery3D,
+	p_tokens: AttackTokenPool,
+	p_vantages: Array[Node3D] = []
+) -> void:
+	if _tactical_queries != null and _tactical_queries != p_queries:
+		_tactical_queries.cancel(self)
+	if _attack_tokens != null and _attack_tokens != p_tokens:
+		_attack_tokens.release(self)
+	_tactical_queries = p_queries
+	_attack_tokens = p_tokens
+	_vantage_points = p_vantages
+	_tactical_query_pending = false
+	_bind_tactical_death_cleanup()
+
+
+func _bind_tactical_death_cleanup() -> void:
+	var hp := health if health != null else get_node_or_null("Health") as Health
+	if hp != null and not hp.died.is_connected(_on_tactical_lifecycle_died):
+		hp.died.connect(_on_tactical_lifecycle_died)
+
+
+func _on_tactical_lifecycle_died(_source: Node) -> void:
+	_release_firing_position()
+	_release_attack_token()
+	_cancel_tactical_query()
+	_tactical_goal = Vector3.INF
+
+
+func _get_attack_token_pool() -> AttackTokenPool:
+	if _attack_tokens != null:
+		return _attack_tokens
+	var parent := get_parent()
+	if not is_instance_valid(parent):
+		return null
+	if parent.has_meta(STANDALONE_ATTACK_TOKEN_META):
+		var existing = parent.get_meta(STANDALONE_ATTACK_TOKEN_META)
+		if existing is AttackTokenPool:
+			return existing as AttackTokenPool
+	var pool := AttackTokenPool.new()
+	parent.set_meta(STANDALONE_ATTACK_TOKEN_META, pool)
+	return pool
+
+
+func _try_acquire_attack_token(
+	channel: StringName = &"melee_rush",
+	max_duration: float = 3.2
+) -> bool:
+	if state == State.DEAD or state == State.FLEE or boon_stunned or boon_time_scale <= 0.0:
+		return false
+	var pool := _get_attack_token_pool()
+	if pool == null:
+		return true
+	return pool.try_acquire(self, channel, max_duration)
+
+
+func _release_attack_token() -> void:
+	if _attack_tokens != null:
+		_attack_tokens.release(self)
+	var parent := get_parent()
+	if is_instance_valid(parent) and parent.has_meta(STANDALONE_ATTACK_TOKEN_META):
+		var pool = parent.get_meta(STANDALONE_ATTACK_TOKEN_META)
+		if pool is AttackTokenPool:
+			(pool as AttackTokenPool).release(self)
+
+
+func has_attack_token() -> bool:
+	var pool := _get_attack_token_pool()
+	return pool != null and pool.has_token(self)
+
+
+func _cancel_tactical_query() -> void:
+	_tactical_query_pending = false
+	if _tactical_queries != null:
+		_tactical_queries.cancel(self)
+
+
+func _clear_tactical_goal() -> void:
+	_cancel_tactical_query()
+	_tactical_goal = Vector3.INF
+	_tactical_goal_age = 0.0
+
+
+func get_tactical_goal() -> Vector3:
+	return _tactical_goal
+
+
 func setup(p_target: CharacterBody3D, p_cover_points: Array[CoverPoint],
 		p_firing_board: FiringPositionBoard = null) -> void:
 	target = p_target
 	cover_points = p_cover_points
 	_firing_board = p_firing_board
+	_target_last_grounded_pos = Vector3.INF
+	_target_airborne_started_at = -1.0
+	_clear_tactical_goal()
+	_bind_tactical_death_cleanup()
 
 
 ## A reinforcement that spawns in already knows where the player is (issue
@@ -417,6 +537,8 @@ func begin_retreat(goal: Vector3, timeout: float) -> void:
 		return
 	_leave_cover()
 	_release_firing_position()
+	_release_attack_token()
+	_clear_tactical_goal()
 	_impact_left = 0.0
 	_impact_velocity = Vector3.ZERO
 	_shots_left = 0
@@ -743,54 +865,196 @@ func _start_seek(center: Vector3) -> bool:
 	return true
 
 
-## Candidates: the zone's cover points, then a fixed-direction ring around the
-## target. No random numbers, so the same battlefield picks the same spot.
+## 3D lightweight EQS tactical firing position query:
+## layered 3D candidate generation + 3D FiringPositionBoard spacing + real muzzle
+## (0.6m forward) LOS & wall clearance + path detour ratio + hysteresis scoring.
+## Zero random numbers, so the same battlefield picks the same spot (AC-07).
 func _find_firing_position() -> bool:
-	var map: RID = _agent.get_navigation_map() if _agent != null else get_world_3d().navigation_map
-	if not map.is_valid():
-		map = get_world_3d().navigation_map
+	var map := _resolve_query_nav_map()
 	# Authored scenes and tests may alert an actor before the first server sync.
 	# Retry through the existing CHASE/seek cadence once the map is available.
-	if not map.is_valid() or NavigationServer3D.map_get_iteration_id(map) == 0:
+	if not _is_nav_map_ready(map):
 		return false
-	var aim := _seek_center + Vector3.UP * AIM_HEIGHT
-	var best := Vector3.INF
-	var best_score := INF
-	var rays := 0
-	for candidate in _candidate_positions():
-		if rays >= seek_max_rays:
-			break
-		var point := NavigationServer3D.map_get_closest_point(map, candidate)
-		if point.distance_to(candidate) > seek_nav_snap:
-			continue
-		var player_gap := Vector2(point.x - _seek_center.x, point.z - _seek_center.z).length()
-		if player_gap < seek_min_player_distance or player_gap > seek_max_player_distance:
-			continue
-		if absf(point.y - _seek_center.y) > max_attack_vertical_diff:
-			continue
-		if _firing_board != null and _firing_board.is_taken(point, seek_spacing, self):
-			continue
-		var query := PhysicsRayQueryParameters3D.create(point + Vector3.UP * eye_height, aim, CollisionLayers.WORLD)
-		rays += 1
-		if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
-			continue
-		var nav_path := FiringPositionBoard.reachable_path(map, global_position, point)
-		if nav_path.is_empty():
-			continue
-		var score := FiringPositionBoard.path_length(nav_path) if nav_path.size() >= 2 \
-			else Vector2(point.x - global_position.x, point.z - global_position.z).length()
-		if _cover_near(point):
-			score -= seek_cover_bonus
-		if score < best_score:
-			best = point
-			best_score = score
-	if best == Vector3.INF:
+	var req := _build_tactical_query_request(
+		_seek_center,
+		clampf(engage_range * 0.72, seek_min_player_distance, seek_max_player_distance),
+		seek_min_player_distance,
+		seek_max_player_distance,
+		eye_height,
+		TacticalQuery3D.DEFAULT_MUZZLE_FORWARD,
+		AIM_HEIGHT,
+		mini(seek_max_rays, TacticalQuery3D.DEFAULT_MAX_RAYS_PER_REQUEST)
+	)
+	var result := TacticalQuery3D.evaluate(req)
+	if not bool(result.get("ok", false)):
 		return false
+	var best: Vector3 = result["position"]
 	_seek_goal = best
 	firing_position = best
 	if _firing_board != null:
 		_firing_board.claim(self, best)
 	return true
+
+
+func _resolve_query_nav_map() -> RID:
+	var map: RID = _agent.get_navigation_map() if _agent != null else RID()
+	if not map.is_valid() and is_inside_tree():
+		var world := get_world_3d()
+		if world != null:
+			map = world.navigation_map
+	return map
+
+
+func _build_tactical_query_request(
+	target_pos: Vector3,
+	ideal_range: float,
+	min_range: float,
+	max_range: float,
+	muzzle_height: float,
+	muzzle_forward: float,
+	aim_height: float,
+	max_rays: int = TacticalQuery3D.DEFAULT_MAX_RAYS_PER_REQUEST
+) -> Dictionary:
+	var cover_pos: Array[Vector3] = []
+	for cover in cover_points:
+		if is_instance_valid(cover):
+			cover_pos.append(cover.global_position)
+	var vantage_pos: Array[Vector3] = []
+	for vp in _vantage_points:
+		if is_instance_valid(vp):
+			vantage_pos.append(vp.global_position)
+	var occupied: Array[Vector3] = _firing_board.get_claimed_positions(self) if _firing_board != null else []
+	var target_fwd := Vector3.ZERO
+	if is_instance_valid(target):
+		target_fwd = -target.global_basis.z
+	var cap_r := GroundLocomotion3D.extract_body_capsule_radius(self, 0.40)
+	var cap_h := GroundLocomotion3D.extract_body_capsule_height(self, 1.80)
+	return {
+		"space": get_world_3d().direct_space_state if (is_inside_tree() and get_world_3d() != null) else null,
+		"nav_map": _resolve_query_nav_map(),
+		"self_pos": global_position,
+		"target_pos": target_pos,
+		"target_forward": target_fwd,
+		"current_pos": firing_position if firing_position != Vector3.INF else _tactical_goal,
+		"ideal_range": ideal_range,
+		"min_range": min_range,
+		"max_range": max_range,
+		"max_vertical_diff": max_attack_vertical_diff,
+		"spacing": seek_spacing,
+		"capsule_radius": cap_r,
+		"capsule_height": cap_h,
+		"muzzle_height": muzzle_height if muzzle_height > 0.0 else eye_height,
+		"muzzle_forward": muzzle_forward,
+		"aim_height": aim_height,
+		"max_rays": clampi(max_rays, 1, TacticalQuery3D.DEFAULT_MAX_RAYS_PER_REQUEST),
+		"cover_positions": cover_pos,
+		"vantage_positions": vantage_pos,
+		"occupied_positions": occupied,
+		"exclude": _hitbox_rids,
+		"require_los": true,
+	}
+
+
+func _on_tactical_query_resolved(result: Dictionary) -> void:
+	_tactical_query_pending = false
+	if state == State.DEAD or state == State.FLEE or boon_stunned or boon_time_scale <= 0.0:
+		return
+	if bool(result.get("ok", false)):
+		var best: Vector3 = result["position"]
+		_tactical_goal = best
+		_tactical_goal_age = 0.0
+		firing_position = best
+		if _firing_board != null:
+			_firing_board.claim(self, best)
+	else:
+		_tactical_goal = Vector3.INF
+
+
+## Shared ranged/mid-range tactical repositioning helper used by realm enemies
+## when out of range or lacking clear LOS. Uses the stage/director frame-budgeted
+## TacticalQuery3D queue when present, or a deterministic local per-frame fallback
+## in standalone scenes.
+func _move_with_tactical_query(
+	delta: float,
+	speed: float,
+	ideal_range: float,
+	min_range: float,
+	max_range: float,
+	muzzle_height: float = -1.0,
+	muzzle_forward: float = TacticalQuery3D.DEFAULT_MUZZLE_FORWARD,
+	aim_height: float = AIM_HEIGHT,
+	priority: int = 0
+) -> void:
+	if not is_instance_valid(target):
+		_stop()
+		return
+	_tactical_query_cooldown = maxf(0.0, _tactical_query_cooldown - delta)
+	_tactical_goal_age += delta
+
+	var target_pos := target.global_position
+	# If we truly arrived at the tactical spot yet are still in this helper (no LOS),
+	# drop the stale goal and hysteresis anchor immediately instead of ping-ponging
+	# back toward target_pos around a wide arrival radius.
+	if _tactical_goal != Vector3.INF and _flat_distance_to_point(_tactical_goal) <= TACTICAL_ARRIVE_DISTANCE:
+		_tactical_goal = Vector3.INF
+		_tactical_goal_age = 0.0
+		_tactical_query_cooldown = 0.0
+		_release_firing_position()
+
+	var goal_stale := _tactical_goal == Vector3.INF \
+		or _tactical_goal_age >= 2.2 \
+		or (_tactical_last_target != Vector3.INF and _tactical_last_target.distance_to(target_pos) >= 3.5)
+
+	var map := _resolve_query_nav_map()
+	if goal_stale and _tactical_query_cooldown <= 0.0 and not _tactical_query_pending and _is_nav_map_ready(map):
+		_tactical_last_target = target_pos
+		_tactical_query_cooldown = 0.45
+		var req := _build_tactical_query_request(
+			target_pos,
+			ideal_range,
+			min_range,
+			max_range,
+			muzzle_height,
+			muzzle_forward,
+			aim_height,
+			TacticalQuery3D.DEFAULT_MAX_RAYS_PER_REQUEST
+		)
+		if _tactical_queries != null:
+			_tactical_query_pending = true
+			var serial := _steering_serial if _steering_serial >= 0 else 0
+			_tactical_queries.enqueue(self, serial, req, _on_tactical_query_resolved, priority)
+		else:
+			var frame := Engine.get_physics_frames()
+			if frame != _tactical_local_eval_frame:
+				_tactical_local_eval_frame = frame
+				_on_tactical_query_resolved(TacticalQuery3D.evaluate(req))
+
+	if _tactical_goal != Vector3.INF:
+		var flat_to_goal := Vector3(_tactical_goal.x - global_position.x, 0.0, _tactical_goal.z - global_position.z)
+		var goal_dist := flat_to_goal.length()
+		if goal_dist > TACTICAL_ARRIVE_DISTANCE:
+			if goal_dist <= 0.75 and absf(_tactical_goal.y - global_position.y) <= 0.85:
+				# Inside NavigationAgent3D.target_desired_distance (0.55m), finish the
+				# final peek step via ContextSteering3D so the agent does not stall short
+				# of the actual LOS spot.
+				var move_vec := _steer_ground_velocity(flat_to_goal / goal_dist, speed)
+				velocity.x = move_vec.x
+				velocity.z = move_vec.z
+			else:
+				_move_or_direct(_tactical_goal, speed)
+			return
+	_move_or_direct(target_pos, speed)
+
+
+func _nav_path_length_to(goal: Vector3, max_end_gap := 1.45, max_end_height := 1.55) -> float:
+	var nav_map := _resolve_query_nav_map()
+	if not _is_nav_map_ready(nav_map):
+		return Vector2(goal.x - global_position.x, goal.z - global_position.z).length()
+	var resolved := _resolve_nav_goal(goal)
+	var path := FiringPositionBoard.reachable_path(nav_map, global_position, resolved, max_end_gap, max_end_height)
+	if path.is_empty():
+		return INF
+	return FiringPositionBoard.path_length(path)
 
 
 func _candidate_positions() -> Array[Vector3]:
@@ -1396,16 +1660,54 @@ func _reset_nav_stuck_tracker() -> void:
 	_nav_unstuck_left = 0.0
 
 
+func _track_target_grounding(nav_map: RID) -> void:
+	if not is_instance_valid(target):
+		_target_airborne_started_at = -1.0
+		return
+	if target.is_on_floor():
+		_target_airborne_started_at = -1.0
+		var snapped := NavigationServer3D.map_get_closest_point(nav_map, target.global_position)
+		if Vector2(snapped.x - target.global_position.x, snapped.z - target.global_position.z).length() <= 1.05 \
+				and absf(snapped.y - target.global_position.y) <= 1.35:
+			_target_last_grounded_pos = snapped
+	elif _target_airborne_started_at < 0.0:
+		_target_airborne_started_at = SimClock.now()
+
+
 func _resolve_nav_goal(raw: Vector3) -> Vector3:
 	if _agent == null:
 		return raw
 	var nav_map := _agent.get_navigation_map()
 	if not _is_nav_map_ready(nav_map):
 		return raw
+	_track_target_grounding(nav_map)
 	var snapped := NavigationServer3D.map_get_closest_point(nav_map, raw)
 	if Vector2(snapped.x - raw.x, snapped.z - raw.z).length() <= 0.85 \
 			and absf(snapped.y - raw.y) <= 1.25:
 		return raw
+	# When the player briefly leaps across a lava trench / gap (< 0.35s airborne),
+	# do not snap back to the near bank immediately: prefer predicted landing point
+	# along horizontal velocity or the player's last grounded NavMesh side.
+	if is_instance_valid(target) and not target.is_on_floor() \
+			and Vector2(raw.x - target.global_position.x, raw.z - target.global_position.z).length() <= 1.25:
+		var airborne_elapsed := (SimClock.now() - _target_airborne_started_at) if _target_airborne_started_at >= 0.0 else 0.0
+		if airborne_elapsed >= 0.0 and airborne_elapsed < AIRBORNE_BANK_FALLBACK_DELAY:
+			var vel_flat := Vector3(target.velocity.x, 0.0, target.velocity.z)
+			if vel_flat.length() >= 1.2:
+				var vel_dir := vel_flat.normalized()
+				for look_t: float in [0.35, 0.65, 1.0]:
+					var pred := Vector3(raw.x + vel_flat.x * look_t, raw.y, raw.z + vel_flat.z * look_t)
+					var pred_nav := NavigationServer3D.map_get_closest_point(nav_map, pred)
+					var forward_progress := Vector3(pred_nav.x - raw.x, 0.0, pred_nav.z - raw.z).dot(vel_dir)
+					if forward_progress > 0.50 \
+							and Vector2(pred_nav.x - pred.x, pred_nav.z - pred.z).length() <= 1.40 \
+							and absf(pred_nav.y - pred.y) <= 2.4 \
+							and _is_nav_point_reachable(nav_map, pred_nav):
+						return pred_nav
+			if _target_last_grounded_pos != Vector3.INF:
+				var last_nav := NavigationServer3D.map_get_closest_point(nav_map, _target_last_grounded_pos)
+				if _is_nav_point_reachable(nav_map, last_nav):
+					return last_nav
 	var frame := Engine.get_physics_frames()
 	if _off_nav_raw_cache != Vector3.INF and frame - _off_nav_cache_frame < 6 \
 			and _off_nav_raw_cache.distance_squared_to(raw) <= 0.5625:

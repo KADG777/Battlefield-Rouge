@@ -12,6 +12,9 @@ var alarm: AudioStreamPlayer3D
 var size := Vector3(4.0, 0.45, 3.8)
 var stone_material: Material
 var _restore_nav_group := false
+var _nav_obstacle: NavigationObstacle3D
+var _terrain_barrier: StaticBody3D
+var _hazard_active := false
 
 func _ready() -> void:
 	collision_layer = CollisionLayers.WORLD
@@ -53,6 +56,80 @@ func _ready() -> void:
 	alarm.pitch_scale = 1.8
 	alarm.volume_db = -13.0
 	add_child(alarm)
+	_build_dynamic_hazards()
+
+
+func _build_dynamic_hazards() -> void:
+	# Keep both runtime hazards top_level so they remain horizontally aligned
+	# over the void opening even while the visual slab rotates 90 degrees.
+	_nav_obstacle = NavigationObstacle3D.new()
+	_nav_obstacle.name = "FlipNavObstacle"
+	_nav_obstacle.top_level = true
+	_nav_obstacle.avoidance_enabled = false
+	_nav_obstacle.affect_navigation_mesh = false
+	_nav_obstacle.radius = maxf(size.x, size.z) * 0.5 + 0.25
+	_nav_obstacle.height = 2.4
+	var hx := size.x * 0.5 + 0.12
+	var hz := size.z * 0.5 + 0.12
+	_nav_obstacle.vertices = PackedVector3Array([
+		Vector3(-hx, 0.0, -hz),
+		Vector3(hx, 0.0, -hz),
+		Vector3(hx, 0.0, hz),
+		Vector3(-hx, 0.0, hz),
+	])
+	add_child(_nav_obstacle)
+
+	_terrain_barrier = StaticBody3D.new()
+	_terrain_barrier.name = "FlipTerrainBarrier"
+	_terrain_barrier.top_level = true
+	_terrain_barrier.collision_layer = CollisionLayers.NONE
+	_terrain_barrier.collision_mask = CollisionLayers.NONE
+	_terrain_barrier.set_meta("walkable_surface", false)
+	_terrain_barrier.set_meta("flip_tile_hazard", true)
+	var b_shape := CollisionShape3D.new()
+	var b_box := BoxShape3D.new()
+	b_box.size = Vector3(size.x + 0.16, 2.6, size.z + 0.16)
+	b_shape.shape = b_box
+	_terrain_barrier.add_child(b_shape)
+	add_child(_terrain_barrier)
+	_sync_hazard_transforms()
+
+
+func _sync_hazard_transforms() -> void:
+	if not is_inside_tree():
+		return
+	var origin := global_position
+	var flat_basis := Basis(Vector3.UP, global_rotation.y)
+	if is_instance_valid(_nav_obstacle):
+		_nav_obstacle.global_transform = Transform3D(flat_basis, origin + Vector3.UP * (size.y * 0.5))
+	if is_instance_valid(_terrain_barrier):
+		_terrain_barrier.global_transform = Transform3D(flat_basis, origin + Vector3.UP * 0.95)
+
+
+func _set_open_hazards(active: bool) -> void:
+	_hazard_active = active
+	_sync_hazard_transforms()
+	if is_instance_valid(_nav_obstacle):
+		_nav_obstacle.avoidance_enabled = active
+	if is_instance_valid(_terrain_barrier):
+		_terrain_barrier.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY if active else CollisionLayers.NONE
+
+
+func set_navigation_map(nav_map: RID) -> void:
+	if is_instance_valid(_nav_obstacle) and nav_map.is_valid():
+		_nav_obstacle.set_navigation_map(nav_map)
+
+
+func is_open() -> bool:
+	return _hazard_active
+
+
+func get_nav_obstacle() -> NavigationObstacle3D:
+	return _nav_obstacle
+
+
+func get_terrain_barrier() -> StaticBody3D:
+	return _terrain_barrier
 
 func trigger() -> bool:
 	if elapsed >= 0.0:
@@ -81,6 +158,7 @@ func _physics_process(delta: float) -> void:
 		_restore_nav_group = is_in_group("navigation_geometry")
 		if _restore_nav_group:
 			remove_from_group("navigation_geometry")
+		_set_open_hazards(true)
 		flipped.emit()
 	if elapsed < warning_time:
 		rotation.z = 0.018 * sin(elapsed * 42.0)
@@ -97,9 +175,14 @@ func _physics_process(delta: float) -> void:
 		if _restore_nav_group:
 			add_to_group("navigation_geometry")
 		_restore_nav_group = false
+		_set_open_hazards(false)
 		restored.emit()
 
 func _exit_tree() -> void:
+	if is_instance_valid(_nav_obstacle):
+		_nav_obstacle.avoidance_enabled = false
+	if is_instance_valid(_terrain_barrier):
+		_terrain_barrier.collision_layer = CollisionLayers.NONE
 	if is_instance_valid(alarm):
 		alarm.stop()
 		alarm.stream = null

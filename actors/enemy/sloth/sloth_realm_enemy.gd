@@ -112,12 +112,24 @@ func _physics_process(delta: float) -> void:
 		if cooldown_left <= 0.0 and _is_target_in_attack_range(engage_range * 1.15) and clear_path(_eye(), _target_point()):
 			_release_retaliation()
 	elif not _is_target_in_attack_range(engage_range) or not clear_path(_eye(),_target_point()):
-		_move_or_direct(target.global_position,run_speed)
+		_move_with_tactical_query(
+			delta,
+			run_speed,
+			engage_range * 0.72,
+			4.5,
+			engage_range * 0.95,
+			eye_height,
+			TacticalQuery3D.DEFAULT_MUZZLE_FORWARD,
+			AIM_HEIGHT
+		)
 	elif cooldown_left <= 0.0:
+		_clear_tactical_goal()
 		if variant == Variant.LAGGARD:
 			start_volley()
 		else:
 			_release_retaliation()
+	else:
+		_clear_tactical_goal()
 	visual.play_motion("walk" if Vector2(velocity.x,velocity.z).length()>0.2 else "CowerIdle" if variant == 2 else "idle")
 	_boon_move_and_slide()
 

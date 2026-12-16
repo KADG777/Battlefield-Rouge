@@ -82,8 +82,11 @@ var _guards: Array[Enemy] = []
 var _reinforcements: Array[Enemy] = []
 var _spawn_points: Array[Node3D] = []
 var _cover_points: Array[CoverPoint] = []
+var _vantage_points: Array[Node3D] = []
 ## Shared by every enemy in this zone so two do not reserve the same spot.
 var _firing_board := FiringPositionBoard.new()
+var _tactical_queries := TacticalQuery3D.new(2, 16)
+var _attack_tokens := AttackTokenPool.new(2)
 var _player: Player
 var _ended := false
 var death_shatter: PlayerDeathShatter
@@ -113,7 +116,17 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	_tactical_queries.clear()
+	_attack_tokens.clear()
 	_cleanup_boss_nav_map()
+
+
+func get_tactical_query_queue() -> TacticalQuery3D:
+	return _tactical_queries
+
+
+func get_attack_token_pool() -> AttackTokenPool:
+	return _attack_tokens
 
 
 func get_standard_navigation_map() -> RID:
@@ -213,6 +226,9 @@ func _ready() -> void:
 
 	for node in _nodes_in_zone("cover_point"):
 		_cover_points.append(node as CoverPoint)
+	for node in _nodes_in_zone("vantage_point"):
+		if node is Node3D:
+			_vantage_points.append(node as Node3D)
 	for node in _nodes_in_zone("reinforcement_spawn"):
 		_spawn_points.append(node as Node3D)
 	# A hand sort, not sort_custom: that helper did not put the same names in
@@ -238,6 +254,8 @@ func _ready() -> void:
 			_steering_serial += 1
 		if enemy.has_method("bind_navigation_map"):
 			enemy.bind_navigation_map(get_navigation_map_for_actor(enemy))
+		if enemy.has_method("set_tactical_context"):
+			enemy.set_tactical_context(_tactical_queries, _attack_tokens, _vantage_points)
 	# Flush queued agent_set_map bindings synchronously so first-run and restarted
 	# runs observe identical map_iteration_id on Tick 1 (AC-07).
 	if _standard_nav_map.is_valid():
@@ -262,6 +280,8 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_tactical_queries.step_physics_frame(Engine.get_physics_frames())
+	_attack_tokens.prune()
 	if _reinforcing and reinforcement_config != null:
 		var interval := reinforcement_config.interval_seconds
 		if interval > 0.0:
@@ -407,6 +427,8 @@ func _spawn_one() -> void:
 		enemy.bind_navigation_map(bound_map)
 		if bound_map.is_valid():
 			NavigationServer3D.map_force_update(bound_map)
+	if enemy.has_method("set_tactical_context"):
+		enemy.set_tactical_context(_tactical_queries, _attack_tokens, _vantage_points)
 	enemy.setup(_player, _cover_points, _firing_board)
 	enemy.begin_hunt()
 	reinforcement_spawned.emit(enemy.global_position)

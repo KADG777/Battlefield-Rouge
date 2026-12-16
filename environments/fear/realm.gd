@@ -367,3 +367,20 @@ func player_spawn() -> Vector3:
 
 func exit_position() -> Vector3:
 	return Vector3(0, LANDING_HEIGHT, -25.8 - (REAR_EXTENSION if broken_crossing else 0.0))
+
+
+## Splits Fear rooms along cell_size-aligned (0.15m) planes into south hall,
+## central FlipTile bridge section, and north hall so dynamic FlipTile rebakes
+## only re-voxelize the bridge region instead of the full arena.
+func navigation_region_aabbs() -> Array[AABB]:
+	if broken_crossing:
+		return [
+			AABB(Vector3(-36.0, -4.5, 12.0), Vector3(72.0, 12.6, 45.0)),
+			AABB(Vector3(-36.0, -4.5, -12.0), Vector3(72.0, 12.6, 24.0)),
+			AABB(Vector3(-36.0, -4.5, -60.0), Vector3(72.0, 12.6, 48.0)),
+		]
+	return [
+		AABB(Vector3(-21.0, -3.0, 9.6), Vector3(42.0, 9.6, 18.0)),
+		AABB(Vector3(-21.0, -3.0, -9.6), Vector3(42.0, 9.6, 19.2)),
+		AABB(Vector3(-21.0, -3.0, -36.0), Vector3(42.0, 9.6, 26.4)),
+	]
