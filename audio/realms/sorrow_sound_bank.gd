@@ -1,7 +1,7 @@
 class_name SorrowSoundBank
 extends RefCounted
 ## Original deterministic PCM. Local noise generator never advances gameplay RNG.
-const KINDS := [&"rain", &"water_bell", &"tear_return", &"tear_spray", &"glass", &"water_step", &"water_slide"]
+const KINDS := [&"rain", &"water_bell", &"tear_return", &"tear_spray", &"tear_burst", &"glass", &"water_step", &"water_slide"]
 const RATE := 22050
 const RAIN_SECONDS := 4.0
 const RAIN_OVERLAP := 0.25
@@ -25,6 +25,7 @@ static func get_sound(kind: StringName, loop := false) -> AudioStreamWAV:
 		&"water_bell": duration = 2.4
 		&"tear_return": duration = 1.1
 		&"tear_spray": duration = 0.65
+		&"tear_burst": duration = 0.52
 		&"water_slide": duration = 0.65
 		&"glass": duration = 0.42
 	var rng := RandomNumberGenerator.new()
@@ -52,6 +53,15 @@ static func get_sound(kind: StringName, loop := false) -> AudioStreamWAV:
 					var age: float = t - float(onset)
 					if age >= 0:
 						value += (noise - low) * exp(-age * 16.0) * 0.24 + sin(TAU * (950.0 * age - 580.0 * age * age)) * exp(-age * 23.0) * 0.12
+			&"tear_burst":
+				# Crisp crystalline chime + tight hydro snap for 3-tear empowered burst.
+				value += low * exp(-t * 11.0) * 0.28 + (noise - low) * exp(-t * 26.0) * 0.24
+				value += sin(TAU * (220.0 * t - 95.0 * t * t)) * exp(-t * 14.0) * 0.22
+				for freq in [1760.0, 2637.0, 3520.0, 5274.0]:
+					value += sin(TAU * float(freq) * t) * exp(-t * 13.5) * 0.095
+				if t >= 0.045:
+					var echo_t := t - 0.045
+					value += (noise - low) * exp(-echo_t * 22.0) * 0.14 + sin(TAU * 3136.0 * echo_t) * exp(-echo_t * 16.0) * 0.08
 			&"glass":
 				for frequency in [2700.0, 4250.0, 6150.0, 8310.0]:
 					value += sin(TAU * frequency * t) * exp(-t * 18.0) * 0.15

@@ -17,6 +17,7 @@ uniform vec4 mid_color : source_color = vec4(0.08, 0.56, 0.90, 1.0);
 uniform vec4 crest_silver : source_color = vec4(0.86, 0.97, 1.0, 1.0);
 uniform float curl_strength : hint_range(0.0, 1.0) = 0.26;
 uniform float intensity : hint_range(0.0, 3.0) = 1.15;
+uniform float alpha_scale : hint_range(0.0, 1.5) = 1.0;
 
 void vertex() {
 	float t = TIME * 2.1 + time_offset;
@@ -72,7 +73,9 @@ void fragment() {
 		+ mix(crest_silver.rgb, prism, 0.32) * (lip_band * 1.05 * (0.68 + 0.48 * n_foam));
 
 	ALBEDO = mix(ba_col, bb_col, style_mode) * intensity;
-	ALPHA = clamp(mask * v_fade * fan_side * life_fade * mix(0.84, 0.90, style_mode), 0.0, 0.94);
+	float edge_weight = mix(0.36 + 0.46 * max(fres, lip_band), 1.0, is_fan);
+	float max_a = mix(0.60, 0.78, is_fan);
+	ALPHA = clamp(mask * v_fade * fan_side * life_fade * edge_weight * mix(0.76, 0.84, style_mode) * alpha_scale, 0.0, max_a);
 	if (ALPHA < 0.02) {
 		discard;
 	}

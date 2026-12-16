@@ -7,19 +7,24 @@ var lifetime := 1.0
 var _shader_mat: ShaderMaterial
 var _is_streak := false
 var _seed := 0.0
+var _alpha_scale := 1.0
 
 
-static func pool(parent: Node, origin: Vector3, radius: float, seconds: float) -> SorrowWaterFx:
+static func pool(parent: Node, origin: Vector3, radius: float, seconds: float,
+		alpha_scale := 1.0, ground_normal := Vector3.UP) -> SorrowWaterFx:
 	var effect := SorrowWaterFx.new()
 	effect.name = "SorrowWaterPool"
 	effect.remaining = maxf(0.08, seconds)
 	effect.lifetime = effect.remaining
 	effect._is_streak = false
-	effect._seed = fmod(absf(origin.x * 4.3 + origin.z * 7.1 + radius), 23.0)
-	effect.mesh = BoonVfxStyle.ground_quad(radius * 1.56)
+	effect._alpha_scale = clampf(alpha_scale, 0.15, 1.2)
+	var visual_r := clampf(radius, 0.45, 3.6)
+	effect._seed = fmod(absf(origin.x * 4.3 + origin.z * 7.1 + visual_r), 23.0)
+	effect.mesh = BoonVfxStyle.ground_quad(visual_r * 1.28)
 	parent.add_child(effect)
 	var pool_y := BoonVfxStyle.surface_y(parent, origin + Vector3.UP * 0.025, 0.022)
 	effect.global_position = Vector3(origin.x, pool_y, origin.z)
+	BoonVfxStyle.orient_to_normal(effect, ground_normal)
 	return effect
 
 
@@ -57,7 +62,8 @@ func _ready() -> void:
 			"seed_offset": _seed,
 			"pool_deep": Color(0.010, 0.085, 0.18, 1.0),
 			"pool_caustic": ErosionStatus.CYAN,
-			"intensity": 1.05 if not is_prism else 1.32,
+			"intensity": 0.96 if not is_prism else 1.18,
+			"alpha_scale": _alpha_scale,
 		})
 	material_override = _shader_mat
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -29,6 +29,7 @@ func _on_event(event: StringName, context: Dictionary) -> void:
 	match event:
 		&"sorrow_tear_collected": kind = &"tear_return"
 		&"sorrow_tear_broken": kind = &"tear_spray"
+		&"sorrow_tear_burst": kind = &"tear_burst"
 		&"clock_struck":
 			if realm != 3 or player.health.unbuffered: return
 			kind = &"water_bell"

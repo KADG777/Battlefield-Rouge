@@ -19,6 +19,7 @@ uniform vec4 crest_color : source_color = vec4(0.18, 0.76, 1.0, 1.0);
 uniform vec4 foam_color : source_color = vec4(0.84, 0.96, 1.0, 1.0);
 uniform float refraction_strength : hint_range(0.0, 0.08) = 0.024;
 uniform float intensity : hint_range(0.0, 3.0) = 1.0;
+uniform float alpha_scale : hint_range(0.0, 1.5) = 1.0;
 
 void fragment() {
 	float t = TIME * 1.25 + time_offset;
@@ -45,10 +46,10 @@ void fragment() {
 	float trail_r = mix(0.05, 0.50, pow(progress, 0.88));
 	float sub_r = mix(0.02, 0.35, pow(progress, 1.04));
 
-	float head_band = exp(-pow((r_warped - head_r) / mix(0.060, 0.068, style_mode), 2.0));
-	float trough_band = exp(-pow((r_warped - (head_r - 0.085)) / 0.072, 2.0));
-	float trail_band = exp(-pow((r_warped - trail_r) / 0.090, 2.0)) * 0.68;
-	float sub_band = exp(-pow((r_warped - sub_r) / 0.110, 2.0)) * 0.36;
+	float head_band = exp(-pow((r_warped - head_r) / mix(0.044, 0.052, style_mode), 2.0));
+	float trough_band = exp(-pow((r_warped - (head_r - 0.072)) / 0.058, 2.0));
+	float trail_band = exp(-pow((r_warped - trail_r) / 0.068, 2.0)) * 0.56;
+	float sub_band = exp(-pow((r_warped - sub_r) / 0.082, 2.0)) * 0.28;
 
 	// Interior wet sheet behind the wave front.
 	float wet_sheet = smoothstep(head_r + 0.05, head_r - 0.14, r_warped) * smoothstep(0.0, 0.08, r);
@@ -110,17 +111,17 @@ void fragment() {
 	vec3 final_col = mix(ba_col, bb_col, style_mode) * intensity;
 
 	float base_alpha = clamp(
-		wet_sheet * mix(0.34, 0.44, style_mode)
-		+ trough_band * 0.28
-		+ caustic_web * wet_sheet * 0.44
-		+ head_band * 0.78
-		+ trail_band * 0.46
-		+ sub_band * 0.22
-		+ crest_foam * 0.62
-		+ rune_ring * 0.72,
-		0.0, 0.95
+		wet_sheet * mix(0.14, 0.20, style_mode)
+		+ trough_band * 0.14
+		+ caustic_web * wet_sheet * 0.26
+		+ head_band * 0.62
+		+ trail_band * 0.34
+		+ sub_band * 0.16
+		+ crest_foam * 0.46
+		+ rune_ring * 0.60,
+		0.0, 0.72
 	);
 
 	ALBEDO = final_col;
-	ALPHA = base_alpha * life_fade * edge_kill * depth_soft;
+	ALPHA = clamp(base_alpha * life_fade * edge_kill * depth_soft * alpha_scale, 0.0, 0.78);
 }

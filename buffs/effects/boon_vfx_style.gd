@@ -57,6 +57,40 @@ static func surface_y(parent: Node, origin: Vector3, clearance := 0.03) -> float
 	return origin.y
 
 
+## Returns 0.0..1.0 proximity damping based on distance from active first-person camera
+## so close-range bursts never blind the crosshair.
+static func camera_proximity_factor(parent: Node, point: Vector3, min_dist := 1.4, full_dist := 4.8) -> float:
+	if not is_instance_valid(parent) or not parent.is_inside_tree():
+		return 1.0
+	var vp := parent.get_viewport()
+	var cam := vp.get_camera_3d() if vp != null else null
+	if cam == null:
+		var tree := parent.get_tree()
+		if tree != null:
+			var players := tree.get_nodes_in_group("player")
+			if not players.is_empty() and players[0] is Node3D:
+				var p_pos := (players[0] as Node3D).global_position + Vector3.UP * 1.55
+				return smoothstep(min_dist, full_dist, p_pos.distance_to(point))
+		return 1.0
+	return smoothstep(min_dist, full_dist, cam.global_position.distance_to(point))
+
+
+## Aligns a ground-plane VFX node's local +Y axis to a walkable surface normal
+## so ripples and puddles sit flush on ramps without clipping or floating.
+static func orient_to_normal(node: Node3D, normal: Vector3) -> void:
+	if not is_instance_valid(node) or normal.length_squared() < 0.001:
+		return
+	var up := normal.normalized()
+	if up.y < 0.70 or up.is_equal_approx(Vector3.UP):
+		return
+	var right := Vector3.FORWARD.cross(up)
+	if right.length_squared() < 0.001:
+		right = Vector3.RIGHT.cross(up)
+	right = right.normalized()
+	var back := right.cross(up).normalized()
+	node.basis = Basis(right, up, back)
+
+
 static func style_mode() -> float:
 	return 1.0 if preset == Preset.ETHEREAL_PRISM else 0.0
 
@@ -342,7 +376,9 @@ static func spawn_volumetric_burst(
 		color: Color,
 		radius: float,
 		duration := 0.30,
-		spawn_sparks := true) -> Node3D:
+		spawn_sparks := true,
+		alpha_scale := 1.0,
+		intensity_scale := 1.0) -> Node3D:
 	if not is_instance_valid(parent) or not parent.is_inside_tree():
 		return null
 	var root := Node3D.new()
@@ -361,21 +397,23 @@ static func spawn_volumetric_burst(
 		"time_offset": fmod(absf(origin.x * 3.1 + origin.z * 5.7), 20.0),
 		"core_color": color,
 		"hot_color": hot,
-		"refraction_strength": 0.022 if preset == Preset.PHYSICAL_FLUID else 0.032,
-		"intensity": 1.45 if preset == Preset.PHYSICAL_FLUID else 1.85,
+		"refraction_strength": (0.022 if preset == Preset.PHYSICAL_FLUID else 0.032) * clampf(alpha_scale, 0.25, 1.0),
+		"intensity": (1.45 if preset == Preset.PHYSICAL_FLUID else 1.85) * intensity_scale,
+		"alpha_scale": alpha_scale,
 	})
 	shell.material_override = mat
 	root.add_child(shell)
 
 	# Secondary inner crystalline flash core for snappy impact punch.
 	var core := MeshInstance3D.new()
-	core.mesh = faceted_crystal_mesh(radius * 0.26, radius * 0.95, 6, true)
+	var core_r := radius * 0.20
+	core.mesh = faceted_crystal_mesh(core_r, radius * 0.72, 6, true)
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	core.material_override = make_material(SHADER_CRYSTAL_PROJ, {
 		"obsidian_color": Color(0.02, 0.02, 0.03, 1.0),
 		"vein_color": color,
 		"rim_color": hot,
-		"emission_strength": 2.6 if preset == Preset.PHYSICAL_FLUID else 3.4,
+		"emission_strength": (2.2 if preset == Preset.PHYSICAL_FLUID else 2.9) * intensity_scale,
 	})
 	root.add_child(core)
 

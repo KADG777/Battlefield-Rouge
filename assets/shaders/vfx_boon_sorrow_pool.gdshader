@@ -15,6 +15,7 @@ uniform float seed_offset = 0.0;
 uniform vec4 pool_deep : source_color = vec4(0.012, 0.09, 0.19, 1.0);
 uniform vec4 pool_caustic : source_color = vec4(0.18, 0.74, 0.98, 1.0);
 uniform float intensity : hint_range(0.0, 3.0) = 1.0;
+uniform float alpha_scale : hint_range(0.0, 1.5) = 1.0;
 
 void fragment() {
 	float t = TIME * 0.95 + seed_offset;
@@ -60,5 +61,6 @@ void fragment() {
 		+ vec3(0.86, 0.96, 1.0) * (fres * 0.55);
 
 	ALBEDO = mix(ba_col, bb_col, style_mode) * intensity;
-	ALPHA = clamp(puddle_mask * mix(0.68, 0.78, style_mode) * fade, 0.0, 0.92);
+	float pool_alpha = puddle_mask * (0.28 + rim_ring * 0.28 + caust * 0.22) * mix(0.88, 1.0, style_mode);
+	ALPHA = clamp(pool_alpha * fade * alpha_scale, 0.0, 0.60);
 }

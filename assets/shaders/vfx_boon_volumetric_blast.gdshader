@@ -16,6 +16,7 @@ uniform vec4 core_color : source_color = vec4(1.0, 0.32, 0.08, 1.0);
 uniform vec4 hot_color : source_color = vec4(1.0, 0.86, 0.48, 1.0);
 uniform float refraction_strength : hint_range(0.0, 0.06) = 0.022;
 uniform float intensity : hint_range(0.0, 4.0) = 1.4;
+uniform float alpha_scale : hint_range(0.0, 1.5) = 1.0;
 
 varying vec3 local_dir;
 
@@ -63,5 +64,6 @@ void fragment() {
 		+ mix(hot_color.rgb, prism, 0.35) * (burn_edge * 1.45);
 
 	ALBEDO = mix(ba_col, bb_col, style_mode) * intensity;
-	ALPHA = clamp(mask * life * (0.26 + 0.68 * fres), 0.0, 0.88);
+	float rim_alpha = 0.08 + 0.64 * pow(fres, 1.35) + burn_edge * 0.24;
+	ALPHA = clamp(mask * life * rim_alpha * alpha_scale, 0.0, 0.66);
 }

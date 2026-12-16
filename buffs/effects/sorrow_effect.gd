@@ -60,8 +60,10 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 				add_erosion(ctx.get("target"), 1, ctx)
 				# Start the corrosion streak at the model muzzle; the weapon node
 				# itself sits at the camera, which read as "blue from the screen centre".
-				_visuals.append(SorrowWaterFx.streak(manager.player.get_parent(),
-					manager.weapon._muzzle_position(manager.weapon.global_position), ctx.position))
+				var streak_target := _resolve_impact_pos(ctx)
+				if manager.player.get_parent() != null and streak_target != Vector3.INF:
+					_visuals.append(SorrowWaterFx.streak(manager.player.get_parent(),
+						manager.weapon._muzzle_position(manager.weapon.global_position), streak_target))
 			# 悲伤扩散：命中就在目标身上溅开一圈水波，环里的其他敌人一起受伤。
 			# 不看层数、不看血量，所以集火一只脆皮也能感受到它在往外渗。
 			if ctx.get("kind") == &"gun" and manager.has(GUN):
@@ -231,28 +233,87 @@ func _tick_charge_bar() -> void:
 	_charge_bar.scale = Vector3(pulse, pulse, pulse)
 
 
-## 泪爆的表现：四层错时水环 + 一次大范围亮闪。
-## 只用水环——之前那根"水柱"是 PrismMesh，按半径放大后会变成一根
-## 20 米高的蓝色长方体挡在面前，比什么都难看。
-func _play_tear_burst_fx(centre: Vector3, radius: float) -> void:
+func _resolve_impact_pos(ctx: Dictionary) -> Vector3:
+	if ctx.has("position") and ctx.get("position") is Vector3:
+		return ctx.get("position") as Vector3
+	var target := ctx.get("target") as Node3D
+	if is_instance_valid(target):
+		return target.global_position + Vector3.UP * 0.9
+	if ctx.has("origin") and ctx.get("origin") is Vector3:
+		return (ctx.get("origin") as Vector3) + Vector3.UP * 0.9
+	return Vector3.INF
+
+
+## 泪爆的表现：贴地双层锐利扩圈水纹 + 命中点紧凑菲涅尔晶核 + 稀疏冷蓝棱晶水滴。
+## 视觉半径与伤害半径解耦，近相机自适应降不透明度与核半径，严禁糊死第一人称准星。
+func _play_tear_burst_fx(burst_origin: Vector3, impact_pos: Vector3, gameplay_radius: float) -> void:
 	var parent := manager.player.get_parent()
-	if parent == null:
+	if parent == null or not parent.is_inside_tree():
 		return
 	var is_prism := BoonVfxStyle.preset == BoonVfxStyle.Preset.ETHEREAL_PRISM
-	BoonVfxStyle.spawn_volumetric_burst(parent, centre + Vector3.UP * 0.45, ErosionStatus.CYAN, maxf(1.4, radius * 0.65), 0.36, true)
-	SorrowWaterFx.pool(parent, Vector3(centre.x, centre.y, centre.z), radius * 1.15, 1.35)
+	var cam_factor := BoonVfxStyle.camera_proximity_factor(parent, impact_pos)
+	var vis_r := clampf(gameplay_radius * 0.38, 2.6, 4.8)
+
+	# 1. Compact Fresnel impact core anchored cleanly at true hit point (no eye-level giant sphere).
+	var base_core_r := clampf(0.54 + vis_r * 0.09, 0.64, 0.96)
+	var core_r := lerpf(0.38, base_core_r, cam_factor)
+	BoonVfxStyle.spawn_volumetric_burst(
+		parent,
+		impact_pos,
+		ErosionStatus.CYAN,
+		core_r,
+		0.24,
+		false,
+		lerpf(0.28, 0.68, cam_factor),
+		lerpf(0.62, 1.0, cam_factor))
+
+	# 2. Restrained prismatic droplet spray radiating outward from the hit point.
+	var droplet_count := 12 if not is_prism else 16
 	BoonVfxParticles.spawn_burst(
-		parent, centre + Vector3.UP * 0.25, 24 if not is_prism else 34, 0.72,
-		radius * 0.85, radius * 2.2, 2.4, 5.2, 10.2, 0.068,
-		Color(0.84, 0.96, 1.0, 0.92), ErosionStatus.CYAN, 2.2 if not is_prism else 3.2,
-		centre.x + centre.z, radius * 0.28, 2.2, 2.3)
-	for index in 3:
-		var delay := float(index) * 0.085
-		var ring_radius := radius * (0.88 + float(index) * 0.28)
-		var tint := Color(0.10, 0.56, 0.94, 0.95 - float(index) * 0.16)
-		var timer := manager.player.get_tree().create_timer(delay)
+		parent,
+		impact_pos,
+		droplet_count,
+		0.56,
+		vis_r * 0.75,
+		vis_r * 1.55,
+		1.15,
+		2.65,
+		10.5,
+		lerpf(0.024, 0.042, cam_factor),
+		Color(0.84, 0.97, 1.0, lerpf(0.36, 0.66, cam_factor)),
+		ErosionStatus.CYAN,
+		(1.35 if not is_prism else 1.85) * lerpf(0.72, 1.0, cam_factor),
+		impact_pos.x + impact_pos.z + vis_r,
+		0.24,
+		1.4,
+		2.0)
+
+	# 3. Grounded water puddle + two crisp staggered ripples (or compact spatial crystal ring if aerial).
+	var ground := SorrowSplash.probe_ground(parent, burst_origin, manager.player.global_position.y)
+	if bool(ground.grounded):
+		var ground_pos: Vector3 = ground.position
+		var ground_normal: Vector3 = ground.normal
+		var pool_r := clampf(vis_r * 0.66, 1.6, 3.2)
+		SorrowWaterFx.pool(parent, ground_pos, pool_r, 0.78, lerpf(0.42, 0.68, cam_factor), ground_normal)
+
+		var primary_alpha := lerpf(0.40, 0.74, cam_factor)
+		SorrowSplash.spawn_ring_at(
+			parent, ground_pos, vis_r, 0.48,
+			Color(0.12, 0.62, 0.98, 0.88), primary_alpha, true, false, ground_normal, true)
+
+		var echo_r := minf(5.4, vis_r * 1.18)
+		var echo_alpha := lerpf(0.30, 0.56, cam_factor)
+		var timer := manager.player.get_tree().create_timer(0.075, false)
 		timer.timeout.connect(func() -> void:
-			SorrowSplash.spawn_ring_at(parent, centre, ring_radius, 0.62, tint))
+			if is_instance_valid(parent) and parent.is_inside_tree():
+				SorrowSplash.spawn_ring_at(
+					parent, ground_pos, echo_r, 0.52,
+					Color(0.28, 0.80, 1.0, 0.78), echo_alpha, false, false, ground_normal, true))
+	else:
+		var aerial_r := clampf(vis_r * 0.40, 1.0, 1.85)
+		SorrowSplash.spawn_ring_at(
+			parent, impact_pos, aerial_r, 0.42,
+			Color(0.22, 0.76, 1.0, 0.84), lerpf(0.36, 0.66, cam_factor), false, false, Vector3.UP, true, true)
 
 
 
@@ -292,8 +353,14 @@ func _cast_splash(ctx: Dictionary, card: String) -> void:
 	# 08 潮汐牵引：每捡一颗泪晶，这一发就再强 10%（最多 5 层）。
 	if manager.has("sorrow_gravity") and _tear_bonus > 0:
 		ratio *= 1.0 + parameter("sorrow_gravity", "splash_bonus_per_tear", 0.1) * float(_tear_bonus)
-	var hit_list := SorrowSplash.burst(manager, ctx, radius, ratio, &"sorrow_splash",
-		chain_radius, chain_depth)
+	var splash_res := SorrowSplash.burst_ex(manager, ctx, radius, ratio, &"sorrow_splash",
+		chain_radius, chain_depth, 0.55, [], false, upgraded, upgraded)
+	if not bool(splash_res.fired):
+		return
+	var hit_list: Array[Node3D] = splash_res.hit_list
+	var burst_origin: Vector3 = splash_res.origin
+	var impact_pos: Vector3 = splash_res.impact
+	var effective_radius: float = float(splash_res.effective_radius)
 	if _tear_bonus > 0:
 		_tear_bonus = 0
 	# 10 浸透：水波把溶蚀层一并铺开。
@@ -334,14 +401,15 @@ func _cast_splash(ctx: Dictionary, card: String) -> void:
 	if upgraded:
 		_charge = 0
 		_refresh_charge_bar()
-		_play_tear_burst_fx(ctx.get("position", manager.player.global_position), radius)
+		manager.dispatch(&"sorrow_tear_burst", {"position": impact_pos})
+		_play_tear_burst_fx(burst_origin, impact_pos, effective_radius)
 		# 泪爆额外把环里的敌人再补一刀，让它的"爆发感"落到伤害上。
 		for enemy: Node3D in hit_list:
 			manager.apply_damage(enemy, float(ctx.get("dealt", 0.0)) * ratio * 0.5,
 				{"tag": &"sorrow_tear_burst", "proc_depth": 2})
-		# 11 裂潮：满层爆发落地时，再炸一圈 45 伤的水爆。
+		# 11 裂潮：满层爆发落地时，再炸一圈 45 伤的水爆（锚定在受击目标中心，绝不回退到玩家脚下）。
 		if manager.has("sorrow_shards"):
-			var blast_at: Vector3 = ctx.get("position", manager.player.global_position)
+			var blast_at := burst_origin + Vector3.UP * 0.9
 			manager.aoe(blast_at, parameter("sorrow_shards", "radius", 3.0),
 				parameter("sorrow_shards", "damage", 45.0),
 				{"tag": &"sorrow_tear_blast", "proc_depth": 2})
@@ -446,7 +514,6 @@ func _pickup(tear: TearCrystal) -> void:
 	var origin := manager.player.global_position + Vector3.UP
 	manager.dispatch(&"sorrow_tear_collected", {"position": origin})
 	_traits.pickup(origin)
-	manager.feedback(origin, ErosionStatus.CYAN, 1.0)
 	# 06 泪滴：每捡一颗，脚下立刻炸开一圈 4 米水波。
 	if manager.has("sorrow_echo") and parameter("sorrow_echo", "splash_on_pickup", 0.0) > 0.0:
 		SorrowSplash.burst(manager, {
@@ -462,11 +529,19 @@ func _pickup(tear: TearCrystal) -> void:
 	# 泪晶 = 蓄能：攒满三层，下一发水波变成泪爆。
 	_charge = mini(_charge + 1, CHARGE_MAX)
 	_refresh_charge_bar()
-	if _charge >= CHARGE_MAX:
-		manager.feedback(manager.player.global_position + Vector3.UP * 1.2, ErosionStatus.CYAN, 1.6)
-		# 蓄满的提示交给枪身上那排格子（全亮 + 呼吸），不再飘字。
-	else:
-		manager.feedback(origin, ErosionStatus.CYAN, 0.5)
+	# 蓄满提示交给枪身三格充能条（全亮+呼吸），脚踝处只给克制低位晶闪，绝不在第一人称眼前炸大球。
+	var pickup_parent := manager.player.get_parent()
+	if pickup_parent != null:
+		var shimmer_r := 0.50 if _charge >= CHARGE_MAX else 0.34
+		BoonVfxStyle.spawn_volumetric_burst(
+			pickup_parent,
+			manager.player.global_position + Vector3.UP * 0.26,
+			ErosionStatus.CYAN,
+			shimmer_r,
+			0.22,
+			false,
+			0.45,
+			0.82)
 
 
 
