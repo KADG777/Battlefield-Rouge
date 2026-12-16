@@ -10,8 +10,7 @@ slot = 3
 rarity = 4
 core = false
 required_sins = Array[int]([1, 3])
-description = "你的弱点暴击会砸出一个深潭，半径 5 米、持续 2 秒
-深潭会把周围敌人以 12 的吸力吸进来
-被吸进来的敌人直接湿满 5 层"
+description = "打碎实体弱点时在落点砸出紫蓝深潭（半径 5 米、持续 2.5 秒），立即造成 35 伤并灌满 5 层溶蚀
+深潭会以 12 的吸力把周围敌人持续拉向中心、减速至 ×0.6，且每 0.5 秒再叠 1 层溶蚀"
 script_hook = ExtResource("2")
-parameters = {"pool_radius": 5.0, "pull_speed": 12.0, "pool_duration": 2.0}
+parameters = {"pool_radius": 5.0, "pull_speed": 12.0, "pool_duration": 2.5, "pool_damage": 35.0, "erosion_stacks": 5}

@@ -10,7 +10,7 @@ slot = 3
 rarity = 4
 core = false
 required_sins = Array[int]([1, 2])
-description = "你打爆弱点时，会把敌人轰向墙，击退力 ×3.5
-碎墙的瞬间，全场所有弱点连锁引爆"
+description = "打爆弱点时将敌人轰向墙体（击退力 ×3.5）；若直接击杀，则将 6 米内最近敌人轰向墙体
+敌人撞墙瞬间连锁引爆全场所有剩余弱点，并在撞点迸发 30 伤震荡余波"
 script_hook = ExtResource("2")
-parameters = {"launch_strength": 3.5}
+parameters = {"launch_strength": 3.5, "cascade_damage": 30.0}

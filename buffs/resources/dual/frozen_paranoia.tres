@@ -10,8 +10,8 @@ slot = 3
 rarity = 4
 core = false
 required_sins = Array[int]([0, 1])
-description = "你站着不动或开镜时，8° 瞄准锥内的敌人移速 ×0.2
-被瞄准的敌人弱点面积 ×3
-墙后的敌人不受影响"
+description = "任意移动或开镜时，12° 准星锥内可见敌人移速 ×0.3（静止/开镜 ×0.2），弱点面积 ×3
+持续凝视 0.45 秒自动为其凝结恐惧弱点，移开准星后保留 0.6 秒宽限
+命中被凝视的敌人会挂载怠惰时钟或加速其蓄压，墙后敌人不受影响"
 script_hook = ExtResource("2")
-parameters = {"move_scale": 0.2, "flaw_area": 3.0, "aim_half_angle_degrees": 8.0}
+parameters = {"move_scale": 0.3, "ads_move_scale": 0.2, "flaw_area": 3.0, "aim_half_angle_degrees": 12.0, "gaze_linger": 0.6}

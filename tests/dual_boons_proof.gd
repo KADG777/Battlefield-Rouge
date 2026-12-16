@@ -43,6 +43,8 @@ func _ready() -> void:
 		await get_tree().process_frame
 	if mode == "mire":
 		await _mire()
+	elif mode == "deluge":
+		await _deluge()
 	else:
 		await _tearful()
 	# Freeze only after the real hit/movement and status assertions completed.
@@ -53,7 +55,12 @@ func _ready() -> void:
 	await RenderingServer.frame_post_draw
 	output = ProjectSettings.globalize_path(output)
 	DirAccess.make_dir_recursive_absolute(output)
-	var path := output.path_join("02-suffocating-mire.png" if mode == "mire" else "01-tearful-panic.png")
+	var fname := "01-tearful-panic.png"
+	if mode == "mire":
+		fname = "02-suffocating-mire.png"
+	elif mode == "deluge":
+		fname = "03-spiteful-deluge.png"
+	var path := output.path_join(fname)
 	_check("native screenshot saved", get_viewport().get_texture().get_image().save_png(path) == OK)
 	print("DUAL NATIVE PROOF: %s | %d failed" % [path, _failed])
 	get_tree().paused = false
@@ -99,27 +106,65 @@ func _mire() -> void:
 	for id in ["sloth_gun_pulse", "sorrow_blade_tide", "sloth_dash_ripple", "dual_suffocating_mire"]:
 		_equip(id)
 	await _dash_from(Vector3(-3, .05, 2.5))
-	_manager.equip(_cards["sorrow_dash_ribbon"])
-	await _dash_from(Vector3(2, .05, 2.5))
 	_player.set_physics_process(false)
 	_player.dash.set_physics_process(false)
 	_player.global_position = Vector3(0, 0, -8)
 	_player.velocity = Vector3.ZERO
 	var aura_enemy := _enemy(Vector3(-3, 0, -2.2))
 	var water_enemy := _enemy(Vector3(2, 0, 0))
-	var outside := _enemy(Vector3(5.8, 0, 0))
+	var outside := _enemy(Vector3(9.5, 0, 0))
+	var sloth := DualBoonManager.family(_manager, "sloth") as SlothEffect
+	var sorrow := DualBoonManager.family(_manager, "sorrow") as SorrowEffect
+	sloth.apply_latency(water_enemy)
+	(sloth.clocks[water_enemy.get_instance_id()] as LatencyStatus).detonate()
+	sorrow._open_pool(Vector3(2.4, 0, -1.6))
 	await _frames(2)
 	var projectile := Projectile.spawn(self, Vector3(2, 1.0, -1.0), Vector3.BACK, water_enemy, 5.0, 20.0, [])
 	projectile.set_physics_process(false)
 	_manager._physics_process(.01)
 	var start := projectile.global_position
 	projectile._physics_process(.1)
-	_check("real Sloth aura and Sorrow ribbon both apply half attack speed", is_equal_approx(aura_enemy.boon_attack_scale, .5) and is_equal_approx(water_enemy.boon_attack_scale, .5) and is_equal_approx(outside.boon_attack_scale, 1.0))
+	_check("real Sloth aura and auto-mire both apply half attack speed", is_equal_approx(aura_enemy.boon_attack_scale, .5) and is_equal_approx(water_enemy.boon_attack_scale, .5) and is_equal_approx(outside.boon_attack_scale, 1.0))
 	_check("hostile projectile advances at five percent speed inside the real mire", is_equal_approx(projectile.boon_time_scale, .05) and is_equal_approx(projectile.global_position.distance_to(start), .1))
 	var dual := _manager.effect_for(preload("res://buffs/dual/dual_boon_manager.gd")) as DualBoonManager
-	_check("visible mire meshes are backed by real water and aura regions", dual._regions().size() >= 3 and dual._mire_nodes.size() == dual._regions().size())
-	_label("沉溺泥沼  /  SUFFOCATING MIRE", "真实冲刺留下怠惰光环与苍蓝水带 → 双重效果将两类区域变成泥沼")
-	_status.text = "真实状态  ·  光环内攻速 %.0f%%  ·  水带内攻速 %.0f%%  ·  区外 %.0f%%  ·  敌弹速度 %.0f%%" % [aura_enemy.boon_attack_scale * 100, water_enemy.boon_attack_scale * 100, outside.boon_attack_scale * 100, projectile.boon_time_scale * 100]
+	_check("visible mire meshes are backed by real sloth/sorrow/auto-mire regions", dual._regions().size() >= 2 and dual._mire_nodes.size() == dual._regions().size())
+	_label("沉溺泥沼  /  SUFFOCATING MIRE", "时钟爆发自动铺开琥珀-苍蓝凝滞泪沼，融合怠惰光环与悲伤泪海")
+	_status.text = "真实状态  ·  光环内攻速 %.0f%%  ·  泪沼内攻速 %.0f%%  ·  区外 %.0f%%  ·  敌弹速度 %.0f%%" % [aura_enemy.boon_attack_scale * 100, water_enemy.boon_attack_scale * 100, outside.boon_attack_scale * 100, projectile.boon_time_scale * 100]
+
+
+func _deluge() -> void:
+	var wall := StaticBody3D.new()
+	wall.collision_layer = CollisionLayers.WORLD
+	wall.position = Vector3(0, 1.8, 3.2)
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(12, 3.6, 0.5)
+	col.shape = shape
+	wall.add_child(col)
+	var wmesh := MeshInstance3D.new()
+	var wbox := BoxMesh.new()
+	wbox.size = shape.size
+	wmesh.mesh = wbox
+	var wmat := StandardMaterial3D.new()
+	wmat.albedo_color = Color("cfd4dc")
+	wmat.roughness = 0.85
+	wmesh.material_override = wmat
+	wall.add_child(wmesh)
+	add_child(wall)
+	for id in ["wrath_gun_cannon", "sorrow_blade_tide", "dual_spiteful_deluge"]:
+		_equip(id)
+	var slammed := _enemy(Vector3(-0.4, 0, 1.0))
+	var wing := _enemy(Vector3(2.2, 0, 1.8))
+	var wrath := DualBoonManager.family(_manager, "wrath")
+	var sorrow := DualBoonManager.family(_manager, "sorrow") as SorrowEffect
+	var wing_before := wing.health.health
+	var tears_before := sorrow.tears.size()
+	wrath.call("knock", slammed, Vector3.BACK, 3.2, {"kind": &"gun", "proc_depth": 0})
+	await _frames(18)
+	var dual := _manager.effect_for(preload("res://buffs/dual/dual_boon_manager.gd")) as DualBoonManager
+	_check("wall slam triggers boiling deluge damage, erosion, tear drop, and visible low-profile VFX", wing.health.health < wing_before - 40.0 and sorrow.erosion_layers(wing) >= 3 and sorrow.tears.size() > tears_before and not dual._pools.is_empty())
+	_label("怒潮沸涌  /  SPITEFUL DELUGE", "暴怒撞墙引爆贴地绯红-苍蓝怒潮（+3 层溶蚀）并掉落真实泪晶")
+	_status.text = "真实状态  ·  邻敌受击 %.0f 伤  ·  溶蚀 %d 层  ·  场上泪晶 %d 颗" % [wing_before - wing.health.health, sorrow.erosion_layers(wing), sorrow.tears.size()]
 
 
 func _dash_from(point: Vector3) -> void:

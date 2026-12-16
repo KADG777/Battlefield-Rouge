@@ -4,13 +4,14 @@
 [resource]
 script = ExtResource("1")
 id = "dual_spiteful_deluge"
-name = "绝望反噬"
+name = "怒潮沸涌"
 sin = 2
 slot = 3
 rarity = 4
 core = false
 required_sins = Array[int]([2, 3])
-description = "你欠下的水债会以 2 倍结算，化作半径 6 米的绯红尖刺
-泪晶破裂时，追加一次 5 米半径、90 伤的熔岩爆炸"
+description = "敌人撞墙时在撞点引爆沸腾怒潮（半径 4.5 米、55 伤、附加 3 层溶蚀）并掉落 1 颗泪晶
+触发满层泪爆时迸发熔岩震荡（半径 5.5 米、75 伤），并将范围内敌人轰向墙体（击退力 ×3.2）
+水波击杀敌人时也会将附近敌人震向墙体，加速怒潮与泪晶循环"
 script_hook = ExtResource("2")
-parameters = {"retaliation_radius": 6.0, "retaliation_multiplier": 2.0, "tear_radius": 5.0, "tear_damage": 90.0}
+parameters = {"splash_damage": 55.0, "splash_radius": 4.5, "erosion_stacks": 3, "burst_damage": 75.0, "blast_radius": 5.5, "launch_strength": 3.2}

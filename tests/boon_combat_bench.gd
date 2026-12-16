@@ -83,10 +83,6 @@ func _apply_build() -> void:
 			for card in cards:
 				if card.core and card.slot == slot and card.sin == sin_type:
 					player.boons.equip(card)
-		if id == "dual_spiteful_deluge":
-			for card in cards:
-				if card.id == "sorrow_buffer":
-					player.boons.equip(card)
 		player.boons.equip(dual)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 

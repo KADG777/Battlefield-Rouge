@@ -10,8 +10,8 @@ slot = 3
 rarity = 4
 core = false
 required_sins = Array[int]([0, 3])
-description = "泥沼内的敌人攻速 ×0.5
-沼内敌人的子弹只剩 5% 速度
-敌人在沼内死亡时掉双倍泪晶"
+description = "时钟爆发或产泪时在原地展开凝滞泪沼（半径 4.2 米、持续 5 秒），并与怠惰领域/悲伤水区融合
+沼内敌人攻速 ×0.5、敌弹仅剩 5% 速，每 0.75 秒叠加 1 层溶蚀并加速时钟蓄压
+沼内或带时钟的敌人触发泪晶掉落时（击杀/水波/满层溶蚀）数量 ×2"
 script_hook = ExtResource("2")
-parameters = {"attack_scale": 0.5, "projectile_scale": 0.05}
+parameters = {"attack_scale": 0.5, "projectile_scale": 0.05, "pool_radius": 4.2, "pool_duration": 5.0}

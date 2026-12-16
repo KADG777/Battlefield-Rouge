@@ -109,7 +109,7 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 				var soaked := erosion_layers(enemy) >= TEAR_DROP_MIN_LAYERS
 				if by_splash or soaked:
 					if _tear_drop_cooldown <= 0.0:
-						spawn_tear(enemy.global_position, 1, {"enemy": enemy, "reason": &"death"})
+						spawn_tear(enemy.global_position, 1, {"enemy": enemy, "reason": &"splash_kill" if by_splash else &"death"})
 						_tear_drop_cooldown = TEAR_DROP_SECONDS
 				if erosion_layers(enemy) > 0:
 					_remove_state(enemy.get_instance_id())
@@ -416,6 +416,16 @@ func _cast_splash(ctx: Dictionary, card: String) -> void:
 			for enemy: Node3D in manager.targets_in_radius(blast_at,
 					parameter("sorrow_shards", "radius", 3.0)):
 				add_erosion(enemy, 2, {"proc_depth": 1, "tag": &"sorrow_tear_blast"})
+		var burst_target := ctx.get("target") as Node3D
+		var burst_pos: Vector3 = burst_target.global_position if is_instance_valid(burst_target) else ctx.get("position", manager.player.global_position)
+		manager.dispatch(&"sorrow_tear_burst", {
+			"position": burst_pos,
+			"radius": radius,
+			"damage": float(ctx.get("dealt", 0.0)) * ratio,
+			"hit_list": hit_list,
+			"proc_depth": 1,
+			"tag": &"sorrow_tear_burst",
+		})
 
 
 ## 04 泪海：开一片 20 秒的水潭，泡在里面的敌人每 0.5 秒 +1 层溶蚀。
@@ -645,7 +655,14 @@ func _inside_water(actor: Node3D, water: Dictionary) -> bool:
 
 
 func water_regions() -> Array[Dictionary]:
-	return waters.duplicate(true)
+	var result: Array[Dictionary] = waters.duplicate(true)
+	for pool_data: Dictionary in _pools:
+		result.append({
+			"center": pool_data.center,
+			"radius": pool_data.radius,
+			"remaining": pool_data.remaining,
+		})
+	return result
 
 
 func cleanup() -> void:

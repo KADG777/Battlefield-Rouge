@@ -412,7 +412,7 @@ static func _would_replace(card: BoonData, manager: BoonManager) -> bool:
 ## When a core slot is already occupied (before all 4 slots are full), swaps
 ## take half weight so open-slot cores and owned-sin traits dominate the pool.
 static func _weight(card: BoonData, manager: BoonManager = null, epic_weight_multiplier: int = 1) -> int:
-	var base: int = [6, 4, 2, 1, 1][card.rarity]
+	var base: int = [6, 4, 2, 1, 3][card.rarity]
 	if card.rarity == BoonData.Rarity.EPIC and epic_weight_multiplier > 1:
 		base *= epic_weight_multiplier
 	if manager == null:

@@ -426,27 +426,27 @@ const BOON_COPY: Dictionary = {
 
 	# --- DUAL (6) ---
 	"dual_frozen_paranoia": {
-		"line": "静止或开镜时 {n}8°{/n} 瞄准锥内敌移速 {n}×0.2{/n}，{h}弱点{/h}面积 {n}×3{/n}",
+		"line": "跑打 {n}12°{/n} 准星锥内敌移速 {n}×0.3{/n}（静止/开镜 {n}×0.2{/n}）、{h}弱点{/h}面积 {n}×3{/n} 且凝视自动生破绽，留效 {n}0.6s{/n}",
 		"terms": [&"clock", &"panic", &"dual_resonance"],
 	},
 	"dual_hysterical_rampage": {
-		"line": "打爆{h}弱点{/h}以 {n}×3.5{/n} 轰向墙体，{h}撞墙{/h}瞬间连锁引爆全场弱点",
+		"line": "打爆{h}弱点{/h}以 {n}×3.5{/n} 轰向墙体（击杀则转轰邻敌），{h}撞墙{/h}瞬间连锁引爆全场弱点并附 {n}30{/n} 伤余波",
 		"terms": [&"panic", &"wall_slam", &"dual_resonance"],
 	},
 	"dual_slumber_magma": {
-		"line": "出手 {n}×0.8{/n}；{h}时钟{/h}爆炸轰飞带钟敌（{n}×3.0{/n}），实际{h}撞墙{/h}处升起 {n}4m / 45{/n} 伤地刺",
+		"line": "攻击带{h}时钟{/h}敌 +{n}20{/n} 蓄压；时钟爆发轰飞全场带钟敌（{n}×3.2{/n}），{h}撞墙{/h}或互撞爆出 {n}4.5m / 65{/n} 伤熔岩晶刺并续钟",
 		"terms": [&"clock", &"wall_slam", &"dual_resonance"],
 	},
 	"dual_spiteful_deluge": {
-		"line": "暴怒×悲伤双重共鸣（原水债反击与击碎泪晶机制已在悲伤重做中停用）",
-		"terms": [&"wall_slam", &"tear_crystal", &"dual_resonance"],
+		"line": "{h}撞墙{/h}引爆 {n}4.5m / 55{/n} 伤怒潮（+{n}3{/n} 层{h}溶蚀{/h}）并掉 {h}泪晶{/h}；满层泪爆追加 {n}5.5m / 75{/n} 伤并轰飞撞墙",
+		"terms": [&"wall_slam", &"tear_crystal", &"splash", &"dual_resonance"],
 	},
 	"dual_suffocating_mire": {
-		"line": "泥沼内敌攻速 {n}×0.5{/n}、敌弹仅剩 {n}5%{/n} 速，沼内触发死亡{h}泪晶{/h}掉落时数量 {n}×2{/n}",
-		"terms": [&"time_field", &"tear_crystal", &"dual_resonance"],
+		"line": "{h}时钟{/h}爆发铺开 {n}4.2m / 5s{/n} 凝滞泪沼；沼内敌攻速 {n}×0.5{/n}、敌弹 {n}5%{/n} 速且持续{h}溶蚀{/h}，沼内/带钟死亡或满蚀产{h}泪晶{/h} {n}×2{/n}",
+		"terms": [&"time_field", &"clock", &"tear_crystal", &"dual_resonance"],
 	},
 	"dual_tearful_panic": {
-		"line": "打碎实体{h}弱点{/h}砸出 {n}5m / 2s{/n} 深潭聚敌（吸力 {n}12{/n}）并灌满 {n}5{/n} 层{h}溶蚀{/h}",
+		"line": "打碎实体{h}弱点{/h}砸出 {n}5m / 2.5s{/n} 深潭，造成 {n}35{/n} 伤并灌满 {n}5{/n} 层{h}溶蚀{/h}，持续向心聚敌减速并叠层",
 		"terms": [&"panic", &"splash", &"dual_resonance"],
 	},
 }
