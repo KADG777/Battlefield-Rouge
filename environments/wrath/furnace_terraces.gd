@@ -228,6 +228,11 @@ func _build_courts() -> void:
 	_brazier(Vector3(22.8,0,-40.2),1.12)
 	for x: float in [-4.3,4.3]:
 		_buttress("ExitJamb",Vector3(x,0,-51.5),Vector3(2.2,6.4,2.30),0)
+		_block("ExitJambBacking",Vector3(x,3.19,-53.33),Vector3(2.16,6.38,1.38),_ash)
+		var side := signf(x)
+		_block("FurnacePierShoulder",Vector3(side*6.18,3.18,-52.77),Vector3(1.60,6.36,2.48),_ash)
+	_block("FurnaceThroatSill",Vector3(0,0.925,-52.76),Vector3(6.46,1.85,2.48),_iron)
+	_solid_collider("FurnaceThroatUpperSeal",Vector3(0,4.15,-52.76),Vector3(6.6,4.6,2.48))
 	_detail(Vector3(0,6.32,-51.5),Vector3(8.9,0.96,2.09),_ceramic)
 	_detail(Vector3(0,6.18,-50.35),Vector3(7.5,0.18,0.22),_copper)
 
@@ -263,6 +268,7 @@ func _build_loading_hoist() -> void:
 		_drum(Vector3(-31.1,y+0.35,35.5),1.37,0.11,_copper)
 		_drum(Vector3(-27.7,y-0.02,38.6),0.94,0.36,_ceramic)
 	_buttress("QuenchedIngotRack",Vector3(-30.6,0,34.9),Vector3(4.6,1.2,6.1),0.15)
+	_solid_collider("IngotDrumStack",Vector3(-27.7,0.85,38.6),Vector3(1.88,1.70,1.88))
 	for row in 3:
 		for slot in 4:
 			_detail(Vector3(-31.3+slot*0.67,1.17+row*0.25,34.35+0.19*row),
@@ -301,7 +307,8 @@ func _build_furnace() -> void:
 	# Grounded tiers and an inset circular mouth give this end a shape distinct from the unloading court.
 	for side: float in [-1.0,1.0]:
 		var x := side * 10.1
-		_detail(Vector3(x,7.15,-54.2),Vector3(6.3,16.5,5.4),_ash)
+		_block("FurnacePier",Vector3(x,7.15,-54.2),Vector3(6.3,16.5,5.4),_ash)
+		_solid_collider("FurnacePipeBank",Vector3(side*14.20,7.0,-53.50),Vector3(2.50,14.0,0.96))
 		_detail(Vector3(x,15.78,-54.5),Vector3(7.1,0.72,5.92),_copper)
 		_detail(Vector3(x,18.3,-54.7),Vector3(4.8,4.8,4.5),_iron)
 		for vent in 4:
@@ -438,7 +445,7 @@ func _floor_strip(label: String, left: float, right: float, back: float, front: 
 
 
 func _deck(label: String, x: float, width: float, profile: Array[Vector2]) -> void:
-	var body := _world_body(label, true)
+	var body := _make_world_body(label, true)
 	var finish := SurfaceTool.new()
 	finish.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var left := x - width * 0.5
@@ -467,7 +474,43 @@ func _deck(label: String, x: float, width: float, profile: Array[Vector2]) -> vo
 	roof.mesh = finish.commit()
 	roof.material_override = _clinker
 	body.add_child(roof)
+	_carve_deck_underside(body, left, right, profile)
+	add_child(body, true)
 	_deck_side_nav_curbs(label, left, right, profile)
+
+
+func _carve_deck_underside(body: StaticBody3D, left: float, right: float, profile: Array[Vector2]) -> void:
+	for i in range(profile.size() - 1):
+		var a := profile[i]
+		var b := profile[i + 1]
+		var hi_y := maxf(a.y, b.y)
+		if hi_y < 1.6:
+			continue
+		var lo_y := minf(a.y, b.y)
+		var z0 := a.x
+		var z1 := b.x
+		var carve_top := lo_y - 0.35
+		if lo_y < 1.5:
+			var t := (1.5 - a.y) / (b.y - a.y)
+			if a.y < b.y:
+				z0 = lerpf(a.x, b.x, t)
+			else:
+				z1 = lerpf(a.x, b.x, t)
+			carve_top = 1.15
+		if absf(z1 - z0) < 0.25 or carve_top <= 0.2:
+			continue
+		var obs := NavigationObstacle3D.new()
+		obs.affect_navigation_mesh = true
+		obs.carve_navigation_mesh = true
+		obs.position = Vector3(0.0, -0.2, 0.0)
+		obs.height = carve_top + 0.2
+		var z_min := minf(z0, z1)
+		var z_max := maxf(z0, z1)
+		obs.vertices = PackedVector3Array([
+			Vector3(left, 0.0, z_min), Vector3(right, 0.0, z_min),
+			Vector3(right, 0.0, z_max), Vector3(left, 0.0, z_max),
+		])
+		body.add_child(obs)
 
 
 func _deck_side_nav_curbs(label: String, left: float, right: float, profile: Array[Vector2]) -> void:
@@ -476,7 +519,6 @@ func _deck_side_nav_curbs(label: String, left: float, right: float, profile: Arr
 	curb.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	curb.collision_mask = CollisionLayers.NONE
 	curb.add_to_group("navigation_geometry")
-	add_child(curb, true)
 	for i in range(profile.size() - 1):
 		var a := profile[i]
 		var b := profile[i + 1]
@@ -494,6 +536,7 @@ func _deck_side_nav_curbs(label: String, left: float, right: float, profile: Arr
 			node.shape = box
 			node.position = Vector3(side_x, center_y, center_z)
 			curb.add_child(node)
+	add_child(curb, true)
 
 
 func _quad(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3) -> void:
@@ -503,8 +546,7 @@ func _quad(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3) -> void:
 
 
 func _buttress(label: String, foot: Vector3, size: Vector3, yaw: float) -> void:
-	var pivot := _block(label,foot + Vector3.UP*(size.y*0.5),size,_ash)
-	pivot.rotation.y = yaw
+	var pivot := _block(label,foot + Vector3.UP*(size.y*0.5),size,_ash,true,yaw)
 	_fittings.register(pivot.transform, size)
 	for edge: float in [-1.0,1.0]:
 		var frame := Basis(Vector3.UP,yaw)
@@ -549,20 +591,35 @@ func _glow(point: Vector3, reach: float, energy: float) -> void:
 	_lamps.append(lamp)
 
 
-func _world_body(label: String, bake: bool, point := Vector3.ZERO) -> StaticBody3D:
+func _make_world_body(label: String, bake: bool, point := Vector3.ZERO, yaw := 0.0) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = label
 	body.position = point
+	body.rotation.y = yaw
 	body.collision_layer = CollisionLayers.WORLD
 	body.collision_mask = CollisionLayers.NONE
 	if bake:
 		body.add_to_group("navigation_geometry")
-	add_child(body, true)
 	return body
 
 
-func _block(label: String, point: Vector3, size: Vector3, material: Material, bake := true) -> StaticBody3D:
-	var body := _world_body(label, bake, point)
+func _attach_box_nav_carve(body: StaticBody3D, size: Vector3) -> void:
+	var obs := NavigationObstacle3D.new()
+	obs.affect_navigation_mesh = true
+	obs.carve_navigation_mesh = true
+	obs.position = Vector3(0.0, -size.y * 0.5 - 0.5, 0.0)
+	obs.height = size.y + 1.0
+	var hx := size.x * 0.5
+	var hz := size.z * 0.5
+	obs.vertices = PackedVector3Array([
+		Vector3(-hx, 0.0, -hz), Vector3(hx, 0.0, -hz),
+		Vector3(hx, 0.0, hz), Vector3(-hx, 0.0, hz),
+	])
+	body.add_child(obs)
+
+
+func _block(label: String, point: Vector3, size: Vector3, material: Material, bake := true, yaw := 0.0) -> StaticBody3D:
+	var body := _make_world_body(label, bake, point, yaw)
 	var box := BoxShape3D.new()
 	box.size = size
 	_collision(body,box)
@@ -572,6 +629,19 @@ func _block(label: String, point: Vector3, size: Vector3, material: Material, ba
 	model.mesh = mesh
 	model.material_override = material
 	body.add_child(model)
+	if bake and point.y + size.y * 0.5 > 0.3:
+		_attach_box_nav_carve(body, size)
+	add_child(body, true)
+	return body
+
+
+func _solid_collider(label: String, point: Vector3, size: Vector3, yaw := 0.0) -> StaticBody3D:
+	var body := _make_world_body(label, true, point, yaw)
+	var box := BoxShape3D.new()
+	box.size = size
+	_collision(body, box)
+	_attach_box_nav_carve(body, size)
+	add_child(body, true)
 	return body
 
 

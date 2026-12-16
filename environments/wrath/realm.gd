@@ -85,8 +85,7 @@ func _ready() -> void:
 		for i in bank_count:
 			var z := (-27.6 if divided_kiln else -20.0) + i * bank_spacing
 			var wall := _block("TiltedFracture", Vector3(side * (width * 0.5 - 0.7), 2.4, z),
-				Vector3(1.6, 5.5, 9.24 if divided_kiln else 7.4), true)
-			wall.rotation.z = side * 0.14
+				Vector3(1.6, 5.5, 9.24 if divided_kiln else 7.4), true, Vector3(0.0, 0.0, side * 0.14))
 			walls.append(wall)
 			if not cracked_kiln:
 				_spike(Vector3(side * 16.8, 0, z), Vector3(0.8, 3.5 + i % 2, 1.4), side * 0.25)
@@ -102,10 +101,8 @@ func _ready() -> void:
 			_vent(pos)
 	if not boss_arena:
 		if cracked_kiln:
-			var entry_cover := _block("KilnEntryCover", Vector3(8, 1.05, 7.1), Vector3(5.1, 2.1, 2.9), true)
-			entry_cover.rotation.y = -0.12
-			var exit_cover := _block("KilnExitCover", Vector3(10.8, 1.15, -7.8), Vector3(4.7, 2.3, 2.8), true)
-			exit_cover.rotation.y = 0.23
+			var entry_cover := _block("KilnEntryCover", Vector3(8, 1.05, 7.1), Vector3(5.1, 2.1, 2.9), true, Vector3(0.0, -0.12, 0.0))
+			var exit_cover := _block("KilnExitCover", Vector3(10.8, 1.15, -7.8), Vector3(4.7, 2.3, 2.8), true, Vector3(0.0, 0.23, 0.0))
 			_kiln_shell = KILN_SHELL.new()
 			_kiln_shell.name = "CrackedKilnScenery"
 			if divided_kiln:
@@ -123,8 +120,7 @@ func _ready() -> void:
 			_kiln_shell.spillway.set_deprivation(deprived)
 		else:
 			for pos in [Vector3(-8, 0.7, 1), Vector3(8, 0.7, -10)]:
-				var cover := _block("BrokenCover", pos, Vector3(3, 1.4, 3), true)
-				cover.rotation.z = 0.12
+				_block("BrokenCover", pos, Vector3(3, 1.4, 3), true, Vector3(0.0, 0.0, 0.12))
 	var wall_mat := MonumentOptics.make_stone_material(preset["wall"], false)
 	var trim_mat := MonumentOptics.make_trim_material(preset["trim_color"])
 	var dark_mat := MonumentOptics.make_obsidian_material(preset["obsidian_color"])
@@ -183,8 +179,8 @@ func _build_kiln_floor_details() -> void:
 		Vector3(1.73, 3.35, 1.75), Vector3(1.65, 4.1, 1.80)]
 	for i in centers.size():
 		var size: Vector3 = sizes[i]
-		var pillar := _block("KilnPillar%d" % (i + 1), Vector3(centers[i].x, size.y * 0.5, centers[i].y), size, true)
-		pillar.rotation.y = [-0.19, 0.26, 0.07, -0.23][i]
+		var pillar := _block("KilnPillar%d" % (i + 1), Vector3(centers[i].x, size.y * 0.5, centers[i].y), size, true,
+			Vector3(0.0, [-0.19, 0.26, 0.07, -0.23][i], 0.0))
 		_kiln_shell.dress_pillar(pillar, i)
 	lava_pools = LAVA_POOLS.new()
 	lava_pools.name = "LavaPools"
@@ -206,12 +202,10 @@ func _build_divided_kiln() -> void:
 			Vector3(4.6, 3.3, 3.4), true)
 		_kiln_shell.dress_cover(baffle)
 		var front_cover := _block("ApproachCover", Vector3(side * 7.4, 1.2, 17.5 if side < 0.0 else 15.5),
-			Vector3(4.9, 2.4, 1.8), true)
-		front_cover.rotation.y = side * 0.19
+			Vector3(4.9, 2.4, 1.8), true, Vector3(0.0, side * 0.19, 0.0))
 		_kiln_shell.dress_cover(front_cover)
 		var rear_cover := _block("DeepKilnCover", Vector3(side * 7.4, 1.35, -20.2),
-			Vector3(5.2, 2.7, 2.3), true)
-		rear_cover.rotation.y = -side * 0.2
+			Vector3(5.2, 2.7, 2.3), true, Vector3(0.0, -side * 0.2, 0.0))
 		_kiln_shell.dress_cover(rear_cover)
 		for index in 5:
 			# Flush inlays identify the dry route without another collision edge.
@@ -330,14 +324,14 @@ func set_deprivation(active: bool) -> void:
 		else:
 			ambience.play()
 
-func _block(label: String, pos: Vector3, size_value: Vector3, solid: bool) -> StaticBody3D:
+func _block(label: String, pos: Vector3, size_value: Vector3, solid: bool, rot := Vector3.ZERO) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = label
 	body.collision_layer = CollisionLayers.WORLD if solid else 0
 	body.collision_mask = 0
 	body.add_to_group("navigation_geometry")
 	body.position = pos
-	add_child(body)
+	body.rotation = rot
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size_value
@@ -349,6 +343,20 @@ func _block(label: String, pos: Vector3, size_value: Vector3, solid: bool) -> St
 	visual.mesh = mesh
 	visual.material_override = _white
 	body.add_child(visual)
+	if solid and pos.y + size_value.y * 0.5 > 0.3 and is_zero_approx(rot.x) and is_zero_approx(rot.z):
+		var obs := NavigationObstacle3D.new()
+		obs.affect_navigation_mesh = true
+		obs.carve_navigation_mesh = true
+		obs.position = Vector3(0.0, -size_value.y * 0.5 - 0.5, 0.0)
+		obs.height = size_value.y + 1.0
+		var hx := size_value.x * 0.5
+		var hz := size_value.z * 0.5
+		obs.vertices = PackedVector3Array([
+			Vector3(-hx, 0.0, -hz), Vector3(hx, 0.0, -hz),
+			Vector3(hx, 0.0, hz), Vector3(-hx, 0.0, hz),
+		])
+		body.add_child(obs)
+	add_child(body)
 	return body
 
 func _mesh(pos: Vector3, size_value: Vector3, mat: Material) -> MeshInstance3D:
