@@ -55,8 +55,17 @@ func _ready() -> void:
 	if broken_crossing:
 		_build_broken_crossing(stone)
 		_processional_halls(stone)
+		_build_elevation_nav_links()
 	else:
 		_build_bridge(stone)
+		if not boss_arena:
+			GroundLocomotion3D.add_elevation_link_pair(
+				self,
+				"ExitStairDrop",
+				Vector3(0.0, LANDING_HEIGHT * 0.5, (STAIR_START + STAIR_END) * 0.5),
+				Vector3(0.0, 0.0, STAIR_START + 0.8),
+				true
+			)
 	var tile_positions := [5.0, -5.0] if broken_crossing else [5.0, 0.0, -5.0]
 	for z in tile_positions:
 		var tile := FearFlipTile.new()
@@ -72,6 +81,47 @@ func _ready() -> void:
 		_floor("OculusDais", Vector3(0, -0.45, -8), Vector3(18, 0.9, 11), stone)
 	set_physics_process(broken_crossing)
 	_install_void()
+
+
+func _build_elevation_nav_links() -> void:
+	# WestGallery (y=1.50) <-> CrossingIsland (y=0.0) dry solid landings at north & south corners.
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"WestGallerySouth",
+		Vector3(-8.1, WEST_GALLERY_HEIGHT, 2.3),
+		Vector3(-5.5, 0.0, 5.4),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"WestGalleryNorth",
+		Vector3(-8.1, WEST_GALLERY_HEIGHT, -2.3),
+		Vector3(-5.5, 0.0, -5.4),
+		true
+	)
+	# HighChoir west loft (y=1.60) <-> ChoirCross (y=0.0).
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"HighChoirWest",
+		Vector3(-8.5, 1.6, 27.0),
+		Vector3(-6.2, 0.0, 23.4),
+		true
+	)
+	# HighChoir east loft (y=2.10) <-> BellCross / BellCourt (y=0.0).
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"HighChoirEastSouth",
+		Vector3(12.2, 2.1, -21.2),
+		Vector3(15.2, 0.0, -18.2),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"HighChoirEastNorth",
+		Vector3(9.5, 2.1, -25.5),
+		Vector3(6.8, 0.0, -30.2),
+		true
+	)
 
 
 func _build_bridge(stone: Material) -> void:

@@ -438,7 +438,7 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 	_clear_tactical_goal()
 	_stop()
 	visual.play_motion("idle")
-	if attack_left > 0.0:
+	if is_traversing_nav_link() or attack_left > 0.0:
 		return
 	attack_phase = Attack.WINDUP
 	attack_left = (READER_SHOT_WINDUP_TORN if paper_torn else READER_SHOT_WINDUP) * boon_windup_scale
@@ -480,7 +480,7 @@ func _fire_reader_bolt() -> void:
 	bolt.max_distance = 24.0
 
 func start_attack() -> void:
-	if not is_instance_valid(target) or state == State.DEAD:
+	if is_traversing_nav_link() or not is_instance_valid(target) or state == State.DEAD:
 		return
 	if variant == Variant.READER and (not paper_torn or attack_phase != Attack.APPROACH):
 		return
@@ -612,6 +612,16 @@ func apply_impact(direction: Vector3, force: float, stagger: float) -> void:
 func set_boon_animation_scale(value: float) -> void:
 	if is_instance_valid(visual) and visual.animation != null:
 		visual.animation.speed_scale = value
+
+func _preferred_navigation_layers() -> int:
+	if variant == Variant.READER:
+		return GroundLocomotion3D.NAV_MASK_RANGED
+	return GroundLocomotion3D.NAV_MASK_MELEE
+
+
+func _is_in_intentional_action_hold() -> bool:
+	return attack_phase != Attack.APPROACH
+
 
 func _line_clear(point: Vector3, origin_height := 1.0) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * origin_height, point, CollisionLayers.WORLD)

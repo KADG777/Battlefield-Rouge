@@ -210,6 +210,29 @@ func _grand_aisles(st: SurfaceTool) -> void:
 	_procession_gate(st, -25.0, 10.6, 8.2)
 	_gallery(st, Vector3(-22, 0, 15), 24.0, 1.6)
 	_gallery(st, Vector3(22, 0, -14), 29.0, 2.1)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"WestArchiveGallery",
+		Vector3(-19.8, 1.6, 15.0),
+		Vector3(-17.0, 0.0, 15.0),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"EastArchiveGallery",
+		Vector3(19.8, 2.1, -14.0),
+		Vector3(17.0, 0.0, -14.0),
+		true
+	)
+	for deg: float in [108.0, 252.0]:
+		var rad := deg_to_rad(deg)
+		GroundLocomotion3D.add_elevation_link_pair(
+			self,
+			"AnnularWalk%d" % int(deg),
+			_radial(rad, INNER_RADIUS + 1.25, WALK_HEIGHT),
+			_radial(rad, INNER_RADIUS - 1.55, 0.0),
+			true
+		)
 	for side: float in [-1,1]:
 		# Sloping rows of names, open at the centre and interrupted on the sides.
 		for i in 3:
@@ -623,6 +646,7 @@ func _solid(center: Vector3, size: Vector3, axis := Basis.IDENTITY, label := "Pr
 	var collider := CollisionShape3D.new()
 	collider.shape = shape
 	body.add_child(collider)
+	GroundLocomotion3D.attach_solid_pillar_nav_blocker(body, size, size.y <= 2.35)
 	_solids.append(body)
 
 func funnel_clear(point: Vector2, radius: float) -> bool:

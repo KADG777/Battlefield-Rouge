@@ -73,8 +73,13 @@ func _run_eight_realm_maps() -> void:
 			and nav_mesh.region_min_size >= 2.0 \
 			and nav_map.is_valid() \
 			and NavigationServer3D.map_get_iteration_id(nav_map) > 0
-		_check("%s NavMesh bake baseline unified and active" % label, nav_ok,
-			"r=%.2f cell=%.2f/%.2f climb=%.2f slope=%.1f min_reg=%.1f iter=%d" % [
+		var nav_links := stage.get_navigation_links()
+		var links_bound := nav_links.size() >= 2
+		for link in nav_links:
+			if not is_instance_valid(link) or link.get_navigation_map() != nav_map:
+				links_bound = false
+		_check("%s NavMesh bake baseline unified and active" % label, nav_ok and links_bound,
+			"r=%.2f cell=%.2f/%.2f climb=%.2f slope=%.1f min_reg=%.1f iter=%d links=%d" % [
 				nav_mesh.agent_radius if nav_mesh else -1.0,
 				nav_mesh.cell_size if nav_mesh else -1.0,
 				nav_mesh.cell_height if nav_mesh else -1.0,
@@ -82,6 +87,7 @@ func _run_eight_realm_maps() -> void:
 				nav_mesh.agent_max_slope if nav_mesh else -1.0,
 				nav_mesh.region_min_size if nav_mesh else -1.0,
 				NavigationServer3D.map_get_iteration_id(nav_map) if nav_map.is_valid() else 0,
+				nav_links.size(),
 			])
 		_freeze_player(stage.player)
 		# Keep wave 0 active as a real multi-enemy group pursuing the player.

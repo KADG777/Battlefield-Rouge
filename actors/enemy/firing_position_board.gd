@@ -47,12 +47,13 @@ static func reachable_path(
 	from: Vector3,
 	to: Vector3,
 	max_end_gap := 1.25,
-	max_end_height := 1.35
+	max_end_height := 1.35,
+	navigation_layers := GroundLocomotion3D.NAV_LAYER_GROUND
 ) -> PackedVector3Array:
 	if not nav_map.is_valid() or NavigationServer3D.map_get_iteration_id(nav_map) == 0 \
 			or NavigationServer3D.map_get_regions(nav_map).is_empty():
 		return PackedVector3Array()
-	var path := GroundLocomotion3D.query_nav_path(nav_map, from, to, true)
+	var path := GroundLocomotion3D.query_nav_path(nav_map, from, to, true, navigation_layers)
 	if path.is_empty():
 		return PackedVector3Array()
 	var last := path[path.size() - 1]
@@ -66,9 +67,10 @@ static func is_path_reachable(
 	from: Vector3,
 	to: Vector3,
 	max_end_gap := 1.25,
-	max_end_height := 1.35
+	max_end_height := 1.35,
+	navigation_layers := GroundLocomotion3D.NAV_LAYER_GROUND
 ) -> bool:
-	return not reachable_path(nav_map, from, to, max_end_gap, max_end_height).is_empty()
+	return not reachable_path(nav_map, from, to, max_end_gap, max_end_height, navigation_layers).is_empty()
 
 
 static func path_length(path: PackedVector3Array) -> float:

@@ -109,6 +109,9 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 	var ally_radius := float(params.get("ally_radius", DEFAULT_ALLY_RADIUS))
 	var step_clear_y := float(params.get("step_clearance_y", GroundLocomotion3D.STEP_HEIGHT + 0.06))
 	var wall_avoid: Vector3 = params.get("wall_avoid_normal", Vector3.ZERO)
+	var wall_avoid_weight := maxf(0.0, float(params.get("wall_avoid_weight", 0.30)))
+	var avoid_points: Array = params.get("avoid_points", [])
+	var avoid_radius := maxf(0.5, float(params.get("avoid_radius", 2.4)))
 	var exclude: Array[RID] = []
 	if params.has("exclude"):
 		exclude = params["exclude"]
@@ -137,9 +140,28 @@ func steer(body: CharacterBody3D, desired_dir: Vector3, params: Dictionary = {})
 		if side_dot > 0.0:
 			interest += HANDEDNESS_BIAS * side_dot
 		if wall_avoid_flat.length_squared() > 0.0001:
-			interest += 0.30 * maxf(0.0, dir.dot(wall_avoid_flat))
+			interest += wall_avoid_weight * maxf(0.0, dir.dot(wall_avoid_flat))
 		last_interest[i] = interest
 		last_danger[i] = 0.0
+
+	if not avoid_points.is_empty():
+		var origin_flat := Vector3(body.global_position.x, 0.0, body.global_position.z)
+		for raw_pt in avoid_points:
+			if not (raw_pt is Vector3):
+				continue
+			var pt := raw_pt as Vector3
+			if absf(pt.y - body.global_position.y) > 2.4:
+				continue
+			var to_pt := Vector3(pt.x - origin_flat.x, 0.0, pt.z - origin_flat.z)
+			var dist := to_pt.length()
+			if dist < 0.05 or dist > avoid_radius:
+				continue
+			var to_dir := to_pt / dist
+			var weight := clampf(1.0 - dist / avoid_radius, 0.15, 0.65)
+			for i in NUM_SLOTS:
+				var align := SLOT_DIRS[i].dot(to_dir)
+				if align > 0.35:
+					last_danger[i] = maxf(last_danger[i], weight * align)
 
 	# 2. Populate Danger Map from nearby allies (same floor band, never overrides hard walls).
 	if check_allies:

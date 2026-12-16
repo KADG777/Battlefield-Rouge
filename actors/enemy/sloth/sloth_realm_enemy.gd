@@ -134,7 +134,7 @@ func _physics_process(delta: float) -> void:
 	_boon_move_and_slide()
 
 func start_volley() -> bool:
-	if state == State.DEAD or cast_left > 0.0 or not is_instance_valid(target):
+	if is_traversing_nav_link() or state == State.DEAD or cast_left > 0.0 or not is_instance_valid(target):
 		return false
 	cast_left = 1.2
 	_locked_point = _target_point()
@@ -268,6 +268,12 @@ func _on_died(_source: Node) -> void:
 func set_boon_animation_scale(value: float) -> void:
 	if is_instance_valid(visual) and is_instance_valid(visual.animation):
 		visual.animation.speed_scale = value
+
+func _preferred_navigation_layers() -> int:
+	if variant == Variant.ANCHOR:
+		return GroundLocomotion3D.NAV_MASK_MELEE
+	return GroundLocomotion3D.NAV_MASK_RANGED
+
 
 func _exit_tree() -> void:
 	_clear_anchor()

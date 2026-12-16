@@ -288,6 +288,7 @@ var _region: NavigationRegion3D
 var _nav_regions: Array[NavigationRegion3D] = []
 var _dirty_nav_regions: Array[NavigationRegion3D] = []
 var _standard_nav_map: RID = RID()
+var _standard_nav_links: Array[NavigationLink3D] = []
 var _boss_region: NavigationRegion3D
 var _boss_nav_map: RID = RID()
 var _steering_serial := 0
@@ -2315,6 +2316,7 @@ func _exit_tree() -> void:
 	_prepared_picker = null
 	_tactical_queries.clear()
 	_attack_tokens.clear()
+	_cleanup_standard_nav_links()
 	_cleanup_boss_nav_map()
 
 
@@ -3434,6 +3436,31 @@ func _cleanup_boss_nav_map() -> void:
 		_boss_nav_map = RID()
 
 
+func _cleanup_standard_nav_links() -> void:
+	for link in _standard_nav_links:
+		if is_instance_valid(link):
+			link.set_navigation_map(RID())
+	_standard_nav_links.clear()
+
+
+func _wire_standard_nav_links() -> void:
+	_cleanup_standard_nav_links()
+	if not _standard_nav_map.is_valid():
+		return
+	var search_root: Node = geometry if is_instance_valid(geometry) else self
+	for node in search_root.find_children("*", "NavigationLink3D", true, false):
+		var link := node as NavigationLink3D
+		if link == null:
+			continue
+		link.force_update_transform()
+		link.set_navigation_map(_standard_nav_map)
+		_standard_nav_links.append(link)
+
+
+func get_navigation_links() -> Array[NavigationLink3D]:
+	return _standard_nav_links
+
+
 func _mark_static_nav_props() -> void:
 	var static_roots: Array[Node] = []
 	if is_instance_valid(gate):
@@ -3464,6 +3491,7 @@ func get_navigation_regions() -> Array[NavigationRegion3D]:
 
 
 func _bake_navigation() -> void:
+	_cleanup_standard_nav_links()
 	_cleanup_boss_nav_map()
 	_nav_regions.clear()
 	_dirty_nav_regions.clear()
@@ -3500,6 +3528,7 @@ func _bake_navigation() -> void:
 	for reg in _nav_regions:
 		reg.force_update_transform()
 		reg.bake_navigation_mesh(false)
+	_wire_standard_nav_links()
 	if _standard_nav_map.is_valid():
 		NavigationServer3D.map_force_update(_standard_nav_map)
 

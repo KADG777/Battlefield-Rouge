@@ -110,6 +110,7 @@ func _build_floor() -> void:
 		Vector2(9.0,0.002),Vector2(-0.5,2.45),Vector2(-17,2.45),Vector2(-26,0.002)])
 	_deck("AnnealingTerrace",-27.2,6.5,[
 		Vector2(-22.2,0.002),Vector2(-31,1.85),Vector2(-40,1.85),Vector2(-47,0.002)])
+	_build_elevation_nav_links()
 
 	for side: float in [-1.0,1.0]:
 		_block("CeramicBank",Vector3(side*(half_width-0.35),2.15,0),Vector3(0.7,4.3,LENGTH),_ash)
@@ -161,6 +162,52 @@ func _guard_channel(slot: Vector2) -> void:
 	shape.size = span
 	_collision(barrier, shape)
 	add_child(barrier, true)
+
+
+func _build_elevation_nav_links() -> void:
+	# Dry-bank vertical links only (strictly clear of the slag trenches at z in [-11.0, -6.0]).
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"WestTransferSouth",
+		Vector3(-12.1, 2.1, -1.5),
+		Vector3(-9.5, 0.0, -1.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"WestTransferNorth",
+		Vector3(-12.1, 2.1, -13.5),
+		Vector3(-9.5, 0.0, -13.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"EastLoadingTerraceEdge",
+		Vector3(15.5, 1.45, 20.5),
+		Vector3(12.8, 0.0, 20.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"FurnaceThroatWest",
+		Vector3(2.8, 2.2, -33.5),
+		Vector3(0.0, 0.0, -33.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"FurnaceThroatEast",
+		Vector3(11.2, 2.2, -33.5),
+		Vector3(14.0, 0.0, -33.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"AnnealingTerraceEdge",
+		Vector3(-25.0, 1.85, -35.5),
+		Vector3(-22.2, 0.0, -35.5),
+		true
+	)
 
 
 func _build_courts() -> void:

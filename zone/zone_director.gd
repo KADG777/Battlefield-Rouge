@@ -106,6 +106,7 @@ var reward_type: int = -1
 var reward_marker: DoorRewardMarker
 var _reward_offer: Array[BoonData] = []
 var _standard_nav_map: RID = RID()
+var _standard_nav_links: Array[NavigationLink3D] = []
 var _boss_region: NavigationRegion3D
 var _boss_nav_map: RID = RID()
 var _steering_serial := 0
@@ -118,6 +119,7 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
 	_tactical_queries.clear()
 	_attack_tokens.clear()
+	_cleanup_standard_nav_links()
 	_cleanup_boss_nav_map()
 
 
@@ -159,7 +161,35 @@ func _cleanup_boss_nav_map() -> void:
 		_boss_nav_map = RID()
 
 
+func _cleanup_standard_nav_links() -> void:
+	for link in _standard_nav_links:
+		if is_instance_valid(link):
+			link.set_navigation_map(RID())
+	_standard_nav_links.clear()
+
+
+func _wire_standard_nav_links() -> void:
+	_cleanup_standard_nav_links()
+	if not _standard_nav_map.is_valid():
+		return
+	var parent_node := get_parent()
+	if parent_node == null:
+		return
+	for node in parent_node.find_children("*", "NavigationLink3D", true, false):
+		var link := node as NavigationLink3D
+		if link == null:
+			continue
+		link.force_update_transform()
+		link.set_navigation_map(_standard_nav_map)
+		_standard_nav_links.append(link)
+
+
+func get_navigation_links() -> Array[NavigationLink3D]:
+	return _standard_nav_links
+
+
 func _bake_zone_navigation() -> void:
+	_cleanup_standard_nav_links()
 	_cleanup_boss_nav_map()
 	if navigation_region == null:
 		return
@@ -177,6 +207,7 @@ func _bake_zone_navigation() -> void:
 		navigation_region.navigation_mesh = std_nav
 	navigation_region.force_update_transform()
 	navigation_region.bake_navigation_mesh(false)
+	_wire_standard_nav_links()
 	if _standard_nav_map.is_valid():
 		NavigationServer3D.map_force_update(_standard_nav_map)
 

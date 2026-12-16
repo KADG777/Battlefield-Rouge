@@ -74,3 +74,12 @@ func _gallery(side: float, z: float, rise := 2.25) -> void:
 		ramp.rotation.x = angle
 		for edge: float in SIDES:
 			SlothRealm.box(ramp, Vector3(edge * 2.94, 0.226, 0), Vector3(0.12, 0.015, Vector2(run, rise).length()), _trim, false)
+	var tag := ("WestGallery" if side < 0.0 else "EastGallery") + ("North" if z < 0.0 else "South")
+	var link_z := z - (1.8 if (side > 0.0 and z > 0.0) else 0.0)
+	GroundLocomotion3D.add_elevation_link_pair(
+		_court,
+		tag,
+		Vector3(side * 20.3, rise, link_z),
+		Vector3(side * 17.2, 0.0, link_z),
+		true
+	)

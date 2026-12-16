@@ -239,6 +239,10 @@ static func evaluate(request: Dictionary) -> Dictionary:
 	var cover_positions: Array = request.get("cover_positions", [])
 	var vantage_positions: Array = request.get("vantage_positions", [])
 	var occupied_positions: Array = request.get("occupied_positions", [])
+	var blacklist_positions: Array = request.get("blacklist_positions", [])
+	var blacklist_radius := maxf(0.5, float(request.get("blacklist_radius", 2.2)))
+	var blacklist_radius_sq := blacklist_radius * blacklist_radius
+	var nav_layers := int(request.get("navigation_layers", GroundLocomotion3D.NAV_LAYER_GROUND))
 	var exclude: Array[RID] = []
 	if request.has("exclude"):
 		exclude = request["exclude"]
@@ -276,6 +280,8 @@ static func evaluate(request: Dictionary) -> Dictionary:
 		if absf(point.y - target_pos.y) > max_vertical_diff:
 			continue
 		if spacing_sq > 0.0 and _is_occupied_3d(point, spacing_sq, occupied_positions):
+			continue
+		if not blacklist_positions.is_empty() and _is_occupied_3d(point, blacklist_radius_sq, blacklist_positions):
 			continue
 		# Pre-score cheap heuristics so the 16-ray LOS budget tests the strongest
 		# tactical candidates first in strictly deterministic order.
@@ -326,7 +332,7 @@ static func evaluate(request: Dictionary) -> Dictionary:
 		var straight_dist := float(cand["straight_dist"])
 
 		# 3a. NavMesh reachability + detour ratio check.
-		var path := GroundLocomotion3D.query_nav_path(nav_map, self_pos, point, true)
+		var path := GroundLocomotion3D.query_nav_path(nav_map, self_pos, point, true, nav_layers)
 		if path.is_empty():
 			continue
 		var last_pt := path[path.size() - 1]

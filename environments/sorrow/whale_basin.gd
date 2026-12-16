@@ -388,6 +388,20 @@ func _dress_platforms(platforms: Array[StaticBody3D], _finish: Material) -> void
 		st.generate_normals()
 		var sculpture := _install_mesh(deck,"BrokenStone",st.commit(),_stone)
 		sculpture.position.y = -deck.position.y
+		var blocker := NavigationObstacle3D.new()
+		blocker.name = "RefugeNavBlocker"
+		blocker.avoidance_enabled = false
+		blocker.affect_navigation_mesh = true
+		blocker.carve_navigation_mesh = false
+		blocker.height = 2.6
+		blocker.position = Vector3(0.0, -deck.position.y - 0.1, 0.0)
+		blocker.vertices = PackedVector3Array([
+			Vector3(-2.3, 0.0, -2.3),
+			Vector3(2.3, 0.0, -2.3),
+			Vector3(2.3, 0.0, 2.3),
+			Vector3(-2.3, 0.0, 2.3),
+		])
+		deck.add_child(blocker)
 
 func _face_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, tint: Color) -> void:
 	var col := tint.srgb_to_linear()

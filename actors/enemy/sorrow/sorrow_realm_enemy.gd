@@ -156,7 +156,7 @@ func _sunken_step(delta: float, distance: float, flat: Vector3) -> void:
 	else:
 		tidal_cooldown = maxf(0.0, tidal_cooldown - delta * effective_attack_scale())
 		_chase(flat, 3.0)
-		if distance < 9.5 and tidal_cooldown <= 0.0 and _line_clear(target.global_position + Vector3.UP) \
+		if not is_traversing_nav_link() and distance < 9.5 and tidal_cooldown <= 0.0 and _line_clear(target.global_position + Vector3.UP) \
 				and _try_acquire_attack_token(&"sorrow_tidal", 2.4):
 			action = 1
 			_channel_total = TIDAL_CHARGE * effective_windup_scale()
@@ -195,7 +195,7 @@ func _mourner_step(delta: float, distance: float, flat: Vector3) -> void:
 		else:
 			_clear_tactical_goal()
 			_chase(flat, 13.0)
-		if action_left <= 0.0 and _is_target_in_attack_range(engage_range) and has_sight:
+		if not is_traversing_nav_link() and action_left <= 0.0 and _is_target_in_attack_range(engage_range) and has_sight:
 			action = 1
 			lamp_broken = false
 			_channel_total = 1.05 * effective_windup_scale()
@@ -325,7 +325,7 @@ func _corroding(delta: float, _distance: float, flat: Vector3) -> void:
 			action_left = 3.1
 
 func start_dive() -> void:
-	if state == State.DEAD:
+	if is_traversing_nav_link() or state == State.DEAD:
 		return
 	_clear_ambush_warning()
 	_clear_cast_vfx()
@@ -639,3 +639,9 @@ func _align_hitboxes() -> void:
 		bell.shape = dome
 		bell.position = Vector3(0, 1.623, 0.31) - $TorsoHitbox.position
 		$TorsoHitbox.add_child(bell)
+
+
+func _preferred_navigation_layers() -> int:
+	if variant == 1:
+		return GroundLocomotion3D.NAV_MASK_MELEE
+	return GroundLocomotion3D.NAV_MASK_RANGED

@@ -44,12 +44,26 @@ const MOTION_MARGIN := 0.004
 ## raise A* search budget so unreachable-target checks never hit Godot's polygon cap error.
 const PATH_SEARCH_MAX_POLYGONS := 8192
 
+## Navigation layer masks (bitflags for NavigationRegion3D / NavigationLink3D / NavigationAgent3D).
+const NAV_LAYER_GROUND := 1 << 0
+const NAV_LAYER_DROP_DOWN := 1 << 1
+const NAV_LAYER_JUMP_UP := 1 << 2
+const NAV_MASK_GROUND_ONLY := NAV_LAYER_GROUND
+const NAV_MASK_RANGED := NAV_LAYER_GROUND | NAV_LAYER_DROP_DOWN
+const NAV_MASK_MELEE := NAV_LAYER_GROUND | NAV_LAYER_DROP_DOWN | NAV_LAYER_JUMP_UP
+
+const LINK_DROP_ENTER_COST := 0.25
+const LINK_DROP_TRAVEL_COST := 1.05
+const LINK_JUMP_ENTER_COST := 0.65
+const LINK_JUMP_TRAVEL_COST := 1.25
+
 
 static func query_nav_path(
 	nav_map: RID,
 	from: Vector3,
 	to: Vector3,
-	optimize := true
+	optimize := true,
+	navigation_layers := NAV_LAYER_GROUND
 ) -> PackedVector3Array:
 	if not nav_map.is_valid():
 		return PackedVector3Array()
@@ -57,6 +71,7 @@ static func query_nav_path(
 	params.map = nav_map
 	params.start_position = from
 	params.target_position = to
+	params.navigation_layers = navigation_layers if navigation_layers > 0 else NAV_LAYER_GROUND
 	params.path_postprocessing = (
 		NavigationPathQueryParameters3D.PATH_POSTPROCESSING_CORRIDORFUNNEL
 		if optimize
@@ -66,6 +81,93 @@ static func query_nav_path(
 	var result := NavigationPathQueryResult3D.new()
 	NavigationServer3D.query_path(params, result)
 	return result.path
+
+
+static func create_nav_link(
+	parent: Node,
+	link_name: String,
+	start_pos: Vector3,
+	end_pos: Vector3,
+	link_layer: int,
+	enter_cost := LINK_DROP_ENTER_COST,
+	travel_cost := LINK_DROP_TRAVEL_COST
+) -> NavigationLink3D:
+	var link := NavigationLink3D.new()
+	link.name = link_name
+	link.bidirectional = false
+	link.start_position = start_pos
+	link.end_position = end_pos
+	link.navigation_layers = link_layer
+	link.enter_cost = enter_cost
+	link.travel_cost = travel_cost
+	if parent != null:
+		parent.add_child(link)
+	return link
+
+
+static func add_elevation_link_pair(
+	parent: Node,
+	base_name: String,
+	high_pos: Vector3,
+	low_pos: Vector3,
+	include_jump_up := true
+) -> Array[NavigationLink3D]:
+	var created: Array[NavigationLink3D] = []
+	created.append(create_nav_link(
+		parent,
+		base_name + "DropLink",
+		high_pos,
+		low_pos,
+		NAV_LAYER_DROP_DOWN,
+		LINK_DROP_ENTER_COST,
+		LINK_DROP_TRAVEL_COST
+	))
+	if include_jump_up:
+		created.append(create_nav_link(
+			parent,
+			base_name + "JumpLink",
+			low_pos,
+			high_pos,
+			NAV_LAYER_JUMP_UP,
+			LINK_JUMP_ENTER_COST,
+			LINK_JUMP_TRAVEL_COST
+		))
+	return created
+
+
+## Prevents Recast from baking phantom walkable islands inside wide hollow-shell
+## BoxShape3D pillars/decks (w, d >= 2 * agent_radius and h >= agent_height).
+## When `keep_top_walkable` is true (elevated decks/galleries), the obstacle stops
+## below the top surface so the deck roof stays walkable while its hollow interior is culled.
+static func attach_solid_pillar_nav_blocker(
+	body: Node3D,
+	size: Vector3,
+	keep_top_walkable := false,
+	center_offset := Vector3.ZERO
+) -> void:
+	if body == null:
+		return
+	if size.x < 1.75 or size.z < 1.75 or size.y < 1.95:
+		return
+	var obs := NavigationObstacle3D.new()
+	obs.name = "SolidPillarNavBlocker"
+	obs.avoidance_enabled = false
+	obs.affect_navigation_mesh = true
+	obs.carve_navigation_mesh = false
+	if keep_top_walkable:
+		obs.height = maxf(size.y - 0.30, 0.5)
+	else:
+		obs.height = size.y + 0.4
+	obs.position = Vector3(center_offset.x, center_offset.y - size.y * 0.5 - 0.1, center_offset.z)
+	var hx := size.x * 0.5
+	var hz := size.z * 0.5
+	obs.vertices = PackedVector3Array([
+		Vector3(-hx, 0.0, -hz),
+		Vector3(hx, 0.0, -hz),
+		Vector3(hx, 0.0, hz),
+		Vector3(-hx, 0.0, hz),
+	])
+	body.add_child(obs)
 
 
 static func apply_standard_nav_mesh_params(nav: NavigationMesh) -> void:
@@ -154,7 +256,7 @@ static func configure_body(body: CharacterBody3D, is_boss := false) -> void:
 	body.floor_snap_length = maxf(body.floor_snap_length, FLOOR_SNAP_LENGTH)
 
 
-static func configure_agent(agent: NavigationAgent3D, is_boss := false) -> void:
+static func configure_agent(agent: NavigationAgent3D, is_boss := false, navigation_layers := -1) -> void:
 	if agent == null:
 		return
 	agent.path_desired_distance = PATH_DESIRED_DISTANCE
@@ -166,6 +268,9 @@ static func configure_agent(agent: NavigationAgent3D, is_boss := false) -> void:
 	agent.path_search_max_polygons = PATH_SEARCH_MAX_POLYGONS
 	if is_boss:
 		agent.path_desired_distance = maxf(agent.path_desired_distance, 0.45)
+		agent.navigation_layers = NAV_MASK_GROUND_ONLY
+	elif navigation_layers > 0:
+		agent.navigation_layers = navigation_layers
 
 
 static func is_walkable_collider(collider: Object) -> bool:

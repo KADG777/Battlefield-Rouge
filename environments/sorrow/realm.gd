@@ -82,8 +82,20 @@ func _ready() -> void:
 			banks.append(_block("Boundary", Vector3(side*size.x*0.5,2,0), Vector3(0.5,4,size.y)))
 			banks.append(_block("Boundary", Vector3(0,2,side*size.y*0.5), Vector3(size.x,4,0.5)))
 	if boss_arena or ordinary_layout != 2:
+		var plat_idx := 0
 		for pos in [Vector3(-7,0.3,6),Vector3(7,0.3,-5),Vector3(-7,0.6,-13),Vector3(8,0.6,14)]:
 			platforms.append(_block("DrowningPlatform",pos,Vector3(4, pos.y*2,4)))
+			if not boss_arena:
+				var top_y: float = pos.y * 2.0
+				var inward: float = -signf(pos.x)
+				GroundLocomotion3D.add_elevation_link_pair(
+					self,
+					"DrowningPlatform%d" % plat_idx,
+					Vector3(pos.x + inward * 1.1, top_y, pos.z),
+					Vector3(pos.x + inward * 3.1, 0.0, pos.z),
+					true
+				)
+			plat_idx += 1
 	if provides_stage_lighting():
 		if boss_arena:
 			_court = WHALE_BASIN.new()
