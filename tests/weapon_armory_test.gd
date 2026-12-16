@@ -63,43 +63,61 @@ func _test_hub_armory_flow() -> void:
 	await _physics_frames(3)
 
 	var altar := hub.get_node_or_null("ArmoryAltar") as Node3D
-	var display := hub.get_node_or_null("ArmoryAltar/ArmoryDisplay") as Node3D
-	var light := hub.get_node_or_null("ArmoryAltar/ArmoryLight") as OmniLight3D
-	if not _check("Hub mounts ArmoryAltar with initial ObsidianPistolView showcase and unarmed player",
-		altar != null and display != null and light != null
-		and display.get_child_count() == 1 and display.get_child(0) is ObsidianPistolView
+	var gallery := hub.armory_gallery
+	var pistol_light := gallery.slot_light("obsidian_pistol") if gallery != null else null
+	var rifle_light := gallery.slot_light("rifle") if gallery != null else null
+	var all_five_displayed := gallery != null and gallery.slot_count() == 5
+	if all_five_displayed:
+		for wid in WeaponCatalog.IDS:
+			all_five_displayed = all_five_displayed and gallery.is_slot_showing_weapon(wid)
+	if not _check("Hub mounts ArmoryGallery with all 5 3D weapon displays and unarmed player",
+		altar != null and gallery != null and pistol_light != null and rifle_light != null
+		and all_five_displayed
+		and gallery.slot_display("obsidian_pistol").get_child(0) is ObsidianPistolView
+		and gallery.slot_state("obsidian_pistol") == ArmoryGallery.SlotState.AVAILABLE_ON_DISPLAY
+		and not gallery.is_slot_sealed("obsidian_pistol")
+		and gallery.slot_state("rifle") == ArmoryGallery.SlotState.LOCKED_UNAFFORDABLE
+		and gallery.is_slot_sealed("rifle")
 		and not hub.player.is_weapon_held() and not hub.player.weapon.visible
 		and not hub.affordable_weapon_action):
 		hub.queue_free()
 		return
 
-	# Fund 100 will_shards (enough for rifle=60, not enough for laser=180) and 0 anchors.
-	_check("funding 100 will_shards activates Hub armory gold pulse",
+	# Fund 100 will_shards (enough for rifle=60 & shotgun=90, not enough for laser=180) and 0 anchors.
+	_check("funding 100 will_shards activates affordable gold unlock state on rifle plinth",
 		MetaProgression.settle_run("armory-fund-will", 100, 0)
 		and hub.affordable_weapon_action
-		and light.light_color == StasisHub.GOLD)
+		and gallery.slot_state("rifle") == ArmoryGallery.SlotState.LOCKED_AFFORDABLE
+		and gallery.slot_state("laser") == ArmoryGallery.SlotState.LOCKED_UNAFFORDABLE
+		and rifle_light.light_color == ArmoryGallery.GOLD)
 
-	var intensity := light.light_energy
+	var intensity := rifle_light.light_energy
 	await _physics_frames(3)
-	_check("armory light pulses when an unlock or upgrade is affordable",
-		not is_equal_approx(intensity, light.light_energy))
+	_check("affordable plinth light pulses when unlock or upgrade is affordable",
+		not is_equal_approx(intensity, rifle_light.light_energy))
 
-	# Looking away from ArmoryAltar suppresses prompt and interaction.
-	_place_player(hub.player, Vector3(-4.2, 0.02, -4.35), Vector3(0.0, 1.35, -4.35))
+	var pistol_pos := gallery.slot_world_position("obsidian_pistol")
+	var stand_pos := pistol_pos + Vector3(1.65, 0.02, 0.0)
+	# Looking away from weapon plinth suppresses prompt and interaction.
+	_place_player(hub.player, stand_pos, stand_pos + Vector3(3.0, 1.35, 0.0))
 	await _physics_frames(2)
 	_send_action(&"interact")
-	_check("looking away from ArmoryAltar suppresses prompt and modal",
+	_check("looking away from weapon plinth suppresses prompt and modal",
 		not hub._prompt.visible and not get_tree().paused and hub.get_node_or_null("WeaponArmory") == null)
 
-	# Facing ArmoryAltar shows prompt and opens WeaponArmory modal.
-	_place_player(hub.player, Vector3(-4.2, 0.02, -4.35), Vector3(-4.2, 1.35, -6.5))
+	# Facing weapon plinth shows weapon-specific prompt + trait summary, and [E] opens WeaponArmory modal.
+	_place_player(hub.player, stand_pos, pistol_pos + Vector3(0.0, 1.35, 0.0))
 	await _physics_frames(2)
-	_check("facing ArmoryAltar displays weapon armory prompt",
-		hub._prompt.visible and hub._prompt_label.text == "[ F ] 武器军械架")
+	_check("facing weapon plinth displays weapon prompt and trait summary",
+		hub._prompt.visible
+		and hub._prompt_label.text.contains("黑晶手枪")
+		and hub._prompt_sub_label.visible
+		and not hub._prompt_sub_label.text.is_empty())
 
-	_send_action(&"interact")
+	_send_action(&"reconcile")
 	var armory := hub.get_node_or_null("WeaponArmory") as WeaponArmory
-	if not _check("interact opens WeaponArmory modal and pauses Hub", armory != null and get_tree().paused):
+	if not _check("secondary inspect action opens WeaponArmory modal pre-selected to the plinth weapon",
+		armory != null and get_tree().paused and armory.selected_weapon_id == "obsidian_pistol"):
 		hub.queue_free()
 		return
 
@@ -155,17 +173,21 @@ func _test_hub_armory_flow() -> void:
 		and hub.player.weapon.data.magazine_size == ceili(float(base_rifle.magazine_size) * rifle_lv3.magazine_mul)
 		and is_equal_approx(hub.player.stats.get_value(Stats.DAMAGE), 1.0)
 		and is_equal_approx(hub.player.stats.get_value(Stats.FIRE_RATE), 1.0))
-	_check("Hub ArmoryDisplay clears immediately after weapon pickup",
-		display.get_child_count() == 0)
+	_check("Hub rifle plinth clears weapon model and shows held sigil while pistol remains displayed",
+		not gallery.is_slot_showing_weapon("rifle")
+		and gallery.is_slot_showing_held_sigil("rifle")
+		and gallery.slot_state("rifle") == ArmoryGallery.SlotState.EQUIPPED_HELD
+		and gallery.is_slot_showing_weapon("obsidian_pistol"))
 
 	# Upgrade currently equipped rifle Lv.3 -> Lv.4 (costs 3 anchors -> 0 left).
 	(armory._cards["rifle"].upgrade_button as Button).pressed.emit()
 	var rifle_lv4 := WeaponCatalog.level_spec("rifle", 4)
-	_check("upgrading equipped weapon immediately refreshes weapon data and keeps ArmoryDisplay cleared",
+	_check("upgrading equipped weapon immediately refreshes weapon data and keeps rifle plinth in held state",
 		MetaProgression.reality_anchors == 0
 		and MetaProgression.get_weapon_level("rifle") == 4
 		and hub.player.equipped_weapon_level == 4
-		and display.get_child_count() == 0
+		and not gallery.is_slot_showing_weapon("rifle")
+		and gallery.is_slot_showing_held_sigil("rifle")
 		and is_equal_approx(hub.player.weapon.data.damage, base_rifle.damage * rifle_lv4.damage_mul)
 		and is_equal_approx(hub.player.weapon.data.fire_interval, base_rifle.fire_interval / rifle_lv4.fire_rate_mul)
 		and hub.player.weapon.data.magazine_size == ceili(float(base_rifle.magazine_size) * rifle_lv4.magazine_mul)

@@ -1,11 +1,7 @@
 extends Node
-## Real 1280x720 rendered visual proof generator for StasisHub empty-hand entry,
-## armory weapon pickup (display cleared + first-person armed + weapon HUD),
-## and unarmed DepartureGate blocking prompt.
-## Captures:
-## 1) docs/proof/hub-armory-pickup/01_hub_unarmed_armory_display.png
-## 2) docs/proof/hub-armory-pickup/02_hub_armed_cleared_display.png
-## 3) docs/proof/hub-armory-pickup/03_hub_unarmed_gate_blocked.png
+## Real 1280x720 rendered visual verification generator for the StasisHub
+## 5-weapon Hades-style physical ArmoryGallery.
+## Default output directory: /tmp/hub_5_weapon_gallery_verify (never committed to git).
 
 const HUB_SCENE := preload("res://levels/stasis_hub/stasis_hub.tscn")
 
@@ -23,62 +19,75 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out_dir = arg.trim_prefix("--out=")
 	if _out_dir.is_empty():
-		_out_dir = ProjectSettings.globalize_path("res://docs/proof/hub-armory-pickup")
+		_out_dir = "/tmp/hub_5_weapon_gallery_verify"
 	DirAccess.make_dir_recursive_absolute(_out_dir)
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_size(Vector2i(1280, 720))
 	get_viewport().size = Vector2i(1280, 720)
 	await _frames(6)
-	print("HUB ARMORY PICKUP PROOF START -> %s (viewport=%s, gpu=%s)" % [
+	print("HUB 5-WEAPON GALLERY PROOF START -> %s (viewport=%s, gpu=%s)" % [
 		_out_dir, str(get_viewport().get_visible_rect().size), RenderingServer.get_video_adapter_name()
 	])
 
 	var prev_meta := MetaProgression._payload()
 	MetaProgression.reset_profile()
+	# Unlock rifle & shotgun + leave 150 Will so gatling (140) is gold-unlockable and laser (180) is sealed.
+	MetaProgression.settle_run("gallery-proof-seed", 300, 4)
+	MetaProgression.unlock_weapon("rifle")
+	MetaProgression.unlock_weapon("shotgun")
 
 	var hub := HUB_SCENE.instantiate() as StasisHub
 	add_child(hub)
-	await _physics_frames(4)
-	await _frames(6)
+	await _physics_frames(5)
+	await _frames(8)
 
 	var player := hub.player
-	var cam_pos := Vector3(-2.55, 0.02, -4.45)
-	var look_target := Vector3(-4.2, 1.38, -6.5)
+	var gallery := hub.armory_gallery
 
-	# --- Shot 1: Unarmed arrival facing ArmoryAltar with weapon showcased on display ---
-	player.recover_from_fall(cam_pos)
-	player.aim_at(look_target)
+	# Shot 1: Wide panoramic view from across the hall showing all 5 weapon pedestals in crescent arc.
+	player.recover_from_fall(Vector3(1.10, 0.02, -6.50))
+	player.aim_at(Vector3(-4.95, 1.32, -6.50))
 	await _physics_frames(4)
 	await _frames(10)
-	await _capture("01_hub_unarmed_armory_display.png")
+	await _capture("01_gallery_panorama_5_weapons.png")
 
-	# --- Shot 3 (before pickup): Unarmed attempt at DepartureGate ---
-	player.recover_from_fall(Vector3(0.0, 0.02, hub._gate.position.z - 1.1))
-	player.aim_at(Vector3(-1.4, 1.45, hub._gate.position.z - 1.5))
+	# Shot 2: Spawn arrival sightline showing the 5-weapon gallery clear of ForgeAltar on the left.
+	player.recover_from_fall(Vector3(0.10, 0.02, 1.90))
+	player.aim_at(Vector3(-3.60, 1.32, -6.50))
 	await _physics_frames(4)
-	await _frames(8)
-	await _capture("03_hub_unarmed_gate_blocked.png")
+	await _frames(10)
+	await _capture("02_spawn_sightline_panorama.png")
 
-	# --- Shot 2: Same ArmoryAltar camera after picking up weapon via WeaponArmory ---
-	player.recover_from_fall(cam_pos)
-	player.aim_at(look_target)
-	await _physics_frames(3)
-	var armory := hub.open_armory()
-	await _frames(4)
-	(armory._cards[WeaponCatalog.DEFAULT_WEAPON_ID].equip_button as Button).pressed.emit()
-	await _frames(2)
-	armory.close()
-	# Let the weapon raise settle smoothly and pickup convergence VFX finish cleanly.
-	await _physics_frames(32)
-	await _frames(8)
-	await _capture("02_hub_armed_cleared_display.png")
+	# Shot 3: Close-up walk-up focus on rifle plinth showing pedestal highlight and 2-line direct-equip prompt.
+	var rifle_pos := gallery.slot_world_position("rifle")
+	var closeup_pos := rifle_pos + Vector3(1.75, 0.02, 0.25)
+	player.recover_from_fall(closeup_pos)
+	player.aim_at(rifle_pos + Vector3(0.0, 1.36, 0.0))
+	await _physics_frames(18)
+	await _frames(10)
+	await _capture("03_closeup_focus_prompt.png")
+
+	# Shot 4: Directly press [F] to equip rifle -> weapon enters hands, rifle plinth becomes empty held sigil,
+	# adjacent weapons remain physically displayed!
+	_send_action(&"interact")
+	await _physics_frames(34)
+	await _frames(10)
+	await _capture("04_after_direct_pickup_held_and_sigil.png")
 
 	hub.queue_free()
 	await _frames(3)
 	MetaProgression._restore(prev_meta)
 	await _frames(3)
-	print("HUB ARMORY PICKUP PROOF COMPLETE")
+	print("HUB 5-WEAPON GALLERY PROOF COMPLETE")
 	get_tree().quit(0)
+
+
+func _send_action(action: StringName) -> void:
+	for pressed in [true, false]:
+		var event := InputEventAction.new()
+		event.action = action
+		event.pressed = pressed
+		get_viewport().push_input(event)
 
 
 func _frames(count: int) -> void:

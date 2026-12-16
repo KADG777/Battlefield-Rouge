@@ -14,9 +14,7 @@ const GATE_HALF_WIDTH := 2.8
 const WHITE := Color("f4f4f3")
 const GOLD := Color("9b773d")
 const REALM_NAMES := ["怠惰", "恐惧", "愤怒", "悲伤"]
-const UNARMED_GATE_PROMPT := "[ 需先武装 ] 请先前往左侧武器军械架选择武器"
-const PICKUP_VFX_DURATION := 0.36
-const PICKUP_SHARD_COUNT := 6
+const UNARMED_GATE_PROMPT := "[ 需先武装 ] 请先前往左侧武器陈列台直接拾取一把武器"
 
 enum ArmoryState {
 	ON_DISPLAY,
@@ -24,6 +22,7 @@ enum ArmoryState {
 }
 
 var armory_state: ArmoryState = ArmoryState.ON_DISPLAY
+var armory_gallery: ArmoryGallery
 var hub_reason := ""
 var run_count := 0
 var last_death_depth := 0
@@ -35,11 +34,8 @@ var _settings := GameSettings.new()
 var _base_sensitivity := 0.0
 var _forge_crown: CrownModel
 var _forge_light: OmniLight3D
-var _armory_display: Node3D
-var _armory_weapon_id := ""
-var _armory_aspect_id := ""
-var _armory_aspect_rank := 1
-var _armory_light: OmniLight3D
+var _focused_weapon_id := ""
+var _pending_pickup_weapon_id := ""
 var _cabinet_parts: Dictionary = {}
 var _cabinet_state_sig := ""
 var _edict_altar_parts: Dictionary = {}
@@ -50,14 +46,6 @@ var _pending_pickup_vfx := false
 var _weapon_hud: EditorialWeaponPanel
 var _pickup_audio: AudioStreamPlayer
 var _block_audio: AudioStreamPlayer
-var _pickup_vfx: Node3D
-var _pickup_vfx_elapsed := 0.0
-var _pickup_vfx_ring: MeshInstance3D
-var _pickup_vfx_ring_mat: StandardMaterial3D
-var _pickup_vfx_shards: Array[MeshInstance3D] = []
-var _pickup_vfx_shard_mats: Array[StandardMaterial3D] = []
-var _pickup_vfx_shard_angles: Array[float] = []
-var _pickup_vfx_shard_heights: Array[float] = []
 var _pillar_bodies: Array[MeshInstance3D] = []
 var _pillar_caps: Array[MeshInstance3D] = []
 var _pillar_inlays: Array[Node3D] = []
@@ -70,6 +58,7 @@ var _hub_ui: CanvasLayer
 var _pause_menu: PauseMenu
 var _prompt: PanelContainer
 var _prompt_label: Label
+var _prompt_sub_label: Label
 var _archive: StasisArchiveModal
 var reassembly: HubBodyReassembly
 
@@ -157,23 +146,27 @@ func has_picked_weapon() -> bool:
 	return armory_state == ArmoryState.PICKED_UP
 
 
-func confirm_armory_pickup(play_feedback := true) -> void:
-	var first_pickup := armory_state != ArmoryState.PICKED_UP
+func confirm_armory_pickup(play_feedback := true, weapon_id := "") -> void:
+	var prev_picked := armory_state == ArmoryState.PICKED_UP
+	var target_weapon_id := weapon_id if WeaponCatalog.is_valid(weapon_id) else MetaProgression.equipped_weapon
 	armory_state = ArmoryState.PICKED_UP
-	_clear_armory_display()
-	if is_instance_valid(player) and not player.is_weapon_held():
+	if is_instance_valid(player):
 		MetaProgression.apply_to_player(player)
-		player.set_weapon_held(true)
+		if not player.is_weapon_held():
+			player.set_weapon_held(true)
 	if is_instance_valid(_weapon_hud) and is_instance_valid(player):
 		_weapon_hud.setup(player.weapon)
 		_weapon_hud.visible = true
 	_armory_gate_notice_left = 0.0
 	_sync_departure_portal_state(false)
-	if first_pickup and play_feedback:
+	_refresh_armory_display()
+	var should_play := play_feedback and (not prev_picked or not weapon_id.is_empty())
+	if should_play:
 		if get_tree() != null and get_tree().paused:
 			_pending_pickup_vfx = true
+			_pending_pickup_weapon_id = target_weapon_id
 		else:
-			_play_armory_pickup_feedback()
+			_play_armory_pickup_feedback(target_weapon_id)
 
 
 func _on_player_weapon_held_changed(held: bool) -> void:
@@ -266,23 +259,10 @@ func _build_forge() -> void:
 
 
 func _build_armory() -> void:
-	_facet(_armory, Vector3(0, 0.09, 0), 0.76, 0.8, 0.18, 6, _stone)
-	_facet(_armory, Vector3(0, 0.6, 0), 0.58, 0.75, 0.84, 6, _white)
-	_slab(_armory, Vector3(0, 1.08, 0), Vector3(1.16, 0.12, 0.52), _stone)
-	_collider(_armory, Vector3(0, 0.56, 0), Vector3(1.16, 1.12, 0.92))
-	_world_label(_armory, Vector3(0, 0.78, 0.58), "ARMORY / 武器军械架", 0.0028)
-
-	_armory_display = Node3D.new()
-	_armory_display.name = "ArmoryDisplay"
-	_armory_display.position = Vector3(0, 1.48, 0)
-	_armory_display.scale = Vector3.ONE * 1.45
-	_armory.add_child(_armory_display)
-
-	_armory_light = OmniLight3D.new()
-	_armory_light.name = "ArmoryLight"
-	_armory_light.position.y = 1.65
-	_armory_light.omni_range = 2.2
-	_armory.add_child(_armory_light)
+	armory_gallery = ArmoryGallery.new()
+	armory_gallery.name = "ArmoryGallery"
+	_armory.add_child(armory_gallery)
+	armory_gallery.build(_white, _stone)
 
 
 func _build_archive() -> void:
@@ -360,8 +340,8 @@ func _build_interface() -> void:
 	_hub_ui = ui
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	center.offset_top = -218
-	center.offset_bottom = -162
+	center.offset_top = -244
+	center.offset_bottom = -152
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(center)
 	_prompt = PanelContainer.new()
@@ -370,8 +350,17 @@ func _build_interface() -> void:
 	_prompt.add_theme_stylebox_override("panel", EditorialStyle.plaque(
 		EditorialStyle.PAPER, EditorialStyle.INK, 1, Vector2(3, 3), Color(EditorialStyle.INK, 0.75), 18, 10))
 	center.add_child(_prompt)
+	var prompt_box := VBoxContainer.new()
+	prompt_box.add_theme_constant_override("separation", 3)
+	prompt_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prompt.add_child(prompt_box)
 	_prompt_label = EditorialStyle.make_label("", 22, EditorialStyle.INK, 700)
-	_prompt.add_child(_prompt_label)
+	_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prompt_box.add_child(_prompt_label)
+	_prompt_sub_label = EditorialStyle.make_label("", 15, Color(EditorialStyle.INK, 0.72), 500)
+	_prompt_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prompt_sub_label.visible = false
+	prompt_box.add_child(_prompt_sub_label)
 	_prompt.hide()
 
 	_archive = StasisArchiveModal.new()
@@ -414,12 +403,11 @@ func _refresh_progression() -> void:
 	affordable_upgrade = MetaProgression.has_affordable_upgrade()
 	affordable_weapon_action = MetaProgression.has_affordable_weapon_action()
 	_forge_light.light_color = GOLD if affordable_upgrade else WHITE
-	_armory_light.light_color = GOLD if affordable_weapon_action else WHITE
 	_refresh_armory_display()
 	_refresh_keepsake_cabinet()
 	_refresh_edict_altar_visual()
 	_update_forge_visual()
-	_update_armory_visual()
+	_update_armory_visual(0.0)
 	_update_cabinet_visual()
 
 	var archive := MetaProgression.archive_snapshot()
@@ -440,49 +428,9 @@ func _update_forge_visual() -> void:
 	_forge_light.light_energy = lerpf(0.45, 0.95, pulse) if affordable_upgrade else 0.18
 
 
-func _clear_armory_display() -> void:
-	if is_instance_valid(_armory_display):
-		for child in _armory_display.get_children():
-			_armory_display.remove_child(child)
-			child.queue_free()
-	_armory_weapon_id = ""
-	_armory_aspect_id = ""
-	_armory_aspect_rank = 1
-
-
 func _refresh_armory_display() -> void:
-	if not is_instance_valid(_armory_display):
-		return
-	if armory_state == ArmoryState.PICKED_UP:
-		_clear_armory_display()
-		return
-	var equipped := MetaProgression.equipped_weapon
-	if not WeaponCatalog.is_valid(equipped):
-		equipped = WeaponCatalog.DEFAULT_WEAPON_ID
-	var eq_aspect := MetaProgression.get_equipped_aspect(equipped)
-	var eq_rank := MetaProgression.get_aspect_rank(eq_aspect)
-	if _armory_weapon_id == equipped and _armory_display.get_child_count() > 0:
-		if _armory_aspect_id != eq_aspect or _armory_aspect_rank != eq_rank:
-			var existing := _armory_display.get_child(0) as Node3D
-			if existing != null:
-				WeaponAspectVisuals.apply_to_view(existing, equipped, eq_aspect, eq_rank)
-			_armory_aspect_id = eq_aspect
-			_armory_aspect_rank = eq_rank
-		return
-	for child in _armory_display.get_children():
-		_armory_display.remove_child(child)
-		child.queue_free()
-	var view_path := WeaponCatalog.view_scene_path(equipped)
-	if not view_path.is_empty() and ResourceLoader.exists(view_path):
-		var scene := load(view_path) as PackedScene
-		if scene != null:
-			var model := scene.instantiate() as Node3D
-			if model != null:
-				_armory_display.add_child(model)
-				WeaponAspectVisuals.apply_to_view(model, equipped, eq_aspect, eq_rank)
-	_armory_weapon_id = equipped
-	_armory_aspect_id = eq_aspect
-	_armory_aspect_rank = eq_rank
+	if is_instance_valid(armory_gallery):
+		armory_gallery.refresh(MetaProgression, has_picked_weapon())
 
 
 func _build_keepsake_cabinet() -> void:
@@ -566,167 +514,22 @@ func _update_cabinet_visual() -> void:
 		light.light_energy = 0.82 + 0.14 * sin(_elapsed * 2.0)
 
 
-func _update_armory_visual() -> void:
-	var pulse := 0.5 + 0.5 * sin(_elapsed * 2.2)
-	if armory_state == ArmoryState.ON_DISPLAY and is_instance_valid(_armory_display):
-		_armory_display.position.y = 1.48 + 0.05 * sin(_elapsed * 1.5)
-		_armory_display.rotation.y = _elapsed * 0.35
-	if is_instance_valid(_armory_light):
-		if _armory_gate_notice_left > 0.0:
-			var beacon := 0.5 + 0.5 * sin(_elapsed * 7.0)
-			_armory_light.light_color = Color("e8d2a0").lerp(Color("c4d0e0"), beacon * 0.5)
-			_armory_light.light_energy = lerpf(0.85, 1.65, beacon)
-		else:
-			_armory_light.light_color = GOLD if affordable_weapon_action else WHITE
-			if armory_state == ArmoryState.PICKED_UP:
-				_armory_light.light_energy = lerpf(0.24, 0.52, pulse) if affordable_weapon_action else 0.14
-			else:
-				_armory_light.light_energy = lerpf(0.45, 0.95, pulse) if affordable_weapon_action else 0.18
-		if is_instance_valid(_pickup_vfx):
-			var u := clampf(_pickup_vfx_elapsed / PICKUP_VFX_DURATION, 0.0, 1.0)
-			_armory_light.light_energy += 0.85 * sin(u * PI)
+func _update_armory_visual(delta := 0.0) -> void:
+	if is_instance_valid(armory_gallery):
+		armory_gallery.step(delta, _elapsed, _armory_gate_notice_left, _focused_weapon_id)
 
 
 func _clear_pickup_vfx() -> void:
-	if is_instance_valid(_pickup_vfx):
-		if _pickup_vfx.get_parent() != null:
-			_pickup_vfx.get_parent().remove_child(_pickup_vfx)
-		_pickup_vfx.queue_free()
-	_pickup_vfx = null
-	_pickup_vfx_elapsed = 0.0
-	_pickup_vfx_ring = null
-	_pickup_vfx_ring_mat = null
-	_pickup_vfx_shards.clear()
-	_pickup_vfx_shard_mats.clear()
-	_pickup_vfx_shard_angles.clear()
-	_pickup_vfx_shard_heights.clear()
+	if is_instance_valid(armory_gallery):
+		armory_gallery.clear_vfx()
 
 
-func _play_armory_pickup_feedback() -> void:
-	_clear_pickup_vfx()
-	if is_instance_valid(_armory) and is_instance_valid(_armory_display):
-		var fx := Node3D.new()
-		fx.name = "ArmoryPickupVFX"
-		fx.position = _armory_display.position
-		_armory.add_child(fx)
-
-		var ring_mat := StandardMaterial3D.new()
-		ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		ring_mat.albedo_color = Color(0.82, 0.85, 0.90, 0.85)
-		ring_mat.metallic = 0.25
-		ring_mat.roughness = 0.42
-		ring_mat.emission_enabled = true
-		ring_mat.emission = Color(0.76, 0.82, 0.90)
-		ring_mat.emission_energy_multiplier = 0.7
-		ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-		var ring := _build_convergence_ring(0.44, 0.38, 0.022, 8, ring_mat)
-		fx.add_child(ring)
-
-		_pickup_vfx = fx
-		_pickup_vfx_elapsed = 0.0
-		_pickup_vfx_ring = ring
-		_pickup_vfx_ring_mat = ring_mat
-
-		for i in PICKUP_SHARD_COUNT:
-			var angle := TAU * float(i) / float(PICKUP_SHARD_COUNT)
-			var h_off := 0.055 if (i % 2 == 0) else -0.055
-			var shard_mat := StandardMaterial3D.new()
-			shard_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			shard_mat.albedo_color = Color(0.14, 0.17, 0.23, 0.95)
-			shard_mat.metallic = 0.35
-			shard_mat.roughness = 0.32
-			shard_mat.emission_enabled = true
-			shard_mat.emission = Color(0.78, 0.83, 0.90)
-			shard_mat.emission_energy_multiplier = 0.55
-
-			var shard := _build_crystal_shard(0.032, 0.088, shard_mat)
-			shard.position = Vector3(cos(angle) * 0.42, h_off, sin(angle) * 0.42)
-			shard.rotation = Vector3(0.35, -angle, 0.25)
-			fx.add_child(shard)
-			_pickup_vfx_shards.append(shard)
-			_pickup_vfx_shard_mats.append(shard_mat)
-			_pickup_vfx_shard_angles.append(angle)
-			_pickup_vfx_shard_heights.append(h_off)
-
+func _play_armory_pickup_feedback(weapon_id := "") -> void:
+	var target_id := weapon_id if WeaponCatalog.is_valid(weapon_id) else MetaProgression.equipped_weapon
+	if is_instance_valid(armory_gallery):
+		armory_gallery.play_pickup_vfx(target_id)
 	if is_instance_valid(_pickup_audio) and is_inside_tree():
 		_pickup_audio.play()
-
-
-func _step_pickup_vfx(delta: float) -> void:
-	if not is_instance_valid(_pickup_vfx):
-		return
-	_pickup_vfx_elapsed += delta
-	var u := clampf(_pickup_vfx_elapsed / PICKUP_VFX_DURATION, 0.0, 1.0)
-	var ease_u := 1.0 - pow(1.0 - u, 3.0)
-	var fade := clampf(1.0 - u, 0.0, 1.0)
-	if is_instance_valid(_pickup_vfx_ring):
-		var s := lerpf(1.0, 0.16, ease_u)
-		_pickup_vfx_ring.scale = Vector3(s, 1.0, s)
-		_pickup_vfx_ring.rotation.y = ease_u * 0.9
-	if _pickup_vfx_ring_mat != null:
-		_pickup_vfx_ring_mat.albedo_color.a = 0.85 * fade
-		_pickup_vfx_ring_mat.emission_energy_multiplier = 0.7 * fade
-	for i in _pickup_vfx_shards.size():
-		var shard := _pickup_vfx_shards[i]
-		if not is_instance_valid(shard):
-			continue
-		var angle := _pickup_vfx_shard_angles[i] + ease_u * 0.85
-		var radius := lerpf(0.42, 0.04, ease_u)
-		var h := lerpf(_pickup_vfx_shard_heights[i], 0.0, ease_u)
-		shard.position = Vector3(cos(angle) * radius, h, sin(angle) * radius)
-		shard.scale = Vector3.ONE * lerpf(1.0, 0.25, ease_u)
-		var smat := _pickup_vfx_shard_mats[i]
-		if smat != null:
-			smat.albedo_color.a = 0.95 * fade
-			smat.emission_energy_multiplier = 0.55 * fade
-	if _pickup_vfx_elapsed >= PICKUP_VFX_DURATION:
-		_clear_pickup_vfx()
-
-
-func _build_convergence_ring(outer_r: float, inner_r: float, half_h: float, sides: int, mat: Material) -> MeshInstance3D:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
-	for i in sides:
-		var a0 := TAU * float(i) / float(sides)
-		var a1 := TAU * float(i + 1) / float(sides)
-		var d0 := Vector3(cos(a0), 0.0, sin(a0))
-		var d1 := Vector3(cos(a1), 0.0, sin(a1))
-		var o0t := d0 * outer_r + Vector3(0.0, half_h, 0.0)
-		var o1t := d1 * outer_r + Vector3(0.0, half_h, 0.0)
-		var i0t := d0 * inner_r + Vector3(0.0, half_h, 0.0)
-		var i1t := d1 * inner_r + Vector3(0.0, half_h, 0.0)
-		var o0b := d0 * outer_r - Vector3(0.0, half_h, 0.0)
-		var o1b := d1 * outer_r - Vector3(0.0, half_h, 0.0)
-		for v: Vector3 in [o0t, o1t, i1t, o0t, i1t, i0t, o0b, o1b, o1t, o0b, o1t, o0t]:
-			st.add_vertex(v)
-	st.generate_normals()
-	var inst := MeshInstance3D.new()
-	inst.mesh = st.commit()
-	inst.material_override = mat
-	return inst
-
-
-func _build_crystal_shard(radius: float, half_height: float, mat: Material) -> MeshInstance3D:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
-	var top := Vector3(0.0, half_height, 0.0)
-	var bot := Vector3(0.0, -half_height, 0.0)
-	var sides := 4
-	for i in sides:
-		var a0 := TAU * float(i) / float(sides)
-		var a1 := TAU * float(i + 1) / float(sides)
-		var p0 := Vector3(cos(a0) * radius, 0.0, sin(a0) * radius)
-		var p1 := Vector3(cos(a1) * radius, 0.0, sin(a1) * radius)
-		for v: Vector3 in [top, p1, p0, bot, p0, p1]:
-			st.add_vertex(v)
-	st.generate_normals()
-	var inst := MeshInstance3D.new()
-	inst.mesh = st.commit()
-	inst.material_override = mat
-	return inst
 
 
 func _block_unarmed_departure() -> void:
@@ -739,6 +542,8 @@ func _block_unarmed_departure() -> void:
 		player.velocity.z = maxf(player.velocity.z, 0.0)
 	if is_instance_valid(_prompt) and is_instance_valid(_prompt_label):
 		_prompt_label.text = UNARMED_GATE_PROMPT
+		if is_instance_valid(_prompt_sub_label):
+			_prompt_sub_label.visible = false
 		_prompt.visible = true
 	if is_instance_valid(_block_audio) and is_inside_tree():
 		_block_audio.play()
@@ -749,19 +554,19 @@ func _physics_process(delta: float) -> void:
 		return
 	if _pending_pickup_vfx and not get_tree().paused:
 		_pending_pickup_vfx = false
-		_play_armory_pickup_feedback()
+		var pending_id := _pending_pickup_weapon_id
+		_pending_pickup_weapon_id = ""
+		_play_armory_pickup_feedback(pending_id)
 	_elapsed += delta
-	_step_pickup_vfx(delta)
 	if _armory_gate_notice_left > 0.0:
 		_armory_gate_notice_left = maxf(0.0, _armory_gate_notice_left - delta)
-	_update_forge_visual()
-	_update_armory_visual()
-	_update_cabinet_visual()
-	EdictAltarVisuals.update_motion(_edict_altar_parts, _elapsed)
-	if _edict_lock_notice_left > 0.0:
-		_edict_lock_notice_left = maxf(0.0, _edict_lock_notice_left - delta)
 
 	if is_reassembling():
+		_focused_weapon_id = ""
+		_update_forge_visual()
+		_update_armory_visual(delta)
+		_update_cabinet_visual()
+		EdictAltarVisuals.update_motion(_edict_altar_parts, _elapsed)
 		if is_instance_valid(_prompt):
 			_prompt.hide()
 		return
@@ -775,11 +580,25 @@ func _physics_process(delta: float) -> void:
 			return
 
 	var target := _interaction_target()
+	_update_forge_visual()
+	_update_armory_visual(delta)
+	_update_cabinet_visual()
+	EdictAltarVisuals.update_motion(_edict_altar_parts, _elapsed)
+	if _edict_lock_notice_left > 0.0:
+		_edict_lock_notice_left = maxf(0.0, _edict_lock_notice_left - delta)
+
 	_prompt.visible = target != null or _armory_gate_notice_left > 0.0
+	if is_instance_valid(_prompt_sub_label):
+		_prompt_sub_label.visible = false
 	if target == _altar:
 		_prompt_label.text = "[ %s ] 皇冠锻造台" % KeyHint.of("interact")
-	elif target == _armory:
-		_prompt_label.text = ("[ %s ] 武器军械架" if armory_state == ArmoryState.ON_DISPLAY else "[ %s ] 武器军械架 · 更换武器") % KeyHint.of("interact")
+	elif not _focused_weapon_id.is_empty() and is_instance_valid(armory_gallery) and target == armory_gallery.slot_node(_focused_weapon_id):
+		var lines := armory_gallery.prompt_lines_for(_focused_weapon_id, MetaProgression, has_picked_weapon())
+		_prompt_label.text = str(lines.get("primary", ""))
+		var sub := str(lines.get("secondary", ""))
+		if is_instance_valid(_prompt_sub_label) and not sub.is_empty():
+			_prompt_sub_label.text = sub
+			_prompt_sub_label.visible = true
 	elif target == _stele:
 		_prompt_label.text = "[ %s ] 心象档案与赐福图鉴" % KeyHint.of("interact")
 	elif target == _cabinet:
@@ -816,7 +635,15 @@ func _refresh_edict_altar_visual() -> void:
 
 
 func _interaction_target() -> Node3D:
-	for target: Node3D in [_altar, _armory, _stele, _cabinet, _edict_altar, _gate]:
+	_focused_weapon_id = ""
+	var forward := player.view_forward()
+	var flat_fwd := Vector2(forward.x, forward.z)
+	if flat_fwd.length_squared() > 0.0001:
+		flat_fwd = flat_fwd.normalized()
+
+	var best_station: Node3D = null
+	var best_station_score := -INF
+	for target: Node3D in [_altar, _stele, _cabinet, _edict_altar, _gate]:
 		if not is_instance_valid(target):
 			continue
 		var offset := target.global_position - player.global_position
@@ -827,17 +654,49 @@ func _interaction_target() -> Node3D:
 			if absf(offset.x) < GATE_HALF_WIDTH:
 				return target
 			continue
-		var forward := player.view_forward()
-		if Vector2(forward.x, forward.z).normalized().dot(Vector2(offset.x, offset.z).normalized()) > 0.45:
-			return target
-	return null
+		var flat_off := Vector2(offset.x, offset.z)
+		var dist := flat_off.length()
+		if dist < 0.001:
+			continue
+		var dot := flat_fwd.dot(flat_off / dist)
+		if dot > 0.45:
+			var score := dot - dist * 0.14
+			if score > best_station_score:
+				best_station_score = score
+				best_station = target
+
+	if is_instance_valid(armory_gallery):
+		var slot_id := armory_gallery.pick_target_slot(player.global_position, forward, INTERACT_RANGE)
+		if not slot_id.is_empty():
+			var slot_node := armory_gallery.slot_node(slot_id)
+			if is_instance_valid(slot_node):
+				var off := slot_node.global_position - player.global_position
+				var flat_off := Vector2(off.x, off.z)
+				var dist := flat_off.length()
+				var slot_score := (flat_fwd.dot(flat_off / maxf(dist, 0.001))) - dist * 0.14
+				if best_station == null or slot_score >= best_station_score:
+					_focused_weapon_id = slot_id
+					return slot_node
+
+	return best_station
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _departing or is_reassembling() or get_tree().paused or not event.is_action_pressed("interact") or event.is_echo():
+	if _departing or is_reassembling() or get_tree().paused or event.is_echo():
+		return
+	var is_primary := event.is_action_pressed("interact")
+	var is_inspect := event.is_action_pressed("reconcile")
+	if not is_primary and not is_inspect:
 		return
 	var target := _interaction_target()
 	if target == null:
+		return
+	if not _focused_weapon_id.is_empty() and is_instance_valid(armory_gallery) and target == armory_gallery.slot_node(_focused_weapon_id):
+		get_viewport().set_input_as_handled()
+		_prompt.hide()
+		_interact_armory_slot(_focused_weapon_id, is_inspect)
+		return
+	if not is_primary:
 		return
 	get_viewport().set_input_as_handled()
 	_prompt.hide()
@@ -847,8 +706,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		add_child(forge)
 		forge.setup(MetaProgression, player)
 		forge.closed.connect(_refresh_progression, CONNECT_ONE_SHOT)
-	elif target == _armory:
-		open_armory()
 	elif target == _stele:
 		_archive.setup(MetaProgression.archive_snapshot(), MetaProgression.discovered_boons)
 		_archive.try_open()
@@ -865,27 +722,60 @@ func _unhandled_input(event: InputEvent) -> void:
 		_request_departure()
 
 
-func open_armory() -> WeaponArmory:
+func _interact_armory_slot(weapon_id: String, inspect_only: bool) -> void:
+	if not is_instance_valid(armory_gallery):
+		open_armory(weapon_id)
+		return
+	if inspect_only:
+		open_armory(weapon_id)
+		return
+	match armory_gallery.slot_state(weapon_id):
+		ArmoryGallery.SlotState.EQUIPPED_HELD:
+			open_armory(weapon_id)
+		ArmoryGallery.SlotState.AVAILABLE_ON_DISPLAY:
+			if not has_picked_weapon() and MetaProgression.equipped_weapon == weapon_id:
+				confirm_armory_pickup(true, weapon_id)
+			elif MetaProgression.equip_weapon(weapon_id):
+				confirm_armory_pickup(true, weapon_id)
+			else:
+				open_armory(weapon_id)
+		ArmoryGallery.SlotState.LOCKED_AFFORDABLE:
+			if MetaProgression.unlock_weapon(weapon_id):
+				if MetaProgression.equip_weapon(weapon_id):
+					confirm_armory_pickup(true, weapon_id)
+				else:
+					_refresh_progression()
+			else:
+				open_armory(weapon_id)
+		_:
+			open_armory(weapon_id)
+
+
+func open_armory(initial_weapon_id := "") -> WeaponArmory:
 	if is_instance_valid(_prompt):
 		_prompt.hide()
 	var armory := ARMORY.instantiate() as WeaponArmory
 	armory.name = "WeaponArmory"
 	add_child(armory)
 	armory.setup(MetaProgression, player)
+	if not initial_weapon_id.is_empty() and WeaponCatalog.is_valid(initial_weapon_id):
+		armory.select_weapon(initial_weapon_id)
 	armory.weapon_selected.connect(_on_armory_weapon_selected)
 	armory.closed.connect(_on_armory_closed, CONNECT_ONE_SHOT)
 	return armory
 
 
-func _on_armory_weapon_selected(_weapon_id: String, _aspect_id: String) -> void:
-	confirm_armory_pickup(true)
+func _on_armory_weapon_selected(weapon_id: String, _aspect_id: String) -> void:
+	confirm_armory_pickup(true, weapon_id)
 
 
 func _on_armory_closed() -> void:
 	_refresh_progression()
 	if _pending_pickup_vfx and not get_tree().paused:
 		_pending_pickup_vfx = false
-		_play_armory_pickup_feedback()
+		var pending_id := _pending_pickup_weapon_id
+		_pending_pickup_weapon_id = ""
+		_play_armory_pickup_feedback(pending_id)
 
 
 func open_edicts_panel() -> EdictsHeatUI:

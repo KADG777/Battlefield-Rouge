@@ -1,7 +1,9 @@
 extends Node
-## End-to-end headless verification of the StasisHub empty-hand entry,
-## WeaponArmory weapon pickup & display clearing, unarmed DepartureGate guard,
-## post-pickup weapon/aspect swapping, armed departure, and direct combat compatibility.
+## End-to-end headless verification of the StasisHub 5-weapon Hades-style physical
+## ArmoryGallery: 5 real 3D weapon pedestals, spatial clearance & colliders, direct
+## walk-up pickup/swap without modal, previous weapon returning to its pedestal,
+## empty-slot crystal resonance sigil, locked weapon protection & direct unlock+equip,
+## held-slot Aspect/Upgrade panel access, unarmed DepartureGate guard, and read-only pickup.
 
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
 
@@ -35,21 +37,54 @@ func _run() -> void:
 	await _physics_frames(3)
 
 	var player := hub.player
-	var display := hub.get_node_or_null("ArmoryAltar/ArmoryDisplay") as Node3D
+	var gallery := hub.armory_gallery
 	var weapon_hud := hub.get_node_or_null("HubInterface/HubWeaponPanel") as EditorialWeaponPanel
 	var shadow_body := player.get_node("ShadowBody") as ProtagonistBody
 	var skeleton := shadow_body._skeleton as Skeleton3D
 
-	# 1. Entering StasisHub unarmed while ArmoryDisplay showcases the weapon.
-	_check("Hub starts unarmed with ArmoryDisplay showcase and hidden HubWeaponPanel",
+	if not _check("StasisHub builds ArmoryGallery with all 5 weapon pedestals",
+		gallery != null and gallery.slot_count() == 5 and gallery.slot_ids() == WeaponCatalog.IDS):
+		_finish()
+		return
+
+	# 1. Verify all 5 3D weapon previews, independent colliders, and non-overlapping walkable layout.
+	var all_models_loaded := true
+	var all_colliders_valid := true
+	var all_in_gallery_zone := true
+	var min_pair_dist := INF
+	var positions: Array[Vector3] = []
+	for wid in WeaponCatalog.IDS:
+		all_models_loaded = all_models_loaded and gallery.is_slot_showing_weapon(wid)
+		var slot_root := gallery.slot_node(wid)
+		var col_body := slot_root.get_node_or_null("Collider") as StaticBody3D if slot_root != null else null
+		all_colliders_valid = all_colliders_valid and col_body != null and col_body.collision_layer == CollisionLayers.WORLD
+		var wp := gallery.slot_world_position(wid)
+		positions.append(wp)
+		if wp.x < -5.8 or wp.x > -3.4 or wp.z < -9.7 or wp.z > -3.2:
+			all_in_gallery_zone = false
+	for i in positions.size():
+		for j in range(i + 1, positions.size()):
+			min_pair_dist = minf(min_pair_dist, positions[i].distance_to(positions[j]))
+
+	_check("all 5 weapon pedestals display real 3D weapon views with independent colliders and clean spacing",
+		all_models_loaded
+		and all_colliders_valid
+		and all_in_gallery_zone
+		and min_pair_dist >= 1.15
+		and gallery.slot_display("obsidian_pistol").get_child(0) is ObsidianPistolView
+		and gallery.slot_state("obsidian_pistol") == ArmoryGallery.SlotState.AVAILABLE_ON_DISPLAY
+		and not gallery.is_slot_sealed("obsidian_pistol")
+		and gallery.slot_state("rifle") == ArmoryGallery.SlotState.LOCKED_UNAFFORDABLE
+		and gallery.is_slot_sealed("rifle"))
+
+	# 2. Entering StasisHub unarmed keeps hands lowered, weapon hidden, and combat blocked.
+	_check("Hub starts unarmed with hidden weapon and hidden HubWeaponPanel",
 		not hub.has_picked_weapon()
 		and hub.armory_state == StasisHub.ArmoryState.ON_DISPLAY
 		and not player.is_weapon_held()
 		and not player.weapon.visible
 		and not player.weapon.trigger_enabled
 		and not shadow_body.armed
-		and display != null and display.get_child_count() == 1
-		and display.get_child(0) is ObsidianPistolView
 		and weapon_hud != null and not weapon_hud.visible
 		and hub.find_children("*", "RealmHUD", true, false).is_empty())
 
@@ -85,21 +120,19 @@ func _run() -> void:
 	_check("movement and dash work normally while unarmed in Hub",
 		dash_fired[0] and player.position.distance_to(start_pos) > 0.5)
 
-	# 2. Unarmed DepartureGate checks (both walk-through and [F] interact are blocked).
+	# 3. Unarmed DepartureGate guard (both walk-through and [F] interact are blocked).
 	var departures := [0]
 	hub.departure_requested.connect(func(): departures[0] += 1)
 
-	# Walk-through block.
 	player.recover_from_fall(Vector3(0.0, 0.02, hub._gate.position.z - 1.2))
 	await _physics_frames(2)
-	_check("walking into DepartureGate unarmed is blocked with guidance prompt",
+	_check("walking into DepartureGate unarmed is blocked with updated gallery guidance prompt",
 		departures[0] == 0
 		and not hub._departing
 		and player.position.z >= hub._gate.position.z + 0.4
 		and hub._prompt.visible
-		and hub._prompt_label.text.contains("武器军械架"))
+		and hub._prompt_label.text.contains("武器陈列台"))
 
-	# [F] interact block while facing gate.
 	_place_player(player, Vector3(0.0, 0.02, hub._gate.position.z + 1.4), Vector3(0.0, 1.4, hub._gate.position.z - 1.0))
 	await _physics_frames(2)
 	_check("facing DepartureGate unarmed shows armed-required prompt",
@@ -109,46 +142,40 @@ func _run() -> void:
 	_check("pressing interact at DepartureGate unarmed does not depart",
 		departures[0] == 0 and not hub._departing and tree.current_scene == hub)
 
-	# 3. Opening WeaponArmory via [F] with only default obsidian_pistol unlocked.
-	_place_player(player, Vector3(-4.2, 0.02, -4.35), Vector3(-4.2, 1.35, -6.5))
+	# 4. Walk up to unlocked obsidian_pistol pedestal and directly pick it up via [F] (NO modal!).
+	_face_slot(player, gallery, "obsidian_pistol")
 	await _physics_frames(2)
-	_check("facing ArmoryAltar before pickup shows armory prompt",
-		hub._prompt.visible and hub._prompt_label.text == "[ F ] 武器军械架")
+	_check("facing unlocked obsidian_pistol plinth shows direct pickup prompt and trait summary",
+		hub._prompt.visible
+		and hub._prompt_label.text.contains("黑晶手枪")
+		and hub._prompt_label.text.contains("拿取")
+		and hub._prompt_sub_label.visible
+		and not hub._prompt_sub_label.text.is_empty())
+
 	_send_action(&"interact")
-	var armory := hub.get_node_or_null("WeaponArmory") as WeaponArmory
-	if not _check("interact opens WeaponArmory modal and pauses Hub", armory != null and tree.paused):
-		_finish()
-		return
-
-	var pistol_btn := armory._cards["obsidian_pistol"].equip_button as Button
-	_check("default obsidian_pistol pickup button is enabled when entering Hub unarmed",
-		not pistol_btn.disabled and pistol_btn.text == "拿取")
-
-	pistol_btn.pressed.emit()
-	_check("picking up default obsidian_pistol raises weapon, clears ArmoryDisplay, and shows HubWeaponPanel",
-		hub.has_picked_weapon()
+	await _frames(2)
+	_check("pressing [F] on obsidian_pistol plinth directly equips weapon without opening modal",
+		hub.get_node_or_null("WeaponArmory") == null
+		and not tree.paused
+		and hub.has_picked_weapon()
 		and hub.armory_state == StasisHub.ArmoryState.PICKED_UP
 		and player.is_weapon_held()
+		and player.equipped_weapon_id == "obsidian_pistol"
 		and player.weapon.visible
 		and not player.weapon.trigger_enabled
 		and shadow_body.armed
-		and display.get_child_count() == 0
 		and weapon_hud.visible
 		and weapon_hud.weapon == player.weapon
-		and pistol_btn.disabled
-		and pistol_btn.text == "已手持")
+		and not gallery.is_slot_showing_weapon("obsidian_pistol")
+		and gallery.is_slot_showing_held_sigil("obsidian_pistol")
+		and gallery.slot_state("obsidian_pistol") == ArmoryGallery.SlotState.EQUIPPED_HELD
+		and gallery.is_slot_showing_weapon("rifle")
+		and gallery.active_vfx_count() >= 1)
 
-	# Close modal with ESC: triggers pending pickup VFX/audio cleanly and self-cleans.
-	_send_key(KEY_ESCAPE)
-	await _frames(2)
-	var pickup_vfx_seen := hub.get_node_or_null("ArmoryAltar/ArmoryPickupVFX") != null
-	_check("closing WeaponArmory unpauses Hub and plays crystal convergence pickup VFX",
-		not tree.paused and not is_instance_valid(armory) and pickup_vfx_seen)
-
-	# Wait for VFX (~0.36s) to self-clean and skeleton to update two-handed armed grip.
-	await _physics_frames(32)
-	_check("pickup convergence VFX self-cleans with zero leaked nodes",
-		hub.get_node_or_null("ArmoryAltar/ArmoryPickupVFX") == null)
+	# Wait for pickup convergence VFX (~0.42s) to self-clean and skeleton to settle into armed grip.
+	await _physics_frames(34)
+	_check("per-pedestal pickup convergence VFX self-cleans with zero leaked nodes",
+		gallery.active_vfx_count() == 0)
 
 	await skeleton.skeleton_updated
 	var armed_grip := player.weapon.grip_transform()
@@ -159,51 +186,121 @@ func _run() -> void:
 		and armed_l_wrist.distance_to(armed_grip * ProtagonistBody.LEFT_PISTOL_WRIST) < 0.08
 		and not player.weapon.try_fire())
 
-	# 4. MetaProgression.changed after pickup (e.g. funding & CrownForge upgrade) must NOT respawn display.
+	# 5. Locked unaffordable weapon protection: interacting with laser at 0 Will does NOT unlock, opens details modal.
+	_face_slot(player, gallery, "laser")
+	await _physics_frames(2)
+	_check("facing locked unaffordable laser plinth shows sealed cost prompt",
+		hub._prompt.visible
+		and hub._prompt_label.text.contains("棱镜光束枪")
+		and hub._prompt_label.text.contains("封存"))
+	_send_action(&"interact")
+	await _frames(2)
+	var detail_armory := hub.get_node_or_null("WeaponArmory") as WeaponArmory
+	_check("interacting with unaffordable locked weapon preserves lock and opens detail modal on laser",
+		not MetaProgression.is_weapon_unlocked("laser")
+		and detail_armory != null
+		and tree.paused
+		and detail_armory.selected_weapon_id == "laser")
+	_send_key(KEY_ESCAPE)
+	await _frames(2)
+
+	# 6. MetaProgression.changed after pickup (funding & CrownForge upgrade) must NOT respawn held weapon on its plinth.
 	MetaProgression.settle_run("hub-pickup-fund", 500, 30)
 	MetaProgression.purchase("resolve")
 	await _physics_frames(2)
-	_check("MetaProgression.changed after pickup never respawns ArmoryDisplay model",
+	_check("MetaProgression.changed after pickup keeps held weapon off its plinth",
 		hub.has_picked_weapon()
-		and display.get_child_count() == 0
+		and not gallery.is_slot_showing_weapon("obsidian_pistol")
+		and gallery.is_slot_showing_held_sigil("obsidian_pistol")
 		and player.is_weapon_held()
 		and player.weapon.visible)
 
-	# 5. Re-opening WeaponArmory after pickup to swap to laser + laser_refractor aspect.
-	_place_player(player, Vector3(-4.2, 0.02, -4.35), Vector3(-4.2, 1.35, -6.5))
+	# 7. Locked affordable weapon: walking up to rifle plinth (60 Will) directly unlocks & equips it,
+	# returning obsidian_pistol back to its own pedestal!
+	_face_slot(player, gallery, "rifle")
 	await _physics_frames(2)
-	_check("facing ArmoryAltar after pickup shows swap-weapon prompt",
-		hub._prompt.visible and hub._prompt_label.text.contains("更换武器"))
+	_check("funded rifle plinth shows direct unseal-and-equip prompt",
+		hub._prompt.visible
+		and hub._prompt_label.text.contains("解封并装备")
+		and hub._prompt_label.text.contains("晶振步枪"))
+	var will_before := MetaProgression.will_shards
 	_send_action(&"interact")
-	armory = hub.get_node_or_null("WeaponArmory") as WeaponArmory
-	if not _check("ArmoryAltar can be re-opened after pickup", armory != null and tree.paused):
+	await _frames(2)
+	_check("interacting with affordable locked rifle directly unlocks, equips, and returns pistol to its plinth",
+		hub.get_node_or_null("WeaponArmory") == null
+		and not tree.paused
+		and MetaProgression.is_weapon_unlocked("rifle")
+		and MetaProgression.will_shards == will_before - 60
+		and player.equipped_weapon_id == "rifle"
+		and player.weapon._view.name == "RifleView"
+		and weapon_hud._weapon_id == &"rifle"
+		and not gallery.is_slot_showing_weapon("rifle")
+		and gallery.is_slot_showing_held_sigil("rifle")
+		and not gallery.is_slot_sealed("rifle")
+		and gallery.is_slot_showing_weapon("obsidian_pistol")
+		and not gallery.is_slot_showing_held_sigil("obsidian_pistol"))
+
+	# 8. Direct 3D swap back to obsidian_pistol (already unlocked): returns rifle to its plinth!
+	_face_slot(player, gallery, "obsidian_pistol")
+	await _physics_frames(2)
+	_check("facing returned obsidian_pistol plinth shows direct equip prompt",
+		hub._prompt.visible
+		and hub._prompt_label.text.contains("装备")
+		and hub._prompt_label.text.contains("黑晶手枪"))
+	_send_action(&"interact")
+	await _frames(2)
+	_check("direct swap back to obsidian_pistol updates hands and restores rifle onto its plinth",
+		hub.get_node_or_null("WeaponArmory") == null
+		and player.equipped_weapon_id == "obsidian_pistol"
+		and gallery.is_slot_showing_weapon("rifle")
+		and not gallery.is_slot_showing_held_sigil("rifle")
+		and not gallery.is_slot_showing_weapon("obsidian_pistol")
+		and gallery.is_slot_showing_held_sigil("obsidian_pistol"))
+
+	# 9. Unlock & equip laser directly, then re-interact on held laser plinth to open its Aspect/Upgrade panel.
+	_face_slot(player, gallery, "laser")
+	await _physics_frames(2)
+	_send_action(&"interact")
+	await _frames(2)
+	_check("directly unlocking and equipping laser puts obsidian_pistol back and clears laser plinth",
+		MetaProgression.is_weapon_unlocked("laser")
+		and player.equipped_weapon_id == "laser"
+		and not gallery.is_slot_showing_weapon("laser")
+		and gallery.is_slot_showing_held_sigil("laser")
+		and gallery.is_slot_showing_weapon("obsidian_pistol"))
+
+	await _physics_frames(2)
+	_check("facing currently held laser plinth shows Aspect & Upgrade prompt",
+		hub._prompt.visible
+		and hub._prompt_label.text.contains("已携行")
+		and hub._prompt_label.text.contains("形态与强化"))
+	_send_action(&"interact")
+	var armory := hub.get_node_or_null("WeaponArmory") as WeaponArmory
+	if not _check("pressing [F] on held plinth opens WeaponArmory pre-selected to laser",
+		armory != null and tree.paused and armory.selected_weapon_id == "laser"):
 		_finish()
 		return
 
-	(armory._cards["laser"].unlock_button as Button).pressed.emit()
-	(armory._cards["laser"].equip_button as Button).pressed.emit()
-	armory.select_weapon("laser")
-	await _frames(1)
 	var ref_card: Dictionary = armory._aspect_cards["laser_refractor"]
 	(ref_card["unlock_button"] as Button).pressed.emit()
 	(ref_card["equip_button"] as Button).pressed.emit()
 	await _frames(1)
-	_check("swapping weapon and aspect after pickup updates live held view & HUD while keeping display empty",
+	_check("equipping laser_refractor aspect updates held weapon & HUD while keeping laser plinth in held state",
 		player.equipped_weapon_id == "laser"
 		and player.equipped_aspect_id == "laser_refractor"
 		and player.weapon.visible
 		and str(player.weapon._view.get_meta(&"applied_aspect_id", "")) == "laser_refractor"
 		and weapon_hud.visible
-		and weapon_hud.weapon == player.weapon
 		and weapon_hud._weapon_id == &"laser"
-		and display.get_child_count() == 0)
+		and not gallery.is_slot_showing_weapon("laser")
+		and gallery.is_slot_showing_held_sigil("laser"))
 
 	_send_key(KEY_ESCAPE)
 	await _frames(2)
-	_check("closing re-opened WeaponArmory keeps display empty and held weapon active",
-		not tree.paused and display.get_child_count() == 0 and player.weapon.visible)
+	_check("closing WeaponArmory unpauses Hub and keeps held laser active",
+		not tree.paused and not gallery.is_slot_showing_weapon("laser") and player.weapon.visible)
 
-	# 6. Armed departure through DepartureGate succeeds and enters Floor 1 Room 1 with loadout preserved.
+	# 10. Armed departure through DepartureGate enters Floor 1 Room 1 with loadout preserved.
 	_place_player(player, Vector3(0.0, 0.02, hub._gate.position.z + 1.4), Vector3(0.0, 1.4, hub._gate.position.z - 1.0))
 	await _physics_frames(2)
 	_check("facing DepartureGate while armed shows depart prompt",
@@ -232,7 +329,7 @@ func _run() -> void:
 		and combat_player.equipped_weapon_id == "laser"
 		and combat_player.equipped_aspect_id == "laser_refractor")
 
-	# 7. Direct combat player instantiation (skipping StasisHub) auto-equips persisted weapon cleanly.
+	# 11. Direct combat player instantiation (skipping StasisHub) auto-equips persisted weapon cleanly.
 	var direct_player := PLAYER_SCENE.instantiate() as Player
 	add_child(direct_player)
 	await _frames(2)
@@ -248,32 +345,34 @@ func _run() -> void:
 	direct_player.queue_free()
 	await _frames(2)
 
-	# 8. Read-only save protection must still allow picking up the currently equipped showcase weapon and departing.
+	# 12. Read-only save protection must still allow direct walk-up pickup of the currently equipped weapon.
 	var prev_read_only := MetaProgression._read_only
 	MetaProgression._read_only = true
 	var ro_hub := preload("res://levels/stasis_hub/stasis_hub.tscn").instantiate() as StasisHub
 	add_child(ro_hub)
 	await _physics_frames(3)
-	var ro_armory := ro_hub.open_armory()
-	await _frames(2)
 	var eq_id := MetaProgression.equipped_weapon
-	var ro_btn := ro_armory._cards[eq_id].equip_button as Button
-	_check("read-only save protection still enables pickup button for currently equipped showcase weapon",
-		not ro_btn.disabled and ro_btn.text == "拿取")
-	ro_btn.pressed.emit()
+	_face_slot(ro_hub.player, ro_hub.armory_gallery, eq_id)
+	await _physics_frames(2)
+	_send_action(&"interact")
 	await _frames(2)
-	var ro_display := ro_hub.get_node_or_null("ArmoryAltar/ArmoryDisplay") as Node3D
-	_check("read-only pickup clears ArmoryDisplay, raises weapon, and unblocks departure",
+	_check("read-only save protection still allows direct pedestal pickup of equipped weapon",
 		ro_hub.has_picked_weapon()
 		and ro_hub.player.is_weapon_held()
 		and ro_hub.player.weapon.visible
-		and ro_display != null and ro_display.get_child_count() == 0)
-	ro_armory.close()
+		and not ro_hub.armory_gallery.is_slot_showing_weapon(eq_id)
+		and ro_hub.armory_gallery.is_slot_showing_held_sigil(eq_id))
 	ro_hub.queue_free()
 	MetaProgression._read_only = prev_read_only
 	await _frames(2)
 
 	_finish()
+
+
+func _face_slot(player: Player, gallery: ArmoryGallery, weapon_id: String) -> void:
+	var slot_pos := gallery.slot_world_position(weapon_id)
+	var stand_pos := slot_pos + Vector3(1.65, 0.02, 0.0)
+	_place_player(player, stand_pos, slot_pos + Vector3(0.0, 1.38, 0.0))
 
 
 func _place_player(player: Player, point: Vector3, look_target: Vector3) -> void:

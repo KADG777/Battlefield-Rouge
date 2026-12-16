@@ -941,9 +941,12 @@ func _test_hub_armory_aspects_ui_and_materials() -> void:
 	add_child(hub)
 	await _physics_frames(3)
 
-	var display := hub.get_node_or_null("ArmoryAltar/ArmoryDisplay") as Node3D
-	_check("ArmoryDisplay showcases initial weapon before pickup",
-		display != null and display.get_child_count() == 1)
+	var gallery := hub.armory_gallery
+	_check("ArmoryGallery showcases all 5 weapons before pickup",
+		gallery != null
+		and gallery.slot_count() == 5
+		and gallery.is_slot_showing_weapon("obsidian_pistol")
+		and gallery.is_slot_showing_weapon("laser"))
 
 	MetaProgression.settle_run("m5-2-hub-ui", 400, 40)
 	var armory := load("res://ui/weapon_armory/weapon_armory.tscn").instantiate() as WeaponArmory
@@ -969,7 +972,7 @@ func _test_hub_armory_aspects_ui_and_materials() -> void:
 	(ref_card["equip_button"] as Button).pressed.emit()
 	await _frames(2)
 
-	_check("Armory UI unlock+upgrade+equip syncs MetaProgression, raises held weapon with aspect materials, and clears ArmoryDisplay",
+	_check("Armory UI unlock+upgrade+equip syncs MetaProgression, raises held weapon with aspect materials, and switches laser plinth to held sigil",
 		MetaProgression.is_aspect_unlocked("laser_refractor")
 		and MetaProgression.get_aspect_rank("laser_refractor") == 2
 		and MetaProgression.get_equipped_aspect("laser") == "laser_refractor"
@@ -978,8 +981,10 @@ func _test_hub_armory_aspects_ui_and_materials() -> void:
 		and hub.player.is_weapon_held()
 		and hub.player.weapon.visible
 		and str(hub.player.weapon._view.get_meta(&"applied_aspect_id", "")) == "laser_refractor"
-		and display != null
-		and display.get_child_count() == 0)
+		and gallery != null
+		and not gallery.is_slot_showing_weapon("laser")
+		and gallery.is_slot_showing_held_sigil("laser")
+		and gallery.is_slot_showing_weapon("obsidian_pistol"))
 
 	armory.close()
 	hub.queue_free()
