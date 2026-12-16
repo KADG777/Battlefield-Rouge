@@ -430,11 +430,11 @@ const BOON_COPY: Dictionary = {
 		"terms": [&"clock", &"panic", &"dual_resonance"],
 	},
 	"dual_hysterical_rampage": {
-		"line": "打爆{h}弱点{/h}以 {n}×3.5{/n} 轰向墙体（击杀则转轰邻敌），{h}撞墙{/h}瞬间连锁引爆全场弱点并附 {n}30{/n} 伤余波",
+		"line": "打爆{h}弱点{/h}或背刺暴击以 {n}×3.5{/n} 轰向墙体（击杀转轰邻敌），{h}撞墙{/h}连锁引爆全场弱点并附 {n}30{/n} 伤余波",
 		"terms": [&"panic", &"wall_slam", &"dual_resonance"],
 	},
 	"dual_slumber_magma": {
-		"line": "攻击带{h}时钟{/h}敌 +{n}20{/n} 蓄压；时钟爆发轰飞全场带钟敌（{n}×3.2{/n}），{h}撞墙{/h}或互撞爆出 {n}4.5m / 65{/n} 伤熔岩晶刺并续钟",
+		"line": "攻击带{h}时钟{/h}敌 +{n}20{/n} 蓄压并推进 {n}0.35s{/n}；时钟爆发轰飞全场带钟敌（{n}×3.2{/n}），{h}撞墙{/h}或互撞爆出 {n}4.5m / 65{/n} 伤熔岩晶刺并续钟",
 		"terms": [&"clock", &"wall_slam", &"dual_resonance"],
 	},
 	"dual_spiteful_deluge": {

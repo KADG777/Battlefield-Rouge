@@ -102,6 +102,7 @@ const POM_FORBIDDEN_KEYS := {
 	"duration": true,
 	"time_scale": true,
 	"move_scale": true,
+	"ads_move_scale": true,
 	"attack_scale": true,
 	"attack_speed": true,
 	"world_scale": true,

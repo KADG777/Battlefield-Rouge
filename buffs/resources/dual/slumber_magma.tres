@@ -10,8 +10,8 @@ slot = 3
 rarity = 4
 core = false
 required_sins = Array[int]([0, 2])
-description = "攻击带时钟的敌人时额外注入 20 点蓄压，大幅加快时钟爆发
+description = "攻击带时钟的敌人时额外注入 20 点蓄压并推进时钟 0.35 秒，大幅加快时钟爆发
 时钟爆发时，全场带钟敌人被轰向墙体（击退力 ×3.2）
 撞墙或撞击其他敌人时爆出熔岩晶刺（65 伤、半径 4.5 米），并为受波及敌人挂载新时钟"
 script_hook = ExtResource("2")
-parameters = {"pressure_bonus": 20.0, "launch_strength": 3.2, "lava_damage": 65.0, "lava_radius": 4.5}
+parameters = {"pressure_bonus": 20.0, "clock_advance": 0.35, "launch_strength": 3.2, "lava_damage": 65.0, "lava_radius": 4.5}

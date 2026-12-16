@@ -22,6 +22,7 @@ const RAMPAGE_CASCADE_RADIUS := 4.5
 
 var _gazed: Dictionary = {}
 var _gaze_dwell: Dictionary = {}
+var _latent_before_death: Dictionary = {}
 var _mire_nodes: Array[MeshInstance3D] = []
 var _mire_zones: Array[Dictionary] = []
 var _mire_tick_timers: Dictionary = {}
@@ -114,6 +115,9 @@ func on_event(event: StringName, context: Dictionary) -> void:
 	if event == &"sorrow_tear_spawn_before":
 		_on_tear_spawn_before(context)
 		return
+	if event == &"enemy_damage_before":
+		_snapshot_latency(context)
+		return
 	if context.get("dual_chain", false):
 		return
 	match event:
@@ -154,12 +158,32 @@ func _child_context(context: Dictionary) -> Dictionary:
 	return child
 
 
+func _snapshot_latency(context: Dictionary) -> void:
+	if not _active("dual_suffocating_mire"):
+		return
+	var target := context.get("target") as Node3D
+	if not is_instance_valid(target) or not manager.is_enemy(target):
+		return
+	var sloth := family(manager, "sloth")
+	var id := target.get_instance_id()
+	if sloth != null and bool(sloth.call("has_latency", target)):
+		_latent_before_death[id] = weakref(target)
+	else:
+		_latent_before_death.erase(id)
+
+
 func _on_hit_after(context: Dictionary) -> void:
 	if int(context.get("proc_depth", 0)) > 0 or float(context.get("dealt", 0.0)) <= 0.0:
 		return
 	var target := context.get("target") as Node3D
 	if not is_instance_valid(target) or not manager.is_enemy(target):
 		return
+	# Fear backstab crits (e.g. fear_flash_backstab without physical facets) still trigger Fear duals.
+	if bool(context.get("fear_critical", false)) and int(context.get("fear_flaw", -1)) < 0:
+		if _active("dual_tearful_panic"):
+			_tearful_panic(context)
+		if _active("dual_hysterical_rampage"):
+			_hysterical_launch(context)
 	var health := manager.health_of(target)
 	if health == null or health.is_dead():
 		return
@@ -168,6 +192,7 @@ func _on_hit_after(context: Dictionary) -> void:
 		var clock = sloth.clocks.get(target.get_instance_id())
 		if is_instance_valid(clock) and clock.active:
 			clock.add_shot_pressure(_parameter("dual_slumber_magma", "pressure_bonus", 20.0))
+			clock.advance(_parameter("dual_slumber_magma", "clock_advance", 0.35))
 	if _active("dual_frozen_paranoia") and _gazed.has(target.get_instance_id()):
 		var fear := family(manager, "fear")
 		if sloth != null:
@@ -175,6 +200,7 @@ func _on_hit_after(context: Dictionary) -> void:
 				var clock = sloth.clocks.get(target.get_instance_id())
 				if is_instance_valid(clock) and clock.active:
 					clock.add_shot_pressure(15.0)
+					clock.advance(0.25)
 			else:
 				sloth.call("apply_latency", target)
 		if fear != null and not bool(fear.call("has_panic", target)):
@@ -210,6 +236,7 @@ func _hysterical_launch(context: Dictionary) -> void:
 		var target_health := manager.health_of(target)
 		target_alive = target_health != null and not target_health.is_dead()
 	if target_alive:
+		context["skip_impact"] = true
 		wrath.call("knock_toward_wall", target, strength, _child_context(context))
 		return
 	# When the flaw crit outright kills the target, transfer the violent launch
@@ -249,7 +276,8 @@ func _on_tear_spawn_before(context: Dictionary) -> void:
 	if _active("dual_suffocating_mire") and reason in [&"death", &"splash_kill", &"saturation"]:
 		var sloth := family(manager, "sloth")
 		var enemy := context.get("enemy") as Node
-		var has_sloth := sloth != null and is_instance_valid(enemy) and bool(sloth.call("has_latency", enemy))
+		var has_sloth := (sloth != null and is_instance_valid(enemy) and bool(sloth.call("has_latency", enemy))) \
+			or (is_instance_valid(enemy) and _latent_before_death.has(enemy.get_instance_id()))
 		if _in_mire(pos) or has_sloth:
 			context.count = int(context.get("count", 1)) * 2
 		_spawn_mire_zone(pos)
@@ -306,7 +334,7 @@ func _wall_synergies(context: Dictionary) -> void:
 			child.dual_flaw_cascade = true
 			fear.call("detonate_all_flaws", child)
 			var cascade_dmg := _parameter("dual_hysterical_rampage", "cascade_damage", 30.0)
-			_radial_spikes(context.get("position", manager.player.global_position), RAMPAGE_CASCADE_RADIUS, cascade_dmg, child, BoonPalette.COLORS[1], BoonPalette.COLORS[2])
+			_radial_spikes(context.get("position", manager.player.global_position), RAMPAGE_CASCADE_RADIUS, cascade_dmg, context, BoonPalette.COLORS[1], BoonPalette.COLORS[2])
 
 
 func _tearful_panic(context: Dictionary) -> void:
@@ -320,6 +348,7 @@ func _tearful_panic(context: Dictionary) -> void:
 	var damage := _parameter("dual_tearful_panic", "pool_damage", 35.0)
 	var stacks := maxi(1, int(round(_parameter("dual_tearful_panic", "erosion_stacks", 5.0))))
 	var ground_pos := _ground_point(center)
+	context["skip_impact"] = true
 	manager.aoe(center, radius, damage, _child_context(context))
 	for enemy in manager.targets_in_radius(center, radius):
 		sorrow.call("add_erosion", enemy, stacks, _child_context(context))
@@ -464,6 +493,11 @@ func _radial_spikes(center: Vector3, radius: float, damage: float, context: Dict
 
 func tick(delta: float) -> void:
 	_deluge_tear_cd = maxf(0.0, _deluge_tear_cd - delta)
+	for id in _latent_before_death.keys():
+		var enemy = _latent_before_death[id].get_ref()
+		var health := manager.health_of(enemy) if is_instance_valid(enemy) else null
+		if not is_instance_valid(enemy) or health == null or health.is_dead():
+			_latent_before_death.erase(id)
 	_tick_gaze(delta)
 	_tick_mire(delta)
 	_tick_panic_pools(delta)
@@ -638,6 +672,11 @@ func _tick_mire(delta: float) -> void:
 func _tick_panic_pools(delta: float) -> void:
 	if _panic_pools.is_empty():
 		return
+	if not _active("dual_tearful_panic"):
+		_panic_pools.clear()
+		for enemy in manager.enemies():
+			manager.clear_status(enemy, TEARFUL_SLOW)
+		return
 	var sorrow := family(manager, "sorrow")
 	for i in range(_panic_pools.size() - 1, -1, -1):
 		var pool_data: Dictionary = _panic_pools[i]
@@ -715,4 +754,5 @@ func cleanup() -> void:
 	_pools.clear()
 	_gazed.clear()
 	_gaze_dwell.clear()
+	_latent_before_death.clear()
 	_deluge_tear_cd = 0.0

@@ -178,9 +178,10 @@ func _test_slumber_magma() -> void:
 	var sloth = _family("sloth")
 	var clock: LatencyStatus = sloth.apply_latency(dummy)
 	var before_pressure := clock.burst_damage()
+	var before_remaining := clock.remaining
 	await _shoot_body(dummy)
 	var after_pressure := clock.burst_damage()
-	_check("slumber magma injects real extra shot pressure on hit_after", after_pressure >= before_pressure + 25.0)
+	_check("slumber magma injects extra shot pressure and advances clock countdown on hit_after", after_pressure >= before_pressure + 25.0 and clock.remaining <= before_remaining - 0.30)
 
 	# 2. Clock detonation launches latent enemies into a real wall, erupts lava spikes,
 	#    and reapplies a fresh Sloth clock onto nearby bystanders hit by the magma.
@@ -243,6 +244,17 @@ func _test_tearful_panic() -> void:
 	await _frames(36)
 	_check("active tearful pool reapplies erosion during its sustained duration", sorrow.erosion_layers(nearby) >= 1)
 
+	# Sole Fear core = fear_flash_backstab (backstab crit without physical facets) still triggers Tearful Panic!
+	await _reset(["sorrow_gun_needles", "fear_flash_backstab", "dual_tearful_panic"])
+	sorrow = _family("sorrow")
+	var back_victim := _enemy(Vector3(0, 0, -2.0))
+	var back_nearby := _enemy(Vector3(2.2, 0, -2.0))
+	back_victim.rotation = Vector3.ZERO # Faces -Z; player at -0.5 is behind (+Z).
+	_player.global_position = Vector3(0, 0, -0.5)
+	await _frames(2, false)
+	_player.melee._strike_one(_player.melee.blade_data, _manager.hitbox_of(back_victim), _player.global_position + Vector3.UP, Vector3.FORWARD)
+	_check("fear_flash_backstab sole core triggers tearful pool and 5 erosion via real backstab crit", not _dual()._pools.is_empty() and sorrow.erosion_layers(back_nearby) == 5)
+
 
 func _test_spiteful_deluge() -> void:
 	# 1. Wrath -> Sorrow: real wall slam erupts boiling deluge (damage + erosion + tear drop).
@@ -293,6 +305,25 @@ func _test_spiteful_deluge() -> void:
 	await _shoot_body(anchor)
 	await _frames(36)
 	_check("real Sorrow splash kill shockwave launches nearby survivor toward a wall", fragile.health.is_dead() and neighbor.global_position.distance_to(neighbor_pos_before) > 0.8)
+
+	# 4. Sole Sorrow core = sorrow_dash_ribbon consumes 3-tear charge on real dash landing -> sorrow_tear_burst!
+	await _reset(["wrath_gun_cannon", "sorrow_dash_ribbon", "dual_spiteful_deluge"])
+	_wall(Vector3(0, 1.5, -8.5), Vector3(14, 3, .3))
+	sorrow = _family("sorrow")
+	for _i in 3:
+		sorrow.spawn_tear(_player.global_position + Vector3(0, 0, -0.5))
+	await _frames(20)
+	_check("sorrow_dash_ribbon sole core collects three real tears to max charge", sorrow._charge == SorrowEffect.CHARGE_MAX)
+	var dash_target := _enemy(Vector3(0, 0, -6.4))
+	var dash_hp_before := dash_target.health.health
+	_events.clear()
+	_player.global_position = Vector3(0, 0.05, 0)
+	_player.velocity = Vector3.DOWN
+	_player.move_and_slide()
+	_player.dash.try_dash()
+	_player.dash._physics_process(0.2)
+	await _frames(36)
+	_check("real sorrow_dash_ribbon landing consumes full tear charge and triggers deluge wall launch", sorrow._charge == 0 and not _events_for(&"sorrow_tear_burst").is_empty() and dash_target.health.health < dash_hp_before - 50.0)
 
 
 func _test_frozen_paranoia() -> void:
@@ -410,6 +441,19 @@ func _test_suffocating_mire() -> void:
 	_manager.apply_damage(latent_outside, 10000.0, {"tag": &"mire_latent_death", "proc_depth": 1})
 	_check("a latent enemy dying outside mire still emits two real tears", sorrow.tears.size() - tears_before == 2)
 
+	# 3d. Reversed equip order (Sloth equipped BEFORE Sorrow) still doubles tear drop for latent enemy!
+	await _reset(["sloth_blade_cleave", "sorrow_gun_needles", "dual_suffocating_mire"])
+	sloth = _family("sloth")
+	sorrow = _family("sorrow")
+	var ordered_victim := _enemy(Vector3(16, 0, 0))
+	await _frames(2, false)
+	sloth.apply_latency(ordered_victim)
+	sorrow.add_erosion(ordered_victim, 2)
+	sorrow._tear_drop_cooldown = 0.0
+	tears_before = sorrow.tears.size()
+	_manager.apply_damage(ordered_victim, 10000.0, {"tag": &"mire_order_probe", "proc_depth": 1})
+	_check("equipping Sloth before Sorrow still emits two real tears for a latent enemy death", sorrow.tears.size() - tears_before == 2)
+
 	# 4. Sorrow Abyss pools are included in water_regions() and act as mire.
 	await _reset(["sloth_gun_pulse", "sorrow_blade_tide", "sorrow_abyss", "dual_suffocating_mire"])
 	sorrow = _family("sorrow")
@@ -473,6 +517,29 @@ func _test_hysterical_rampage() -> void:
 	await _shoot_facet(victim)
 	await _frames(30)
 	_check("enemy-body contact is not promoted to a WORLD wall cascade", _events_for(&"wall_slam").any(func(event: Dictionary) -> bool: return event.context.get("collider") == blocker and not event.context.get("wall_impact", true)) and is_equal_approx(remote.health.health, before) and fear.status_for(remote).facet_count() == 1)
+
+	# Sole Fear core = fear_flash_backstab triggers rampage wall launch via real backstab crit.
+	await _reset(["wrath_gun_cannon", "fear_flash_backstab", "dual_hysterical_rampage"])
+	_wall(Vector3(0, 1.5, -4.0), Vector3(12, 3, .3))
+	var back_target := _enemy(Vector3(0, 0, -2.0))
+	back_target.rotation = Vector3.ZERO # Faces -Z; player at -0.5 is behind (+Z).
+	_player.global_position = Vector3(0, 0, -0.5)
+	await _frames(2, false)
+	_player.melee._strike_one(_player.melee.blade_data, _manager.hitbox_of(back_target), _player.global_position + Vector3.UP, Vector3.FORWARD)
+	await _frames(28)
+	_check("fear_flash_backstab sole core launches backstabbed enemy into a real wall", _events_for(&"wall_slam").any(func(e: Dictionary) -> bool: return e.context.get("wall_impact", false) and e.context.target == back_target))
+
+	# Proc-depth=1 flaw break chain (e.g. parry detonation -> wall_slam at proc_depth=3) still deals non-zero cascade shockwave damage.
+	await _reset(["fear_gaze_pierce", "wrath_blade_sweep", "dual_hysterical_rampage"])
+	_wall(Vector3(0, 1.5, 2.2), Vector3(12, 3, .3))
+	var chained := _enemy(Vector3.ZERO)
+	var shock_bystander := _enemy(Vector3(3.2, 0, 1.8))
+	fear = _family("fear")
+	fear.apply_panic(chained)
+	var bystander_before := shock_bystander.health.health
+	fear.detonate_all_flaws({"tag": &"fear_parry_detonation", "proc_depth": 1})
+	await _frames(28)
+	_check("proc_depth=3 wall_slam still deals cascade shockwave damage without exceeding proc_depth cap", shock_bystander.health.health < bystander_before - 20.0)
 
 
 func _reset(ids: Array = []) -> void:

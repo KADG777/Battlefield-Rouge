@@ -416,16 +416,6 @@ func _cast_splash(ctx: Dictionary, card: String) -> void:
 			for enemy: Node3D in manager.targets_in_radius(blast_at,
 					parameter("sorrow_shards", "radius", 3.0)):
 				add_erosion(enemy, 2, {"proc_depth": 1, "tag": &"sorrow_tear_blast"})
-		var burst_target := ctx.get("target") as Node3D
-		var burst_pos: Vector3 = burst_target.global_position if is_instance_valid(burst_target) else ctx.get("position", manager.player.global_position)
-		manager.dispatch(&"sorrow_tear_burst", {
-			"position": burst_pos,
-			"radius": radius,
-			"damage": float(ctx.get("dealt", 0.0)) * ratio,
-			"hit_list": hit_list,
-			"proc_depth": 1,
-			"tag": &"sorrow_tear_burst",
-		})
 
 
 ## 04 泪海：开一片 20 秒的水潭，泡在里面的敌人每 0.5 秒 +1 层溶蚀。
@@ -584,6 +574,10 @@ func _cast_dash_splash(ctx: Dictionary) -> void:
 	if radius <= 0.0 or ratio <= 0.0:
 		return
 	var landing: Vector3 = ctx.get("position", manager.player.global_position)
+	var upgraded := _charge >= CHARGE_MAX
+	if upgraded:
+		radius *= TEAR_BURST_RADIUS
+		ratio *= TEAR_BURST_RATIO
 	# Visual-only wet dash trail puddles & mist droplets from dash origin to landing point.
 	var parent := manager.player.get_parent()
 	if parent != null and _last_dash.distance_to(landing) > 0.6:
@@ -591,13 +585,25 @@ func _cast_dash_splash(ctx: Dictionary) -> void:
 			var frac := float(step_i + 1) / 4.0
 			var trail_pt := _last_dash.lerp(landing, frac)
 			SorrowWaterFx.pool(parent, trail_pt, lerpf(0.85, 1.45, frac), lerpf(0.55, 0.95, frac))
-	SorrowSplash.burst(manager, {
+	var hit_list := SorrowSplash.burst(manager, {
 		"kind": &"dash",
 		"origin": landing,
 		"position": landing,
 		"dealt": parameter(DASH, "splash_damage", 40.0),
 		"proc_depth": 0,
 	}, radius, ratio, &"sorrow_splash")
+	if upgraded:
+		_charge = 0
+		_refresh_charge_bar()
+		_play_tear_burst_fx(landing, landing, radius)
+		manager.dispatch(&"sorrow_tear_burst", {
+			"position": landing,
+			"radius": radius,
+			"damage": parameter(DASH, "splash_damage", 40.0) * ratio,
+			"hit_list": hit_list,
+			"proc_depth": 1,
+			"tag": &"sorrow_tear_burst",
+		})
 
 
 func _trace_water(end: Vector3) -> void:
@@ -780,6 +786,19 @@ func _apply_pulse_surge_sweep(wave: Dictionary, reach: float) -> void:
 			"proc_depth": 0,
 		})
 		manager.feedback(target_pos, ErosionStatus.CYAN, 0.65)
+		if _charge >= CHARGE_MAX:
+			_charge = 0
+			_refresh_charge_bar()
+			var burst_radius := float(wave.get("max_range", 7.0))
+			_play_tear_burst_fx(enemy.global_position, target_pos, burst_radius)
+			manager.dispatch(&"sorrow_tear_burst", {
+				"position": enemy.global_position,
+				"radius": burst_radius,
+				"damage": float(wave.damage),
+				"hit_list": [enemy],
+				"proc_depth": 1,
+				"tag": &"sorrow_tear_burst",
+			})
 
 
 func _build_pulse_surge_vfx(origin: Vector3, flat_dir: Vector3, half_angle_rad: float) -> Dictionary:
