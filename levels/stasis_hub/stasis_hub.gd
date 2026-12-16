@@ -46,6 +46,8 @@ var _armory_gate_notice_left := 0.0
 var _departure_portal: ObsidianAstrolabePortal
 var _pending_pickup_vfx := false
 var _weapon_hud: EditorialWeaponPanel
+var hub_resource_wallet: ResourceWalletHUD
+var hub_build_rail: HadesBuildRail
 var _pickup_audio: AudioStreamPlayer
 var _block_audio: AudioStreamPlayer
 var _archive_lectern: ArchiveLectern
@@ -126,6 +128,7 @@ func _on_reassembly_completed() -> void:
 		_hub_ui.visible = true
 	if is_instance_valid(_weapon_hud):
 		_weapon_hud.visible = has_picked_weapon()
+	_sync_hub_wallet_layout()
 	if is_instance_valid(player):
 		player.set_cinematic_locked(false)
 		if is_instance_valid(player.view_camera):
@@ -164,6 +167,7 @@ func confirm_armory_pickup(play_feedback := true, weapon_id := "") -> void:
 	if is_instance_valid(_weapon_hud) and is_instance_valid(player):
 		_weapon_hud.setup(player.weapon)
 		_weapon_hud.visible = true
+	_sync_hub_wallet_layout()
 	_armory_gate_notice_left = 0.0
 	_sync_departure_portal_state(false)
 	_refresh_armory_display()
@@ -349,14 +353,35 @@ func _build_interface() -> void:
 	_weapon_hud = EditorialWeaponPanel.new()
 	_weapon_hud.name = "HubWeaponPanel"
 	_weapon_hud.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_weapon_hud.offset_left = -336
-	_weapon_hud.offset_top = -124
+	_weapon_hud.offset_left = -272
+	_weapon_hud.offset_top = -98
 	_weapon_hud.offset_right = -28
-	_weapon_hud.offset_bottom = -26
-	_weapon_hud.size = Vector2(308, 98)
+	_weapon_hud.offset_bottom = -22
+	_weapon_hud.size = Vector2(244, 76)
 	_weapon_hud.visible = false
 	ui.add_child(_weapon_hud)
 	_weapon_hud.setup(player.weapon)
+
+	hub_resource_wallet = ResourceWalletHUD.new()
+	hub_resource_wallet.name = "HubResourceWallet"
+	hub_resource_wallet.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	hub_resource_wallet.size = Vector2(228, 168)
+	ui.add_child(hub_resource_wallet)
+	hub_resource_wallet.setup_hub()
+	_sync_hub_wallet_layout()
+
+	hub_build_rail = HadesBuildRail.new()
+	hub_build_rail.name = "HubBuildRail"
+	hub_build_rail.anchor_left = 0.0
+	hub_build_rail.anchor_right = 0.0
+	hub_build_rail.anchor_top = 0.5
+	hub_build_rail.anchor_bottom = 0.5
+	hub_build_rail.offset_left = 18.0
+	hub_build_rail.offset_right = 110.0
+	hub_build_rail.offset_top = -80.0
+	hub_build_rail.offset_bottom = 80.0
+	ui.add_child(hub_build_rail)
+	hub_build_rail.bind_hub()
 
 	var pause_menu := PauseMenu.new()
 	pause_menu.name = "PauseMenu"
@@ -388,9 +413,24 @@ func _refresh_progression() -> void:
 	_update_forge_visual()
 	_update_armory_visual(0.0)
 	_update_cabinet_visual()
+	if is_instance_valid(hub_resource_wallet):
+		hub_resource_wallet.refresh()
+	if is_instance_valid(hub_build_rail):
+		hub_build_rail.refresh()
 
 	if is_instance_valid(_archive_lectern):
 		_archive_lectern.apply_archive_state(MetaProgression.archive_snapshot())
+
+
+func _sync_hub_wallet_layout() -> void:
+	if not is_instance_valid(hub_resource_wallet):
+		return
+	var weapon_shown := is_instance_valid(_weapon_hud) and _weapon_hud.visible
+	var bottom_off := -106.0 if weapon_shown else -26.0
+	hub_resource_wallet.offset_left = -256.0
+	hub_resource_wallet.offset_right = -28.0
+	hub_resource_wallet.offset_bottom = bottom_off
+	hub_resource_wallet.offset_top = bottom_off - 168.0
 
 
 func _update_forge_visual() -> void:

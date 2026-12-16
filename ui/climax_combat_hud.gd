@@ -8,8 +8,6 @@ class ScopedPauseMenu extends PauseMenu:
 		if is_open():
 			close()
 
-const SLOT_SHORT: Array[String] = ["枪", "刃", "步", "脉"]
-
 var player: Player
 var boss: Enemy
 var settings: GameSettings
@@ -24,16 +22,15 @@ var pause_layer: CanvasLayer
 var inspector: BuildInspector
 var pause_menu: PauseMenu
 var mind_dust_badge: MindDustBadge
+var resource_wallet: ResourceWalletHUD
+var build_rail: HadesBuildRail
 var minimap: Minimap
-var _top_left_plaque: PanelContainer
+var _top_left_plaque: HBoxContainer
 var _boss_header: PanelContainer
 var _boss_name: Label
 var _boss_hp: Label
 var _boss_state: Label
 var _boss_bar: RealmBossBar
-var _slot_badges: Array[Label] = []
-var _trait_count_badge: Label
-var _tab_badge: Label
 var ability_tray: AbilityStatusTray
 var combat_visible := false
 var _finished := false
@@ -64,10 +61,10 @@ func _ready() -> void:
 	combat_root.add_child(enemy_bars)
 	enemy_bars.setup(player, player.get_parent())
 
-	_build_top_left_plaque()
 	_build_top_left_minimap()
+	_build_top_left_plaque()
 	_build_boss_ruler()
-	_build_top_right_slots()
+	_build_left_build_rail()
 
 	crosshair = Crosshair.new()
 	crosshair.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -75,12 +72,12 @@ func _ready() -> void:
 	combat_root.add_child(crosshair)
 
 	vitals = Vitals.new()
-	vitals.size = Vector2(384, 98)
+	vitals.size = Vector2(456, 78)
 	vitals.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	vitals.offset_left = 28
-	vitals.offset_top = -124
-	vitals.offset_right = 412
-	vitals.offset_bottom = -26
+	vitals.offset_top = -100
+	vitals.offset_right = 484
+	vitals.offset_bottom = -22
 	vitals.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	combat_root.add_child(vitals)
 	vitals.setup(player)
@@ -95,14 +92,26 @@ func _ready() -> void:
 
 	weapon_panel = EditorialWeaponPanel.new()
 	weapon_panel.name = "EditorialWeaponPanel"
-	weapon_panel.size = Vector2(308, 98)
+	weapon_panel.size = Vector2(244, 76)
 	weapon_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	weapon_panel.offset_left = -336
-	weapon_panel.offset_top = -124
+	weapon_panel.offset_left = -272
+	weapon_panel.offset_top = -98
 	weapon_panel.offset_right = -28
-	weapon_panel.offset_bottom = -26
+	weapon_panel.offset_bottom = -22
 	combat_root.add_child(weapon_panel)
 	weapon_panel.setup(player.weapon)
+
+	resource_wallet = ResourceWalletHUD.new()
+	resource_wallet.name = "ResourceWalletHUD"
+	resource_wallet.size = Vector2(228, 168)
+	resource_wallet.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	resource_wallet.offset_left = -256
+	resource_wallet.offset_top = -274
+	resource_wallet.offset_right = -28
+	resource_wallet.offset_bottom = -106
+	combat_root.add_child(resource_wallet)
+	resource_wallet.setup_combat(RunDirector)
+	mind_dust_badge = resource_wallet.mind_dust_badge
 
 	# Kept hidden for compatibility with callers inspecting `ammo.text`.
 	ammo = Label.new()
@@ -141,56 +150,29 @@ func _ready() -> void:
 
 
 func _build_top_left_plaque() -> void:
-	var plaque := PanelContainer.new()
-	_top_left_plaque = plaque
-	plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plaque.position = Vector2(28, 24)
-	CrystalStyle.attach_crystal_slab(plaque, {
-		"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
-		"bevel_width": 5.0,
-		"shadow_pad": 14.0,
-		"accent": CrystalStyle.MUTED_BRONZE,
-		"accent_inlay_width": 2.5,
-		"crack_seed": 4.9,
-		"inner_groove_alpha": 0.34,
-		"pad_left": 16.0,
-		"pad_right": 18.0,
-		"pad_top": 10.0,
-		"pad_bottom": 10.0,
-	})
-	combat_root.add_child(plaque)
+	_top_left_plaque = HBoxContainer.new()
+	_top_left_plaque.name = "TopLeftObjectiveLine"
+	_top_left_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_left_plaque.add_theme_constant_override("separation", 8)
+	_top_left_plaque.position = Vector2(176, 26)
+	combat_root.add_child(_top_left_plaque)
 
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 12)
-	plaque.add_child(row)
+	var caption := CrystalStyle.make_etched_label("心智终局 ·", 15, Color("dfd8c8"), 700, false, 1)
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_top_left_plaque.add_child(caption)
 
-	var idx_lbl := CrystalStyle.make_etched_label("05", 22, CrystalStyle.MUTED_BRONZE_LIGHT, 800, true)
-	idx_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(idx_lbl)
-
-	var vrule := ColorRect.new()
-	vrule.color = CrystalStyle.DIVIDER_SLATE
-	vrule.custom_minimum_size = Vector2(1, 32)
-	vrule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	vrule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(vrule)
-
-	var col := VBoxContainer.new()
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_theme_constant_override("separation", 2)
-	row.add_child(col)
-	col.add_child(CrystalStyle.make_etched_label("CLIMAX  /  心智终局", 11, CrystalStyle.TEXT_SECONDARY, 700, true, 1))
-	col.add_child(CrystalStyle.make_etched_label("减速破盾 · 破绽暴击 · 撞墙", 16, CrystalStyle.TEXT_PRIMARY, 700))
+	var goal := CrystalStyle.make_etched_label("破盾 · 破绽暴击", 16, Color("e6d09c"), 800)
+	goal.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_top_left_plaque.add_child(goal)
 
 
 func _build_top_left_minimap() -> void:
 	minimap = Minimap.new()
 	minimap.name = "Minimap"
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	minimap.position = Vector2(28, 102)
-	minimap.custom_minimum_size = Vector2(154, 154)
-	minimap.size = Vector2(154, 154)
+	minimap.position = Vector2(24, 22)
+	minimap.custom_minimum_size = Vector2(140, 140)
+	minimap.size = Vector2(140, 140)
 	combat_root.add_child(minimap)
 	minimap.setup_room(player.get_parent(), player, boss, 36.0, CrystalStyle.MUTED_BRONZE)
 
@@ -264,87 +246,24 @@ func _build_boss_ruler() -> void:
 	_update_boss_readout()
 
 
-func _build_top_right_slots() -> void:
-	var strip := PanelContainer.new()
-	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	strip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	strip.offset_left = -268
-	strip.offset_right = -28
-	strip.offset_top = 24
-	strip.offset_bottom = 66
-	CrystalStyle.attach_crystal_slab(strip, {
-		"cuts": Vector4(4.0, 10.0, 4.0, 10.0),
-		"bevel_width": 4.4,
-		"shadow_pad": 12.0,
-		"accent": CrystalStyle.MUTED_BRONZE,
-		"crack_seed": 5.9,
-		"inner_groove_alpha": 0.28,
-		"pad_left": 10.0,
-		"pad_right": 10.0,
-		"pad_top": 7.0,
-		"pad_bottom": 7.0,
-	})
-	combat_root.add_child(strip)
-
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.alignment = BoxContainer.ALIGNMENT_END
-	row.add_theme_constant_override("separation", 6)
-	strip.add_child(row)
-
-	_slot_badges.clear()
-	for i in 4:
-		var badge := CrystalStyle.make_etched_label(SLOT_SHORT[i], 12, CrystalStyle.TEXT_MUTED, 700)
-		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		badge.custom_minimum_size = Vector2(28, 26)
-		badge.add_theme_stylebox_override("normal",
-			CrystalStyle.make_flat_stylebox(CrystalStyle.BED_DARK, CrystalStyle.MUTED_SLATE_LIP, 1, 0, 0, 2))
-		row.add_child(badge)
-		_slot_badges.append(badge)
-
-	_trait_count_badge = CrystalStyle.make_etched_label("", 12, CrystalStyle.MUTED_BRONZE_LIGHT, 700, true)
-	_trait_count_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_trait_count_badge.hide()
-	row.add_child(_trait_count_badge)
-
-	_tab_badge = CrystalStyle.make_etched_label(KeyHint.of("inspect_build"), 11, CrystalStyle.TEXT_PRIMARY, 700, true, 1)
-	_tab_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_tab_badge.add_theme_stylebox_override("normal",
-		CrystalStyle.make_flat_stylebox(Color(0.022, 0.026, 0.034, 0.94), CrystalStyle.DIVIDER_SLATE, 1, 8, 3, 2))
-	row.add_child(_tab_badge)
-
-	mind_dust_badge = MindDustBadge.new()
-	mind_dust_badge.name = "MindDustBadge"
-	mind_dust_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	mind_dust_badge.offset_left = -208
-	mind_dust_badge.offset_right = -28
-	mind_dust_badge.offset_top = 74
-	mind_dust_badge.offset_bottom = 114
-	combat_root.add_child(mind_dust_badge)
-	mind_dust_badge.bind(RunDirector)
+func _build_left_build_rail() -> void:
+	build_rail = HadesBuildRail.new()
+	build_rail.name = "HadesBuildRail"
+	build_rail.anchor_left = 0.0
+	build_rail.anchor_right = 0.0
+	build_rail.anchor_top = 0.5
+	build_rail.anchor_bottom = 0.5
+	build_rail.offset_left = 18.0
+	build_rail.offset_right = 110.0
+	build_rail.offset_top = -152.0
+	build_rail.offset_bottom = 152.0
+	combat_root.add_child(build_rail)
+	build_rail.bind_combat(player)
 
 
 func _refresh_boons() -> void:
-	if not is_instance_valid(player) or player.boons == null:
-		return
-	for i in mini(_slot_badges.size(), BoonData.CORE_SLOTS.size()):
-		var badge := _slot_badges[i]
-		var slot_index := BoonData.CORE_SLOTS[i]
-		var card: BoonData = player.boons.slots[slot_index].data if slot_index < player.boons.slots.size() else null
-		if card != null:
-			var accent := CrystalStyle.MUTED_BRONZE_LIGHT if card.rarity == BoonData.Rarity.DUAL else CrystalStyle.sin_accent(card.sin)
-			badge.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
-			badge.add_theme_stylebox_override("normal",
-				CrystalStyle.make_flat_stylebox(accent.darkened(0.68), accent, 1, 0, 0, 2))
-		else:
-			badge.add_theme_color_override("font_color", CrystalStyle.TEXT_MUTED)
-			badge.add_theme_stylebox_override("normal",
-				CrystalStyle.make_flat_stylebox(CrystalStyle.BED_DARK, CrystalStyle.MUTED_SLATE_LIP, 1, 0, 0, 2))
-	var trait_count := player.boons.traits.size()
-	_trait_count_badge.visible = trait_count > 0
-	if trait_count > 0:
-		_trait_count_badge.text = "+%d" % trait_count
+	if is_instance_valid(build_rail):
+		build_rail.refresh()
 
 
 func _update_boss_readout() -> void:
@@ -401,8 +320,6 @@ func _process(_delta: float) -> void:
 	combat_root.visible = combat_visible and not player.health.is_dead()
 	if not combat_root.visible:
 		return
-	if is_instance_valid(minimap) and is_instance_valid(_top_left_plaque):
-		minimap.position.y = maxf(102.0, _top_left_plaque.position.y + _top_left_plaque.size.y + 10.0)
 	_update_boss_readout()
 	if is_instance_valid(ability_tray):
 		ability_tray.chrome_allowed = combat_root.visible
@@ -423,8 +340,8 @@ func _apply_settings() -> void:
 	crosshair.color = Color(settings.crosshair_color, settings.crosshair_alpha)
 	player.set_look_sensitivity(_base_sensitivity * settings.mouse_sensitivity, settings.ads_sensitivity)
 	KeyBindings.apply(settings.bindings)
-	if _tab_badge != null:
-		_tab_badge.text = KeyHint.of("inspect_build")
+	if is_instance_valid(build_rail):
+		build_rail.queue_redraw()
 	if is_instance_valid(combat_feedback):
 		combat_feedback.reduced_motion = settings.reduced_motion
 	if is_instance_valid(vitals):

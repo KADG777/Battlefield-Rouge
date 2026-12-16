@@ -13,21 +13,23 @@ extends Control
 ## and appear as inner-rim directional pips in Realm/Climax mode.
 const RANGE_METERS := 28.0
 const DEFAULT_STAGE_RANGE_METERS := 38.0
-const DISC_COLOR := Color(0.024, 0.028, 0.036, 0.86)
-const RIM_COLOR := Color(0.42, 0.47, 0.56, 0.78)
-const RIM_WIDTH := 3.0
-const GEOMETRY_COLOR := Color(0.50, 0.54, 0.62, 0.76)
-const PLAYER_COLOR := Color("ebe8e0")
-const ENEMY_RADIUS := 4.0
-const ELITE_RADIUS := 4.8
-const MINIBOSS_RADIUS := 6.0
-const ENEMY_COLOR := Color("b84448")
+const DISC_COLOR := Color(0.020, 0.024, 0.034, 0.66)
+const RIM_COLOR := Color(0.76, 0.65, 0.46, 0.78)
+const RIM_WIDTH := 1.6
+const GEOMETRY_COLOR := Color(0.56, 0.60, 0.68, 0.56)
+const PLAYER_COLOR := Color("f4f1e8")
+const ENEMY_RADIUS := 4.2
+const ELITE_RADIUS := 5.0
+const MINIBOSS_RADIUS := 6.2
+const ENEMY_COLOR := Color("ff4752")
+const STRAGGLER_THRESHOLD := 3
+const STRAGGLER_RING_COLOR := Color("ffcf6b")
 const ELITE_RING_COLOR := Color("ffd75e")
 const MINIBOSS_RING_COLOR := Color("f5be4f")
 ## Retreating minions stay on the map, just fainter.
 const ENEMY_FLEE_ALPHA := 0.4
-const BOSS_RADIUS := 9.0
-const BOSS_COLOR := Color("9e353a")
+const BOSS_RADIUS := 9.2
+const BOSS_COLOR := Color("ff3b48")
 const MARKER_RADIUS := 5.0
 const PEDESTAL_RADIUS := 4.5
 const ORB_COLOR := Color("d6b26f")
@@ -57,6 +59,7 @@ var _pulses: Array[Dictionary] = []
 var _circle := PackedVector2Array()
 var _circle_radius := 0.0
 var _circle_center := Vector2.ZERO
+var _beacon_phase := 0.0
 
 
 func _exit_tree() -> void:
@@ -130,6 +133,7 @@ func setup_room(room: Node, player: Player, boss_node: Enemy = null, range_m: fl
 
 
 func _process(delta: float) -> void:
+	_beacon_phase = fmod(_beacon_phase + delta * 3.4, TAU)
 	for i in range(_pulses.size() - 1, -1, -1):
 		_pulses[i]["age"] = float(_pulses[i]["age"]) + delta
 		if float(_pulses[i]["age"]) >= PULSE_TIME:
@@ -298,20 +302,17 @@ func _draw() -> void:
 		return
 	var centre := size * 0.5
 	var radius := minf(size.x, size.y) * 0.5
-	# Grounded drop shadow + outer honed obsidian bezel + recessed concave radar well
-	draw_circle(centre + Vector2(3.0, 4.5), radius, Color(0.008, 0.010, 0.016, 0.52))
-	draw_circle(centre, radius, Color(0.045, 0.052, 0.064, 0.94))
-	draw_circle(centre, radius - 4.0, DISC_COLOR)
-	# Subtle carved range ring inside obsidian well
-	draw_arc(centre, (radius - 4.0) * 0.52, 0.0, TAU, 48, Color(0.32, 0.36, 0.44, 0.22), 1.0, true)
-	_draw_geometry(centre, radius - 3.0)
-	# Directional cold-slate TL bezel catchlight + dark BR turn + inner concave groove lip
-	draw_arc(centre, radius - RIM_WIDTH * 0.5, 0.0, TAU, 64, Color(0.012, 0.015, 0.022, 0.92), RIM_WIDTH, true)
-	draw_arc(centre, radius - 1.2, PI * 0.72, PI * 1.78, 40, RIM_COLOR, 1.4, true)
-	draw_arc(centre, radius - 4.2, -PI * 0.22, PI * 0.78, 40, Color(0.42, 0.47, 0.56, 0.42), 1.0, true)
-	if _accent_rim.a > 0.0:
-		draw_arc(centre, radius - 0.8, 0.0, TAU, 64, Color(_accent_rim, 0.36), 1.2, true)
-	_draw_view_cone(centre, radius - 4.0)
+	# Minimal frameless translucent obsidian disc + razor-thin obsidian-gold ring
+	draw_circle(centre + Vector2(0.0, 2.0), radius, Color(0.0, 0.0, 0.0, 0.34))
+	draw_circle(centre, radius - 1.0, DISC_COLOR)
+	# Subtle range ring inside translucent well
+	draw_arc(centre, (radius - 2.0) * 0.52, 0.0, TAU, 48, Color(0.52, 0.48, 0.40, 0.18), 1.0, true)
+	_draw_geometry(centre, radius - 2.0)
+	# Thin outer obsidian shadow + refined gold hairline bezel
+	draw_arc(centre, radius - 0.8, 0.0, TAU, 64, Color(0.010, 0.012, 0.018, 0.88), 2.4, true)
+	var ring_col := RIM_COLOR.lerp(_accent_rim, 0.30) if _accent_rim.a > 0.0 else RIM_COLOR
+	draw_arc(centre, radius - 1.0, 0.0, TAU, 64, ring_col, RIM_WIDTH, true)
+	_draw_view_cone(centre, radius - 2.0)
 	# Enemies first: the boss and the objectives always stay on top of a crowd.
 	_draw_enemies(centre)
 	_draw_objectives()
@@ -443,41 +444,60 @@ func _draw_rim_arrow(world: Vector3, color: Color) -> void:
 	draw_colored_polygon(PackedVector2Array([tip, base + side, base - side]), color)
 
 
-func _draw_rim_enemy_pip(world: Vector3, enemy: Enemy, alpha: float) -> void:
+func _draw_rim_enemy_pip(world: Vector3, enemy: Enemy, alpha: float, straggler := false) -> void:
 	var centre := size * 0.5
 	var direction := (to_map(world) - centre).normalized()
 	if direction.is_zero_approx():
 		direction = Vector2.UP
-	var rim := centre + direction * (minf(size.x, size.y) * 0.5 - RIM_WIDTH - 5.5)
-	var pip_radius := 3.2 if enemy.is_miniboss_elite else 2.5
-	draw_circle(rim, pip_radius + 1.0, Color(0.0, 0.0, 0.0, 0.55 * alpha))
-	draw_circle(rim, pip_radius, Color(ENEMY_COLOR, 0.88 * alpha))
+	var rim := centre + direction * (minf(size.x, size.y) * 0.5 - RIM_WIDTH - 6.0)
+	if straggler:
+		var tip := rim + direction * 5.0
+		var base := rim - direction * 3.0
+		var side := direction.orthogonal() * 4.2
+		draw_colored_polygon(PackedVector2Array([tip + direction * 1.2, base + side * 1.2, base - side * 1.2]),
+			Color(0.0, 0.0, 0.0, 0.72 * alpha))
+		draw_colored_polygon(PackedVector2Array([tip, base + side, base - side]),
+			Color(ENEMY_COLOR, 0.96 * alpha))
+		draw_arc(rim, 6.2 + 2.0 * (0.5 + 0.5 * sin(_beacon_phase)), 0.0, TAU, 20,
+			Color(STRAGGLER_RING_COLOR, 0.78 * alpha), 1.2, true)
+		return
+	var pip_radius := 3.5 if enemy.is_miniboss_elite else 2.8
+	draw_circle(rim, pip_radius + 1.2, Color(0.0, 0.0, 0.0, 0.68 * alpha))
+	draw_circle(rim, pip_radius, Color(ENEMY_COLOR, 0.94 * alpha))
 	if enemy.is_miniboss_elite or enemy.is_elite:
-		draw_arc(rim, pip_radius + 0.6, 0.0, TAU, 16, Color(ELITE_RING_COLOR, 0.9 * alpha), 1.1, true)
+		draw_arc(rim, pip_radius + 0.7, 0.0, TAU, 16, Color(ELITE_RING_COLOR, 0.92 * alpha), 1.2, true)
 
 
 func _draw_enemies(centre: Vector2) -> void:
 	var limit := _map_scale() * _range_meters
+	var non_boss: Array[Enemy] = []
 	for enemy in _living_enemies():
-		if not is_instance_valid(enemy) or enemy.is_boss:
-			continue
+		if is_instance_valid(enemy) and not enemy.is_boss:
+			non_boss.append(enemy)
+	var straggler_mode := non_boss.size() > 0 and non_boss.size() <= STRAGGLER_THRESHOLD
+	var beacon_t := 0.5 + 0.5 * sin(_beacon_phase)
+	for enemy in non_boss:
 		var alpha := ENEMY_FLEE_ALPHA if enemy.state == Enemy.State.FLEE else 1.0
 		if _flat_distance(enemy.global_position) > _range_meters:
-			if _show_out_of_range_enemies:
-				_draw_rim_enemy_pip(enemy.global_position, enemy, alpha)
+			if _show_out_of_range_enemies or straggler_mode:
+				_draw_rim_enemy_pip(enemy.global_position, enemy, alpha, straggler_mode)
 			continue
 		var at := to_map(enemy.global_position)
 		if at.distance_to(centre) > limit:
-			if _show_out_of_range_enemies:
-				_draw_rim_enemy_pip(enemy.global_position, enemy, alpha)
+			if _show_out_of_range_enemies or straggler_mode:
+				_draw_rim_enemy_pip(enemy.global_position, enemy, alpha, straggler_mode)
 			continue
 		var r := MINIBOSS_RADIUS if enemy.is_miniboss_elite else (ELITE_RADIUS if enemy.is_elite else ENEMY_RADIUS)
-		draw_circle(at, r + 1.2, Color(0.0, 0.0, 0.0, 0.55 * alpha))
+		if straggler_mode:
+			r += 0.8
+			draw_arc(at, r + 2.4 + 3.2 * beacon_t, 0.0, TAU, 24,
+				Color(STRAGGLER_RING_COLOR, (0.85 - 0.35 * beacon_t) * alpha), 1.4, true)
+		draw_circle(at, r + 1.5, Color(0.0, 0.0, 0.0, 0.78 * alpha))
 		draw_circle(at, r, Color(ENEMY_COLOR, alpha))
 		if enemy.is_miniboss_elite:
-			draw_arc(at, r + 0.6, 0.0, TAU, 20, Color(MINIBOSS_RING_COLOR, 0.95 * alpha), 1.5, true)
+			draw_arc(at, r + 0.7, 0.0, TAU, 20, Color(MINIBOSS_RING_COLOR, 0.95 * alpha), 1.5, true)
 		elif enemy.is_elite:
-			draw_arc(at, r + 0.5, 0.0, TAU, 16, Color(ELITE_RING_COLOR, 0.9 * alpha), 1.2, true)
+			draw_arc(at, r + 0.6, 0.0, TAU, 16, Color(ELITE_RING_COLOR, 0.92 * alpha), 1.2, true)
 
 
 func _draw_pulses(centre: Vector2, radius: float) -> void:

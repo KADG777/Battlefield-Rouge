@@ -2,7 +2,6 @@ class_name RealmHUD
 extends CanvasLayer
 ## Reads the injected stage/player. Architectural Editorial (Scheme B) combat HUD.
 
-const SLOT_SHORT: Array[String] = ["枪", "刃", "步", "脉"]
 const PANIC_BANNER_HALF_WIDTH := 178.0
 const LETHARGY_BANNER_HALF_WIDTH := 162.0
 
@@ -19,6 +18,8 @@ var damage_indicator: DamageIndicator
 var inspector: BuildInspector
 var pause_menu: PauseMenu
 var mind_dust_badge: MindDustBadge
+var resource_wallet: ResourceWalletHUD
+var build_rail: HadesBuildRail
 var minimap: Minimap
 var _objective: Label
 var _time_warp: SlumberTimeWarp
@@ -48,10 +49,6 @@ var _base_sensitivity := 0.0022
 var _root: Control
 var _realm_plaque: HBoxContainer
 var _realm_caption: Label
-var _boon_strip: PanelContainer
-var _slot_badges: Array[Label] = []
-var _trait_count_badge: Label
-var _tab_badge: Label
 var ability_tray: AbilityStatusTray
 var _exit_hint: Label
 var _exit_hint_style_gate: StyleBoxFlat
@@ -130,10 +127,10 @@ func _ready() -> void:
 	_root.add_child(enemy_bars)
 	enemy_bars.setup(stage.player, stage, stage.enemies, EditorialStyle.realm_accent(stage.realm))
 
-	_build_top_left_plaque()
 	_build_top_left_minimap()
+	_build_top_left_plaque()
 	_build_boss_ruler()
-	_build_top_right_slots()
+	_build_left_build_rail()
 	_build_bottom_chrome()
 
 	crosshair = Crosshair.new()
@@ -246,67 +243,31 @@ func _on_realm_defeated(_room: RealmStage) -> void:
 
 
 func _build_top_left_plaque() -> void:
-	var accent := CrystalStyle.sin_accent(stage.realm)
-	var rim := CrystalStyle.sin_rim(stage.realm)
+	# Frameless single-line room badge + live remaining enemy readout right beside the radar.
 	_realm_plaque = HBoxContainer.new()
+	_realm_plaque.name = "TopLeftObjectiveLine"
 	_realm_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_realm_plaque.add_theme_constant_override("separation", 0)
-	_realm_plaque.position = Vector2(28, 24)
+	_realm_plaque.add_theme_constant_override("separation", 8)
+	_realm_plaque.position = Vector2(176, 26)
 	_root.add_child(_realm_plaque)
 
-	var slab_box := PanelContainer.new()
-	slab_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	CrystalStyle.attach_crystal_slab(slab_box, {
-		"cuts": Vector4(12.0, 4.0, 12.0, 4.0),
-		"bevel_width": 5.0,
-		"shadow_pad": 14.0,
-		"accent": accent,
-		"accent_inlay_width": 2.5,
-		"crack_seed": 2.3 + float(stage.realm) * 1.4,
-		"inner_groove_alpha": 0.34,
-		"pad_left": 16.0,
-		"pad_right": 18.0,
-		"pad_top": 10.0,
-		"pad_bottom": 10.0,
-	})
-	_realm_plaque.add_child(slab_box)
+	var realm_caption := "%s %s ·" % [RealmStage.TITLES[stage.realm], stage.room_badge_text()]
+	_realm_caption = CrystalStyle.make_etched_label(realm_caption, 15, Color("dfd8c8"), 700, false, 1)
+	_realm_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_realm_plaque.add_child(_realm_caption)
 
-	var info_row := HBoxContainer.new()
-	info_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info_row.add_theme_constant_override("separation", 12)
-	slab_box.add_child(info_row)
-
-	var idx_label := CrystalStyle.make_etched_label("%02d" % (stage.realm + 1), 22, rim, 800, true)
-	idx_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	info_row.add_child(idx_label)
-
-	var vrule := ColorRect.new()
-	vrule.color = CrystalStyle.DIVIDER_SLATE
-	vrule.custom_minimum_size = Vector2(1, 32)
-	vrule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	vrule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info_row.add_child(vrule)
-
-	var text_col := VBoxContainer.new()
-	text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	text_col.add_theme_constant_override("separation", 2)
-	info_row.add_child(text_col)
-
-	var realm_caption := "%s  /  %s  ·  %s" % [EditorialStyle.realm_en(stage.realm), RealmStage.TITLES[stage.realm], stage.room_badge_text()]
-	_realm_caption = CrystalStyle.make_etched_label(realm_caption, 11, CrystalStyle.TEXT_SECONDARY, 700, true, 1)
-	text_col.add_child(_realm_caption)
-
-	_objective = CrystalStyle.make_etched_label("", 17, CrystalStyle.TEXT_PRIMARY, 700)
-	text_col.add_child(_objective)
+	_objective = CrystalStyle.make_etched_label("", 17, Color("f4f2ec"), 800, false, 0)
+	_objective.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_realm_plaque.add_child(_objective)
 
 
 func _build_top_left_minimap() -> void:
 	minimap = Minimap.new()
 	minimap.name = "Minimap"
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	minimap.position = Vector2(28, 102)
-	minimap.custom_minimum_size = Vector2(154, 154)
-	minimap.size = Vector2(154, 154)
+	minimap.position = Vector2(24, 22)
+	minimap.custom_minimum_size = Vector2(140, 140)
+	minimap.size = Vector2(140, 140)
 	_root.add_child(minimap)
 	minimap.setup_stage(stage, stage.player, Minimap.DEFAULT_STAGE_RANGE_METERS, CrystalStyle.sin_accent(stage.realm))
 
@@ -429,55 +390,19 @@ func _sync_boss_header_visibility() -> void:
 	_boss_name.visible = _boss_bar.visible
 
 
-func _build_top_right_slots() -> void:
-	_boon_strip = PanelContainer.new()
-	_boon_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_boon_strip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_boon_strip.offset_left = -268
-	_boon_strip.offset_right = -28
-	_boon_strip.offset_top = 24
-	_boon_strip.offset_bottom = 66
-	CrystalStyle.attach_crystal_slab(_boon_strip, {
-		"cuts": Vector4(4.0, 10.0, 4.0, 10.0),
-		"bevel_width": 4.4,
-		"shadow_pad": 12.0,
-		"accent": CrystalStyle.MUTED_BRONZE,
-		"crack_seed": 5.9,
-		"inner_groove_alpha": 0.28,
-		"pad_left": 10.0,
-		"pad_right": 10.0,
-		"pad_top": 7.0,
-		"pad_bottom": 7.0,
-	})
-	_root.add_child(_boon_strip)
-
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.alignment = BoxContainer.ALIGNMENT_END
-	row.add_theme_constant_override("separation", 6)
-	_boon_strip.add_child(row)
-
-	_slot_badges.clear()
-	for i in 4:
-		var badge := CrystalStyle.make_etched_label(SLOT_SHORT[i], 12, CrystalStyle.TEXT_MUTED, 700)
-		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		badge.custom_minimum_size = Vector2(28, 26)
-		badge.add_theme_stylebox_override("normal",
-			CrystalStyle.make_flat_stylebox(CrystalStyle.BED_DARK, CrystalStyle.MUTED_SLATE_LIP, 1, 0, 0, 2))
-		row.add_child(badge)
-		_slot_badges.append(badge)
-
-	_trait_count_badge = CrystalStyle.make_etched_label("", 12, CrystalStyle.MUTED_BRONZE_LIGHT, 700, true)
-	_trait_count_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_trait_count_badge.hide()
-	row.add_child(_trait_count_badge)
-
-	_tab_badge = CrystalStyle.make_etched_label(KeyHint.of("inspect_build"), 11, CrystalStyle.TEXT_PRIMARY, 700, true, 1)
-	_tab_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_tab_badge.add_theme_stylebox_override("normal",
-		CrystalStyle.make_flat_stylebox(Color(0.022, 0.026, 0.034, 0.94), CrystalStyle.DIVIDER_SLATE, 1, 8, 3, 2))
-	row.add_child(_tab_badge)
+func _build_left_build_rail() -> void:
+	build_rail = HadesBuildRail.new()
+	build_rail.name = "HadesBuildRail"
+	build_rail.anchor_left = 0.0
+	build_rail.anchor_right = 0.0
+	build_rail.anchor_top = 0.5
+	build_rail.anchor_bottom = 0.5
+	build_rail.offset_left = 18.0
+	build_rail.offset_right = 110.0
+	build_rail.offset_top = -152.0
+	build_rail.offset_bottom = 152.0
+	_root.add_child(build_rail)
+	build_rail.bind_combat(stage.player)
 
 	# Kept hidden for compatibility with any caller reading `_boons.text`.
 	_boons = Label.new()
@@ -485,25 +410,15 @@ func _build_top_right_slots() -> void:
 	_boons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_boons)
 
-	mind_dust_badge = MindDustBadge.new()
-	mind_dust_badge.name = "MindDustBadge"
-	mind_dust_badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	mind_dust_badge.offset_left = -208
-	mind_dust_badge.offset_right = -28
-	mind_dust_badge.offset_top = 74
-	mind_dust_badge.offset_bottom = 114
-	_root.add_child(mind_dust_badge)
-	mind_dust_badge.bind(RunDirector)
-
 
 func _build_bottom_chrome() -> void:
 	vitals = Vitals.new()
-	vitals.size = Vector2(384, 98)
+	vitals.size = Vector2(456, 78)
 	vitals.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	vitals.offset_left = 28
-	vitals.offset_top = -124
-	vitals.offset_right = 412
-	vitals.offset_bottom = -26
+	vitals.offset_top = -100
+	vitals.offset_right = 484
+	vitals.offset_bottom = -22
 	_root.add_child(vitals)
 	vitals.setup(stage.player)
 
@@ -515,14 +430,26 @@ func _build_bottom_chrome() -> void:
 
 	weapon_panel = EditorialWeaponPanel.new()
 	weapon_panel.name = "EditorialWeaponPanel"
-	weapon_panel.size = Vector2(308, 98)
+	weapon_panel.size = Vector2(244, 76)
 	weapon_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	weapon_panel.offset_left = -336
-	weapon_panel.offset_top = -124
+	weapon_panel.offset_left = -272
+	weapon_panel.offset_top = -98
 	weapon_panel.offset_right = -28
-	weapon_panel.offset_bottom = -26
+	weapon_panel.offset_bottom = -22
 	_root.add_child(weapon_panel)
 	weapon_panel.setup(stage.player.weapon)
+
+	resource_wallet = ResourceWalletHUD.new()
+	resource_wallet.name = "ResourceWalletHUD"
+	resource_wallet.size = Vector2(228, 168)
+	resource_wallet.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	resource_wallet.offset_left = -256
+	resource_wallet.offset_top = -274
+	resource_wallet.offset_right = -28
+	resource_wallet.offset_bottom = -106
+	_root.add_child(resource_wallet)
+	resource_wallet.setup_combat(RunDirector)
+	mind_dust_badge = resource_wallet.mind_dust_badge
 
 	# Kept hidden for compatibility with any caller reading `_ammo.text`.
 	_ammo = Label.new()
@@ -987,9 +914,12 @@ func _process(delta: float) -> void:
 	_realm_plaque.visible = show_chrome
 	if is_instance_valid(minimap):
 		minimap.visible = show_chrome
-		minimap.position.y = maxf(102.0, _realm_plaque.position.y + _realm_plaque.size.y + 10.0)
-	_boon_strip.visible = show_chrome
-	mind_dust_badge.visible = show_chrome
+	if is_instance_valid(build_rail):
+		build_rail.visible = show_chrome
+	if is_instance_valid(resource_wallet):
+		resource_wallet.visible = show_chrome
+	if is_instance_valid(stage.edict_overlay):
+		stage.edict_overlay.visible = show_chrome and not cinematic_hidden
 	vitals.visible = show_chrome
 	weapon_panel.visible = show_chrome
 	if is_instance_valid(ability_tray):
@@ -1012,18 +942,26 @@ func _process(delta: float) -> void:
 		_rift_reject_banner.visible = _rift_reject_left > 0.0 and not stage.fallen and not selecting
 	_update_exit_and_death_feedback()
 
-	_objective.text = stage.objective_text()
-	if not stage.boss_room and stage.total_waves() > 1 and not stage.fallen \
-		and not stage.transitioning and not stage.exit_ready and not stage.cleared \
+	var rem := stage.remaining_encounter_enemies()
+	var in_combat_count := not stage.boss_room and not stage.fallen and not stage.transitioning \
+		and not stage.exit_ready and not stage.cleared \
 		and not stage.awaiting_deep_kiln() and not stage.awaiting_yard_advance() \
 		and not stage.awaiting_court_advance() and not stage.awaiting_crossing_advance() \
-		and not stage.awaiting_entry_boon:
-		_objective.text = "第 %d/%d 波 · 剩余 %d" % [stage.current_wave(), stage.total_waves(), stage.remaining_encounter_enemies()]
+		and not stage.awaiting_entry_boon and rem > 0
+	if in_combat_count:
+		if stage.total_waves() > 1:
+			_objective.text = "第 %d/%d 波 · 剩余 %d" % [stage.current_wave(), stage.total_waves(), rem]
+		else:
+			_objective.text = "剩余 %d" % rem
+		_objective.add_theme_color_override("font_color", Color("ff767b") if rem <= 3 else Color("f4f2ec"))
+	else:
+		_objective.text = stage.objective_text()
+		_objective.add_theme_color_override("font_color", Color("e6d09c"))
 	_update_boss_readout()
 	# Live caption: a boss kill grants the deprivation that removes the rest
 	# room from every later floor, and the badge must follow in the same frame.
 	if _realm_caption != null:
-		_realm_caption.text = "%s  /  %s  ·  %s" % [EditorialStyle.realm_en(stage.realm), RealmStage.TITLES[stage.realm], stage.room_badge_text()]
+		_realm_caption.text = "%s %s ·" % [RealmStage.TITLES[stage.realm], stage.room_badge_text()]
 	_ammo.text = "%d / %d\n%s" % [player.weapon.ammo, player.weapon.magazine_capacity(), "晶体重组…" if player.weapon.is_reloading() else "黑晶手枪"]
 
 	var camera := get_viewport().get_camera_3d()
@@ -1182,8 +1120,8 @@ func _apply_settings() -> void:
 	crosshair.color = Color(settings.crosshair_color, settings.crosshair_alpha)
 	stage.player.set_look_sensitivity(_base_sensitivity * settings.mouse_sensitivity, settings.ads_sensitivity)
 	KeyBindings.apply(settings.bindings)
-	if _tab_badge != null:
-		_tab_badge.text = KeyHint.of("inspect_build")
+	if is_instance_valid(build_rail):
+		build_rail.queue_redraw()
 	if is_instance_valid(combat_feedback):
 		combat_feedback.reduced_motion = settings.reduced_motion
 	if is_instance_valid(vitals):
@@ -1207,30 +1145,8 @@ func _refresh_boons() -> void:
 		var lv := stage.player.boons.get_boon_level(card.id)
 		names.append("%s Lv.%d" % [card.name, lv] if lv > 1 else card.name)
 	_boons.text = "%s 心智矩阵\n%s" % [KeyHint.of("inspect_build"), "\n".join(names)]
-
-	for i in mini(_slot_badges.size(), BoonData.CORE_SLOTS.size()):
-		var badge := _slot_badges[i]
-		var slot_index := BoonData.CORE_SLOTS[i]
-		var card: BoonData = stage.player.boons.slots[slot_index].data if slot_index < stage.player.boons.slots.size() else null
-		if card != null:
-			var lv := stage.player.boons.get_boon_level(card.id)
-			badge.text = "%s%d" % [SLOT_SHORT[i], lv] if lv > 1 else SLOT_SHORT[i]
-			var accent := CrystalStyle.MUTED_BRONZE_LIGHT if card.rarity == BoonData.Rarity.DUAL else CrystalStyle.sin_accent(card.sin)
-			var bg_col := accent.darkened(0.68)
-			var border_col := CrystalStyle.MUTED_BRONZE_LIGHT if lv > 1 else accent
-			badge.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
-			badge.add_theme_stylebox_override("normal",
-				CrystalStyle.make_flat_stylebox(bg_col, border_col, 2 if lv > 1 else 1, 2 if lv > 1 else 0, 0, 2))
-		else:
-			badge.text = SLOT_SHORT[i]
-			badge.add_theme_color_override("font_color", CrystalStyle.TEXT_MUTED)
-			badge.add_theme_stylebox_override("normal",
-				CrystalStyle.make_flat_stylebox(CrystalStyle.BED_DARK, CrystalStyle.MUTED_SLATE_LIP, 1, 0, 0, 2))
-
-	var trait_count := stage.player.boons.traits.size()
-	_trait_count_badge.visible = trait_count > 0
-	if trait_count > 0:
-		_trait_count_badge.text = "+%d" % trait_count
+	if is_instance_valid(build_rail):
+		build_rail.refresh()
 
 
 func _build_rift_hud() -> void:

@@ -1,13 +1,13 @@
 class_name WeaponPanel
 extends Control
-## Legacy zone weapon readout upgraded to V3 honed matte obsidian crystal slab:
-## Engraved ammo counter, weapon title, continuous recessed reassembly groove,
+## Legacy zone weapon readout in Hades frameless style (zero black box):
+## Bold black-outlined ammo counter, weapon title, continuous reassembly groove,
 ## and Gatling thermostat / overheat or Laser thermal core sync.
 
-const AMMO_POS := Vector2(18.0, 44.0)
-const AMMO_FONT := 36
+const AMMO_POS := Vector2(18.0, 38.0)
+const AMMO_FONT := 34
 const AMMO_WIDTH := 178.0
-const RELOAD_BAR := Rect2(18.0, 78.0, 178.0, 10.0)
+const RELOAD_BAR := Rect2(18.0, 74.0, 178.0, 8.0)
 const LOW_AMMO_SHARE := 0.25
 
 var weapon: Weapon
@@ -19,7 +19,6 @@ var reload_visible := false
 var reload_fraction := 0.0
 
 var _name_label: Label
-var _slab: ColorRect
 var _progress_groove: ColorRect
 var _thermal_frac := 0.0
 var _thermal_visible := false
@@ -33,16 +32,11 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ensure_visuals()
 	_name_label = Label.new()
-	_name_label.position = Vector2(18.0, 52.0)
+	_name_label.position = Vector2(18.0, 48.0)
 	_name_label.size = Vector2(AMMO_WIDTH, 22.0)
 	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_name_label.clip_text = true
-	_name_label.add_theme_font_override("font", EditorialStyle.font_sans(600))
-	_name_label.add_theme_font_size_override("font_size", 13)
-	_name_label.add_theme_color_override("font_color", CrystalStyle.TEXT_SECONDARY)
-	_name_label.add_theme_color_override("font_shadow_color", CrystalStyle.TEXT_SHADOW)
-	_name_label.add_theme_constant_override("shadow_offset_x", 1)
-	_name_label.add_theme_constant_override("shadow_offset_y", 2)
+	CrystalStyle.style_label(_name_label, 13, CrystalStyle.TEXT_SECONDARY, 700)
 	add_child(_name_label)
 
 
@@ -64,15 +58,6 @@ func advance(_delta: float) -> void:
 func _ensure_visuals() -> void:
 	if not is_inside_tree():
 		return
-	if not is_instance_valid(_slab):
-		_slab = CrystalStyle.attach_crystal_slab(self, {
-			"cuts": Vector4(4.0, 12.0, 4.0, 12.0),
-			"bevel_width": 4.8,
-			"shadow_pad": 14.0,
-			"accent": CrystalStyle.MUTED_BRONZE,
-			"crack_seed": 6.4,
-			"inner_groove_alpha": 0.34,
-		})
 	if not is_instance_valid(_progress_groove):
 		_progress_groove = CrystalStyle.create_crystal_groove(
 			self,
@@ -139,14 +124,13 @@ func _sync() -> void:
 
 func _sync_visuals() -> void:
 	_ensure_visuals()
-	if not is_instance_valid(_slab):
+	if not is_instance_valid(_progress_groove):
 		return
-	CrystalStyle.sync_slab_rect(_slab, Rect2(Vector2.ZERO, size))
 	var show_bar := reload_visible or _thermal_visible
 	_progress_groove.visible = show_bar
 	if show_bar:
 		var bar_w := maxf(size.x - 36.0, 48.0)
-		var bar_rect := Rect2(18.0, size.y - 20.0, bar_w, 10.0)
+		var bar_rect := Rect2(18.0, size.y - 20.0, bar_w, 8.0)
 		if reload_visible:
 			var frac := clampf(reload_fraction, 0.0, 1.0)
 			CrystalStyle.sync_groove(

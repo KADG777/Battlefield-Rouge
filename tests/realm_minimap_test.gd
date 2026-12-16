@@ -75,8 +75,9 @@ func _test_realm_hud_top_left_and_enemies() -> void:
 	var ar := hud.ability_tray.get_global_rect()
 	var vp_size := get_viewport().get_visible_rect().size
 
-	_check("Minimap sits in top-left quadrant below realm plaque",
-		mr.position.x <= 40.0 and mr.position.y >= pr.end.y - 0.5
+	_check("Minimap sits in top-left quadrant beside frameless room/objective line",
+		mr.position.x <= 40.0 and mr.position.y <= 40.0
+		and pr.position.x >= mr.end.x - 0.5
 		and mr.end.x < vp_size.x * 0.4 and mr.end.y < vp_size.y * 0.5,
 		"minimap=%s plaque=%s" % [mr, pr])
 	_check("Minimap clears realm plaque, boss header, vitals, and ability tray",
@@ -203,9 +204,9 @@ func _test_climax_hud_minimap() -> void:
 
 	var mr := hud.minimap.get_global_rect()
 	var pr := hud._top_left_plaque.get_global_rect()
-	_check("ClimaxCombatHUD mounts top-left Minimap below plaque and tracks boss",
+	_check("ClimaxCombatHUD mounts top-left Minimap beside objective line and tracks boss",
 		is_instance_valid(hud.minimap) and hud.minimap.visible
-		and not mr.intersects(pr) and mr.position.y >= pr.end.y - 0.5
+		and not mr.intersects(pr) and pr.position.x >= mr.end.x - 0.5
 		and hud.minimap._living_enemies().size() >= 1)
 
 	room.queue_free()
