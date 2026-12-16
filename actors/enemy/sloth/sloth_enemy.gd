@@ -93,6 +93,11 @@ func begin_retreat(goal: Vector3, timeout: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if boon_time_scale <= 0.0 or boon_stunned:
+		if state != State.DEAD and state != State.FLEE and kind == Kind.ANCHOR:
+			if not is_instance_valid(target) or (target is Player and target.health.is_dead()):
+				_clear_bastion_aura()
+			else:
+				_update_bastion_aura()
 		return
 	delta *= boon_time_scale
 	if state == State.DEAD:
@@ -112,10 +117,14 @@ func _physics_process(delta: float) -> void:
 		velocity.z = _impact_velocity.z
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO, IMPACT_DECAY * delta)
 		_boon_move_and_slide()
+		if kind == Kind.ANCHOR:
+			_bastion_pulse_time += delta
+			_update_bastion_aura()
 		return
 	_stop()
 	if not is_instance_valid(target) or (target is Player and target.health.is_dead()):
 		_cancel_attack()
+		_clear_bastion_aura()
 		_boon_move_and_slide()
 		return
 	_sight_timer -= delta
@@ -282,14 +291,20 @@ func _update_bastion_aura() -> void:
 			active_ids[id] = true
 			_bastion_allies[id] = weakref(sibling)
 			sibling.set_bastion_source(self, ANCHOR_BASTION_REDUCTION)
-			var tether: RealmCounterVfx.BastionTetherFx = _bastion_tethers.get(id)
-			if not is_instance_valid(tether):
-				tether = RealmCounterVfx.build_bastion_tether()
-				tether.name = "BastionTether_%d" % id
-				add_child(tether)
-				_bastion_tethers[id] = tether
-			tether.update_endpoints(anchor_origin, sibling.global_position + Vector3.UP * 1.12,
-				_bastion_pulse_time + float(id % 7) * 0.45, 1.0)
+			if sibling.bastion_stripped_left <= 0.0:
+				var tether: RealmCounterVfx.BastionTetherFx = _bastion_tethers.get(id)
+				if not is_instance_valid(tether):
+					tether = RealmCounterVfx.build_bastion_tether()
+					tether.name = "BastionTether_%d" % id
+					add_child(tether)
+					_bastion_tethers[id] = tether
+				tether.update_endpoints(anchor_origin, sibling.global_position + Vector3.UP * 1.12,
+					_bastion_pulse_time + float(id % 7) * 0.45, 1.0)
+			elif _bastion_tethers.has(id):
+				var stripped_tether: Node = _bastion_tethers[id]
+				if is_instance_valid(stripped_tether):
+					stripped_tether.queue_free()
+				_bastion_tethers.erase(id)
 	for id in _bastion_allies.keys():
 		if active_ids.has(id):
 			continue
@@ -302,7 +317,7 @@ func _update_bastion_aura() -> void:
 		if is_instance_valid(old_tether):
 			old_tether.queue_free()
 		_bastion_tethers.erase(id)
-	_update_bastion_hub_ring(not active_ids.is_empty() or field_up)
+	_update_bastion_hub_ring(not _bastion_tethers.is_empty() or (field_up and bastion_stripped_left <= 0.0))
 
 
 func _update_bastion_hub_ring(show_ring: bool) -> void:

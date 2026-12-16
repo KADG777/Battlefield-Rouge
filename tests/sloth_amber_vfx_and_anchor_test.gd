@@ -340,6 +340,53 @@ func _suite_anchor_tethers_and_bell_rework() -> void:
 	_check("Moving an ally beyond 8.5m detaches its tether and clears bastion armor",
 		anchor.bastion_tether_count() == 1 and is_equal_approx(ally_b.bastion_armor_reduction, 0.0))
 
+	# P1 regression: stripped ally severs tether while bastion_stripped_left > 0 and relinks after
+	ally_a.strip_bastion_armor(player)
+	await _frames(3)
+	_check("Stripping ally bastion severs its amber tether and hides hub ring",
+		anchor.bastion_tether_count() == 0
+		and is_equal_approx(ally_a.bastion_armor_reduction, 0.0)
+		and (not is_instance_valid(anchor._bastion_hub_ring) or not anchor._bastion_hub_ring.visible))
+	ally_a.bastion_stripped_left = 0.0
+	await _frames(3)
+	_check("Amber tether reconnects once bastion strip expires",
+		anchor.bastion_tether_count() == 1 and is_equal_approx(ally_a.bastion_armor_reduction, 0.30))
+
+	# P1 regression: knockback slide keeps top_level tether anchored to moving ANCHOR
+	var anchor_pos_before := anchor.global_position
+	var tether_before := anchor.get_bastion_tethers()[0].global_position
+	anchor.apply_impact(Vector3.BACK, 10.0, 0.35)
+	await _frames(8)
+	var expected_mid := ((anchor.global_position + Vector3.UP * 1.38) + (ally_a.global_position + Vector3.UP * 1.12)) * 0.5
+	var tether_after := anchor.get_bastion_tethers()[0].global_position
+	_check("Knockback slide keeps top_level tether synced to moving ANCHOR",
+		anchor.global_position.distance_to(anchor_pos_before) > 0.2
+		and tether_after.distance_to(tether_before) > 0.1
+		and tether_after.distance_to(expected_mid) < 0.12)
+
+	# P1 regression: stunned/frozen ANCHOR still detaches out-of-range/dead allies and freezes pulse phase
+	anchor.boon_stunned = true
+	var frozen_phase := anchor._bastion_pulse_time
+	ally_b.position = Vector3(-4.0, 0.0, 0.0)
+	await _frames(3)
+	_check("Stunned ANCHOR freezes tether pulse phase while syncing endpoints",
+		is_equal_approx(anchor._bastion_pulse_time, frozen_phase) and anchor.bastion_tether_count() == 2)
+	ally_b.position = Vector3(-16.0, 0.0, 0.0)
+	await _frames(3)
+	_check("Stunned ANCHOR still detaches ally that moves beyond 8.5m",
+		anchor.bastion_tether_count() == 1 and is_equal_approx(ally_b.bastion_armor_reduction, 0.0))
+	anchor.boon_stunned = false
+	anchor._impact_left = 0.0
+	var saved_target := anchor.target
+	anchor.target = null
+	await _frames(3)
+	_check("Invalid/dead target branch immediately clears ANCHOR bastion tethers",
+		anchor.bastion_tether_count() == 0 and is_equal_approx(ally_a.bastion_armor_reduction, 0.0))
+	anchor.target = saved_target
+	await _frames(3)
+	_check("Restoring valid target re-establishes ANCHOR bastion tether",
+		anchor.bastion_tether_count() == 1 and is_equal_approx(ally_a.bastion_armor_reduction, 0.30))
+
 	# Reworked active skill: causal cast beam + descending prism + SINGLE bell detonation
 	anchor.set_physics_process(false)
 	ally_a.set_physics_process(false)
