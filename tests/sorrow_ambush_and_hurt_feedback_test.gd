@@ -28,6 +28,13 @@ func _frames(count: int) -> void:
 		await get_tree().physics_frame
 
 
+func _wait_hurt_grace(health: Health) -> void:
+	var guard := 0
+	while health.hurt_invulnerable and guard < 120:
+		await get_tree().physics_frame
+		guard += 1
+
+
 func _make_floor() -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.collision_layer = CollisionLayers.WORLD
@@ -313,11 +320,13 @@ func _test_hurt_feedback_and_vitals_and_camera() -> void:
 		vitals.hurt_flash >= 0.75 and vitals.delayed_health > vitals.displayed_health)
 
 	# Right hit -> left roll (+Z)
+	await _wait_hurt_grace(player.health)
 	player.health.apply_damage(18.0, Hitbox.BodyPart.BODY, right_src)
 	var kick_right := player.hurt_kick_euler()
 	_check("right hit rolls camera left (+Z) (%.2f deg)" % kick_right.z, kick_right.z > 1.0)
 
 	# Backstab hit -> downward pitch (-X)
+	await _wait_hurt_grace(player.health)
 	player.health.apply_damage(18.0, Hitbox.BodyPart.BODY, back_src)
 	var kick_back := player.hurt_kick_euler()
 	_check("behind hit jolts pitch forward (-X) (%.2f deg)" % kick_back.x, kick_back.x < -0.5)
@@ -367,13 +376,15 @@ func _test_low_hp_alert_audio() -> void:
 	await _frames(3)
 	_check("dropping below 30% triggers low-HP crystal alert once", cfl.low_hp_alert_plays == 1)
 
+	await _wait_hurt_grace(player.health)
 	player.health.apply_damage(5.0, Hitbox.BodyPart.BODY, null) # still below 30%
 	await _frames(3)
 	_check("repeated damage below 30% does not spam low-HP alert", cfl.low_hp_alert_plays == 1)
 
-	# Heal above 42% rearm line, expire cooldown, drop again -> triggers second time
+	# Heal above 42% rearm line, expire cooldown and hurt grace, drop again -> triggers second time
 	player.health.health = 60.0
 	cfl._low_hp_alert_cooldown = 0.0
+	await _wait_hurt_grace(player.health)
 	await _frames(2)
 	player.health.apply_damage(35.0, Hitbox.BodyPart.BODY, null)
 	await _frames(3)
