@@ -96,6 +96,12 @@ func _ready() -> void:
 	_monochrome.material = material_value
 	_root.add_child(_monochrome)
 
+	# Mount full-screen 3D clear post-FX right after CrystalBackBufferCopy / _monochrome
+	# and BEFORE border overlays and all HUD chrome so HUD text and crosshair stay crisp.
+	room_clear_feedback = RoomClearFeedback.new()
+	room_clear_feedback.name = "RoomClearFeedback"
+	_root.add_child(room_clear_feedback)
+
 	if stage.realm == PsycheFragments.SLOTH:
 		_stasis = ColorRect.new()
 		_stasis.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -118,10 +124,6 @@ func _ready() -> void:
 	hurt_feedback = RealmHurtFeedback.new()
 	hurt_feedback.health = stage.player.health
 	_root.add_child(hurt_feedback)
-
-	room_clear_feedback = RoomClearFeedback.new()
-	room_clear_feedback.name = "RoomClearFeedback"
-	_root.add_child(room_clear_feedback)
 
 	var enemy_bars := EnemyHealthBars.new()
 	_root.add_child(enemy_bars)
@@ -165,6 +167,7 @@ func _ready() -> void:
 	pause_menu.setup(settings, stage.player, null)
 	pause_menu.configure_exit_button(stage.campaign, "进度已保存至本房间起点")
 	pause_menu.return_to_title_requested.connect(stage.request_title)
+	pause_menu.opened.connect(room_clear_feedback.cancel)
 
 	inspector = preload("res://ui/codex/build_inspector.tscn").instantiate() as BuildInspector
 	inspector.player = stage.player
@@ -225,8 +228,9 @@ func _on_combat_room_cleared(_room: RealmStage, payload: Dictionary) -> void:
 	var tier := int(payload.get("clear_tier", RoomClearFeedback.Tier.MINIBOSS if miniboss else RoomClearFeedback.Tier.COMBAT))
 	var pulse_duration := float(payload.get("pulse_duration", -1.0))
 	var pulse_hold_ratio := float(payload.get("pulse_hold_ratio", -1.0))
+	var pulse_slowmo_ratio := float(payload.get("pulse_slowmo_ratio", -1.0))
 	var pulse_peak := float(payload.get("pulse_peak", -1.0))
-	room_clear_feedback.trigger_tier(accent, tier, pulse_duration, pulse_hold_ratio, pulse_peak)
+	room_clear_feedback.trigger_tier(accent, tier, pulse_duration, pulse_hold_ratio, pulse_peak, pulse_slowmo_ratio)
 
 
 func _on_realm_defeated(_room: RealmStage) -> void:
@@ -238,7 +242,8 @@ func _on_realm_defeated(_room: RealmStage) -> void:
 		RoomClearFeedback.Tier.BOSS,
 		float(profile["pulse_duration"]),
 		float(profile["pulse_hold_ratio"]),
-		float(profile["pulse_peak"])
+		float(profile["pulse_peak"]),
+		float(profile["pulse_slowmo_ratio"])
 	)
 
 
@@ -1126,6 +1131,10 @@ func _apply_settings() -> void:
 		combat_feedback.reduced_motion = settings.reduced_motion
 	if is_instance_valid(vitals):
 		vitals.reduced_motion = settings.reduced_motion
+	if is_instance_valid(room_clear_feedback):
+		room_clear_feedback.reduced_motion = settings.reduced_motion
+	if is_instance_valid(stage) and is_instance_valid(stage.player):
+		stage.player.reduced_motion = settings.reduced_motion
 
 
 ## 沉睡共鸣（Q）的"子弹时间"观感。components 只发信号，屏幕效果归 UI 层。

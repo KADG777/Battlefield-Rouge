@@ -110,6 +110,7 @@ var _punch_unscaled := false
 var _shake_phase := Vector3.ZERO
 var _shake_time := 0.0
 var _feel_rng := RandomNumberGenerator.new()
+var reduced_motion := false
 
 @onready var stats: Stats = $Stats
 @onready var health: Health = $Health
@@ -690,7 +691,13 @@ func _on_weapon_recoil(pitch: float, yaw: float, manual: float) -> void:
 ## kick takes over only if it is stronger than what is left of the last, so a
 ## burst shudders instead of piling up. Public because getting hurt flinches
 ## the view through the same path.
-func add_view_shake(degrees: float, fov_punch: float, duration: float, unscaled := false) -> void:
+func add_view_shake(
+	degrees: float,
+	fov_punch: float,
+	duration: float,
+	unscaled := false,
+	punch_duration := -1.0
+) -> void:
 	var left_fraction := _shake_left / maxf(_shake_total, 0.001)
 	if degrees >= _shake_degrees * left_fraction * left_fraction:
 		_shake_degrees = degrees
@@ -700,10 +707,11 @@ func add_view_shake(degrees: float, fov_punch: float, duration: float, unscaled 
 		_shake_phase = Vector3(_feel_rng.randf() * TAU, _feel_rng.randf() * TAU, _feel_rng.randf() * TAU)
 	var punch_fraction := _punch_left / maxf(_punch_total, 0.001)
 	var clamped_punch := clampf(fov_punch, -0.22, 0.28)
+	var resolved_punch_dur := punch_duration if punch_duration > 0.0 else duration
 	if absf(clamped_punch) >= absf(_punch * punch_fraction * punch_fraction):
 		_punch = clamped_punch
-		_punch_left = duration
-		_punch_total = duration
+		_punch_left = resolved_punch_dur
+		_punch_total = resolved_punch_dur
 		_punch_unscaled = unscaled
 
 
@@ -747,7 +755,13 @@ func _update_view_camera(delta: float) -> void:
 	if _punch_left > 0.0:
 		_punch_left = maxf(_punch_left - punch_dt, 0.0)
 		var fade := clampf(_punch_left / maxf(_punch_total, 0.001), 0.0, 1.0)
-		punch = _punch * (pow(fade, 1.45) if _punch_unscaled else fade * fade)
+		if _punch_unscaled:
+			# Hold cinematic FOV inhale through freeze + slow-mo drag, then rebound cleanly on release.
+			var p := 1.0 - fade
+			var envelope := lerpf(1.0, 0.78, p / 0.62) if p < 0.62 else 0.78 * pow(1.0 - (p - 0.62) / 0.38, 1.85)
+			punch = _punch * envelope
+		else:
+			punch = _punch * fade * fade
 		if _punch_left == 0.0:
 			_punch = 0.0
 			_punch_unscaled = false
@@ -763,6 +777,14 @@ func _on_died(_source: Node) -> void:
 	current_trapped = false
 	_was_panicked = false
 	velocity = Vector3.ZERO
+	_shake_left = 0.0
+	_shake_unscaled = false
+	_punch = 0.0
+	_punch_left = 0.0
+	_punch_unscaled = false
+	if is_instance_valid(view_camera) and is_instance_valid(_camera):
+		view_camera.transform = Transform3D.IDENTITY
+		view_camera.fov = _camera.fov
 	cancel_forced_movement()
 	set_cinematic_locked(true)
 	melee.deactivate()

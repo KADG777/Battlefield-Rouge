@@ -42,8 +42,8 @@ static func get_sound(kind: StringName, loop := false) -> AudioStreamWAV:
 
 static func _duration_for(kind: StringName) -> float:
 	match kind:
-		&"room_clear_impact": return 1.45
-		&"boss_clear_impact": return 2.10
+		&"room_clear_impact": return 1.65
+		&"boss_clear_impact": return 2.35
 		&"orb_crystallize": return 1.35
 		&"gate_crystal_unlock": return 0.95
 		_: return 0.8
@@ -70,40 +70,41 @@ static func sample(kind: StringName, t: float, noise: float, low: float) -> floa
 		&"second_tick": return noise*exp(-t*65) + sin(TAU*2300*t)*exp(-t*55)*0.5
 		&"delayed_burst": return sin(TAU*(65*t+25*(1-exp(-t*12))))*exp(-t*6)+low*4
 		&"room_clear_impact":
-			# Deep obsidian freeze sustain + crisp quartz strike + subtle release shimmer swell (0.34..0.58s).
-			var sub := sin(TAU * (36.0 * t + 14.0 * (1.0 - exp(-t * 16.0)))) * exp(-t * 3.2) * 1.22
-			var crack := (noise * 0.48 + low * 1.75) * exp(-t * 40.0)
+			# Deep obsidian vacuum sub-drop + crisp quartz strike + unseal shimmer swell aligned to ~0.63..1.05s release.
+			var sub := sin(TAU * (34.0 * t + 16.0 * (1.0 - exp(-t * 14.0)))) * exp(-t * 2.4) * 1.35
+			var crack := (noise * 0.48 + low * 1.85) * exp(-t * 36.0)
 			var chime := (
-				sin(TAU * 440.0 * t) * 0.34 * exp(-t * 2.2)
-				+ sin(TAU * 659.25 * t) * 0.28 * exp(-t * 2.5)
-				+ sin(TAU * 1318.5 * t) * 0.18 * exp(-t * 3.8)
-				+ sin(TAU * 2217.4 * t) * 0.11 * exp(-t * 6.8)
+				sin(TAU * 440.0 * t) * 0.34 * exp(-t * 1.9)
+				+ sin(TAU * 659.25 * t) * 0.28 * exp(-t * 2.2)
+				+ sin(TAU * 1318.5 * t) * 0.18 * exp(-t * 3.4)
+				+ sin(TAU * 2217.4 * t) * 0.11 * exp(-t * 6.0)
 			)
-			var rel_env := smoothstep(0.32, 0.44, t) * (1.0 - smoothstep(0.56, 1.05, t))
+			var rel_env := smoothstep(0.58, 0.74, t) * (1.0 - smoothstep(0.92, 1.45, t))
 			var release_swell := (
-				sin(TAU * 880.0 * t) * 0.16
-				+ sin(TAU * 1318.5 * t) * 0.11
-				+ low * 0.35
+				sin(TAU * 880.0 * t) * 0.20
+				+ sin(TAU * 1318.5 * t) * 0.14
+				+ sin(TAU * 1760.0 * t) * 0.08
+				+ low * 0.40
 			) * rel_env
 			return sub + crack + chime + release_swell
 		&"boss_clear_impact":
-			# Monolith sub-bass drop (28..42 Hz) + quartz shatter transient + obsidian chord + slow-mo release swell.
-			var monolith_sub := sin(TAU * (28.0 * t + 14.0 * (1.0 - exp(-t * 12.0)))) * exp(-t * 2.0) * 1.38
-			var sub_overtone := sin(TAU * 56.0 * t) * exp(-t * 2.6) * 0.42
-			var shatter := (noise * 0.62 + low * 2.10) * exp(-t * 34.0)
+			# Monolith sub-bass drop (24..38 Hz) + quartz shatter transient + obsidian chord + unseal bloom (1.08..1.85s).
+			var monolith_sub := sin(TAU * (26.0 * t + 15.0 * (1.0 - exp(-t * 11.0)))) * exp(-t * 1.6) * 1.48
+			var sub_overtone := sin(TAU * 52.0 * t) * exp(-t * 2.2) * 0.46
+			var shatter := (noise * 0.62 + low * 2.20) * exp(-t * 30.0)
 			var chord := (
-				sin(TAU * 220.0 * t) * 0.34 * exp(-t * 1.65)
-				+ sin(TAU * 329.63 * t) * 0.28 * exp(-t * 1.85)
-				+ sin(TAU * 440.0 * t) * 0.26 * exp(-t * 2.05)
-				+ sin(TAU * 659.25 * t) * 0.20 * exp(-t * 2.45)
-				+ sin(TAU * 1318.5 * t) * 0.14 * exp(-t * 3.4)
+				sin(TAU * 220.0 * t) * 0.34 * exp(-t * 1.45)
+				+ sin(TAU * 329.63 * t) * 0.28 * exp(-t * 1.65)
+				+ sin(TAU * 440.0 * t) * 0.26 * exp(-t * 1.85)
+				+ sin(TAU * 659.25 * t) * 0.20 * exp(-t * 2.2)
+				+ sin(TAU * 1318.5 * t) * 0.14 * exp(-t * 3.0)
 			)
-			var boss_rel_env := smoothstep(0.56, 0.78, t) * (1.0 - smoothstep(1.02, 1.75, t))
+			var boss_rel_env := smoothstep(1.06, 1.32, t) * (1.0 - smoothstep(1.58, 2.20, t))
 			var boss_release_swell := (
-				sin(TAU * 440.0 * t) * 0.16
-				+ sin(TAU * 659.25 * t) * 0.14
-				+ sin(TAU * 1318.5 * t) * 0.10
-				+ low * 0.45
+				sin(TAU * 440.0 * t) * 0.20
+				+ sin(TAU * 659.25 * t) * 0.16
+				+ sin(TAU * 1318.5 * t) * 0.12
+				+ low * 0.50
 			) * boss_rel_env
 			return monolith_sub + sub_overtone + shatter + chord + boss_release_swell
 		&"orb_crystallize":

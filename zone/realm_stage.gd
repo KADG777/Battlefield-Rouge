@@ -75,18 +75,21 @@ const PLAYER := preload("res://actors/player/player.tscn")
 const PICKER := preload("res://ui/boon_picker/boon_picker.tscn")
 const DOOR_MARKER := preload("res://zone/door/door_reward_marker.tscn")
 const ORB_SPAWN_PRISM_SHADER := preload("res://assets/materials/orb_spawn_prism.gdshader")
-const CLEAR_HITSTOP_HOLD_DURATION := 0.34
-const CLEAR_HITSTOP_RELEASE_DURATION := 0.28
-const CLEAR_HITSTOP_DURATION := 0.62
-const MINIBOSS_CLEAR_HITSTOP_HOLD_DURATION := 0.46
-const MINIBOSS_CLEAR_HITSTOP_RELEASE_DURATION := 0.36
-const MINIBOSS_CLEAR_HITSTOP_DURATION := 0.82
-const BOSS_CLEAR_HITSTOP_HOLD_DURATION := 0.62
-const BOSS_CLEAR_HITSTOP_RELEASE_DURATION := 0.52
-const BOSS_CLEAR_HITSTOP_DURATION := 1.14
-const CLEAR_HITSTOP_SCALE := 0.018
-const MINIBOSS_CLEAR_HITSTOP_SCALE := 0.014
-const BOSS_CLEAR_HITSTOP_SCALE := 0.010
+const CLEAR_HITSTOP_HOLD_DURATION := 0.18
+const CLEAR_HITSTOP_SLOWMO_DURATION := 0.45
+const CLEAR_HITSTOP_RELEASE_DURATION := 0.32
+const CLEAR_HITSTOP_DURATION := 0.95
+const MINIBOSS_CLEAR_HITSTOP_HOLD_DURATION := 0.24
+const MINIBOSS_CLEAR_HITSTOP_SLOWMO_DURATION := 0.62
+const MINIBOSS_CLEAR_HITSTOP_RELEASE_DURATION := 0.38
+const MINIBOSS_CLEAR_HITSTOP_DURATION := 1.24
+const BOSS_CLEAR_HITSTOP_HOLD_DURATION := 0.32
+const BOSS_CLEAR_HITSTOP_SLOWMO_DURATION := 0.84
+const BOSS_CLEAR_HITSTOP_RELEASE_DURATION := 0.46
+const BOSS_CLEAR_HITSTOP_DURATION := 1.62
+const CLEAR_HITSTOP_SCALE := 0.015
+const MINIBOSS_CLEAR_HITSTOP_SCALE := 0.012
+const BOSS_CLEAR_HITSTOP_SCALE := 0.008
 
 enum ClearTier {
 	COMBAT = 0,
@@ -99,43 +102,61 @@ const CLEAR_PROFILES := {
 		"priority": 1,
 		"hold_duration": CLEAR_HITSTOP_HOLD_DURATION,
 		"hold_scale": CLEAR_HITSTOP_SCALE,
+		"slowmo_duration": CLEAR_HITSTOP_SLOWMO_DURATION,
+		"slowmo_start_scale": 0.07,
+		"slowmo_end_scale": 0.22,
 		"release_duration": CLEAR_HITSTOP_RELEASE_DURATION,
-		"release_start_scale": 0.10,
+		"release_start_scale": 0.22,
 		"total_duration": CLEAR_HITSTOP_DURATION,
-		"shake_degrees": 1.35,
-		"fov_punch": -0.055,
+		"shake_degrees": 1.65,
+		"shake_duration": 0.28,
+		"fov_punch": -0.085,
 		"camera_duration": CLEAR_HITSTOP_DURATION,
-		"pulse_duration": 0.82,
-		"pulse_hold_ratio": 0.42,
-		"pulse_peak": 1.08,
+		"pulse_duration": CLEAR_HITSTOP_DURATION,
+		"pulse_hold_ratio": 0.19,
+		"pulse_slowmo_ratio": 0.66,
+		"pulse_peak": 1.05,
+		"muffle_cutoff_hz": 820.0,
 	},
 	ClearTier.MINIBOSS: {
 		"priority": 2,
 		"hold_duration": MINIBOSS_CLEAR_HITSTOP_HOLD_DURATION,
 		"hold_scale": MINIBOSS_CLEAR_HITSTOP_SCALE,
+		"slowmo_duration": MINIBOSS_CLEAR_HITSTOP_SLOWMO_DURATION,
+		"slowmo_start_scale": 0.055,
+		"slowmo_end_scale": 0.19,
 		"release_duration": MINIBOSS_CLEAR_HITSTOP_RELEASE_DURATION,
-		"release_start_scale": 0.08,
+		"release_start_scale": 0.19,
 		"total_duration": MINIBOSS_CLEAR_HITSTOP_DURATION,
-		"shake_degrees": 1.85,
-		"fov_punch": -0.078,
+		"shake_degrees": 2.20,
+		"shake_duration": 0.34,
+		"fov_punch": -0.115,
 		"camera_duration": MINIBOSS_CLEAR_HITSTOP_DURATION,
-		"pulse_duration": 1.05,
-		"pulse_hold_ratio": 0.44,
-		"pulse_peak": 1.28,
+		"pulse_duration": MINIBOSS_CLEAR_HITSTOP_DURATION,
+		"pulse_hold_ratio": 0.19,
+		"pulse_slowmo_ratio": 0.69,
+		"pulse_peak": 1.22,
+		"muffle_cutoff_hz": 720.0,
 	},
 	ClearTier.BOSS: {
 		"priority": 3,
 		"hold_duration": BOSS_CLEAR_HITSTOP_HOLD_DURATION,
 		"hold_scale": BOSS_CLEAR_HITSTOP_SCALE,
+		"slowmo_duration": BOSS_CLEAR_HITSTOP_SLOWMO_DURATION,
+		"slowmo_start_scale": 0.04,
+		"slowmo_end_scale": 0.16,
 		"release_duration": BOSS_CLEAR_HITSTOP_RELEASE_DURATION,
-		"release_start_scale": 0.06,
+		"release_start_scale": 0.16,
 		"total_duration": BOSS_CLEAR_HITSTOP_DURATION,
-		"shake_degrees": 2.45,
-		"fov_punch": -0.105,
+		"shake_degrees": 2.85,
+		"shake_duration": 0.42,
+		"fov_punch": -0.145,
 		"camera_duration": BOSS_CLEAR_HITSTOP_DURATION,
-		"pulse_duration": 1.42,
-		"pulse_hold_ratio": 0.45,
-		"pulse_peak": 1.45,
+		"pulse_duration": BOSS_CLEAR_HITSTOP_DURATION,
+		"pulse_hold_ratio": 0.20,
+		"pulse_slowmo_ratio": 0.72,
+		"pulse_peak": 1.40,
+		"muffle_cutoff_hz": 640.0,
 	},
 }
 const ORB_ARRIVAL_PIECE_STEP := 0.008
@@ -1036,11 +1057,23 @@ func _trigger_combat_room_clear() -> void:
 			profile["priority"],
 			_on_clear_hitstop_finished,
 			profile["release_duration"],
-			profile["release_start_scale"]
+			profile["release_start_scale"],
+			profile["slowmo_duration"],
+			profile["slowmo_start_scale"],
+			profile["slowmo_end_scale"]
 		)
 
 	if is_instance_valid(player) and not player.health.is_dead():
-		player.add_view_shake(profile["shake_degrees"], profile["fov_punch"], profile["camera_duration"], true)
+		var reduce_cam := player.reduced_motion
+		var shake_deg := float(profile["shake_degrees"]) * (0.25 if reduce_cam else 1.0)
+		var fov_p := float(profile["fov_punch"]) * (0.20 if reduce_cam else 1.0)
+		player.add_view_shake(
+			shake_deg,
+			fov_p,
+			float(profile["shake_duration"]),
+			true,
+			float(profile["camera_duration"])
+		)
 	CrystalBurst.spawn(self, kill_pos + Vector3.UP * 0.9, realm, &"shatter")
 
 	var payload := {
@@ -1052,11 +1085,14 @@ func _trigger_combat_room_clear() -> void:
 		"clear_tier": tier,
 		"hitstop_active": hitstop_started,
 		"hitstop_hold_duration": profile["hold_duration"] if hitstop_started else 0.0,
+		"hitstop_slowmo_duration": profile["slowmo_duration"] if hitstop_started else 0.0,
 		"hitstop_release_duration": profile["release_duration"] if hitstop_started else 0.0,
 		"hitstop_duration": profile["total_duration"] if hitstop_started else 0.0,
 		"pulse_duration": profile["pulse_duration"],
 		"pulse_hold_ratio": profile["pulse_hold_ratio"],
+		"pulse_slowmo_ratio": profile["pulse_slowmo_ratio"],
 		"pulse_peak": profile["pulse_peak"],
+		"muffle_cutoff_hz": profile["muffle_cutoff_hz"],
 	}
 	if hitstop_started:
 		orb_spawn_state = OrbSpawnState.IMPACT_HOLD
@@ -1098,10 +1134,22 @@ func _finish_boss_defeat() -> void:
 			profile["priority"],
 			_on_boss_clear_hitstop_finished,
 			profile["release_duration"],
-			profile["release_start_scale"]
+			profile["release_start_scale"],
+			profile["slowmo_duration"],
+			profile["slowmo_start_scale"],
+			profile["slowmo_end_scale"]
 		)
 	if is_instance_valid(player) and not player.health.is_dead():
-		player.add_view_shake(profile["shake_degrees"], profile["fov_punch"], profile["camera_duration"], true)
+		var reduce_cam := player.reduced_motion
+		var shake_deg := float(profile["shake_degrees"]) * (0.25 if reduce_cam else 1.0)
+		var fov_p := float(profile["fov_punch"]) * (0.20 if reduce_cam else 1.0)
+		player.add_view_shake(
+			shake_deg,
+			fov_p,
+			float(profile["shake_duration"]),
+			true,
+			float(profile["camera_duration"])
+		)
 	if is_inside_tree():
 		CrystalBurst.spawn(self, boss_drop_position + Vector3.UP * 1.4, realm, &"shatter")
 	_boss_impact_holding = boss_hitstop_started

@@ -2,6 +2,9 @@ class_name RealmAudioDirector
 extends Node
 ## The composition root injects a room or combat player; no campaign singleton reads.
 const MAX_VOICES := 16
+const CLEAR_MUFFLE_EFFECT_NAME := &"StageClearMuffleLPF"
+const CLEAR_MUFFLE_OPEN_HZ := 20500.0
+static var _muffle_owner_id := 0
 var stage: RealmStage
 var player: Player
 var deprived := false
@@ -14,6 +17,12 @@ var _ceremony_voices: Array[AudioStreamPlayer] = []
 var cue_counts: Dictionary = {}
 var elapsed := 0.0
 var _cue_banks: Array[Script] = []
+var _muffle_active := false
+var _muffle_elapsed := 0.0
+var _muffle_duration := 0.0
+var _muffle_hold_ratio := 0.19
+var _muffle_slowmo_ratio := 0.66
+var _muffle_min_hz := 820.0
 
 func setup(room: RealmStage) -> void:
 	stage = room
@@ -75,6 +84,8 @@ func _ready() -> void:
 	if is_instance_valid(stage) and is_instance_valid(stage.hud):
 		stage.hud.settings.changed.connect(_apply_audio_settings)
 		_apply_audio_settings()
+		if is_instance_valid(stage.hud.pause_menu):
+			stage.hud.pause_menu.opened.connect(reset_clear_muffle)
 
 func _install_boon_audio() -> void:
 	var path := "res://audio/realms/sorrow_boon_audio.gd"
@@ -159,6 +170,13 @@ func play_ceremony_cue(kind: StringName, pitch := 1.0, volume := -6.0) -> void:
 func _on_combat_room_cleared(_room: RealmStage, payload: Dictionary) -> void:
 	var miniboss := bool(payload.get("is_miniboss", false))
 	play_ceremony_cue(&"room_clear_impact", 0.90 if miniboss else 1.0, -3.0 if miniboss else -4.5)
+	if bool(payload.get("hitstop_active", false)):
+		_begin_clear_muffle(
+			float(payload.get("pulse_duration", RealmStage.CLEAR_HITSTOP_DURATION)),
+			float(payload.get("pulse_hold_ratio", 0.19)),
+			float(payload.get("pulse_slowmo_ratio", 0.66)),
+			float(payload.get("muffle_cutoff_hz", 720.0 if miniboss else 820.0))
+		)
 
 func _on_orb_materializing(_room: RealmStage, _orb: Node3D, _spawn_info: Dictionary) -> void:
 	play_ceremony_cue(&"orb_crystallize", 1.0, -7.5)
@@ -170,6 +188,14 @@ func _on_exit_doors_unlocked(_room: RealmStage, _doors: Array) -> void:
 func _on_realm_defeated(_room: RealmStage) -> void:
 	set_deprived(true)
 	play_ceremony_cue(&"boss_clear_impact", 0.96, -2.0)
+	if HitStop.is_active():
+		var profile := RealmStage.clear_profile(RealmStage.ClearTier.BOSS)
+		_begin_clear_muffle(
+			float(profile["pulse_duration"]),
+			float(profile["pulse_hold_ratio"]),
+			float(profile["pulse_slowmo_ratio"]),
+			float(profile["muffle_cutoff_hz"])
+		)
 
 func _on_player_died(_source: Node) -> void:
 	stop_all()
@@ -179,14 +205,22 @@ func _on_fallen(_room: RealmStage, _cause: StringName) -> void:
 
 func stop_all() -> void:
 	stopped = true
+	reset_clear_muffle()
 	ambient.stop()
 	ambient_tail.stop()
 	for voice in voices: voice.stop()
 	for ui_voice in _ceremony_voices: ui_voice.stop()
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED:
+		reset_clear_muffle()
+
 func _process(delta: float) -> void:
 	if stopped: return
 	elapsed += delta
+	if _muffle_active:
+		var unscaled_dt := clampf(delta / maxf(Engine.time_scale, 0.001), 0.001, 0.05)
+		_step_clear_muffle(unscaled_dt)
 	if _fade_left > 0:
 		_fade_left = maxf(0,_fade_left-delta)
 		var progress := 1.0-_fade_left/0.35
@@ -195,7 +229,112 @@ func _process(delta: float) -> void:
 		if _fade_left <= 0: ambient_tail.stop()
 
 func _exit_tree() -> void:
+	reset_clear_muffle()
 	if is_instance_valid(ambient): ambient.stop()
 	if is_instance_valid(ambient_tail): ambient_tail.stop()
 	for voice in voices:
 		if is_instance_valid(voice): voice.stop()
+
+
+func _begin_clear_muffle(total_duration: float, hold_ratio: float, slowmo_ratio: float, cutoff_hz: float) -> void:
+	if stopped or not is_inside_tree() or get_tree().paused:
+		return
+	_muffle_active = true
+	_muffle_elapsed = 0.0
+	_muffle_duration = maxf(total_duration, 0.05)
+	_muffle_hold_ratio = clampf(hold_ratio, 0.10, 0.75)
+	_muffle_slowmo_ratio = clampf(slowmo_ratio, _muffle_hold_ratio + 0.05, 0.92)
+	_muffle_min_hz = clampf(cutoff_hz, 250.0, 4000.0)
+	_muffle_owner_id = get_instance_id()
+	_apply_muffle_cutoff(_muffle_min_hz, true)
+
+
+func _step_clear_muffle(unscaled_dt: float) -> void:
+	if not is_inside_tree() or get_tree().paused:
+		reset_clear_muffle()
+		return
+	_muffle_elapsed += unscaled_dt
+	var p := clampf(_muffle_elapsed / maxf(_muffle_duration, 0.001), 0.0, 1.0)
+	if p >= 1.0:
+		reset_clear_muffle()
+		return
+	var drag_end_hz := _muffle_min_hz * 1.18
+	var cutoff := _muffle_min_hz
+	if p < _muffle_slowmo_ratio:
+		var drag_t := clampf((p - _muffle_hold_ratio) / maxf(_muffle_slowmo_ratio - _muffle_hold_ratio, 0.001), 0.0, 1.0) if p >= _muffle_hold_ratio else 0.0
+		cutoff = lerpf(_muffle_min_hz, drag_end_hz, drag_t)
+	else:
+		var rel_t := clampf((p - _muffle_slowmo_ratio) / maxf(1.0 - _muffle_slowmo_ratio, 0.001), 0.0, 1.0)
+		cutoff = exp(lerpf(log(drag_end_hz), log(CLEAR_MUFFLE_OPEN_HZ), pow(rel_t, 1.25)))
+	_apply_muffle_cutoff(cutoff, true)
+
+
+func reset_clear_muffle() -> void:
+	var owned := _muffle_owner_id == 0 or _muffle_owner_id == get_instance_id()
+	_muffle_active = false
+	_muffle_elapsed = 0.0
+	_muffle_duration = 0.0
+	if owned:
+		force_reset_clear_muffle()
+
+
+func is_clear_muffle_active() -> bool:
+	return _muffle_active and is_master_muffle_enabled()
+
+
+static func force_reset_clear_muffle() -> void:
+	_muffle_owner_id = 0
+	var idx := _find_muffle_effect_index()
+	if idx < 0:
+		return
+	var lpf := AudioServer.get_bus_effect(0, idx) as AudioEffectLowPassFilter
+	if lpf != null:
+		lpf.cutoff_hz = CLEAR_MUFFLE_OPEN_HZ
+	AudioServer.set_bus_effect_enabled(0, idx, false)
+
+
+static func is_master_muffle_enabled() -> bool:
+	var idx := _find_muffle_effect_index()
+	return idx >= 0 and AudioServer.is_bus_effect_enabled(0, idx)
+
+
+static func master_muffle_cutoff_hz() -> float:
+	var idx := _find_muffle_effect_index()
+	if idx < 0 or not AudioServer.is_bus_effect_enabled(0, idx):
+		return CLEAR_MUFFLE_OPEN_HZ
+	var lpf := AudioServer.get_bus_effect(0, idx) as AudioEffectLowPassFilter
+	return lpf.cutoff_hz if lpf != null else CLEAR_MUFFLE_OPEN_HZ
+
+
+static func _find_muffle_effect_index() -> int:
+	var count := AudioServer.get_bus_effect_count(0)
+	for i in count:
+		var fx := AudioServer.get_bus_effect(0, i)
+		if fx is AudioEffectLowPassFilter and fx.resource_name == CLEAR_MUFFLE_EFFECT_NAME:
+			return i
+	return -1
+
+
+static func _ensure_muffle_effect_index() -> int:
+	var idx := _find_muffle_effect_index()
+	if idx >= 0:
+		return idx
+	var lpf := AudioEffectLowPassFilter.new()
+	lpf.resource_name = CLEAR_MUFFLE_EFFECT_NAME
+	lpf.cutoff_hz = CLEAR_MUFFLE_OPEN_HZ
+	lpf.resonance = 0.55
+	lpf.db = AudioEffectFilter.FILTER_12DB
+	AudioServer.add_bus_effect(0, lpf)
+	idx = AudioServer.get_bus_effect_count(0) - 1
+	AudioServer.set_bus_effect_enabled(0, idx, false)
+	return idx
+
+
+static func _apply_muffle_cutoff(cutoff_hz: float, enabled: bool) -> void:
+	var idx := _ensure_muffle_effect_index()
+	if idx < 0:
+		return
+	var lpf := AudioServer.get_bus_effect(0, idx) as AudioEffectLowPassFilter
+	if lpf != null:
+		lpf.cutoff_hz = clampf(cutoff_hz, 200.0, CLEAR_MUFFLE_OPEN_HZ)
+	AudioServer.set_bus_effect_enabled(0, idx, enabled)
