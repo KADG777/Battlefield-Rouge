@@ -16,6 +16,7 @@ const COMBAT_LOCKED_MESSAGE := "需先清除房间内全部敌人"
 const RIFT_ICON: Texture2D = preload("res://assets/ui/boons/rift.svg")
 const OBSIDIAN_SHADER: Shader = preload("res://assets/materials/obsidian_crystal.gdshader")
 const VEIL_SHADER: Shader = preload("res://assets/shaders/obsidian_astrolabe_veil.gdshader")
+const UNLOCK_PRISM_SHADER: Shader = preload("res://assets/materials/orb_spawn_prism.gdshader")
 
 const STONE_COLOR := Color("9f9585")
 const STONE_DARK := Color("59534c")
@@ -49,6 +50,13 @@ var _amethyst_mat: ShaderMaterial
 var _veil_mat: ShaderMaterial
 var _metal_mat: StandardMaterial3D
 var _fissure_mat: StandardMaterial3D
+var _unlock_beam: MeshInstance3D
+var _unlock_beam_mat: ShaderMaterial
+var _unlock_ring: MeshInstance3D
+var _unlock_ring_mat: ShaderMaterial
+var _unlock_audio: AudioStreamPlayer3D
+var _unlock_pulse := 0.0
+var unlock_awakening_count := 0
 var _last_hp_ok := true
 
 
@@ -71,11 +79,14 @@ func set_free_entry(enabled: bool) -> void:
 
 
 func set_combat_locked(locked: bool) -> void:
+	var was_locked := combat_locked
 	var next := locked and not altar_mode
 	if combat_locked == next:
 		return
 	combat_locked = next
 	_refresh_labels(true if free_entry else _last_hp_ok)
+	if was_locked and not combat_locked and not consumed and not altar_mode and is_inside_tree():
+		_play_unlock_awakening()
 
 
 static func build_crystal_spire_mesh(radius: float, height: float, sides := 6, tip_ratio := 0.34) -> ArrayMesh:
@@ -151,14 +162,17 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_age += delta
 	var locked_dormant := combat_locked and not altar_mode and not consumed
-	var motion_scale := 0.35 if locked_dormant else 1.0
+	if _unlock_pulse > 0.0:
+		_unlock_pulse = maxf(0.0, _unlock_pulse - delta / 1.6)
+	var unlock_ease := _unlock_pulse * _unlock_pulse
+	var motion_scale := 0.35 if locked_dormant else (1.0 + 2.4 * unlock_ease)
 	if is_instance_valid(_orbit_node):
 		_orbit_node.rotation.y += delta * (0.28 if altar_mode else 0.42) * motion_scale
 	if is_instance_valid(_astrolabe_halo):
 		_astrolabe_halo.rotation.y -= delta * (0.34 if altar_mode else 0.54) * motion_scale
 	if is_instance_valid(_core_monolith):
 		_core_monolith.rotation.y -= delta * 0.36 * motion_scale
-		_core_monolith.position.y = (1.18 if altar_mode else 0.86) + sin(_age * 1.9) * (0.03 if locked_dormant else 0.07)
+		_core_monolith.position.y = (1.18 if altar_mode else 0.86) + sin(_age * 1.9) * (0.03 if locked_dormant else 0.07) + 0.16 * unlock_ease
 	if is_instance_valid(_sigil):
 		_sigil.position.y = (2.08 if altar_mode else 1.70) + sin(_age * 2.1) * (0.03 if locked_dormant else 0.06)
 	for i in _floating_shards.size():
@@ -166,11 +180,27 @@ func _process(delta: float) -> void:
 		if not is_instance_valid(shard):
 			continue
 		var phase := float(i) * 0.85 + _age * 1.25
-		shard.position.y = _floating_bases[i] + sin(phase) * (0.04 if locked_dormant else 0.09)
+		shard.position.y = _floating_bases[i] + sin(phase) * (0.04 if locked_dormant else 0.09) + 0.12 * unlock_ease
 		shard.rotation.y += delta * 0.48 * motion_scale
 	if is_instance_valid(_light):
-		var base_energy := 0.35 if consumed else (0.42 if locked_dormant else 1.15)
-		_light.light_energy = base_energy + sin(_age * 2.2) * (0.06 if locked_dormant else 0.14)
+		var base_energy := 0.35 if consumed else (0.42 if locked_dormant else 1.28)
+		_light.light_energy = base_energy + sin(_age * 2.2) * (0.06 if locked_dormant else 0.15) + 1.45 * unlock_ease
+		_light.omni_range = (5.4 if (consumed or locked_dormant) else 7.4) + 3.2 * unlock_ease
+	if is_instance_valid(_unlock_beam) and _unlock_beam_mat != null:
+		var show_beam := _unlock_pulse > 0.01 and not consumed and not locked_dormant
+		_unlock_beam.visible = show_beam
+		if show_beam:
+			var prog := clampf(1.0 - _unlock_pulse, 0.0, 1.0)
+			_unlock_beam.scale = Vector3(1.0 + 0.20 * prog, 0.65 + 0.55 * prog, 1.0 + 0.20 * prog)
+			_unlock_beam_mat.set_shader_parameter("progress", prog)
+			_unlock_beam_mat.set_shader_parameter("opacity", 0.92 * unlock_ease)
+	if is_instance_valid(_unlock_ring) and _unlock_ring_mat != null:
+		var show_ring := _unlock_pulse > 0.01 and not consumed and not locked_dormant
+		_unlock_ring.visible = show_ring
+		if show_ring:
+			var prog := clampf(1.0 - _unlock_pulse, 0.0, 1.0)
+			_unlock_ring_mat.set_shader_parameter("progress", prog)
+			_unlock_ring_mat.set_shader_parameter("opacity", 0.95)
 
 
 func can_enter(player: Node) -> bool:
@@ -545,10 +575,98 @@ func _build_visuals() -> void:
 	_light = OmniLight3D.new()
 	_light.name = "RiftCrystalLight"
 	_light.light_color = Color("b99ef2")
-	_light.light_energy = 1.15
-	_light.omni_range = 6.2
+	_light.light_energy = 1.28
+	_light.omni_range = 7.4
 	_light.position = Vector3(0.0, 1.15, 0.0)
 	add_child(_light)
+
+	# --- UNLOCK AWAKENING BEACON (shader-driven faceted crystal prism + octagonal floor sigil) ---
+	_unlock_beam_mat = ShaderMaterial.new()
+	_unlock_beam_mat.shader = UNLOCK_PRISM_SHADER
+	_unlock_beam_mat.set_shader_parameter("mode", 1)
+	_unlock_beam_mat.set_shader_parameter("accent_color", AMETHYST_EMBER)
+	_unlock_beam_mat.set_shader_parameter("rim_color", GOLD_GLINT)
+	_unlock_beam_mat.set_shader_parameter("progress", 0.0)
+	_unlock_beam_mat.set_shader_parameter("opacity", 0.0)
+	_unlock_beam = MeshInstance3D.new()
+	_unlock_beam.name = "RiftUnlockBeam"
+	var beam_mesh := CylinderMesh.new()
+	beam_mesh.top_radius = 0.42 * scale_r
+	beam_mesh.bottom_radius = 0.92 * scale_r
+	beam_mesh.height = 4.6
+	beam_mesh.radial_segments = 8
+	beam_mesh.rings = 1
+	beam_mesh.cap_top = false
+	beam_mesh.cap_bottom = false
+	_unlock_beam.mesh = beam_mesh
+	_unlock_beam.material_override = _unlock_beam_mat
+	_unlock_beam.position = Vector3(0.0, 2.35, 0.0)
+	_unlock_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_unlock_beam.visible = false
+	add_child(_unlock_beam)
+
+	_unlock_ring_mat = ShaderMaterial.new()
+	_unlock_ring_mat.shader = UNLOCK_PRISM_SHADER
+	_unlock_ring_mat.set_shader_parameter("mode", 0)
+	_unlock_ring_mat.set_shader_parameter("accent_color", AMETHYST_GLINT)
+	_unlock_ring_mat.set_shader_parameter("rim_color", GOLD_GLINT)
+	_unlock_ring_mat.set_shader_parameter("progress", 0.0)
+	_unlock_ring_mat.set_shader_parameter("opacity", 0.0)
+	_unlock_ring = MeshInstance3D.new()
+	_unlock_ring.name = "RiftUnlockRing"
+	var ring_mesh := QuadMesh.new()
+	ring_mesh.size = Vector2(5.4 * scale_r, 5.4 * scale_r)
+	_unlock_ring.mesh = ring_mesh
+	_unlock_ring.material_override = _unlock_ring_mat
+	_unlock_ring.position = Vector3(0.0, 0.145, 0.0)
+	_unlock_ring.rotation.x = -PI * 0.5
+	_unlock_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_unlock_ring.visible = false
+	add_child(_unlock_ring)
+
+
+func _play_unlock_awakening() -> void:
+	unlock_awakening_count += 1
+	_unlock_pulse = 1.0
+	if is_instance_valid(_unlock_beam):
+		_unlock_beam.visible = true
+	if is_instance_valid(_unlock_ring):
+		_unlock_ring.visible = true
+	if DisplayServer.get_name() == "headless":
+		return
+	if not is_instance_valid(_unlock_audio):
+		_unlock_audio = AudioStreamPlayer3D.new()
+		_unlock_audio.name = "RiftUnlockChime"
+		_unlock_audio.stream = _build_unlock_chime_wav()
+		_unlock_audio.volume_db = -9.5
+		_unlock_audio.max_distance = 36.0
+		_unlock_audio.unit_size = 6.0
+		add_child(_unlock_audio)
+	_unlock_audio.play()
+
+
+static func _build_unlock_chime_wav() -> AudioStreamWAV:
+	var sample_rate := 22050
+	var duration := 0.72
+	var frame_count := int(sample_rate * duration)
+	var data := PackedByteArray()
+	data.resize(frame_count * 2)
+	for i in frame_count:
+		var t := float(i) / float(sample_rate)
+		var env := minf(t / 0.025, 1.0) * exp(-t * 4.4)
+		# Restrained astrolabe crystal fifth + octave shimmer (zero global RNG).
+		var s := sin(TAU * 392.0 * t) * 0.42 \
+			+ sin(TAU * 587.33 * t) * 0.34 \
+			+ sin(TAU * 1174.66 * t) * 0.16 * exp(-t * 3.0)
+		var pcm := clampi(int(round(s * env * 22000.0)), -32767, 32767)
+		data[i * 2] = pcm & 0xFF
+		data[i * 2 + 1] = (pcm >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	wav.data = data
+	return wav
 
 
 func _refresh_labels(hp_ok: bool) -> void:

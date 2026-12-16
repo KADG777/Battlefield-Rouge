@@ -34,6 +34,9 @@ const MARKER_RADIUS := 5.0
 const PEDESTAL_RADIUS := 4.5
 const ORB_COLOR := Color("d6b26f")
 const EXIT_COLOR := Color("54c8a2")
+const RIFT_RADIUS := 4.8
+const RIFT_COLOR := Color("b48cf6")
+const RIFT_OUTLINE_COLOR := Color("e8cf90")
 const PULSE_TIME := 1.2
 const PULSE_COLOR := Color("c4474b")
 const VIEW_CONE_RADIUS := 0.55
@@ -399,6 +402,8 @@ func _draw_objectives() -> void:
 			for door in _stage.exit_door_nodes:
 				if is_instance_valid(door):
 					_draw_objective(door.global_position, EXIT_COLOR, false, PEDESTAL_RADIUS)
+		if is_showing_rift_portal():
+			_draw_rift_portal(_stage.rift_portal.global_position)
 		return
 
 	if is_instance_valid(_boss_override) and _boss_override.health != null and not _boss_override.health.is_dead():
@@ -417,6 +422,58 @@ func _draw_objective(world: Vector3, color: Color, hollow: bool, radius := MARKE
 	else:
 		draw_circle(at, radius + 1.0, Color(0.0, 0.0, 0.0, 0.5))
 		draw_circle(at, radius, color)
+
+
+func is_showing_rift_portal() -> bool:
+	if _stage == null or not is_instance_valid(_stage.rift_portal):
+		return false
+	if _stage.rift_portal.consumed:
+		return false
+	if _stage.has_method("is_rift_portal_combat_locked") and bool(_stage.call("is_rift_portal_combat_locked")):
+		return false
+	return true
+
+
+func _draw_rift_portal(world: Vector3) -> void:
+	if _flat_distance(world) > _range_meters:
+		_draw_rim_rift_arrow(world)
+		return
+	var at := to_map(world)
+	var shadow_r := RIFT_RADIUS + 1.3
+	var shadow_diamond := PackedVector2Array([
+		at + Vector2(0.0, -shadow_r),
+		at + Vector2(shadow_r, 0.0),
+		at + Vector2(0.0, shadow_r),
+		at + Vector2(-shadow_r, 0.0),
+	])
+	draw_colored_polygon(shadow_diamond, Color(0.0, 0.0, 0.0, 0.62))
+	var pulse_r := RIFT_RADIUS + 2.0 + 1.0 * (0.5 + 0.5 * sin(_beacon_phase * 1.4))
+	draw_arc(at, pulse_r, 0.0, TAU, 16, Color(RIFT_COLOR, 0.36), 1.0, true)
+	var diamond := PackedVector2Array([
+		at + Vector2(0.0, -RIFT_RADIUS),
+		at + Vector2(RIFT_RADIUS, 0.0),
+		at + Vector2(0.0, RIFT_RADIUS),
+		at + Vector2(-RIFT_RADIUS, 0.0),
+	])
+	draw_colored_polygon(diamond, RIFT_COLOR)
+	var outline := diamond.duplicate()
+	outline.append(diamond[0])
+	draw_polyline(outline, Color(RIFT_OUTLINE_COLOR, 0.94), 1.2, true)
+
+
+func _draw_rim_rift_arrow(world: Vector3) -> void:
+	var centre := size * 0.5
+	var at := to_map(world)
+	var direction := (at - centre).normalized()
+	if direction.is_zero_approx():
+		direction = Vector2.UP
+	var base := centre + direction * (minf(size.x, size.y) * 0.5 - RIM_WIDTH - 11.0)
+	var tip := base + direction * 8.5
+	var side := direction.orthogonal() * 4.2
+	var tri := PackedVector2Array([tip, base + side, base - side])
+	draw_colored_polygon(tri, RIFT_COLOR)
+	var outline := PackedVector2Array([tip, base + side, base - side, tip])
+	draw_polyline(outline, Color(RIFT_OUTLINE_COLOR, 0.92), 1.1, true)
 
 
 func _draw_boss(world: Vector3) -> void:

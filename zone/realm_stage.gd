@@ -209,6 +209,8 @@ var hammer_selection: RewardPicker
 var rift_selection: Node
 var rift_portal: RiftPortal
 var _rift_portal_ground_pending := false
+var _rift_portal_ground_wait_frames := 0
+var rift_portal_spawn_info: Dictionary = {}
 var rift_reward_claimed := false
 var rift_reroll_count := 0
 var _rift_entry_rollback_hp := -1.0
@@ -490,7 +492,7 @@ func _ready() -> void:
 		set_physics_process(true)
 		if rift_reward_claimed:
 			_unlock_gate("归返主线门扉\n靠近后按 %s 返回" % KeyHint.of("interact"))
-	elif rift_portal_enabled and not boss_room:
+	if not rift_room and not boss_room and rift_portal_enabled:
 		_build_floor_rift_portal()
 		set_physics_process(true)
 	hud = RealmHUD.new()
@@ -959,8 +961,15 @@ func _physics_process(delta: float) -> void:
 		_nav_rebake_cooldown = NAV_REBAKE_COOLDOWN
 		_region.bake_navigation_mesh(true)
 	if _rift_portal_ground_pending and is_instance_valid(rift_portal):
-		_rift_portal_ground_pending = false
-		rift_portal.position = _resolve_floor_rift_portal_position()
+		var nav_ready := not is_instance_valid(_region) \
+			or NavigationServer3D.map_get_iteration_id(_region.get_navigation_map()) > 0
+		if not nav_ready and _rift_portal_ground_wait_frames < 2:
+			_rift_portal_ground_wait_frames += 1
+		else:
+			_rift_portal_ground_pending = false
+			var resolved := _resolve_floor_rift_portal_placement()
+			rift_portal.position = resolved["position"]
+			rift_portal_spawn_info = resolved
 	if shop_room:
 		_update_shop_pedestals()
 	if is_instance_valid(rift_portal) and is_instance_valid(player):
@@ -3149,30 +3158,95 @@ func _rift_portal_base_spawn() -> Vector3:
 	return Vector3(0.0, 0.0, 12.0)
 
 
-func _resolve_floor_rift_portal_position() -> Vector3:
+func _collect_rift_spawn_points() -> Array[Vector3]:
+	var raw: Array[Vector3] = []
+	if geometry != null:
+		if geometry is SlothRealm:
+			var sloth := geometry as SlothRealm
+			raw.append_array(sloth.wave_spawn_points())
+			if sloth.counterweight_yard:
+				raw.append_array(sloth.middle_spawn_points())
+				raw.append_array(sloth.rear_spawn_points())
+		elif geometry.has_method("spawn_points"):
+			var pts: Variant = geometry.call("spawn_points")
+			if pts is Array:
+				for p in pts:
+					if p is Vector3:
+						raw.append(p)
+		if geometry is SorrowRealm and (geometry as SorrowRealm).ordinary_layout == 2:
+			raw.append_array((geometry as SorrowRealm).rear_spawn_points())
+	if is_instance_valid(_crossing_route):
+		for w in 3:
+			raw.append_array(_crossing_route.crossing_points(w, 0.0))
+	if is_instance_valid(_court_route):
+		for w in 3:
+			raw.append_array(_court_route.court_wave_points(w))
+	if is_instance_valid(_kiln_route):
+		for w in [1, 2]:
+			raw.append_array(_kiln_route.encounter_wave_points(w))
+	var deduped: Array[Vector3] = []
+	for pt in raw:
+		var dup := false
+		for existing in deduped:
+			if Vector2(existing.x - pt.x, existing.z - pt.z).length() < 0.5 and absf(existing.y - pt.y) < 0.8:
+				dup = true
+				break
+		if not dup:
+			deduped.append(pt)
+	return deduped
+
+
+func _rift_portal_resolver_context() -> Dictionary:
 	var base_spawn := _rift_portal_base_spawn()
-	var candidates: Array[Vector3] = [
-		Vector3(base_spawn.x + 3.2, base_spawn.y, base_spawn.z - 5.2),
-		Vector3(base_spawn.x - 3.2, base_spawn.y, base_spawn.z - 5.2),
-		Vector3(base_spawn.x, base_spawn.y, base_spawn.z - 5.2),
-		Vector3(base_spawn.x + 2.2, base_spawn.y, base_spawn.z - 4.5),
-		Vector3(base_spawn.x - 2.2, base_spawn.y, base_spawn.z - 4.5),
-		Vector3(base_spawn.x, base_spawn.y, base_spawn.z - 4.0),
-		Vector3(base_spawn.x, base_spawn.y, base_spawn.z - 2.6),
-	]
-	var strict_pos := _probe_walkable_floor(candidates, Vector3.INF, 1.82, 1.55, 0.85)
-	if strict_pos != Vector3.INF:
-		return strict_pos
-	var relaxed_pos := _probe_walkable_floor(candidates, Vector3.INF, 1.2, 1.2, 1.2)
-	if relaxed_pos != Vector3.INF:
-		return relaxed_pos
-	return _probe_walkable_floor(
-		[Vector3(base_spawn.x, base_spawn.y, base_spawn.z - 4.0), base_spawn],
-		base_spawn,
-		0.0,
-		0.0,
-		2.0
-	)
+	var avoid: Array[Vector3] = []
+	if is_instance_valid(talent_orb):
+		avoid.append(talent_orb.position)
+	elif awaiting_entry_boon:
+		var axis_flat := Vector3(_exit_anchor.x - base_spawn.x, 0.0, _exit_anchor.z - base_spawn.z)
+		var dir := axis_flat.normalized() if axis_flat.length() >= 1.0 else Vector3(0.0, 0.0, -1.0)
+		avoid.append(base_spawn + dir * 3.2)
+	var rest_pos := Vector3(0.0, 0.0, -2.0)
+	if geometry != null and geometry.has_method("rest_position"):
+		rest_pos = geometry.call("rest_position")
+	if rest_room or shop_room:
+		avoid.append(rest_pos)
+		if shop_room:
+			for off in SHOP_PEDESTAL_OFFSETS:
+				avoid.append(rest_pos + off)
+			for ped in shop_pedestals:
+				if is_instance_valid(ped):
+					avoid.append(ped.position)
+	var door_positions: Array[Vector3] = []
+	for node in exit_door_nodes:
+		if is_instance_valid(node):
+			door_positions.append(node.position)
+	var nav_map: RID = _region.get_navigation_map() if is_instance_valid(_region) else RID()
+	var nav_poly_count: int = _region.navigation_mesh.get_polygon_count() if is_instance_valid(_region) and _region.navigation_mesh != null else 0
+	return {
+		"run_seed": run_seed,
+		"depth": depth,
+		"room_index": room_index,
+		"realm": realm,
+		"scene_path": scene_file_path,
+		"player_spawn": base_spawn,
+		"exit_anchor": _exit_anchor,
+		"exit_door_count": exit_door_options.size(),
+		"exit_door_positions": door_positions,
+		"spawn_points": _collect_rift_spawn_points(),
+		"rest_or_shop": rest_room or shop_room,
+		"rest_position": rest_pos,
+		"avoid_positions": avoid,
+		"nav_map": nav_map,
+		"nav_polygon_count": nav_poly_count,
+	}
+
+
+func _resolve_floor_rift_portal_placement() -> Dictionary:
+	return RiftPortalSpawnResolver.resolve(self, _rift_portal_resolver_context())
+
+
+func _resolve_floor_rift_portal_position() -> Vector3:
+	return _resolve_floor_rift_portal_placement()["position"]
 
 
 func is_rift_portal_combat_locked() -> bool:
@@ -3192,16 +3266,18 @@ func _sync_rift_portal_state() -> void:
 func _build_floor_rift_portal() -> void:
 	if is_instance_valid(rift_portal):
 		return
-	var base_spawn := _rift_portal_base_spawn()
 	rift_portal = RiftPortal.new()
 	rift_portal.name = "SubconsciousRiftPortal"
 	rift_portal.altar_mode = false
 	rift_portal.free_entry = keepsake_free_rift
 	rift_portal.combat_locked = is_rift_portal_combat_locked()
-	# Initial placement uses the room's known spawn elevation; the first physics
-	# tick snaps & validates full plinth footprint once Jolt flushes geometry bodies.
-	rift_portal.position = Vector3(base_spawn.x + 3.2, base_spawn.y, base_spawn.z - 5.2)
+	# Initial placement approximates the deterministically chosen progression zone;
+	# once Jolt & NavMesh flush on the first physics ticks, the resolver snaps and
+	# validates full plinth footprint, hazard exclusion, and NavMesh reachability.
+	rift_portal.position = RiftPortalSpawnResolver.preview_initial_position(_rift_portal_resolver_context())
 	_rift_portal_ground_pending = true
+	_rift_portal_ground_wait_frames = 0
+	rift_portal_spawn_info = {}
 	add_child(rift_portal)
 	_sync_rift_portal_state()
 
