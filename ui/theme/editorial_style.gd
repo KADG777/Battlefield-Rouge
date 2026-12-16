@@ -46,33 +46,42 @@ const BOSS_NAMES: Array[String] = [
 	"沉歌鲸",
 ]
 
-const SANS_FAMILIES: PackedStringArray = [
-	"Noto Sans CJK SC",
-	"Source Han Sans SC",
-	"Microsoft YaHei UI",
-	"PingFang SC",
-	"Hiragino Sans GB",
-	"DejaVu Sans",
-]
+const FONT_SANS_PATH := "res://assets/fonts/NotoSansSC-VF.otf"
+const FONT_MONO_PATH := "res://assets/fonts/JetBrainsMono-VF.ttf"
+const _SANS_FONT_FILE: FontFile = preload("res://assets/fonts/NotoSansSC-VF.otf")
+const _MONO_FONT_FILE: FontFile = preload("res://assets/fonts/JetBrainsMono-VF.ttf")
 
-const MONO_FAMILIES: PackedStringArray = [
-	"JetBrains Mono",
-	"Cascadia Mono",
-	"Consolas",
-	"DejaVu Sans Mono",
-	"Noto Sans Mono",
-]
-
-const SERIF_FAMILIES: PackedStringArray = [
-	"Noto Serif CJK SC",
-	"Source Han Serif SC",
-	"Songti SC",
-	"SimSun",
-	"DejaVu Serif",
-]
+## OpenType 4-byte integer tags (Godot FontVariation ignores string keys in variation_opentype).
+const _OT_TAG_WGHT := 2003265652
+const _OT_TAG_TNUM := 1953396077
 
 static var _fonts: Dictionary = {}
 static var _theme_cache: Theme
+static var _tag_wght := 0
+static var _tag_tnum := 0
+
+
+static func _wght_tag() -> int:
+	if _tag_wght == 0:
+		var ts := TextServerManager.get_primary_interface()
+		_tag_wght = ts.name_to_tag("wght") if ts != null else _OT_TAG_WGHT
+	return _tag_wght
+
+
+static func _tnum_tag() -> int:
+	if _tag_tnum == 0:
+		var ts := TextServerManager.get_primary_interface()
+		_tag_tnum = ts.name_to_tag("tnum") if ts != null else _OT_TAG_TNUM
+	return _tag_tnum
+
+
+static func _make_sans_variation(weight: int, spacing: int) -> FontVariation:
+	var clamped_weight := clampi(weight, 100, 900)
+	var variation := FontVariation.new()
+	variation.base_font = _SANS_FONT_FILE
+	variation.variation_opentype = {_wght_tag(): clamped_weight}
+	variation.spacing_glyph = spacing
+	return variation
 
 
 static func realm_accent(realm: int) -> Color:
@@ -84,55 +93,41 @@ static func realm_en(realm: int) -> String:
 
 
 static func font_sans(weight := 500, spacing := 0) -> Font:
-	var key := "sans_%d_%d" % [weight, spacing]
+	var clamped := clampi(weight, 100, 900)
+	var key := "sans_%d_%d" % [clamped, spacing]
 	if _fonts.has(key):
 		return _fonts[key]
-	var base := SystemFont.new()
-	base.font_names = SANS_FAMILIES
-	base.font_weight = weight
-	base.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
-	var result: Font = base
-	if spacing != 0:
-		var variation := FontVariation.new()
-		variation.base_font = base
-		variation.spacing_glyph = spacing
-		result = variation
-	_fonts[key] = result
-	return result
+	var variation := _make_sans_variation(clamped, spacing)
+	_fonts[key] = variation
+	return variation
 
 
 static func font_mono(weight := 700, spacing := 0) -> Font:
-	var key := "mono_%d_%d" % [weight, spacing]
+	var clamped := clampi(weight, 100, 800)
+	var key := "mono_%d_%d" % [clamped, spacing]
 	if _fonts.has(key):
 		return _fonts[key]
-	var base := SystemFont.new()
-	base.font_names = MONO_FAMILIES
-	base.font_weight = weight
-	base.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
 	var variation := FontVariation.new()
-	variation.base_font = base
+	variation.base_font = _MONO_FONT_FILE
+	variation.variation_opentype = {_wght_tag(): clamped}
+	variation.opentype_features = {_tnum_tag(): 1}
 	variation.spacing_glyph = spacing
-	variation.opentype_features = {"tnum": 1}
+	# Explicit embedded Noto Sans SC fallback eliminates OS font substitution on CJK glyphs.
+	variation.fallbacks = [font_sans(clamped, spacing)]
 	_fonts[key] = variation
 	return variation
 
 
 static func font_serif(weight := 500, spacing := 0) -> Font:
-	var key := "serif_%d_%d" % [weight, spacing]
+	var clamped := clampi(weight, 100, 900)
+	var key := "serif_%d_%d" % [clamped, spacing]
 	if _fonts.has(key):
 		return _fonts[key]
-	var base := SystemFont.new()
-	base.font_names = SERIF_FAMILIES
-	base.font_weight = weight
-	base.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
-	var result: Font = base
-	if spacing != 0:
-		var variation := FontVariation.new()
-		variation.base_font = base
-		variation.spacing_glyph = spacing
-		result = variation
-	_fonts[key] = result
-	return result
+	# Use the embedded Noto Sans SC variable font with matching weight so every
+	# Windows/Linux install renders titles and codex entries identically without OS fallback.
+	var variation := _make_sans_variation(clamped, spacing)
+	_fonts[key] = variation
+	return variation
 
 
 static func plaque(
@@ -310,11 +305,22 @@ static func build_theme() -> Theme:
 	theme.default_font = font_sans(500)
 	theme.default_font_size = 18
 
+	# Label default on ivory PAPER: crisp ink with zero dark outline bleed
+	theme.set_color("font_color", "Label", INK)
+	theme.set_color("font_outline_color", "Label", Color.TRANSPARENT)
+	theme.set_constant("outline_size", "Label", 0)
+	theme.set_color("font_shadow_color", "Label", Color.TRANSPARENT)
+	theme.set_constant("shadow_offset_x", "Label", 0)
+	theme.set_constant("shadow_offset_y", "Label", 0)
+	theme.set_constant("shadow_outline_size", "Label", 0)
+
 	# PanelContainer default: crisp ivory architectural plaque
 	theme.set_stylebox("panel", "PanelContainer", plaque(PAPER, INK, 2, Vector2(5, 5), Color(INK, 0.85), 20, 18))
 
 	# Button default: sharp carbon ink button (eliminates Godot grey)
 	theme.set_font("font", "Button", font_sans(700, 1))
+	theme.set_constant("outline_size", "Button", 0)
+	theme.set_color("font_outline_color", "Button", Color.TRANSPARENT)
 	theme.set_stylebox("normal", "Button", button_box(INK, INK, 2, Vector2(3, 3), Color(GOLD, 0.85)))
 	theme.set_stylebox("hover", "Button", button_box(GOLD, INK, 2, Vector2(3, 3), Color(INK, 0.85)))
 	theme.set_stylebox("pressed", "Button", button_box(INK_SOFT, GOLD, 2, Vector2(1, 1), Color(INK, 0.85)))

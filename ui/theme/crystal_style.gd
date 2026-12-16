@@ -88,6 +88,10 @@ const TEXT_PRIMARY := Color("e5e2da")
 const TEXT_SECONDARY := Color("9b9fa8")
 const TEXT_MUTED := Color("676d78")
 const TEXT_SHADOW := Color(0.01, 0.012, 0.018, 0.94)
+const TEXT_OUTLINE_DARK := Color(0.03, 0.03, 0.05, 0.92)
+const TEXT_OUTLINE_SUBTLE := Color(0.03, 0.03, 0.05, 0.72)
+const TEXT_DROP_SHADOW := Color(0.0, 0.0, 0.0, 0.82)
+const TEXT_DROP_SHADOW_SUBTLE := Color(0.0, 0.0, 0.0, 0.56)
 const TEXT_ETCH_HI := Color(0.62, 0.67, 0.76, 0.13)
 
 const HP_CRIMSON_CORE := Color("9e353a")
@@ -196,6 +200,9 @@ static func tokens() -> Dictionary:
 		"text_secondary": TEXT_SECONDARY,
 		"text_muted": TEXT_MUTED,
 		"text_shadow": TEXT_SHADOW,
+		"text_outline_dark": TEXT_OUTLINE_DARK,
+		"text_outline_subtle": TEXT_OUTLINE_SUBTLE,
+		"text_drop_shadow": TEXT_DROP_SHADOW,
 		"text_etch_hi": TEXT_ETCH_HI,
 		"bed_dark": BED_DARK,
 		"divider_slate": DIVIDER_SLATE,
@@ -588,6 +595,7 @@ static func style_button(button: Button, primary := false, accent := MUTED_BRONZ
 	button.add_theme_color_override("font_disabled_color", TEXT_MUTED)
 	button.add_theme_font_override("font", EditorialStyle.font_sans(700))
 	button.add_theme_font_size_override("font_size", font_size)
+	apply_text_relief(button, font_size)
 
 
 ## Style a navigation/filter tab button in V3 honed matte obsidian.
@@ -619,6 +627,7 @@ static func style_tab(button: Button, accent := MUTED_BRONZE, font_size := 17) -
 	button.add_theme_color_override("font_focus_color", TEXT_PRIMARY)
 	button.add_theme_font_override("font", EditorialStyle.font_sans(700, 1))
 	button.add_theme_font_size_override("font_size", font_size)
+	apply_text_relief(button, font_size)
 
 
 ## Recessed concave matte obsidian StyleBoxFlat for attribute slots, chip tags and info wells.
@@ -767,19 +776,72 @@ static func bind_slab_hover(
 	control.focus_exited.connect(func(): set_hi.call(false))
 
 
+## Tiered Hades-style relief specification (tight dark outline + short crisp drop shadow).
+## Small captions (<=13px) use restrained 1px relief; light/paper surfaces receive no dark outline.
+static func text_relief_spec(font_size: int, on_light := false) -> Dictionary:
+	if on_light:
+		return {
+			"outline_size": 0,
+			"outline_color": Color.TRANSPARENT,
+			"shadow_color": Color.TRANSPARENT,
+			"shadow_offset_x": 0,
+			"shadow_offset_y": 0,
+			"shadow_outline_size": 0,
+		}
+	if font_size <= 13:
+		return {
+			"outline_size": 1,
+			"outline_color": TEXT_OUTLINE_SUBTLE,
+			"shadow_color": TEXT_DROP_SHADOW_SUBTLE,
+			"shadow_offset_x": 0,
+			"shadow_offset_y": 1,
+			"shadow_outline_size": 0,
+		}
+	if font_size >= 28:
+		return {
+			"outline_size": 3,
+			"outline_color": TEXT_OUTLINE_DARK,
+			"shadow_color": TEXT_DROP_SHADOW,
+			"shadow_offset_x": 0,
+			"shadow_offset_y": 3,
+			"shadow_outline_size": 1,
+		}
+	return {
+		"outline_size": 2,
+		"outline_color": TEXT_OUTLINE_DARK,
+		"shadow_color": TEXT_DROP_SHADOW,
+		"shadow_offset_x": 0,
+		"shadow_offset_y": 2,
+		"shadow_outline_size": 1,
+	}
+
+
+## Apply tiered dark outline and crisp drop shadow onto a Label, RichTextLabel, or Button.
+static func apply_text_relief(control: Control, font_size: int, on_light := false) -> void:
+	if control == null:
+		return
+	var spec := text_relief_spec(font_size, on_light)
+	control.add_theme_color_override("font_outline_color", spec["outline_color"])
+	control.add_theme_constant_override("outline_size", int(spec["outline_size"]))
+	if control is Label or control is RichTextLabel:
+		control.add_theme_color_override("font_shadow_color", spec["shadow_color"])
+		control.add_theme_constant_override("shadow_offset_x", int(spec["shadow_offset_x"]))
+		control.add_theme_constant_override("shadow_offset_y", int(spec["shadow_offset_y"]))
+		control.add_theme_constant_override("shadow_outline_size", int(spec["shadow_outline_size"]))
+
+
 static func style_label(
 		lbl: Label,
 		size_px := 16,
 		color: Color = TEXT_PRIMARY,
 		weight := 500,
 		mono := false,
-		spacing := 0) -> Label:
+		spacing := 0,
+		on_light := false) -> Label:
 	lbl.add_theme_font_override("font", EditorialStyle.font_mono(weight, spacing) if mono else EditorialStyle.font_sans(weight, spacing))
 	lbl.add_theme_font_size_override("font_size", size_px)
 	lbl.add_theme_color_override("font_color", color)
-	lbl.add_theme_color_override("font_shadow_color", TEXT_SHADOW)
-	lbl.add_theme_constant_override("shadow_offset_x", 1)
-	lbl.add_theme_constant_override("shadow_offset_y", 2)
+	apply_text_relief(lbl, size_px, on_light)
 	return lbl
 
 
@@ -789,11 +851,22 @@ static func make_etched_label(
 		color: Color = TEXT_PRIMARY,
 		weight := 600,
 		mono := false,
-		spacing := 0) -> Label:
+		spacing := 0,
+		on_light := false) -> Label:
 	var lbl := Label.new()
 	lbl.text = text
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return style_label(lbl, size_px, color, weight, mono, spacing)
+	return style_label(lbl, size_px, color, weight, mono, spacing, on_light)
+
+
+static func make_title_label(
+		text: String,
+		size_px := 28,
+		color: Color = TEXT_PRIMARY,
+		weight := 800,
+		spacing := 2,
+		on_light := false) -> Label:
+	return make_etched_label(text, size_px, color, weight, false, spacing, on_light)
 
 
 static func make_eyebrow(text: String, accent := MUTED_BRONZE, font_size := 13) -> Label:
@@ -834,11 +907,23 @@ static func build_theme() -> Theme:
 	panel_box.border_color = COLD_SLATE_RIM
 	theme.set_stylebox("panel", "PanelContainer", panel_box)
 
-	# Label defaults
+	# Label defaults (Hades-style tight dark outline + short crisp drop shadow)
 	theme.set_color("font_color", "Label", TEXT_PRIMARY)
-	theme.set_color("font_shadow_color", "Label", TEXT_SHADOW)
-	theme.set_constant("shadow_offset_x", "Label", 1)
+	theme.set_color("font_outline_color", "Label", TEXT_OUTLINE_DARK)
+	theme.set_constant("outline_size", "Label", 2)
+	theme.set_color("font_shadow_color", "Label", TEXT_DROP_SHADOW)
+	theme.set_constant("shadow_offset_x", "Label", 0)
 	theme.set_constant("shadow_offset_y", "Label", 2)
+	theme.set_constant("shadow_outline_size", "Label", 1)
+
+	# RichTextLabel defaults (restrained 1px relief for multi-line body & mechanic copy)
+	theme.set_color("default_color", "RichTextLabel", TEXT_PRIMARY)
+	theme.set_color("font_outline_color", "RichTextLabel", TEXT_OUTLINE_SUBTLE)
+	theme.set_constant("outline_size", "RichTextLabel", 1)
+	theme.set_color("font_shadow_color", "RichTextLabel", TEXT_DROP_SHADOW_SUBTLE)
+	theme.set_constant("shadow_offset_x", "RichTextLabel", 0)
+	theme.set_constant("shadow_offset_y", "RichTextLabel", 1)
+	theme.set_constant("shadow_outline_size", "RichTextLabel", 0)
 
 	# Button default: matte obsidian slab with muted bronze hover/focus
 	var btn_norm := make_flat_stylebox(Color(0.042, 0.048, 0.062, 0.94), MUTED_SLATE_LIP, 1, 16, 10, 2)
@@ -856,6 +941,8 @@ static func build_theme() -> Theme:
 	theme.set_color("font_pressed_color", "Button", TEXT_SECONDARY)
 	theme.set_color("font_focus_color", "Button", Color("f4f1ea"))
 	theme.set_color("font_disabled_color", "Button", TEXT_MUTED)
+	theme.set_color("font_outline_color", "Button", TEXT_OUTLINE_DARK)
+	theme.set_constant("outline_size", "Button", 2)
 
 	# OptionButton & PopupMenu
 	var opt_norm := make_recessed_stylebox(Color.TRANSPARENT, 12, 6, 2)
@@ -872,6 +959,8 @@ static func build_theme() -> Theme:
 	theme.set_color("font_hover_color", "OptionButton", Color("f4f1ea"))
 	theme.set_color("font_pressed_color", "OptionButton", TEXT_PRIMARY)
 	theme.set_color("font_focus_color", "OptionButton", Color("f4f1ea"))
+	theme.set_color("font_outline_color", "OptionButton", TEXT_OUTLINE_DARK)
+	theme.set_constant("outline_size", "OptionButton", 2)
 
 	var pop_panel := make_flat_stylebox(OBSIDIAN_CARD, COLD_SLATE_RIM, 1, 6, 6, 2)
 	var pop_hov := make_flat_stylebox(OBSIDIAN_ELEVATED, MUTED_BRONZE, 1, 8, 6, 2)
@@ -880,6 +969,8 @@ static func build_theme() -> Theme:
 	theme.set_stylebox("hover", "PopupMenu", pop_hov)
 	theme.set_color("font_color", "PopupMenu", TEXT_PRIMARY)
 	theme.set_color("font_hover_color", "PopupMenu", Color("f4f1ea"))
+	theme.set_color("font_outline_color", "PopupMenu", TEXT_OUTLINE_DARK)
+	theme.set_constant("outline_size", "PopupMenu", 2)
 
 	# CheckButton
 	var chk_empty := StyleBoxEmpty.new()
@@ -899,6 +990,8 @@ static func build_theme() -> Theme:
 	theme.set_color("font_color", "CheckButton", TEXT_PRIMARY)
 	theme.set_color("font_hover_color", "CheckButton", Color("f4f1ea"))
 	theme.set_color("font_pressed_color", "CheckButton", TEXT_PRIMARY)
+	theme.set_color("font_outline_color", "CheckButton", TEXT_OUTLINE_DARK)
+	theme.set_constant("outline_size", "CheckButton", 2)
 
 	# HSlider: recessed dark obsidian groove track + muted bronze mineral fill
 	var slider_bg := StyleBoxFlat.new()
@@ -1076,7 +1169,8 @@ static func draw_vertical_v_divider(ci: CanvasItem, x: float, y0: float, y1: flo
 	ci.draw_line(Vector2(x + 0.8, y0), Vector2(x + 0.8, y1), Color(0.38, 0.42, 0.50, 0.34), 0.9, true)
 
 
-## Draw crisp laser-etched typography into matte dark obsidian (restrained inset shadow, no gold bloom).
+## Draw crisp Hades-style relief typography onto matte dark obsidian:
+## tiered tight dark outline + short hard drop shadow + crisp foreground glyphs.
 static func draw_engraved_text(
 		ci: CanvasItem,
 		font: Font,
@@ -1084,15 +1178,27 @@ static func draw_engraved_text(
 		text: String,
 		font_size: int,
 		color: Color,
-		shadow_color: Color = TEXT_SHADOW,
+		shadow_color: Color = TEXT_DROP_SHADOW,
 		etch_rim: Color = TEXT_ETCH_HI,
 		alignment := HORIZONTAL_ALIGNMENT_LEFT,
 		width := -1.0,
 		strong_chisel := false) -> void:
-	if strong_chisel:
-		ci.draw_string(font, pos + Vector2(-0.8, -1.0), text, alignment, width, font_size, Color(0.006, 0.008, 0.012, 0.88))
-		ci.draw_string(font, pos + Vector2(0.8, 1.0), text, alignment, width, font_size, etch_rim)
-	ci.draw_string(font, pos + Vector2(1.0, 1.5), text, alignment, width, font_size, shadow_color)
+	var spec := text_relief_spec(font_size, false)
+	var outline_px := int(spec["outline_size"])
+	var outline_col: Color = spec["outline_color"]
+	var sh_y := float(spec["shadow_offset_y"])
+	var sh_col := shadow_color if shadow_color != TEXT_DROP_SHADOW else (spec["shadow_color"] as Color)
+	if strong_chisel and outline_px < 3:
+		outline_px = 3
+		sh_y = maxf(sh_y, 2.5)
+	var shadow_pos := pos + Vector2(0.0, sh_y)
+	if int(spec["shadow_outline_size"]) > 0 or strong_chisel:
+		ci.draw_string_outline(font, shadow_pos, text, alignment, width, font_size, outline_px + 1, sh_col)
+	ci.draw_string(font, shadow_pos, text, alignment, width, font_size, sh_col)
+	if outline_px > 0:
+		ci.draw_string_outline(font, pos, text, alignment, width, font_size, outline_px, outline_col)
+	if strong_chisel and etch_rim.a > 0.0:
+		ci.draw_string(font, pos + Vector2(0.0, -0.6), text, alignment, width, font_size, etch_rim)
 	ci.draw_string(font, pos, text, alignment, width, font_size, color)
 
 

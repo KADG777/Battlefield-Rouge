@@ -33,6 +33,10 @@ window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[gui]
+
+theme/custom_font="res://assets/fonts/default_ui_font.tres"
+
 [navigation]
 
 world/map_use_async_iterations=false

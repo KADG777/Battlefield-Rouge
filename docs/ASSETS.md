@@ -1,5 +1,10 @@
 # 素材登记
 
+## 全局内嵌开源字体（2026-12-16）
+
+- `assets/fonts/NotoSansSC-VF.otf`：Google / Adobe 官方开源思源黑体简体中文可变字体（Noto Sans SC Variable OTF Subset，来源 `https://github.com/notofonts/noto-cjk/tree/main/Sans/Variable/OTF/Subset`），许可为 **SIL Open Font License 1.1**（随附 `assets/fonts/OFL-NotoSansSC.txt`），覆盖 `wght` 100–900 全字重，用于全局中文与标题/正文渲染及等宽字体中文回退。
+- `assets/fonts/JetBrainsMono-VF.ttf`：JetBrains 官方开源等宽可变字体（来源 `https://github.com/google/fonts/tree/main/ofl/jetbrainsmono`），许可为 **SIL Open Font License 1.1**（随附 `assets/fonts/OFL-JetBrainsMono.txt`），覆盖 `wght` 100–800 全字重，配合内嵌 `NotoSansSC-VF.otf` 回退用于等宽数字、HUD 数值与技术标签。
+
 ## 沉没回廊扩建（2026-12-13）
 
 `environments/sorrow/procession_court.gd` 和 `memorial_details.gd` 生成花窗拱门、灯串、错层石廊、坡道、柱列和碑屏。雨滴与水面着色器共用 `rain_layout.gdshaderinc` 的落点网格。均为项目原创，沿用仓库许可。[实机与路线验证](proof/sorrow-grand-archive/README.md)
