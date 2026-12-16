@@ -44,6 +44,8 @@ var _inspect_source: InspectSource = InspectSource.NONE
 var _inspect_index: int = -1
 var _hovered_index: int = -1
 var _keyboard_nav_armed := false
+var _close_finished := false
+var _motion: CrystalModalMotion
 
 
 func _ready() -> void:
@@ -52,6 +54,8 @@ func _ready() -> void:
 	_build_shell()
 	_bind_viewport_reflow(_reflow_layout)
 	_reflow_layout()
+	if _motion != null:
+		_motion.play_open()
 	if not _offers.is_empty():
 		_render_offers()
 
@@ -115,19 +119,37 @@ func choose_index(index: int) -> bool:
 		return false
 	_resolved = true
 	var picked := _offers[index].duplicate(true)
-	close()
-	chosen.emit(picked)
+	close(false, func(): chosen.emit(picked))
 	return true
 
 
-func close() -> void:
-	for tw in _tweens:
-		if tw.is_valid():
-			tw.kill()
-	_tweens.clear()
-	get_tree().paused = false
-	Input.mouse_mode = _previous_mouse_mode
-	queue_free()
+func close(immediate := false, after_close: Callable = Callable()) -> void:
+	var finish := func() -> void:
+		if _close_finished:
+			return
+		_close_finished = true
+		for tw in _tweens:
+			if tw.is_valid():
+				tw.kill()
+		_tweens.clear()
+		if get_tree() != null:
+			get_tree().paused = false
+		Input.mouse_mode = _previous_mouse_mode
+		if after_close.is_valid():
+			after_close.call()
+		queue_free()
+	if _motion != null:
+		_motion.play_close(finish, immediate)
+	else:
+		finish.call()
+
+
+func _exit_tree() -> void:
+	if _motion != null:
+		_motion.cancel()
+	if not _close_finished and get_tree() != null:
+		get_tree().paused = false
+		Input.mouse_mode = _previous_mouse_mode
 
 
 func _request_reroll() -> void:
@@ -221,12 +243,14 @@ func _build_shell() -> void:
 	var center := Control.new()
 	center.name = "Center"
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_backdrop.add_child(center)
+	CrystalStyle.apply_theme(center)
+	add_child(center)
 
 	_box = Control.new()
 	_box.name = "Box"
 	_box.custom_minimum_size = Vector2(PICKER_MAIN_W, FRAME_H)
 	center.add_child(_box)
+	_motion = CrystalModalMotion.create(self, _backdrop, _box, {"slide_target": center})
 
 	# --- HEADER ---
 	_header_box = VBoxContainer.new()
@@ -566,6 +590,9 @@ func _step_keyboard_focus(delta: int) -> void:
 
 
 func _animate_cards() -> void:
+	if _motion != null:
+		_motion.play_stagger(_card_buttons, CrystalModalMotion.STAGGER_STEP, 0.20, 0.03)
+		return
 	for i in _card_buttons.size():
 		var btn := _card_buttons[i]
 		if not is_instance_valid(btn):

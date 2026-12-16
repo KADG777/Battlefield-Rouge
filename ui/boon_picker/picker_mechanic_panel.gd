@@ -157,12 +157,20 @@ func show_payload(payload: Dictionary, immediate := false) -> void:
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
 	visible = true
-	if immediate or not is_inside_tree():
+	if immediate or not is_inside_tree() or RunState.fixture != null:
+		scale = Vector2.ONE
 		modulate.a = 1.0
 		return
+	var reduced := CrystalModalMotion.is_reduced_motion()
+	pivot_offset = size * 0.5
+	if not reduced and modulate.a < 0.1:
+		scale = Vector2(0.96, 0.96)
 	_tween = create_tween()
 	_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	_tween.tween_property(self, "modulate:a", 1.0, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_tween.set_parallel(true)
+	_tween.tween_property(self, "modulate:a", 1.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if not reduced:
+		_tween.tween_property(self, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_QUINT).set_ease(Tween.EASE_OUT)
 
 
 func hide_panel(immediate := false) -> void:
@@ -170,12 +178,23 @@ func hide_panel(immediate := false) -> void:
 	_term_ids = PackedStringArray()
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
-	if immediate or not is_inside_tree():
+	if immediate or not is_inside_tree() or not visible or RunState.fixture != null or (DisplayServer.get_name() == "headless" and CrystalModalMotion.headless_instant_close):
+		scale = Vector2.ONE
 		modulate.a = 0.0
 		visible = false
 		return
-	modulate.a = 0.0
-	visible = false
+	var reduced := CrystalModalMotion.is_reduced_motion()
+	pivot_offset = size * 0.5
+	_tween = create_tween()
+	_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_tween.set_parallel(true)
+	_tween.tween_property(self, "modulate:a", 0.0, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	if not reduced:
+		_tween.tween_property(self, "scale", Vector2(0.97, 0.97), 0.10).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_tween.chain().tween_callback(func() -> void:
+		scale = Vector2.ONE
+		visible = false
+	)
 
 
 func is_showing() -> bool:

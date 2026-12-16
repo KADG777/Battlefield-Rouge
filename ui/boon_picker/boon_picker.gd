@@ -67,6 +67,8 @@ var _inspect_source: InspectSource = InspectSource.NONE
 var _inspect_index: int = -1
 var _hovered_index: int = -1
 var _keyboard_nav_armed := false
+var _motion: CrystalModalMotion
+var _confirm_motion: CrystalModalMotion
 
 
 func prebuild_ui() -> void:
@@ -86,6 +88,8 @@ func _ready() -> void:
 	prebuild_ui()
 	_bind_viewport_reflow(_reflow_layout)
 	_reflow_layout()
+	if _motion != null:
+		_motion.play_open()
 
 
 func setup(boons: Array[BoonData], owner_manager: BoonManager, title: String = "选择心魔的馈赠", charges: int = 0, renunciation_offer: Dictionary = {}) -> void:
@@ -261,6 +265,7 @@ func _build() -> void:
 	_box.name = "Box"
 	_box.custom_minimum_size = Vector2(PICKER_MAIN_W, FRAME_H)
 	center.add_child(_box)
+	_motion = CrystalModalMotion.create(self, dim, _box, {"slide_target": center})
 
 	# --- HEADER ---
 	_header_box = VBoxContainer.new()
@@ -597,17 +602,20 @@ func _step_keyboard_focus(delta: int) -> void:
 
 
 func _animate_cards() -> void:
-	for i in _buttons.size():
-		var button := _buttons[i]
-		button.pivot_offset = button.size * 0.5
-		button.scale = Vector2(0.96, 0.96)
-		button.modulate.a = 0.0
-		var tween := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-		_tweens.append(tween)
-		tween.tween_interval(i * 0.06)
-		tween.set_parallel(true)
-		tween.tween_property(button, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
-		tween.tween_property(button, "modulate:a", 1.0, 0.18)
+	if _motion != null:
+		_motion.play_stagger(_buttons, CrystalModalMotion.STAGGER_STEP, 0.22, 0.04)
+	else:
+		for i in _buttons.size():
+			var button := _buttons[i]
+			button.pivot_offset = button.size * 0.5
+			button.scale = Vector2(0.96, 0.96)
+			button.modulate.a = 0.0
+			var tween := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+			_tweens.append(tween)
+			tween.tween_interval(i * 0.06)
+			tween.set_parallel(true)
+			tween.tween_property(button, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+			tween.tween_property(button, "modulate:a", 1.0, 0.18)
 	# Grab focus for accessibility while _keyboard_nav_armed remains false so glossary stays hidden.
 	if not _buttons.is_empty():
 		_buttons[0].grab_focus()
@@ -637,6 +645,7 @@ func _build_confirmation() -> void:
 	})
 	overlay.add_child(_confirmation)
 	_confirmation.hide()
+	_confirm_motion = CrystalModalMotion.create(self, null, _confirmation, {"slide_target": overlay, "play_sfx": false})
 
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 18)
@@ -726,6 +735,8 @@ func _choose(data: BoonData) -> void:
 		_clear_inspect(true)
 		_confirm_text.text = "「%s」将替换「%s」。旧槽位效果会移除；其余特性保留。" % [data.name, old.name]
 		_confirmation.show()
+		if _confirm_motion != null:
+			_confirm_motion.play_open([], {"offset_y": 10.0, "duration": 0.18, "play_sfx": false})
 		for button in _buttons:
 			button.disabled = true
 		for slab in _slabs:
@@ -739,6 +750,8 @@ func confirm_replacement(accept: bool) -> void:
 		return
 	var data := _pending
 	_pending = null
+	if _confirm_motion != null:
+		_confirm_motion.cancel()
 	_confirmation.hide()
 	var equipped := manager.confirm_replace(accept)
 	if accept and equipped:
@@ -753,18 +766,28 @@ func confirm_replacement(accept: bool) -> void:
 
 func _accept(data: BoonData) -> void:
 	_selected = true
-	_completed = true
 	for button in _buttons:
 		button.disabled = true
-	remove_child(_audio)
-	manager.add_child(_audio)
-	_audio.play()
-	_audio.finished.connect(_audio.queue_free)
-	manager.feedback(manager.player.global_position + Vector3.UP, BoonPresentation.accent(data), 0.7)
-	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	chosen.emit(data)
-	queue_free()
+	if is_instance_valid(_audio) and _audio.get_parent() == self and manager != null:
+		remove_child(_audio)
+		manager.add_child(_audio)
+		_audio.play()
+		_audio.finished.connect(_audio.queue_free)
+	if manager != null and is_instance_valid(manager.player):
+		manager.feedback(manager.player.global_position + Vector3.UP, BoonPresentation.accent(data), 0.7)
+	var finish := func() -> void:
+		if _completed:
+			return
+		_completed = true
+		if get_tree() != null:
+			get_tree().paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		chosen.emit(data)
+		queue_free()
+	if _motion != null:
+		_motion.play_close(finish, false, {"play_sfx": false})
+	else:
+		finish.call()
 
 
 func _request_reroll() -> void:
@@ -788,19 +811,28 @@ func _skip_empty() -> void:
 	if not (_offered.is_empty() or _all_replacements() or can_renounce):
 		return
 	_selected = true
-	_completed = true
-	if can_renounce and is_instance_valid(_audio) and manager != null:
+	if can_renounce and is_instance_valid(_audio) and _audio.get_parent() == self and manager != null:
 		remove_child(_audio)
 		manager.add_child(_audio)
 		_audio.play()
 		_audio.finished.connect(_audio.queue_free)
-	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	if can_renounce:
-		renounced.emit(renounce.duplicate(true))
+	var renounce_copy := renounce.duplicate(true)
+	var finish := func() -> void:
+		if _completed:
+			return
+		_completed = true
+		if get_tree() != null:
+			get_tree().paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if can_renounce:
+			renounced.emit(renounce_copy)
+		else:
+			skipped.emit()
+		queue_free()
+	if _motion != null:
+		_motion.play_close(finish, false, {"play_sfx": not can_renounce})
 	else:
-		skipped.emit()
-	queue_free()
+		finish.call()
 
 
 func _refresh_owned() -> void:
@@ -899,6 +931,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _exit_tree() -> void:
+	if _confirm_motion != null:
+		_confirm_motion.cancel()
+	if _motion != null:
+		_motion.cancel()
 	if not _completed and is_inside_tree() and get_tree() != null:
 		if _pending != null and is_instance_valid(manager):
 			manager.confirm_replace(false)
@@ -909,6 +945,10 @@ func _exit_tree() -> void:
 func dismiss_for_transition() -> void:
 	_selected = true
 	_completed = true
+	if _confirm_motion != null:
+		_confirm_motion.cancel()
+	if _motion != null:
+		_motion.cancel()
 	if _pending != null and is_instance_valid(manager):
 		manager.confirm_replace(false)
 	queue_free()

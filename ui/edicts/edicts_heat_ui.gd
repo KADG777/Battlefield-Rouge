@@ -170,6 +170,11 @@ func setup(meta: MetaProgressionStore, player: Player = null) -> void:
 	_refresh()
 
 
+var _closed := false
+var _close_finished := false
+var _motion: CrystalModalMotion
+
+
 func _ready() -> void:
 	layer = 32
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -182,6 +187,12 @@ func _ready() -> void:
 	if not _built:
 		_build_ui()
 	_refresh()
+	if _motion != null:
+		var stagger: Array = []
+		for entry in _edict_rows.values():
+			if entry is Dictionary and entry.has("card"):
+				stagger.append(entry["card"])
+		_motion.play_open(stagger)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -193,11 +204,33 @@ func _unhandled_input(event: InputEvent) -> void:
 		close()
 
 
-func close() -> void:
-	get_tree().paused = _prev_paused
+func close(immediate := false) -> void:
+	if _closed:
+		return
+	_closed = true
+	if _motion != null:
+		_motion.play_close(_finish_close, immediate)
+	else:
+		_finish_close()
+
+
+func _finish_close() -> void:
+	if _close_finished:
+		return
+	_close_finished = true
+	if get_tree() != null:
+		get_tree().paused = _prev_paused
 	Input.mouse_mode = _prev_mouse_mode
 	closed.emit()
 	queue_free()
+
+
+func _exit_tree() -> void:
+	if _motion != null:
+		_motion.cancel()
+	if not _close_finished and get_tree() != null:
+		get_tree().paused = _prev_paused
+		Input.mouse_mode = _prev_mouse_mode
 
 
 func _build_ui() -> void:
@@ -231,6 +264,7 @@ func _build_ui() -> void:
 	shell_style.content_margin_bottom = 14
 	shell.add_theme_stylebox_override("panel", shell_style)
 	center.add_child(shell)
+	_motion = CrystalModalMotion.create(root, scrim, shell, {"slide_target": center})
 
 	var main_col := VBoxContainer.new()
 	main_col.add_theme_constant_override("separation", 11)

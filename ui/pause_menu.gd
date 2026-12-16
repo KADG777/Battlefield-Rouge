@@ -14,6 +14,8 @@ var _settings: GameSettings
 var _player: Player
 var _director: ZoneDirector
 var _open := false
+var _closing := false
+var _motion: CrystalModalMotion
 ## Whether the tree was already paused when the menu opened (buff screen).
 var _was_paused := false
 var _prev_mouse_mode := Input.MOUSE_MODE_CAPTURED
@@ -83,7 +85,7 @@ func is_open() -> bool:
 
 
 func try_open() -> bool:
-	if _open or not _can_open():
+	if _open or _closing or not _can_open():
 		return false
 	_open = true
 	visible = true
@@ -93,33 +95,45 @@ func try_open() -> bool:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_refresh()
 	_refresh_exit_controls()
+	if _motion != null:
+		_motion.play_open()
 	if not is_instance_valid(_player):
 		_tab_settings.grab_focus()
 	opened.emit()
 	return true
 
 
-func close() -> void:
-	_close(false)
+func close(immediate := false) -> void:
+	_close(false, immediate)
 
 
 func _return_to_title() -> void:
-	if not _open or not _title_exit.visible or RunState.fixture != null:
+	if not _open or _closing or not _title_exit.visible or RunState.fixture != null:
 		return
-	_close(true)
+	_close(true, true)
 	return_to_title_requested.emit()
 
 
-func _close(leaving_scene: bool) -> void:
-	if not _open:
+func _close(leaving_scene: bool, immediate := false) -> void:
+	if not _open or _closing:
 		return
-	_open = false
-	visible = false
+	_closing = true
 	if not _awaiting_action.is_empty():
 		_end_capture()
+	if _motion != null:
+		_motion.play_close(_finish_close.bind(leaving_scene), immediate)
+	else:
+		_finish_close(leaving_scene)
+
+
+func _finish_close(leaving_scene: bool) -> void:
+	_closing = false
+	_open = false
+	visible = false
 	if _settings != null and (DisplayServer.get_name() != "headless" or allow_headless):
 		_settings.save_to(GameSettings.settings_path)
-	get_tree().paused = _was_paused
+	if get_tree() != null:
+		get_tree().paused = _was_paused
 	if leaving_scene:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
@@ -129,6 +143,16 @@ func _close(leaving_scene: bool) -> void:
 			capture_requests += 1
 		Input.mouse_mode = _prev_mouse_mode
 	closed.emit()
+
+
+func _exit_tree() -> void:
+	if _motion != null:
+		_motion.cancel()
+	if _open and get_tree() != null:
+		_open = false
+		_closing = false
+		get_tree().paused = _was_paused
+		Input.mouse_mode = _prev_mouse_mode
 
 
 func _can_open() -> bool:
@@ -216,6 +240,7 @@ func _build() -> void:
 		"pad_x": 0.0,
 		"pad_y": 0.0,
 	})
+	_motion = CrystalModalMotion.create(self, dim, panel)
 
 	var shell := VBoxContainer.new()
 	shell.add_theme_constant_override("separation", 0)
@@ -449,8 +474,11 @@ func _build_bindings(parent: VBoxContainer) -> void:
 func _on_tab(on: bool, bindings: bool) -> void:
 	if _settings_box == null or _bindings_box == null:
 		return
-	_settings_box.visible = not (bindings and on)
-	_bindings_box.visible = bindings and on
+	var show_bindings := bindings and on
+	_settings_box.visible = not show_bindings
+	_bindings_box.visible = show_bindings
+	if _open and visible:
+		CrystalModalMotion.play_tab_reveal(_bindings_box if show_bindings else _settings_box)
 
 
 func _text(text: String, font_size: int, color: Color) -> Label:

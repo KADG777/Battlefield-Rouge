@@ -39,6 +39,7 @@ var _reroll: Button
 var _continue: Button
 var _charges := 0
 var _audio: AudioStreamPlayer
+var _motion: CrystalModalMotion
 
 
 func prebuild_ui() -> void:
@@ -56,6 +57,8 @@ func _ready() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	prebuild_ui()
+	if _motion != null:
+		_motion.play_open()
 
 
 func setup(boons: Array[BoonData], owner_manager: BoonManager, title: String = "选择心智共振", upgrade_delta: int = 1, charges: int = 0) -> void:
@@ -128,6 +131,7 @@ func _build() -> void:
 	box.name = "Box"
 	box.add_theme_constant_override("separation", 16)
 	center.add_child(box)
+	_motion = CrystalModalMotion.create(self, dim, box, {"slide_target": center})
 
 	var eyebrow_wrap := CenterContainer.new()
 	eyebrow_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -391,17 +395,20 @@ func _make_card(data: BoonData, preview: Dictionary, index: int) -> Button:
 
 
 func _animate_cards() -> void:
-	for i in _buttons.size():
-		var button := _buttons[i]
-		button.pivot_offset = button.size * 0.5
-		button.scale = Vector2(0.92, 0.92)
-		button.modulate.a = 0.0
-		var tween := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-		_tweens.append(tween)
-		tween.tween_interval(i * 0.07)
-		tween.set_parallel(true)
-		tween.tween_property(button, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
-		tween.tween_property(button, "modulate:a", 1.0, 0.18)
+	if _motion != null:
+		_motion.play_stagger(_buttons, CrystalModalMotion.STAGGER_STEP, 0.22, 0.04)
+	else:
+		for i in _buttons.size():
+			var button := _buttons[i]
+			button.pivot_offset = button.size * 0.5
+			button.scale = Vector2(0.92, 0.92)
+			button.modulate.a = 0.0
+			var tween := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+			_tweens.append(tween)
+			tween.tween_interval(i * 0.07)
+			tween.set_parallel(true)
+			tween.tween_property(button, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+			tween.tween_property(button, "modulate:a", 1.0, 0.18)
 	if not _buttons.is_empty():
 		_buttons[0].grab_focus()
 
@@ -431,9 +438,14 @@ func _choose(data: BoonData) -> void:
 		_audio.play()
 	var from_lv := manager.get_boon_level(data.id) if manager != null else 1
 	var to_lv := manager.upgrade_boon(data.id, level_delta) if manager != null else from_lv + level_delta
-	_complete()
-	upgraded.emit(data, from_lv, to_lv)
-	queue_free()
+	var finish := func() -> void:
+		_complete()
+		upgraded.emit(data, from_lv, to_lv)
+		queue_free()
+	if _motion != null:
+		_motion.play_close(finish, false, {"play_sfx": false})
+	else:
+		finish.call()
 
 
 func _request_reroll() -> void:
@@ -454,9 +466,14 @@ func _skip_empty() -> void:
 	if _selected:
 		return
 	_selected = true
-	_complete()
-	skipped.emit()
-	queue_free()
+	var finish := func() -> void:
+		_complete()
+		skipped.emit()
+		queue_free()
+	if _motion != null:
+		_motion.play_close(finish)
+	else:
+		finish.call()
 
 
 func _complete() -> void:
@@ -467,17 +484,22 @@ func _complete() -> void:
 		if tween.is_valid():
 			tween.kill()
 	_tweens.clear()
-	get_tree().paused = _previous_pause
+	if get_tree() != null:
+		get_tree().paused = _previous_pause
 	Input.mouse_mode = _previous_mouse
 
 
 func dismiss_for_transition() -> void:
 	_selected = true
+	if _motion != null:
+		_motion.cancel()
 	_complete()
 	queue_free()
 
 
 func _exit_tree() -> void:
+	if _motion != null:
+		_motion.cancel()
 	if not _completed and is_inside_tree():
 		_complete()
 

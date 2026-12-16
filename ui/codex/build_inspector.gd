@@ -7,7 +7,7 @@ var player: Player
 var can_open: Callable
 var opened := false
 var _mouse_mode := Input.MOUSE_MODE_CAPTURED
-var _fade: Tween
+var _motion: CrystalModalMotion
 var _background: ColorRect
 var content: VBoxContainer
 var tabs: HBoxContainer
@@ -57,6 +57,7 @@ func _ready() -> void:
 		"pad_y": 0.0,
 	})
 	add_child(panel)
+	_motion = CrystalModalMotion.create(self, _background, panel, {"animate_in_headless": true})
 
 	var shell := VBoxContainer.new()
 	shell.add_theme_constant_override("separation", 0)
@@ -167,9 +168,8 @@ func try_open() -> bool:
 		MetaProgression.save()
 	refresh()
 	show()
-	modulate.a = 0.0
-	_fade = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	_fade.tween_property(self, "modulate:a", 1.0, 0.12)
+	if _motion != null:
+		_motion.play_open()
 	_close_button.grab_focus()
 	return true
 
@@ -178,14 +178,10 @@ func close(immediate := false) -> void:
 	if not opened or _closing:
 		return
 	_closing = true
-	if is_instance_valid(_fade):
-		_fade.kill()
-	if immediate:
-		_finish_close()
+	if _motion != null:
+		_motion.play_close(_finish_close, immediate)
 	else:
-		_fade = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-		_fade.tween_property(self, "modulate:a", 0.0, 0.1)
-		_fade.tween_callback(_finish_close)
+		_finish_close()
 
 
 func _finish_close() -> void:
@@ -194,7 +190,8 @@ func _finish_close() -> void:
 	hide()
 	_release_actions()
 	if not is_instance_valid(player) or not player.health.is_dead():
-		get_tree().paused = false
+		if get_tree() != null:
+			get_tree().paused = false
 		Input.mouse_mode = _mouse_mode
 
 
@@ -203,6 +200,8 @@ func _on_death(_source: Node = null) -> void:
 
 
 func _exit_tree() -> void:
+	if _motion != null:
+		_motion.cancel()
 	if opened and (not is_instance_valid(player) or not player.health.is_dead()):
 		get_tree().paused = false
 		Input.mouse_mode = _mouse_mode
@@ -666,3 +665,6 @@ func show_page(index: int) -> void:
 	for i in _page_buttons.size():
 		_page_buttons[i].set_pressed_no_signal(i == _page_index)
 	refresh()
+	if opened and visible:
+		var active_page: Control = _build_scroll if _page_index == 0 else (_codex if _page_index == 1 else _diary)
+		CrystalModalMotion.play_tab_reveal(active_page)

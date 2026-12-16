@@ -55,3 +55,4 @@ func _apply_crystal_style() -> void:
 func _request(previous: BoonData, replacement: BoonData) -> void:
 	dialog_text = "%s → %s\n原核心效果将被移除。" % [previous.name, replacement.name]
 	popup_centered(Vector2i(420, 180))
+	CrystalModalMotion.animate_window_open(self)

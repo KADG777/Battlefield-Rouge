@@ -51,6 +51,8 @@ var _inspect_source: InspectSource = InspectSource.NONE
 var _inspect_index: int = -1
 var _hovered_index: int = -1
 var _keyboard_nav_armed := false
+var _close_finished := false
+var _motion: CrystalModalMotion
 
 
 func prebuild_ui() -> void:
@@ -70,6 +72,8 @@ func _ready() -> void:
 	prebuild_ui()
 	_bind_viewport_reflow(_reflow_layout)
 	_reflow_layout()
+	if _motion != null:
+		_motion.play_open()
 	if not _hammer_offers.is_empty():
 		_render()
 
@@ -136,26 +140,44 @@ func choose_hammer(spec: WeaponHammerCatalog.HammerSpec) -> void:
 	if _resolved or spec == null:
 		return
 	_resolved = true
-	_restore_and_close()
-	hammer_chosen.emit(spec.duplicate_spec())
+	var chosen_copy := spec.duplicate_spec()
+	_restore_and_close(func(): hammer_chosen.emit(chosen_copy))
 
 
 func _skip_empty() -> void:
 	if _resolved:
 		return
 	_resolved = true
-	_restore_and_close()
-	skipped.emit()
+	_restore_and_close(func(): skipped.emit())
 
 
-func _restore_and_close() -> void:
-	for tw in _tweens:
-		if tw.is_valid():
-			tw.kill()
-	_tweens.clear()
-	get_tree().paused = _previous_pause
-	Input.mouse_mode = _previous_mouse
-	queue_free()
+func _restore_and_close(after_close: Callable = Callable(), immediate := false) -> void:
+	var finish := func() -> void:
+		if _close_finished:
+			return
+		_close_finished = true
+		for tw in _tweens:
+			if tw.is_valid():
+				tw.kill()
+		_tweens.clear()
+		if get_tree() != null:
+			get_tree().paused = _previous_pause
+		Input.mouse_mode = _previous_mouse
+		if after_close.is_valid():
+			after_close.call()
+		queue_free()
+	if _motion != null:
+		_motion.play_close(finish, immediate)
+	else:
+		finish.call()
+
+
+func _exit_tree() -> void:
+	if _motion != null:
+		_motion.cancel()
+	if not _close_finished and get_tree() != null:
+		get_tree().paused = _previous_pause
+		Input.mouse_mode = _previous_mouse
 
 
 func _focusable_controls() -> Array[Control]:
@@ -245,6 +267,7 @@ func _build_shell() -> void:
 	_box.name = "Box"
 	_box.custom_minimum_size = Vector2(PICKER_MAIN_W, FRAME_H)
 	center.add_child(_box)
+	_motion = CrystalModalMotion.create(self, dim, _box, {"slide_target": center})
 
 	# --- HEADER + COMPACT WEAPON STATUS ---
 	_header_wrap = VBoxContainer.new()
@@ -640,6 +663,9 @@ func _step_keyboard_focus(delta: int) -> void:
 
 
 func _animate_cards() -> void:
+	if _motion != null:
+		_motion.play_stagger(_card_buttons, CrystalModalMotion.STAGGER_STEP, 0.20, 0.03)
+		return
 	for i in _card_buttons.size():
 		var btn := _card_buttons[i]
 		if not is_instance_valid(btn):

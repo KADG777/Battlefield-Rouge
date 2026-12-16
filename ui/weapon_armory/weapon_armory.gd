@@ -177,6 +177,8 @@ var _aspect_row: HBoxContainer
 var _was_paused := false
 var _previous_mouse := Input.MOUSE_MODE_VISIBLE
 var _closed := false
+var _close_finished := false
+var _motion: CrystalModalMotion
 
 
 func _ready() -> void:
@@ -187,6 +189,12 @@ func _ready() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_build()
+	if _motion != null:
+		var stagger: Array = []
+		for entry in _cards.values():
+			if entry is Dictionary and entry.has("panel"):
+				stagger.append(entry["panel"])
+		_motion.play_open(stagger)
 
 
 func setup(value: MetaProgressionStore, owner_player: Player = null) -> void:
@@ -231,6 +239,7 @@ func _build() -> void:
 	shell.custom_minimum_size = Vector2(1220, 676)
 	shell.add_theme_stylebox_override("panel", _box(SHELL_BG, SHELL_BORDER, 6, 1, 20, 14, SHELL_TOP_EDGE))
 	center.add_child(shell)
+	_motion = CrystalModalMotion.create(self, scrim, shell, {"slide_target": center})
 
 	var root_col := VBoxContainer.new()
 	root_col.add_theme_constant_override("separation", 12)
@@ -1010,21 +1019,34 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func close() -> void:
+func close(immediate := false) -> void:
 	if _closed:
 		return
 	_closed = true
+	if _motion != null:
+		_motion.play_close(_finish_close, immediate)
+	else:
+		_finish_close()
+
+
+func _finish_close() -> void:
+	if _close_finished:
+		return
+	_close_finished = true
 	if is_instance_valid(store):
 		store.save()
-	get_tree().paused = _was_paused
+	if get_tree() != null:
+		get_tree().paused = _was_paused
 	Input.mouse_mode = _previous_mouse
 	closed.emit()
 	queue_free()
 
 
 func _exit_tree() -> void:
+	if _motion != null:
+		_motion.cancel()
 	if is_instance_valid(store) and store.changed.is_connected(_refresh):
 		store.changed.disconnect(_refresh)
-	if not _closed and get_tree() != null:
+	if not _close_finished and get_tree() != null:
 		get_tree().paused = _was_paused
 		Input.mouse_mode = _previous_mouse

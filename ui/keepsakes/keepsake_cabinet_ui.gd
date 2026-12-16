@@ -248,6 +248,8 @@ var _detail_tier_panels: Array[PanelContainer] = []
 var _detail_unlock_panel: PanelContainer
 var _detail_unlock_label: Label
 var _action_button: Button
+var _closing := false
+var _motion: CrystalModalMotion
 
 
 func _ready() -> void:
@@ -258,6 +260,8 @@ func _ready() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_build_ui()
+	if _motion != null:
+		_motion.play_open(_slot_cards.values())
 
 
 func setup(store: MetaProgressionStore, player: Player = null, mode: int = Mode.HUB,
@@ -355,6 +359,7 @@ func _build_ui() -> void:
 	frame.custom_minimum_size = Vector2(1180, 644)
 	frame.add_theme_stylebox_override("panel", _sharp_box(PANEL_BG, GOLD_MID, 2, 18, 16, Vector2(8, 8), 4))
 	center.add_child(frame)
+	_motion = CrystalModalMotion.create(self, scrim, frame, {"slide_target": center})
 
 	var root_vbox := VBoxContainer.new()
 	root_vbox.add_theme_constant_override("separation", 12)
@@ -827,7 +832,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		close()
 
 
-func close() -> void:
+func close(immediate := false) -> void:
+	if _closing or _closed_emitted:
+		return
+	_closing = true
+	if _motion != null:
+		_motion.play_close(_finish_close, immediate)
+	else:
+		_finish_close()
+
+
+func _finish_close() -> void:
 	if _closed_emitted:
 		return
 	_closed_emitted = true
@@ -835,13 +850,16 @@ func close() -> void:
 		if _store.changed.is_connected(_refresh):
 			_store.changed.disconnect(_refresh)
 		_store.save()
-	get_tree().paused = _previous_pause
+	if get_tree() != null:
+		get_tree().paused = _previous_pause
 	Input.mouse_mode = _previous_mouse
 	closed.emit()
 	queue_free()
 
 
 func _exit_tree() -> void:
+	if _motion != null:
+		_motion.cancel()
 	if not _closed_emitted and is_inside_tree():
 		get_tree().paused = _previous_pause
 		Input.mouse_mode = _previous_mouse

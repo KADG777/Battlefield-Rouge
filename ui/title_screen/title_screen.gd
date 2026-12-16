@@ -432,4 +432,5 @@ func _confirm(action: Action) -> void:
 		if reset else "将结算已保存至房间起点的碎屑与锚点。当前挑战将结束，未保存的本房收益将丢失。")
 	_confirmation.ok_button_text = "重置并开始" if reset else "结算并返回"
 	_confirmation.popup_centered(Vector2i(660, 230))
+	CrystalModalMotion.animate_window_open(_confirmation)
 	_confirmation.get_cancel_button().grab_focus.call_deferred()

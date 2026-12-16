@@ -7,12 +7,14 @@ signal closed
 var _archive: Dictionary = {}
 var _discovered: Array[String] = []
 var _opened := false
+var _closing := false
 var _was_paused := false
 var _mouse_mode := Input.MOUSE_MODE_VISIBLE
 var _previous_focus: Control
 var _diary: LoreDiary
 var _codex: DualBoonCodex
 var _tabs: Array[Button] = []
+var _motion: CrystalModalMotion
 
 
 func setup(archive: Dictionary, discovered: Array[String]) -> void:
@@ -41,6 +43,7 @@ func _ready() -> void:
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shell.add_theme_constant_override("separation", 0)
 	add_child(shell)
+	_motion = CrystalModalMotion.create(self, background, shell)
 
 	var header := PanelContainer.new()
 	var header_box := CrystalStyle.make_flat_stylebox(
@@ -105,7 +108,7 @@ func _ready() -> void:
 
 
 func try_open() -> bool:
-	if _opened or not is_node_ready():
+	if _opened or _closing or not is_node_ready():
 		return false
 	_opened = true
 	_was_paused = get_tree().paused
@@ -115,13 +118,24 @@ func try_open() -> bool:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_show_page(0)
 	show()
+	if _motion != null:
+		_motion.play_open()
 	_tabs[0].grab_focus.call_deferred()
 	return true
 
 
-func close() -> void:
-	if not _opened:
+func close(immediate := false) -> void:
+	if not _opened or _closing:
 		return
+	_closing = true
+	if _motion != null:
+		_motion.play_close(_finish_close, immediate)
+	else:
+		_finish_close()
+
+
+func _finish_close() -> void:
+	_closing = false
 	hide()
 	_restore_input()
 	if is_instance_valid(_previous_focus) and _previous_focus.is_visible_in_tree():
@@ -131,13 +145,17 @@ func close() -> void:
 
 
 func _exit_tree() -> void:
+	if _motion != null:
+		_motion.cancel()
 	if _opened:
 		_restore_input()
 
 
 func _restore_input() -> void:
 	_opened = false
-	get_tree().paused = _was_paused
+	_closing = false
+	if get_tree() != null:
+		get_tree().paused = _was_paused
 	Input.mouse_mode = _mouse_mode
 
 
@@ -146,6 +164,7 @@ func _show_page(index: int) -> void:
 	_codex.visible = index == 1
 	_tabs[index].button_pressed = true
 	if visible:
+		CrystalModalMotion.play_tab_reveal(_diary if index == 0 else _codex)
 		_tabs[index].grab_focus.call_deferred()
 
 

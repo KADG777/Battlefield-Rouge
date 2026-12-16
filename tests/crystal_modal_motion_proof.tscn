@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tests/crystal_modal_motion_proof.gd" id="1"]
+
+[node name="CrystalModalMotionProof" type="Node"]
+script = ExtResource("1")

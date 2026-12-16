@@ -41,7 +41,9 @@ var _row_headers: Dictionary = {}
 var _was_paused := false
 var _previous_mouse := Input.MOUSE_MODE_VISIBLE
 var _closed := false
+var _close_finished := false
 var _showing_pride_reaction := false
+var _motion: CrystalModalMotion
 
 
 func _ready() -> void:
@@ -52,6 +54,12 @@ func _ready() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_build()
+	if _motion != null:
+		var stagger: Array = []
+		for entry in _cards.values():
+			if entry is Dictionary and entry.has("panel"):
+				stagger.append(entry["panel"])
+		_motion.play_open(stagger)
 
 
 func setup(value: MetaProgressionStore, owner_player: Player = null) -> void:
@@ -125,6 +133,7 @@ func _build() -> void:
 	margin.add_theme_constant_override("margin_bottom", 18)
 	CrystalStyle.apply_theme(margin)
 	add_child(margin)
+	_motion = CrystalModalMotion.create(self, shade, margin)
 
 	var root := VBoxContainer.new()
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -567,19 +576,32 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func close() -> void:
+func close(immediate := false) -> void:
 	if _closed:
 		return
 	_closed = true
+	if _motion != null:
+		_motion.play_close(_finish_close, immediate)
+	else:
+		_finish_close()
+
+
+func _finish_close() -> void:
+	if _close_finished:
+		return
+	_close_finished = true
 	if is_instance_valid(store):
 		store.save()
-	get_tree().paused = _was_paused
+	if get_tree() != null:
+		get_tree().paused = _was_paused
 	Input.mouse_mode = _previous_mouse
 	closed.emit()
 	queue_free()
 
 
 func _exit_tree() -> void:
-	if not _closed and get_tree() != null:
+	if _motion != null:
+		_motion.cancel()
+	if not _close_finished and get_tree() != null:
 		get_tree().paused = _was_paused
 		Input.mouse_mode = _previous_mouse

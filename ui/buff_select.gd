@@ -9,10 +9,13 @@ const MUTED := CrystalStyle.TEXT_SECONDARY
 const DESC_TEXT := Color("cbc9c1")
 
 var _selected := false
+var _close_finished := false
 var _offered: Array[Buff] = []
+var _motion: CrystalModalMotion
 
 @onready var _dim: ColorRect = $Dim
 @onready var _center: CenterContainer = $Center
+@onready var _box: Control = $Center/Box
 @onready var _choices: HBoxContainer = $Center/Box/Choices
 @onready var _title: Label = $Center/Box/Title
 @onready var _subtitle: Label = $Center/Box/Subtitle
@@ -31,11 +34,14 @@ func setup(buffs: Array[Buff], context: String = "选择本局增益") -> void:
 	for i in buffs.size():
 		_choices.add_child(_make_choice(buffs[i], i))
 	_refresh_owned()
+	if _motion != null and is_inside_tree():
+		_motion.play_stagger(_choices.get_children())
 	if _choices.get_child_count() > 0:
 		_choices.get_child(0).grab_focus()
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	CrystalStyle.ensure_back_buffer_copy(self, 0)
@@ -59,6 +65,8 @@ func _ready() -> void:
 			CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 18, 8, 2))
 	_show_school_directions()
 	_refresh_owned()
+	_motion = CrystalModalMotion.create(self, _dim, _box, {"slide_target": _center})
+	_motion.play_open(_choices.get_children())
 
 
 func _make_choice(buff: Buff, index: int) -> Button:
@@ -230,7 +238,21 @@ func _choose(buff: Buff) -> void:
 	for button: Button in _choices.get_children():
 		button.disabled = true
 	get_viewport().set_input_as_handled()
-	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	chosen.emit(buff)
-	queue_free()
+	var finish := func() -> void:
+		if _close_finished:
+			return
+		_close_finished = true
+		if get_tree() != null:
+			get_tree().paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		chosen.emit(buff)
+		queue_free()
+	if _motion != null:
+		_motion.play_close(finish)
+	else:
+		finish.call()
+
+
+func _exit_tree() -> void:
+	if _motion != null:
+		_motion.cancel()
