@@ -73,8 +73,7 @@ func test_mesh_winding() -> void:
 func _nodes_of(shard: PsycheShardPickup) -> Dictionary:
 	return {
 		"visual": shard.get_node_or_null("VisualRoot") as Node3D,
-		"core": shard.get_node_or_null("VisualRoot/CoreMesh") as MeshInstance3D,
-		"mantle": shard.get_node_or_null("VisualRoot/MantlePivot") as Node3D,
+		"orb": shard.get_node_or_null("VisualRoot/RealmOrbPivot") as Node3D,
 		"splinters": shard.get_node_or_null("VisualRoot/SplinterPivot") as Node3D,
 		"halo": shard.get_node_or_null("GroundHalo") as MeshInstance3D,
 		"ring": shard.get_node_or_null("BaseRing") as MeshInstance3D,
@@ -85,36 +84,39 @@ func _nodes_of(shard: PsycheShardPickup) -> Dictionary:
 
 func _assert_optics(shard: PsycheShardPickup, realm: int, source: String) -> void:
 	var nodes := _nodes_of(shard)
-	var built := nodes["visual"] != null and nodes["core"] != null and nodes["mantle"] != null \
+	var built := nodes["visual"] != null and nodes["orb"] != null \
 		and nodes["splinters"] != null and nodes["halo"] != null and nodes["ring"] != null \
 		and nodes["light"] != null and nodes["label"] != null
 	check("realm %d %s builds the full crystal hierarchy" % [realm, source], built)
 	if not built:
 		return
-	check("realm %d %s carries four mantle blades and six splinters" % [realm, source],
-		nodes["mantle"].get_child_count() == 4 and nodes["splinters"].get_child_count() == 6)
-	check("realm %d %s has physical meshes for core, halo and base ring" % [realm, source],
-		nodes["core"].mesh is ArrayMesh and nodes["halo"].mesh is QuadMesh and nodes["ring"].mesh is ArrayMesh)
+	check("realm %d %s mounts dedicated sin crystal orb and six splinters" % [realm, source],
+		nodes["orb"].get_child_count() == 1
+		and shard.orb_model_path() == PsycheShardPickup.orb_path_for_realm(realm)
+		and nodes["splinters"].get_child_count() == 6)
+	var orb_bounds := ShopPedestal._collect_mesh_bounds(nodes["orb"], Transform3D.IDENTITY)
+	check("realm %d %s has physical meshes for orb, halo and base ring" % [realm, source],
+		orb_bounds.size.length() > 0.1 and nodes["halo"].mesh is QuadMesh and nodes["ring"].mesh is ArrayMesh)
 
-	var core_material := nodes["core"].material_override as ShaderMaterial
+	var splinter_material := (nodes["splinters"].get_child(0) as MeshInstance3D).material_override as ShaderMaterial
 	var halo_material := nodes["halo"].material_override as ShaderMaterial
-	var mantle_material := (nodes["mantle"].get_child(0) as MeshInstance3D).material_override as ShaderMaterial
-	check("realm %d %s core and mantle use the psyche cut-crystal shader" % [realm, source],
-		core_material != null and mantle_material != null \
-		and core_material.shader.resource_path.ends_with("psyche_shard_crystal.gdshader") \
-		and mantle_material.shader.resource_path.ends_with("psyche_shard_crystal.gdshader"))
+	var ring_material := nodes["ring"].material_override as ShaderMaterial
+	check("realm %d %s splinters and base ring use the psyche cut-crystal shader" % [realm, source],
+		splinter_material != null and ring_material != null \
+		and splinter_material.shader.resource_path.ends_with("psyche_shard_crystal.gdshader") \
+		and ring_material.shader.resource_path.ends_with("psyche_shard_crystal.gdshader"))
 	check("realm %d %s crystal shader is backed by crystal_optics.gdshaderinc" % [realm, source],
-		core_material != null and core_material.shader.code.contains("crystal_optics.gdshaderinc"))
+		splinter_material != null and splinter_material.shader.code.contains("crystal_optics.gdshaderinc"))
 	check("realm %d %s halo uses the procedural ground sigil shader" % [realm, source],
 		halo_material != null and halo_material.shader.resource_path.ends_with("psyche_shard_halo.gdshader"))
 
 	var profile: Dictionary = PsycheShardPickup.REALM_PROFILES[realm]
 	var tint: Color = BoonIdentity.COLORS[realm]
 	var halo_color: Color = halo_material.get_shader_parameter("halo_color")
-	var core_color: Color = core_material.get_shader_parameter("base_color")
+	var core_color: Color = splinter_material.get_shader_parameter("base_color")
 	var aura_color: Color = nodes["light"].light_color
 	check("realm %d %s halo matches the boon palette" % [realm, source], halo_color.is_equal_approx(tint))
-	check("realm %d %s core uses the bright realm profile" % [realm, source],
+	check("realm %d %s crystal splinters use the bright realm profile" % [realm, source],
 		core_color.is_equal_approx(profile["core_color"]))
 	check("realm %d %s aura light is realm tinted" % [realm, source], aura_color.is_equal_approx(tint))
 	check("realm %d %s label reads its title and prompt" % [realm, source],
@@ -161,14 +163,15 @@ func test_instantiation() -> void:
 	check("default pickup radius and realm stay compatible", live.realm == 0 and is_equal_approx(live.pickup_radius, 1.3) and not live.consumed)
 	check("collected signal keeps its realm argument", live.has_signal("collected"))
 	live.realm = 2
-	var live_core := live.get_node("VisualRoot/CoreMesh") as MeshInstance3D
-	var core_material := live_core.material_override as ShaderMaterial
+	var live_splinter := live.get_node("VisualRoot/SplinterPivot/Splinter0") as MeshInstance3D
+	var core_material := live_splinter.material_override as ShaderMaterial
 	var label := live.get_node("Label3D") as Label3D
 	var light := live.get_node("AuraLight") as OmniLight3D
 	var core_base: Color = core_material.get_shader_parameter("base_color")
 	check("runtime realm change rewrites the label", label.text.begins_with(PsycheShardPickup.TITLES[2]))
-	check("runtime realm change rewrites core optics",
-		core_base.is_equal_approx(PsycheShardPickup.REALM_PROFILES[2]["core_color"]))
+	check("runtime realm change rewrites core optics and orb model",
+		core_base.is_equal_approx(PsycheShardPickup.REALM_PROFILES[2]["core_color"])
+		and live.orb_model_path() == PsycheShardPickup.orb_path_for_realm(2))
 	check("runtime realm change retints the aura", light.light_color.is_equal_approx(BoonIdentity.COLORS[2]))
 	var halo := live.get_node("GroundHalo") as MeshInstance3D
 	live.pickup_radius = 2.6
@@ -217,8 +220,8 @@ func test_animation_and_pause() -> void:
 	var shard := PsycheShardPickup.new()
 	always_parent.add_child(shard)
 	await get_tree().process_frame
-	var shard_core := shard.get_node("VisualRoot/CoreMesh") as MeshInstance3D
-	var material := shard_core.material_override as ShaderMaterial
+	var shard_splinter := shard.get_node("VisualRoot/SplinterPivot/Splinter0") as MeshInstance3D
+	var material := shard_splinter.material_override as ShaderMaterial
 	var visual := shard.get_node("VisualRoot") as Node3D
 	var before_pulse: float = material.get_shader_parameter("pulse_time")
 	var before_turn := visual.rotation.y

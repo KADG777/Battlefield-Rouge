@@ -1645,13 +1645,15 @@ func _fulfill_shop_item(pedestal: ShopPedestal) -> void:
 		"title": pedestal.title,
 		"summary": pedestal.summary,
 		"item_kind": pedestal.item_kind,
+		"boon_realm": pedestal.boon_realm,
 		"slot_index": pedestal.slot_index,
 	}
 	match pedestal.item_kind:
 		ShopPedestal.ItemKind.BOON:
+			var target_sin := pedestal.boon_realm if pedestal.boon_realm >= 0 else -1
 			payload["deferred_picker"] = true
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
-			_offer_reward(false, -1, "皇冠补给站 · 随机心魔祝福", "shop_boon")
+			_offer_reward(false, target_sin, "皇冠补给站 · %s" % pedestal.title, "shop_boon")
 		ShopPedestal.ItemKind.PRIDE_EDICT:
 			var pride_sin := ShopPedestal.pride_sin_value()
 			var pride_ready := pride_sin >= 0 and not ShopPedestal.available_pride_cards(player.boons).is_empty()
@@ -1659,9 +1661,9 @@ func _fulfill_shop_item(pedestal: ShopPedestal) -> void:
 			payload["deferred_picker"] = true
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
 			if pride_ready:
-				_offer_reward(false, pride_sin, "皇冠补给站 · 皇冠律令", "shop_pride")
+				_offer_reward(false, pride_sin, "皇冠补给站 · %s" % pedestal.title, "shop_pride")
 			else:
-				_offer_reward(false, -1, "皇冠补给站 · 随机心魔祝福", "shop_boon")
+				_offer_reward(false, -1, "皇冠补给站 · 心魔祝福", "shop_boon")
 		ShopPedestal.ItemKind.HAMMER:
 			payload["deferred_picker"] = true
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
@@ -1675,11 +1677,11 @@ func _fulfill_shop_item(pedestal: ShopPedestal) -> void:
 			if special_reward_handler.is_valid():
 				special_reward_handler.call(self, int(DoorRewardMarker.Reward.HAMMER))
 			else:
-				_offer_hammer_reward("皇冠补给站 · 认知重铸锤", "shop_hammer")
+				_offer_hammer_reward("皇冠补给站 · 重铸锤", "shop_hammer")
 		ShopPedestal.ItemKind.RESONANCE:
 			payload["deferred_picker"] = true
 			shop_item_purchased.emit(self, pedestal.slot_index, pedestal.item_kind, pedestal.price, payload)
-			_offer_resonance_reward("皇冠补给站 · 心智共振", 1, "shop_resonance")
+			_offer_resonance_reward("皇冠补给站 · 强化果实", 1, "shop_resonance")
 		ShopPedestal.ItemKind.VITALITY:
 			_vitality_bonus += ShopPedestal.VITALITY_MAX_HP_ADD
 			var before_hp := player.health.health

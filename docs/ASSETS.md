@@ -1,5 +1,15 @@
 # 素材登记
 
+## 心魔专属水晶天赋球、强化果实与商店水晶道具（2026-12-16）
+
+由本项目原创无头 Blender 5.2 确定性建模与 Cycles AgX 烘焙脚本 `tools/gen_crystal_orbs.py` 生成，采用硬切面低多面晶石 + 暗黑曜石 + 拉丝古金嵌骨 PBR 材质语言，全部为项目原创几何与材质，沿用仓库许可（零外部素材、零 AI 生图）：
+
+- **3D 水晶模型**（`assets/models/orbs/*.glb`，共 9 件）：
+  - 五心魔专属水晶天赋球：`orb_sloth.glb`（怠惰·倾斜水晶沙漏与暗金星环）、`orb_fear.glb`（恐惧·深紫竖瞳菱形警眼与双片暗金眼睑弧）、`orb_wrath.glb`（愤怒·炽红爆裂水晶戟棘与裂痕束环）、`orb_sorrow.glb`（悲伤·冰海蓝泪滴主晶与同心水纹涟漪环）、`orb_pride.glb`（傲慢·耀金晶核与 6 峰切割水晶皇冠）；
+  - 强化果实与商店水晶道具：`orb_resonance_fruit.glb`（强化果实·侧裂发光晶籽水晶石榴）、`orb_hammer.glb`（重铸锤·黑曜石与琥珀晶楔锻锤）、`orb_vitality.glb`（生命上限·切割红晶心核容器）、`orb_heal.glb`（生命恢复·清透青晶露瓶）；商店重抽骰子直接复用 `assets/models/items/door_die.glb`。
+- **256×256 透明底 3D PBR 烘焙 2D 图标**（`assets/ui/icons/orb_*.png`，共 9 枚）：
+  `orb_sloth.png`、`orb_fear.png`、`orb_wrath.png`、`orb_sorrow.png`、`orb_pride.png`、`orb_resonance_fruit.png`、`orb_hammer.png`、`orb_vitality.png`、`orb_heal.png`。
+
 ## 无头 Blender 5.2 低面晶体标题字标（2026-12-16）
 
 由本项目原创无头 Blender 5.2 确定性建模与 Cycles AgX 烘焙脚本 `tools/gen_crystal_title_logo.py` 生成，与封面右侧亮白低面切面 3D 晶体主角同源材质语言，全部为项目原创几何与着色器，沿用仓库许可：

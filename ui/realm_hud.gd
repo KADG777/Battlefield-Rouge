@@ -50,9 +50,16 @@ var _root: Control
 var _realm_plaque: HBoxContainer
 var _realm_caption: Label
 var ability_tray: AbilityStatusTray
+const SHOP_COIN_ICON: Texture2D = preload("res://assets/ui/icons/mind_dust.png")
+
 var _exit_hint: Label
 var _exit_hint_style_gate: StyleBoxFlat
 var _exit_hint_style_orb: StyleBoxFlat
+var _shop_hint_panel: PanelContainer
+var _shop_hint_action: Label
+var _shop_hint_coin: TextureRect
+var _shop_hint_price: Label
+var _shop_hint_reroll: Label
 var _death_backdrop: ColorRect
 var _death_panel: PanelContainer
 var _death_reason: Label
@@ -506,6 +513,32 @@ func _build_exit_and_death_feedback() -> void:
 	_root.add_child(_exit_hint)
 	_exit_hint.hide()
 
+	_shop_hint_panel = PanelContainer.new()
+	_shop_hint_panel.name = "ShopPromptPanel"
+	_shop_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shop_hint_panel.add_theme_stylebox_override("panel", _exit_hint_style_orb)
+	var shop_row := HBoxContainer.new()
+	shop_row.name = "ShopPromptRow"
+	shop_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	shop_row.add_theme_constant_override("separation", 10)
+	_shop_hint_panel.add_child(shop_row)
+	_shop_hint_action = CrystalStyle.make_etched_label("", 21, CrystalStyle.TEXT_PRIMARY, 700, false, 1)
+	shop_row.add_child(_shop_hint_action)
+	_shop_hint_coin = TextureRect.new()
+	_shop_hint_coin.name = "ShopPromptCoin"
+	_shop_hint_coin.texture = SHOP_COIN_ICON
+	_shop_hint_coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_shop_hint_coin.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_shop_hint_coin.custom_minimum_size = Vector2(26, 26)
+	_shop_hint_coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shop_row.add_child(_shop_hint_coin)
+	_shop_hint_price = CrystalStyle.make_etched_label("", 22, Color("f6df9d"), 800, true, 1)
+	shop_row.add_child(_shop_hint_price)
+	_shop_hint_reroll = CrystalStyle.make_etched_label("", 17, CrystalStyle.TEXT_SECONDARY, 600, false, 1)
+	shop_row.add_child(_shop_hint_reroll)
+	_root.add_child(_shop_hint_panel)
+	_shop_hint_panel.hide()
+
 	_death_backdrop = ColorRect.new()
 	_death_backdrop.color = Color(0.02, 0.025, 0.035, 0.78)
 	_death_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -744,8 +777,11 @@ func _update_exit_and_death_feedback() -> void:
 	var rift_near: bool = stage.has_method("can_interact_rift_portal") and bool(stage.call("can_interact_rift_portal"))
 	var selecting: bool = is_instance_valid(stage.selection) or is_instance_valid(stage.resonance_selection) or is_instance_valid(stage.hammer_selection) or is_instance_valid(stage.rift_selection) or (is_instance_valid(inspector) and inspector.opened)
 	var trapped: bool = stage.player.current_trapped
-	_exit_hint.visible = (orb_pending or rift_near or stage.exit_ready or trapped) and not stage.fallen and not stage.transitioning and not selecting
-	if not _exit_hint.visible:
+	var show_prompt := (orb_pending or rift_near or stage.exit_ready or trapped) and not stage.fallen and not stage.transitioning and not selecting
+	_exit_hint.visible = show_prompt
+	if is_instance_valid(_shop_hint_panel):
+		_shop_hint_panel.hide()
+	if not show_prompt:
 		return
 	var viewport_size := get_viewport().get_visible_rect().size
 	if trapped:
@@ -771,17 +807,31 @@ func _update_exit_and_death_feedback() -> void:
 		if pedestal != null:
 			var dust := RunDirector.mind_dust
 			var affordable := dust >= pedestal.price
-			_exit_hint.size = Vector2(540, 96)
-			_exit_hint.position = Vector2(viewport_size.x * 0.5 - 270.0, viewport_size.y * 0.72)
-			_exit_hint.add_theme_stylebox_override("normal", _exit_hint_style_orb if affordable else _exit_hint_style_gate)
-			_exit_hint.add_theme_font_size_override("font_size", 21)
-			_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY if affordable else Color("d9787c"))
-			if affordable:
-				var reroll_suffix := "  ·  [ R ] 重抽货架(余%d)" % stage.rerolls_remaining if stage.can_reroll_shop() else ""
-				_exit_hint.text = "[ %s ]  购买 · %s  (◆ %d 思绪尘)%s\n%s" % [KeyHint.of("interact"), pedestal.title, pedestal.price, reroll_suffix, pedestal.summary]
-			else:
-				var reroll_suffix := "  ·  [ R ] 重抽货架(余%d)" % stage.rerolls_remaining if stage.can_reroll_shop() else ""
-				_exit_hint.text = "思绪尘不足  ·  %s  (需 %d / 当前 %d 尘)%s\n%s" % [pedestal.title, pedestal.price, dust, reroll_suffix, pedestal.summary]
+			_exit_hint.hide()
+			if is_instance_valid(_shop_hint_panel):
+				_shop_hint_panel.add_theme_stylebox_override("panel", _exit_hint_style_orb if affordable else _exit_hint_style_gate)
+				var short_detail := "" if pedestal.summary.is_empty() else " · %s" % pedestal.summary
+				if affordable:
+					_shop_hint_action.text = "[ %s ]  %s%s" % [KeyHint.of("interact"), pedestal.title, short_detail]
+					_shop_hint_action.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
+					_shop_hint_coin.modulate = Color.WHITE
+					_shop_hint_price.add_theme_color_override("font_color", Color("f6df9d"))
+				else:
+					_shop_hint_action.text = "%s%s" % [pedestal.title, short_detail]
+					_shop_hint_action.add_theme_color_override("font_color", Color("e4b0b4"))
+					_shop_hint_coin.modulate = Color("f28b8b")
+					_shop_hint_price.add_theme_color_override("font_color", Color("f87171"))
+				_shop_hint_price.text = "%d" % pedestal.price
+				if stage.can_reroll_shop():
+					_shop_hint_reroll.text = "·  [ R ] 重抽(%d)" % stage.rerolls_remaining
+					_shop_hint_reroll.show()
+				else:
+					_shop_hint_reroll.hide()
+				_shop_hint_panel.show()
+				_shop_hint_panel.reset_size()
+				var panel_size := _shop_hint_panel.get_combined_minimum_size()
+				_shop_hint_panel.size = panel_size
+				_shop_hint_panel.position = Vector2((viewport_size.x - panel_size.x) * 0.5, viewport_size.y * 0.74)
 			return
 		var shop_door: Dictionary = stage.nearest_exit_door_info() if stage.has_method("nearest_exit_door_info") else {}
 		var shop_door_pos: Vector3 = shop_door.get("position", stage.gate.global_position)
@@ -835,8 +885,8 @@ func _update_exit_and_death_feedback() -> void:
 		var orb_action := "取回心智天赋"
 		match stage.room_reward:
 			DoorRewardMarker.Reward.RESONANCE:
-				orb_name = "心智共振"
-				orb_action = "开启心智共振"
+				orb_name = "强化果实"
+				orb_action = "开启强化果实"
 			DoorRewardMarker.Reward.VITALITY:
 				orb_name = "意志扩容"
 				orb_action = "汲取意志扩容 (+25 生命)"
@@ -1069,25 +1119,24 @@ func _on_hammer_fallback(_stage: RealmStage, _amount: int, message: String) -> v
 	_wave_notice_left = 3.4
 
 
-func _on_shop_item_purchased(_stage: RealmStage, _slot_index: int, item_kind: int, price: int, payload: Dictionary) -> void:
+func _on_shop_item_purchased(_stage: RealmStage, _slot_index: int, item_kind: int, _price: int, payload: Dictionary) -> void:
 	var title := str(payload.get("title", "补给"))
 	match item_kind:
 		ShopPedestal.ItemKind.HEAL:
 			var healed := roundi(float(payload.get("healed", 0.0)))
-			_wave_notice.text = "已购入 · %s  +%d 生命  (-%d 思绪尘)" % [title, healed, price]
+			_wave_notice.text = "已购入 · %s  +%d 生命" % [title, healed]
 		ShopPedestal.ItemKind.VITALITY:
-			var add_hp := roundi(float(payload.get("max_health_add", 25.0)))
-			_wave_notice.text = "已购入 · %s  上限 +%d  (-%d 思绪尘)" % [title, add_hp, price]
+			_wave_notice.text = "已购入 · %s" % title
 		ShopPedestal.ItemKind.REROLL:
 			var left := int(payload.get("rerolls_remaining", stage.rerolls_remaining))
-			_wave_notice.text = "已购入 · %s  剩余重抽 %d 次  (-%d 思绪尘)" % [title, left, price]
+			_wave_notice.text = "已购入 · %s  (余 %d)" % [title, left]
 		_:
-			_wave_notice.text = "已购入 · %s  (-%d 思绪尘)" % [title, price]
+			_wave_notice.text = "已购入 · %s" % title
 	_wave_notice_left = 2.8
 
 
 func _on_shop_purchase_failed(_stage: RealmStage, _slot_index: int, title: String, price: int, current_dust: int) -> void:
-	_wave_notice.text = "思绪尘不足 · %s 需要 %d 尘（当前 %d 尘）" % [title, price, current_dust]
+	_wave_notice.text = "无法购买 · %s（需 %d / 现有 %d）" % [title, price, current_dust]
 	_wave_notice_left = 2.6
 
 

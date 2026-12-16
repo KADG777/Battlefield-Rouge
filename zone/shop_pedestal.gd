@@ -1,8 +1,8 @@
 class_name ShopPedestal
 extends Node3D
 ## Interactive black-gold carved supply pedestal for the Crown Supply Shop (M2-2).
-## Owns deterministic shelf generation, item pricing/metadata, 3D plinth visuals,
-## proximity billboard labeling, and sold-out / denied feedback animations.
+## Owns deterministic shelf generation (including concrete boon_realm per boon slot),
+## Blender crystal 3D artifact display, Hades-style icon-only price badge, and feedback.
 
 enum SlotCategory {
 	POWER = 0,
@@ -25,6 +25,8 @@ const INTERACT_RANGE := 3.6
 const HEAL_FRACTION := 0.40
 const VITALITY_MAX_HP_ADD := 25.0
 
+const MIND_DUST_ICON: Texture2D = preload("res://assets/ui/icons/mind_dust.png")
+
 const CATEGORY_NAMES := {
 	SlotCategory.POWER: "战力",
 	SlotCategory.GROWTH: "成长",
@@ -41,48 +43,82 @@ const PRICE_TABLE := {
 	ItemKind.REROLL: 80,
 }
 
+const REALM_BOON_META := {
+	0: {
+		"title": "怠惰祝福",
+		"summary": "",
+		"accent": Color("efb853"),
+		"model": "res://assets/models/orbs/orb_sloth.glb",
+	},
+	1: {
+		"title": "恐惧祝福",
+		"summary": "",
+		"accent": Color("b79aff"),
+		"model": "res://assets/models/orbs/orb_fear.glb",
+	},
+	2: {
+		"title": "愤怒祝福",
+		"summary": "",
+		"accent": Color("f26464"),
+		"model": "res://assets/models/orbs/orb_wrath.glb",
+	},
+	3: {
+		"title": "悲伤祝福",
+		"summary": "",
+		"accent": Color("69bfff"),
+		"model": "res://assets/models/orbs/orb_sorrow.glb",
+	},
+}
+
 const ITEM_META := {
 	ItemKind.BOON: {
 		"category": SlotCategory.POWER,
-		"title": "随机心魔祝福",
-		"summary": "开启三选一心魔赐福",
-		"accent": Color("e0a53f"),
+		"title": "怠惰祝福",
+		"summary": "",
+		"accent": Color("efb853"),
+		"model": "res://assets/models/orbs/orb_sloth.glb",
 	},
 	ItemKind.PRIDE_EDICT: {
 		"category": SlotCategory.POWER,
-		"title": "皇冠律令",
-		"summary": "领取高阶傲慢律令",
+		"title": "傲慢祝福",
+		"summary": "皇冠律令",
 		"accent": Color("f5cc66"),
+		"model": "res://assets/models/orbs/orb_pride.glb",
 	},
 	ItemKind.HAMMER: {
 		"category": SlotCategory.POWER,
-		"title": "认知重铸锤",
-		"summary": "重塑核心武器形态",
-		"accent": Color("d8a862"),
+		"title": "重铸锤",
+		"summary": "改造武器",
+		"accent": Color("e2a64b"),
+		"model": "res://assets/models/orbs/orb_hammer.glb",
 	},
 	ItemKind.RESONANCE: {
 		"category": SlotCategory.GROWTH,
-		"title": "心智共振 +1",
-		"summary": "强化已有赐福 +1 阶",
-		"accent": Color("6ee7b7"),
+		"title": "强化果实",
+		"summary": "祝福 +1 阶",
+		"accent": Color("e85468"),
+		"model": "res://assets/models/orbs/orb_resonance_fruit.glb",
 	},
 	ItemKind.VITALITY: {
 		"category": SlotCategory.GROWTH,
-		"title": "意志扩容",
-		"summary": "生命上限 +25 并立即回血",
+		"title": "生命上限 +25",
+		"summary": "",
 		"accent": Color("f07b7b"),
+		"model": "res://assets/models/orbs/orb_vitality.glb",
 	},
 	ItemKind.HEAL: {
 		"category": SlotCategory.SUSTAIN,
-		"title": "静息补给",
-		"summary": "立即恢复 40% 最大生命",
+		"title": "恢复 40% 生命",
+		"summary": "",
 		"accent": Color("5eead4"),
+		"model": "res://assets/models/orbs/orb_heal.glb",
 	},
 	ItemKind.REROLL: {
 		"category": SlotCategory.SUSTAIN,
 		"title": "重抽骰子 +1",
-		"summary": "本局赐福重抽次数 +1",
+		"summary": "",
 		"accent": Color("a5b4fc"),
+		"model": "res://assets/models/items/door_die.glb",
 	},
 }
 
@@ -92,10 +128,13 @@ const GOLD_COLOR := Color("d9aa4e")
 const GOLD_EMISSION := Color("c9912e")
 const TARNISHED_GOLD := Color("443f37")
 const SOLD_TEXT_COLOR := Color("c4ccd9")
+const RELIC_TARGET_EXTENT := 0.74
+const DIE_TARGET_EXTENT := 0.56
 
 var slot_index: int = 0
 var category: int = SlotCategory.POWER
 var item_kind: int = ItemKind.BOON
+var boon_realm: int = -1
 var price: int = 150
 var title: String = ""
 var summary: String = ""
@@ -104,14 +143,16 @@ var sold_out := false
 
 var body_rid: RID
 var label_3d: Label3D
+var price_badge: Node3D
+var currency_icon: Sprite3D
 var relic_pivot: Node3D
 var light: OmniLight3D
 
 var _gold_material: StandardMaterial3D
 var _ring_material: StandardMaterial3D
-var _relic_material: StandardMaterial3D
 var _halo_ring: MeshInstance3D
 var _plinth_root: Node3D
+var _relic_model_path: String = ""
 var _elapsed := 0.0
 var _deny_timer := 0.0
 var _near_player := false
@@ -125,7 +166,6 @@ static func price_for(kind: int, price_multiplier: float = 1.0) -> int:
 
 
 static func pride_sin_value() -> int:
-	# Detect M2-3 Pride enum dynamically without modifying buffs/boon_data.gd.
 	var sin_dict: Dictionary = BoonData.Sin
 	return int(sin_dict.get("PRIDE", -1))
 
@@ -152,16 +192,50 @@ static func has_pride_pool(_manager: BoonManager = null) -> bool:
 	return false
 
 
-static func make_offer(index: int, kind: int, price_multiplier: float = 1.0) -> Dictionary:
+static func model_path_for(kind: int, realm_id: int = -1) -> String:
+	if kind == ItemKind.BOON:
+		var clamped := clampi(realm_id, 0, 3) if realm_id >= 0 else 0
+		var rmeta: Dictionary = REALM_BOON_META.get(clamped, REALM_BOON_META[0])
+		return str(rmeta.get("model", "res://assets/models/orbs/orb_sloth.glb"))
 	var meta: Dictionary = ITEM_META.get(kind, ITEM_META[ItemKind.BOON])
+	return str(meta.get("model", "res://assets/models/orbs/orb_sloth.glb"))
+
+
+static func pick_boon_realm(rng: RandomNumberGenerator, fallback_realm: int = 0,
+		manager: BoonManager = null) -> int:
+	var candidates: Array[int] = []
+	for r in 4:
+		if manager == null or not BoonCatalog.eligible(manager, r).is_empty():
+			candidates.append(r)
+	if candidates.is_empty():
+		candidates = [0, 1, 2, 3]
+	if rng == null:
+		return candidates[clampi(fallback_realm, 0, candidates.size() - 1)]
+	return candidates[rng.randi_range(0, candidates.size() - 1)]
+
+
+static func make_offer(index: int, kind: int, price_multiplier: float = 1.0,
+		realm_id: int = -1) -> Dictionary:
+	var meta: Dictionary = ITEM_META.get(kind, ITEM_META[ItemKind.BOON])
+	var resolved_realm := -1
+	var resolved_title := str(meta.get("title", "怠惰祝福"))
+	var resolved_summary := str(meta.get("summary", ""))
+	var resolved_accent: Color = meta.get("accent", GOLD_COLOR)
+	if kind == ItemKind.BOON:
+		resolved_realm = clampi(realm_id, 0, 3) if realm_id >= 0 else 0
+		var rmeta: Dictionary = REALM_BOON_META.get(resolved_realm, REALM_BOON_META[0])
+		resolved_title = str(rmeta.get("title", resolved_title))
+		resolved_summary = str(rmeta.get("summary", resolved_summary))
+		resolved_accent = rmeta.get("accent", resolved_accent)
 	return {
 		"slot_index": index,
 		"category": int(meta.get("category", SlotCategory.POWER)),
 		"item_kind": kind,
+		"boon_realm": resolved_realm,
 		"price": price_for(kind, price_multiplier),
-		"title": str(meta.get("title", "随机心魔祝福")),
-		"summary": str(meta.get("summary", "")),
-		"accent": meta.get("accent", GOLD_COLOR),
+		"title": resolved_title,
+		"summary": resolved_summary,
+		"accent": resolved_accent,
 	}
 
 
@@ -170,24 +244,34 @@ static func make_offer(index: int, kind: int, price_multiplier: float = 1.0) -> 
 static func build_shop_offers(run_seed: int, depth: int, realm: int, room_index: int,
 		manager: BoonManager = null, options: Dictionary = {}) -> Array[Dictionary]:
 	var price_mult := maxf(0.1, float(options.get("price_multiplier", 1.0)))
+	var reroll_count := maxi(0, int(options.get("reroll_count", 0)))
+	var realm_rng := RandomNumberGenerator.new()
+	realm_rng.seed = run_seed + 91813 + realm * 197 + depth * 1543 + room_index * 31 + reroll_count * 65537
+
 	if options.has("override_offers") and options["override_offers"] is Array:
 		var custom: Array[Dictionary] = []
 		var raw: Array = options["override_offers"]
 		for i in mini(3, raw.size()):
 			var entry: Variant = raw[i]
 			if entry is int:
-				custom.append(make_offer(i, int(entry), price_mult))
+				var kind := int(entry)
+				var chosen_realm := pick_boon_realm(realm_rng, realm, manager) if kind == ItemKind.BOON else -1
+				custom.append(make_offer(i, kind, price_mult, chosen_realm))
 			elif entry is Dictionary:
 				var kind := int(entry.get("item_kind", ItemKind.BOON))
-				var built := make_offer(i, kind, price_mult)
+				var explicit_realm := int(entry.get("boon_realm", -1))
+				if kind == ItemKind.BOON and explicit_realm < 0:
+					explicit_realm = pick_boon_realm(realm_rng, realm, manager)
+				var built := make_offer(i, kind, price_mult, explicit_realm)
 				for key in entry:
 					built[key] = entry[key]
 				built["slot_index"] = i
+				if kind == ItemKind.BOON:
+					built["boon_realm"] = clampi(int(built.get("boon_realm", explicit_realm)), 0, 3)
 				custom.append(built)
 		if not custom.is_empty():
 			return custom
 
-	var reroll_count := maxi(0, int(options.get("reroll_count", 0)))
 	var slot1_pool: Array[int] = [ItemKind.BOON]
 	var pride_ok: bool = bool(options["pride_pool_available"]) if options.has("pride_pool_available") else has_pride_pool(manager)
 	if pride_ok:
@@ -210,11 +294,13 @@ static func build_shop_offers(run_seed: int, depth: int, realm: int, room_index:
 		slot2_kind = _pick_slot_kind(rng, slot2_pool, slot2_kind)
 		slot3_kind = _pick_slot_kind(rng, slot3_pool, slot3_kind)
 
-	return [
-		make_offer(0, slot1_kind, price_mult),
-		make_offer(1, slot2_kind, price_mult),
-		make_offer(2, slot3_kind, price_mult),
-	]
+	var kinds: Array[int] = [slot1_kind, slot2_kind, slot3_kind]
+	var result: Array[Dictionary] = []
+	for i in kinds.size():
+		var kind := kinds[i]
+		var chosen_realm := pick_boon_realm(realm_rng, realm, manager) if kind == ItemKind.BOON else -1
+		result.append(make_offer(i, kind, price_mult, chosen_realm))
+	return result
 
 
 static func _pick_slot_kind(rng: RandomNumberGenerator, pool: Array[int], previous_kind: int) -> int:
@@ -231,7 +317,8 @@ static func _pick_slot_kind(rng: RandomNumberGenerator, pool: Array[int], previo
 func configure(offer: Dictionary) -> void:
 	slot_index = int(offer.get("slot_index", 0))
 	item_kind = int(offer.get("item_kind", ItemKind.BOON))
-	var fallback := make_offer(slot_index, item_kind)
+	boon_realm = clampi(int(offer.get("boon_realm", 0)), 0, 3) if item_kind == ItemKind.BOON else -1
+	var fallback := make_offer(slot_index, item_kind, 1.0, boon_realm)
 	category = int(offer.get("category", fallback["category"]))
 	price = int(offer.get("price", fallback["price"]))
 	title = str(offer.get("title", fallback["title"]))
@@ -239,6 +326,10 @@ func configure(offer: Dictionary) -> void:
 	accent_color = offer.get("accent", fallback["accent"]) as Color
 	if is_node_ready():
 		_rebuild_visuals()
+
+
+func relic_model_path() -> String:
+	return _relic_model_path
 
 
 func _ready() -> void:
@@ -325,48 +416,58 @@ func _rebuild_visuals() -> void:
 	_ring_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_ring_material.albedo_color = Color(GOLD_COLOR, 0.85)
 	_ring_material.emission_enabled = true
-	_ring_material.emission = accent_color.lerp(GOLD_COLOR, 0.45)
+	_ring_material.emission = accent_color.lerp(GOLD_COLOR, 0.35)
 	_ring_material.emission_energy_multiplier = 1.25
 	_halo_ring.material_override = _ring_material
 	_halo_ring.position.y = 0.025
 	_halo_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_plinth_root.add_child(_halo_ring)
 
-	# Floating display relic above the capital
+	# Floating Blender crystal 3D artifact above the capital
 	relic_pivot = Node3D.new()
 	relic_pivot.name = "RelicDisplay"
-	relic_pivot.position = Vector3(0.0, 1.78, 0.0)
+	relic_pivot.position = Vector3(0.0, 1.80, 0.0)
 	_plinth_root.add_child(relic_pivot)
-
-	_relic_material = StandardMaterial3D.new()
-	_relic_material.albedo_color = accent_color
-	_relic_material.roughness = 0.14
-	_relic_material.metallic = 0.28
-	_relic_material.emission_enabled = true
-	_relic_material.emission = accent_color
-	_relic_material.emission_energy_multiplier = 1.35
 	_build_relic_mesh(relic_pivot)
 
 	light = OmniLight3D.new()
 	light.name = "PedestalLight"
-	light.position = Vector3(0.0, 1.95, 0.0)
-	light.light_color = accent_color.lerp(GOLD_COLOR, 0.5)
-	light.light_energy = 1.15
-	light.omni_range = 4.6
+	light.position = Vector3(0.0, 1.92, 0.0)
+	light.light_color = accent_color.lerp(GOLD_COLOR, 0.35)
+	light.light_energy = 1.35
+	light.omni_range = 4.8
 	_plinth_root.add_child(light)
 
-	# World-space 3D label above the display relic
+	# Hades-style minimal icon + numeric price badge (zero long copy, zero currency words)
+	price_badge = Node3D.new()
+	price_badge.name = "PriceBadge"
+	price_badge.position = Vector3(0.0, 2.50, 0.0)
+	_plinth_root.add_child(price_badge)
+
+	currency_icon = Sprite3D.new()
+	currency_icon.name = "CurrencyIcon"
+	currency_icon.texture = MIND_DUST_ICON
+	currency_icon.pixel_size = 0.00105
+	currency_icon.no_depth_test = true
+	currency_icon.transparent = true
+	currency_icon.shaded = false
+	currency_icon.render_priority = 4
+	currency_icon.position = Vector3(-0.15, 0.0, 0.0)
+	price_badge.add_child(currency_icon)
+
 	label_3d = Label3D.new()
 	label_3d.name = "ShopLabel"
-	label_3d.position = Vector3(0.0, 2.58, 0.0)
-	label_3d.pixel_size = 0.0036
-	label_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label_3d.position = Vector3(0.0, 0.0, 0.0)
+	label_3d.pixel_size = 0.0038
 	label_3d.no_depth_test = true
-	label_3d.font_size = 36
-	label_3d.outline_size = 10
-	label_3d.outline_modulate = Color(0.04, 0.05, 0.07, 0.96)
-	label_3d.line_spacing = 4.0
-	_plinth_root.add_child(label_3d)
+	label_3d.shaded = false
+	label_3d.render_priority = 5
+	label_3d.font_size = 44
+	label_3d.outline_size = 11
+	label_3d.outline_modulate = Color(0.03, 0.04, 0.06, 0.96)
+	label_3d.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label_3d.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	price_badge.add_child(label_3d)
 
 	if sold_out:
 		_apply_sold_out_visuals()
@@ -391,220 +492,90 @@ func _add_cylinder(node_name: String, top_r: float, bottom_r: float, height: flo
 
 
 func _build_relic_mesh(parent: Node3D) -> void:
-	match item_kind:
-		ItemKind.BOON, ItemKind.PRIDE_EDICT:
-			var upper := MeshInstance3D.new()
-			var top_cone := CylinderMesh.new()
-			top_cone.top_radius = 0.015
-			top_cone.bottom_radius = 0.24
-			top_cone.height = 0.42
-			top_cone.radial_segments = 6
-			upper.mesh = top_cone
-			upper.position.y = 0.16
-			upper.material_override = _relic_material
-			upper.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			parent.add_child(upper)
+	_relic_model_path = model_path_for(item_kind, boon_realm)
+	var packed := load(_relic_model_path) as PackedScene
+	if packed == null:
+		return
+	var instance := packed.instantiate() as Node3D
+	if instance == null:
+		return
+	instance.name = "CrystalRelicModel"
+	parent.add_child(instance)
+	_prepare_relic_instance(instance)
 
-			var lower := MeshInstance3D.new()
-			var bot_cone := CylinderMesh.new()
-			bot_cone.top_radius = 0.24
-			bot_cone.bottom_radius = 0.015
-			bot_cone.height = 0.28
-			bot_cone.radial_segments = 6
-			lower.mesh = bot_cone
-			lower.position.y = -0.19
-			lower.material_override = _relic_material
-			lower.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			parent.add_child(lower)
 
-			var crown_band := MeshInstance3D.new()
-			var torus := TorusMesh.new()
-			torus.inner_radius = 0.27
-			torus.outer_radius = 0.31
-			crown_band.mesh = torus
-			crown_band.material_override = _gold_material
-			crown_band.rotation.x = deg_to_rad(22.0)
-			crown_band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			parent.add_child(crown_band)
-		ItemKind.RESONANCE:
-			var core := MeshInstance3D.new()
-			var sphere := SphereMesh.new()
-			sphere.radius = 0.18
-			sphere.height = 0.36
-			sphere.radial_segments = 12
-			sphere.rings = 8
-			core.mesh = sphere
-			core.material_override = _relic_material
-			core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			parent.add_child(core)
-			for idx in 2:
-				var ring := MeshInstance3D.new()
-				var tm := TorusMesh.new()
-				tm.inner_radius = 0.24 + float(idx) * 0.07
-				tm.outer_radius = 0.275 + float(idx) * 0.07
-				ring.mesh = tm
-				ring.material_override = _gold_material if idx == 0 else _relic_material
-				ring.rotation_degrees = Vector3(55.0 if idx == 0 else -48.0, float(idx) * 45.0, 20.0)
-				ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				parent.add_child(ring)
-		ItemKind.VITALITY, ItemKind.HEAL:
-			var prism := MeshInstance3D.new()
-			var box := BoxMesh.new()
-			box.size = Vector3(0.28, 0.44, 0.28)
-			prism.mesh = box
-			prism.rotation_degrees = Vector3(12.0, 45.0, 12.0)
-			prism.material_override = _relic_material
-			prism.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			parent.add_child(prism)
-			var cross := MeshInstance3D.new()
-			var bar := BoxMesh.new()
-			bar.size = Vector3(0.46, 0.12, 0.12)
-			cross.mesh = bar
-			cross.material_override = _gold_material
-			cross.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			parent.add_child(cross)
-		ItemKind.REROLL:
-			var die := MeshInstance3D.new()
-			var cube := BoxMesh.new()
-			cube.size = Vector3(0.34, 0.34, 0.34)
-			die.mesh = cube
-			die.rotation_degrees = Vector3(32.0, 45.0, 18.0)
-			die.material_override = _relic_material
-			die.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			parent.add_child(die)
-			var frame := MeshInstance3D.new()
-			var torus := TorusMesh.new()
-			torus.inner_radius = 0.29
-			torus.outer_radius = 0.33
-			frame.mesh = torus
-			frame.rotation_degrees = Vector3(70.0, 0.0, 0.0)
-			frame.material_override = _gold_material
-			frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			parent.add_child(frame)
-		ItemKind.HAMMER:
-			# Ultra-1 Crystal Forge Hammer + floating amber anvil prisms + geometric gold ring.
-			var obsidian_head_mat := StandardMaterial3D.new()
-			obsidian_head_mat.albedo_color = Color("161a23")
-			obsidian_head_mat.roughness = 0.22
-			obsidian_head_mat.metallic = 0.55
-			var forge_tilt := Node3D.new()
-			forge_tilt.name = "HammerForgeSculpt"
-			forge_tilt.rotation_degrees = Vector3(12.0, 0.0, -24.0)
-			parent.add_child(forge_tilt)
+func _prepare_relic_instance(root: Node3D) -> void:
+	var bounds := _collect_mesh_bounds(root, Transform3D.IDENTITY)
+	var max_dim := maxf(maxf(bounds.size.x, bounds.size.y), bounds.size.z)
+	var target_extent := DIE_TARGET_EXTENT if item_kind == ItemKind.REROLL else RELIC_TARGET_EXTENT
+	if max_dim > 0.001:
+		var scale_factor := target_extent / max_dim
+		root.scale = Vector3.ONE * scale_factor
+		root.position = -bounds.get_center() * scale_factor
+	_configure_relic_meshes(root)
 
-			var core_head := MeshInstance3D.new()
-			var core_box := BoxMesh.new()
-			core_box.size = Vector3(0.46, 0.22, 0.22)
-			core_head.mesh = core_box
-			core_head.position.y = 0.16
-			core_head.material_override = obsidian_head_mat
-			core_head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			forge_tilt.add_child(core_head)
 
-			# Dual amber-crystal strike wedges flanking the obsidian head.
-			for side in [-1.0, 1.0]:
-				var wedge := MeshInstance3D.new()
-				var wedge_prism := CylinderMesh.new()
-				wedge_prism.top_radius = 0.04
-				wedge_prism.bottom_radius = 0.145
-				wedge_prism.height = 0.12
-				wedge_prism.radial_segments = 4
-				wedge.mesh = wedge_prism
-				wedge.position = Vector3(side * 0.28, 0.16, 0.0)
-				wedge.rotation_degrees = Vector3(0.0, 45.0, -side * 90.0)
-				wedge.material_override = _relic_material
-				wedge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				forge_tilt.add_child(wedge)
+static func _collect_mesh_bounds(node: Node, parent_xform: Transform3D) -> AABB:
+	var xform := parent_xform
+	if node is Node3D:
+		xform = parent_xform * (node as Node3D).transform
+	var merged := AABB()
+	var has_any := false
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var local_aabb := mi.mesh.get_aabb()
+			var transformed := _transform_aabb(local_aabb, xform)
+			merged = transformed
+			has_any = true
+	for child in node.get_children():
+		var child_aabb := _collect_mesh_bounds(child, xform)
+		if child_aabb.size.length_squared() > 0.0:
+			if has_any:
+				merged = merged.merge(child_aabb)
+			else:
+				merged = child_aabb
+				has_any = true
+	return merged
 
-			# Amber crystal inlay stripe running across the obsidian head.
-			var inlay := MeshInstance3D.new()
-			var inlay_box := BoxMesh.new()
-			inlay_box.size = Vector3(0.48, 0.055, 0.245)
-			inlay.mesh = inlay_box
-			inlay.position.y = 0.16
-			inlay.material_override = _relic_material
-			inlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			forge_tilt.add_child(inlay)
 
-			# Faceted hexagonal brushed-gold forge shaft + pommel crystal.
-			var handle := MeshInstance3D.new()
-			var shaft := CylinderMesh.new()
-			shaft.top_radius = 0.038
-			shaft.bottom_radius = 0.046
-			shaft.height = 0.52
-			shaft.radial_segments = 6
-			handle.mesh = shaft
-			handle.position.y = -0.14
-			handle.material_override = _gold_material
-			handle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			forge_tilt.add_child(handle)
+static func _transform_aabb(aabb: AABB, xform: Transform3D) -> AABB:
+	var corners := [
+		Vector3(aabb.position.x, aabb.position.y, aabb.position.z),
+		Vector3(aabb.end.x, aabb.position.y, aabb.position.z),
+		Vector3(aabb.position.x, aabb.end.y, aabb.position.z),
+		Vector3(aabb.position.x, aabb.position.y, aabb.end.z),
+		Vector3(aabb.end.x, aabb.end.y, aabb.position.z),
+		Vector3(aabb.end.x, aabb.position.y, aabb.end.z),
+		Vector3(aabb.position.x, aabb.end.y, aabb.end.z),
+		Vector3(aabb.end.x, aabb.end.y, aabb.end.z),
+	]
+	var first: Vector3 = xform * corners[0]
+	var out := AABB(first, Vector3.ZERO)
+	for i in range(1, corners.size()):
+		out = out.expand(xform * corners[i])
+	return out
 
-			var pommel := MeshInstance3D.new()
-			var pommel_prism := CylinderMesh.new()
-			pommel_prism.top_radius = 0.072
-			pommel_prism.bottom_radius = 0.015
-			pommel_prism.height = 0.12
-			pommel_prism.radial_segments = 4
-			pommel.mesh = pommel_prism
-			pommel.position.y = -0.44
-			pommel.rotation_degrees = Vector3(0.0, 45.0, 0.0)
-			pommel.material_override = _relic_material
-			pommel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			forge_tilt.add_child(pommel)
 
-			# Orbiting faceted crystal forge frame (octagonal flat bevel ring + twin shards).
-			var forge_ring := MeshInstance3D.new()
-			var ring_torus := TorusMesh.new()
-			ring_torus.inner_radius = 0.34
-			ring_torus.outer_radius = 0.372
-			ring_torus.rings = 8
-			ring_torus.ring_segments = 4
-			forge_ring.mesh = ring_torus
-			forge_ring.rotation_degrees = Vector3(68.0, 22.0, -14.0)
-			forge_ring.material_override = _gold_material
-			forge_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			parent.add_child(forge_ring)
+func _configure_relic_meshes(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_configure_relic_meshes(child)
 
-			for shard_idx in 2:
-				var shard := MeshInstance3D.new()
-				var shard_mesh := CylinderMesh.new()
-				shard_mesh.top_radius = 0.01
-				shard_mesh.bottom_radius = 0.055
-				shard_mesh.height = 0.18
-				shard_mesh.radial_segments = 4
-				shard.mesh = shard_mesh
-				var s_sign := -1.0 if shard_idx == 0 else 1.0
-				shard.position = Vector3(s_sign * 0.34, -0.04 + float(shard_idx) * 0.14, s_sign * 0.12)
-				shard.rotation_degrees = Vector3(18.0 * s_sign, 45.0, -20.0 * s_sign)
-				shard.material_override = _relic_material
-				shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				parent.add_child(shard)
-		_:
-			var head := MeshInstance3D.new()
-			var head_box := BoxMesh.new()
-			head_box.size = Vector3(0.44, 0.20, 0.20)
-			head.mesh = head_box
-			head.position.y = 0.14
-			head.material_override = _relic_material
-			head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			parent.add_child(head)
-			var handle := MeshInstance3D.new()
-			var shaft := CylinderMesh.new()
-			shaft.top_radius = 0.04
-			shaft.bottom_radius = 0.045
-			shaft.height = 0.48
-			handle.mesh = shaft
-			handle.position.y = -0.14
-			handle.material_override = _gold_material
-			handle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			parent.add_child(handle)
+
+func _process(_delta: float) -> void:
+	_orient_price_badge()
 
 
 func _physics_process(delta: float) -> void:
 	_elapsed += delta
 	if is_instance_valid(relic_pivot) and not sold_out:
-		relic_pivot.position.y = 1.78 + sin(_elapsed * 2.1 + float(slot_index) * 1.4) * 0.075
-		relic_pivot.rotation.y += delta * 0.95
+		relic_pivot.position.y = 1.80 + sin(_elapsed * 2.1 + float(slot_index) * 1.4) * 0.065
+		relic_pivot.rotation.y += delta * 0.55
+		var target_scale := Vector3.ONE * (1.08 if _focused else 1.0)
+		relic_pivot.scale = relic_pivot.scale.lerp(target_scale, clampf(delta * 8.0, 0.0, 1.0))
 	if _deny_timer > 0.0:
 		_deny_timer = maxf(0.0, _deny_timer - delta)
 		if is_instance_valid(_plinth_root):
@@ -614,6 +585,18 @@ func _physics_process(delta: float) -> void:
 			if is_instance_valid(_plinth_root):
 				_plinth_root.position.x = 0.0
 			_refresh_label_text()
+	_orient_price_badge()
+
+
+func _orient_price_badge() -> void:
+	if not is_instance_valid(price_badge) or not is_inside_tree():
+		return
+	var vp := get_viewport()
+	if vp == null:
+		return
+	var cam := vp.get_camera_3d()
+	if cam != null:
+		price_badge.global_basis = cam.global_basis
 
 
 func update_proximity(player_pos: Vector3, player_dust: int, is_focused: bool) -> void:
@@ -666,6 +649,8 @@ func play_denied_feedback() -> void:
 	_deny_timer = 0.35
 	if is_instance_valid(label_3d) and not sold_out:
 		label_3d.modulate = Color("f87171")
+	if is_instance_valid(currency_icon) and not sold_out:
+		currency_icon.modulate = Color("f87171")
 
 
 func _apply_sold_out_visuals() -> void:
@@ -679,10 +664,16 @@ func _apply_sold_out_visuals() -> void:
 	if _ring_material != null:
 		_ring_material.albedo_color = Color(TARNISHED_GOLD, 0.35)
 		_ring_material.emission_energy_multiplier = 0.05
+	if is_instance_valid(currency_icon):
+		currency_icon.visible = false
 	if is_instance_valid(label_3d):
-		label_3d.text = "已售罄\n%s" % title
+		label_3d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label_3d.position.x = 0.0
+		label_3d.text = "已售罄"
 		label_3d.font_size = 34
 		label_3d.modulate = SOLD_TEXT_COLOR
+	if is_instance_valid(price_badge):
+		price_badge.scale = Vector3.ONE
 
 
 func _refresh_label_text() -> void:
@@ -691,17 +682,26 @@ func _refresh_label_text() -> void:
 	if sold_out:
 		_apply_sold_out_visuals()
 		return
-	var cat_name := str(CATEGORY_NAMES.get(category, "补给"))
-	if _focused:
-		var action_line := "按 %s 购买" % KeyHint.of("interact") if _last_affordable else "思绪尘不足"
-		label_3d.text = "【%s】%s\n%s\n◆ %d 思绪尘  ·  %s" % [cat_name, title, summary, price, action_line]
-		label_3d.font_size = 42
-		label_3d.modulate = Color("fff2cc") if _last_affordable else Color("fca5a5")
-	elif _near_player:
-		label_3d.text = "【%s】%s\n%s\n◆ %d 思绪尘" % [cat_name, title, summary, price]
-		label_3d.font_size = 40
-		label_3d.modulate = Color("f7e4b4") if _last_affordable else Color("f2b3a8")
+	var price_str := "%d" % price
+	var text_half_w := 0.052 * float(price_str.length())
+	var icon_w := 0.24
+	var gap := 0.045
+	var total_w := icon_w + gap + text_half_w * 2.0
+	if is_instance_valid(currency_icon):
+		currency_icon.visible = true
+		currency_icon.position.x = -total_w * 0.5 + icon_w * 0.5
+		currency_icon.modulate = Color.WHITE if _last_affordable else Color("f28b8b")
+	label_3d.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label_3d.position.x = -total_w * 0.5 + icon_w + gap
+	label_3d.text = price_str
+	label_3d.font_size = 48 if _focused else 42
+	if _last_affordable:
+		label_3d.modulate = Color("fff5d1") if _focused else Color("f3deaa")
 	else:
-		label_3d.text = "【%s】%s\n◆ %d 思绪尘" % [cat_name, title, price]
-		label_3d.font_size = 36
-		label_3d.modulate = Color("e8d29c")
+		label_3d.modulate = Color("f87171")
+	if is_instance_valid(price_badge):
+		price_badge.scale = Vector3.ONE * (1.08 if _focused else 1.0)
+	if is_instance_valid(light):
+		light.light_energy = 1.65 if _focused else 1.30
+	if _ring_material != null:
+		_ring_material.emission_energy_multiplier = 1.85 if _focused else 1.25
