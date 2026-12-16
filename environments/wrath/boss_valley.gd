@@ -34,6 +34,7 @@ var _rock := StandardMaterial3D.new()
 var _lava := ShaderMaterial.new()
 var _runoff := ShaderMaterial.new()
 var _glows: Array[OmniLight3D] = []
+var _enemy_lava_detector: Area3D
 var _flow_time := 0.0
 var _until_hit := 0.0
 
@@ -130,10 +131,11 @@ func _build_banks() -> void:
 		Vector3(RIM_X, LAVA_Y, REAR_RIM), Vector3(-RIM_X, LAVA_Y, REAR_RIM), Vector3.UP)
 	_quad(floor, Vector3(-RIM_X, BED_Y, -24.0), Vector3(RIM_X, BED_Y, -24.0),
 		Vector3(RIM_X, BED_Y, REAR_RIM), Vector3(-RIM_X, BED_Y, REAR_RIM), Vector3.UP, Color("2d2026"))
-	_install("BasaltBanks", dry, _rock, true)
-	_install("LavaChannelBed", floor, _rock, true)
+	_install("BasaltBanks", dry, _rock, true, false, false, false)
+	_install("LavaChannelBed", floor, _rock, true, false, false, true)
 	var liquid := _install("ConnectedLavaSurface", melt, _lava)
 	liquid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_install_enemy_lava_detector()
 
 
 func _build_cliffs() -> void:
@@ -306,11 +308,58 @@ func _physics_process(delta: float) -> void:
 	_lava.set_shader_parameter("flow_time", _flow_time)
 	_runoff.set_shader_parameter("flow_time", _flow_time)
 	_until_hit = maxf(0.0, _until_hit - delta)
+	_process_enemy_lava_traps()
 	if _until_hit > 0.0 or not is_instance_valid(player) or player.health.is_dead():
 		return
 	if _inside_lava(to_local(player.global_position)):
 		_until_hit = LAVA_INTERVAL
 		player.health.apply_damage(LAVA_HIT, Hitbox.BodyPart.BODY, null, {"tag": &"lava"})
+
+
+func _install_enemy_lava_detector() -> void:
+	var area := Area3D.new()
+	area.name = "BossValleyLavaEnemyDetector"
+	area.collision_layer = CollisionLayers.NONE
+	area.collision_mask = CollisionLayers.ENEMIES
+	area.monitorable = false
+	area.position = Vector3(0.0, LAVA_Y + 0.85, (REAR_RIM + 24.0) * 0.5)
+	var box := BoxShape3D.new()
+	box.size = Vector3(RIM_X * 2.0 + 2.0, 4.4, (24.0 - REAR_RIM) + 2.0)
+	var col := CollisionShape3D.new()
+	col.shape = box
+	area.add_child(col)
+	add_child(area)
+	_enemy_lava_detector = area
+
+
+func _process_enemy_lava_traps() -> void:
+	if not is_instance_valid(_enemy_lava_detector):
+		return
+	for body in _enemy_lava_detector.get_overlapping_bodies():
+		if not (body is Enemy):
+			continue
+		var enemy := body as Enemy
+		if enemy.health == null or enemy.health.is_dead() or enemy.is_boss or enemy.is_flying:
+			continue
+		var feet := to_local(enemy.global_position)
+		if feet.y <= LAVA_Y + 0.35 and _inside_lava(Vector3(feet.x, minf(feet.y, LAVA_Y), feet.z)):
+			var parent_node := get_parent()
+			if parent_node != null:
+				LavaTrapVfx.spawn(parent_node, enemy.global_position)
+			var killer: Node = player if is_instance_valid(player) else null
+			var fatal := maxf(enemy.health.health + enemy.health.shield_points + 9999.0, 99999.0)
+			enemy.health.apply_damage(fatal, Hitbox.BodyPart.BODY, killer, {
+				"environmental_fatal": true,
+				"true_damage": true,
+				"tag": &"lava_trap",
+				"lava_trap_kill": true,
+			})
+		elif feet.y <= -0.45:
+			# Non-boss enemies knocked onto the steep non-walkable basalt bank slide down into lava
+			# instead of stranding halfway down the gorge slope.
+			var push_dir := Vector3(0.0, 0.0, -1.0) if feet.z < -23.5 else Vector3(signf(feet.x) if absf(feet.x) > 0.1 else 1.0, 0.0, 0.0)
+			enemy.apply_fragment_impact(push_dir, 12.0, 0.35)
+			enemy.velocity.y = minf(enemy.velocity.y, -4.0)
 
 
 func set_deprivation(active: bool) -> void:
@@ -358,7 +407,7 @@ func _triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3,
 
 
 func _install(label: String, surface: SurfaceTool, material: Material, solid := false,
-		navigation := false) -> MeshInstance3D:
+		navigation := false, walkable := true, lava_hazard := false) -> MeshInstance3D:
 	var mesh := surface.commit()
 	var visual := MeshInstance3D.new()
 	visual.name = label
@@ -370,6 +419,10 @@ func _install(label: String, surface: SurfaceTool, material: Material, solid := 
 		body.name = label + "Collision"
 		body.collision_layer = CollisionLayers.WORLD
 		body.collision_mask = 0
+		if not walkable:
+			body.set_meta("walkable_surface", false)
+		if lava_hazard:
+			body.set_meta("lava_hazard", true)
 		if navigation:
 			body.add_to_group("navigation_geometry")
 		var shape := CollisionShape3D.new()

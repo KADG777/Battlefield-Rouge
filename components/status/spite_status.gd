@@ -9,7 +9,7 @@ var threshold := 6.0
 var legendary := false
 var context: Dictionary = {}
 var _before_velocity := Vector3.ZERO
-var _previous_mask := 0
+var _added_enemies_mask := false
 var _elapsed := 0.0
 var _resolved := false
 
@@ -20,9 +20,10 @@ func arm(body: CharacterBody3D, direction: Vector3, force: float, duration: floa
 	if "ordinary_impacts_enabled" in body and not body.ordinary_impacts_enabled:
 		cancel()
 		return
-	if actor == null:
-		actor = body
-		_previous_mask = actor.collision_mask
+	actor = body
+	if not _added_enemies_mask:
+		if (actor.collision_mask & CollisionLayers.ENEMIES) == 0 or _has_other_active_spite():
+			_added_enemies_mask = true
 	actor.collision_mask |= CollisionLayers.ENEMIES
 	remaining = maxf(duration, 0.01)
 	_elapsed = 0.0
@@ -92,9 +93,19 @@ func cancel() -> void:
 	_resolved = true
 	_restore_mask()
 
+func _has_other_active_spite() -> bool:
+	if not is_instance_valid(actor):
+		return false
+	for child in actor.get_children():
+		if child != self and child is SpiteStatus and (child as SpiteStatus).is_active():
+			return true
+	return false
+
 func _restore_mask() -> void:
-	if is_instance_valid(actor):
-		actor.collision_mask = _previous_mask
+	if is_instance_valid(actor) and _added_enemies_mask:
+		_added_enemies_mask = false
+		if not _has_other_active_spite():
+			actor.collision_mask &= ~CollisionLayers.ENEMIES
 
 func _exit_tree() -> void:
 	_restore_mask()

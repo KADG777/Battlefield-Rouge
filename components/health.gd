@@ -303,10 +303,11 @@ func _environmental_hit(amount: float, source: Node, context: Dictionary) -> flo
 	if dealt <= 0.0:
 		return 0.0
 	var ctx := context.duplicate()
+	var env_tag: StringName = context.get("tag", &"abyss")
 	ctx.merge({"source": source, "target": get_parent(), "health": self,
 		"damage": dealt, "dealt": dealt, "absorbed": 0.0, "resolved_damage": dealt,
 		"body_part": Hitbox.BodyPart.BODY, "cancelled": false, "killed": dealt >= health,
-		"tag": &"abyss", "proc_depth": 0}, true)
+		"tag": env_tag, "proc_depth": 0}, true)
 	_damage_resolution_depth += 1
 	health = maxf(health - dealt, 0.0)
 	last_damage_context = ctx

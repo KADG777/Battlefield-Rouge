@@ -656,11 +656,15 @@ func _check_wrath_trench_combat() -> void:
 	shield.position = Vector3(19.0,0.06,-5.08)
 	shield.apply_impact(Vector3.FORWARD,19.0,0.32)
 	shield.set_physics_process(true)
-	for tick in 23:
+	for tick in 40:
 		await get_tree().physics_frame
+		if shield.health.is_dead():
+			break
 	shield.set_physics_process(false)
-	check("a real knockback cannot push an Accumulator into the channel",
-		shield.position.z > -6.0 and shield.position.y > -0.18)
+	check("a real knockback pushes an Accumulator into the slag channel for a lava trap kill",
+		shield.health.is_dead()
+		and shield.health.last_damage_context.get("tag") == &"lava_trap"
+		and shield.health.last_damage_context.get("source") == player)
 
 	reader.position = Vector3(-3,0.05,-5.1)
 	seed(773)
@@ -672,12 +676,14 @@ func _check_wrath_trench_combat() -> void:
 	check("the elite blink rejects the channel and takes the dry side",
 		blinked and reader.position.z > -5.0 and reader.position.y > -0.18)
 
-	runner.position = Vector3(-3, -0.61, -8.5)
-	var before := runner.health.health
+	var victim := stage.enemies[4] as WrathRealmEnemy
+	victim.position = Vector3(-3, -0.61, -8.5)
 	for tick in 12:
 		await get_tree().physics_frame
-	check("an enemy placed below the rim returns to a dry navigable bank alive",
-		runner.position.y >= 0.0 and not runner.health.is_dead() and is_equal_approx(runner.health.health,before))
+		if victim.health.is_dead():
+			break
+	check("an enemy placed in the molten slag channel dies immediately to the lava trap",
+		victim.health.is_dead() and victim.health.last_damage_context.get("tag") == &"lava_trap")
 
 	player.position = Vector3(8.4,0.1,-17.5)
 	runner.position = Vector3(8.4,0.08,-3.2)

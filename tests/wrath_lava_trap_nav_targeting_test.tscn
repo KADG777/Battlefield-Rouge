@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tests/wrath_lava_trap_nav_targeting_test.gd" id="1"]
+
+[node name="WrathLavaTrapNavTargetingTest" type="Node"]
+script = ExtResource("1")

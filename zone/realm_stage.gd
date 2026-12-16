@@ -256,6 +256,7 @@ var saved_boon_levels: Dictionary = {}
 var _offer_rng := RandomNumberGenerator.new()
 const NAV_REBAKE_COOLDOWN := 0.35
 var _region: NavigationRegion3D
+var _firing_board := FiringPositionBoard.new()
 var _nav_rebake_dirty := false
 var _nav_rebake_cooldown := 0.0
 var _sealed_portal: ObsidianAstrolabePortal
@@ -666,7 +667,7 @@ func _spawn_wave(wave_index: int) -> void:
 		if is_instance_valid(_kiln_route) and actor is WrathRealmEnemy:
 			var guard := actor as WrathRealmEnemy
 			guard.shield_standoff_requires_sight = true
-			guard.use_slag_boundary = _kiln_route.furnace_terraces
+			guard.use_slag_boundary = _kiln_route.furnace_terraces or _kiln_route.lava_pools != null
 		if actor is SlothEnemy:
 			(actor as SlothEnemy).opening_delay = (0.75 + i*0.22) if wave_index == 0 else (0.35 + i*0.12)
 		elif "opening_delay" in actor:
@@ -871,7 +872,7 @@ func _register_actor(actor: Enemy) -> void:
 	if not is_equal_approx(edict_haste, 1.0) and actor.has_method("apply_edict_haste"):
 		actor.apply_edict_haste(edict_haste)
 	_apply_actor_deprivation(actor)
-	actor.setup(player,[])
+	actor.setup(player, [], _firing_board)
 	player.boons.register_enemy(actor)
 	enemies.append(actor)
 	actor.health.died.connect(_on_enemy_died.bind(actor))
@@ -2959,6 +2960,7 @@ func _bake_navigation() -> void:
 	nav.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
 	nav.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_GROUPS_WITH_CHILDREN
 	nav.geometry_source_group_name = "navigation_geometry"
+	nav.geometry_collision_mask = CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	nav.agent_radius = 0.5
 	nav.agent_height = 2.0
 	nav.agent_max_climb = 0.50

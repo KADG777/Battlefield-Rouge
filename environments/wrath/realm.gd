@@ -53,6 +53,9 @@ func _ready() -> void:
 		lava_pools.name = "SlagChannelLava"
 		lava_pools.player = player
 		lava_pools.beds = FURNACE_TERRACES.BEDS
+		lava_pools.build_nav_blockers = false
+		lava_pools.trench_slots = FURNACE_TERRACES.TRENCHES
+		lava_pools.trench_z_range = Vector2(FURNACE_TERRACES.FAR_BANK, FURNACE_TERRACES.NEAR_BANK)
 		lava_pools.position.y = FURNACE_TERRACES.TRENCH_FLOOR
 		add_child(lava_pools)
 		lava_pools.set_deprivation(deprived)

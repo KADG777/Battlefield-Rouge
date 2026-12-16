@@ -72,7 +72,8 @@ func _enter_tree() -> void:
 	($Model as WrathVisual).kind = variant
 	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
-	if use_slag_boundary:
+	terrain_boundary_enabled = use_slag_boundary and not is_boss and not is_flying
+	if terrain_boundary_enabled:
 		collision_mask |= CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 
 func _ready() -> void:
@@ -114,11 +115,11 @@ func _physics_process(delta: float) -> void:
 		_boon_move_and_slide()
 		return
 	if _impact_left > 0:
-		_impact_left -= delta
 		velocity.x = _impact_velocity.x
 		velocity.z = _impact_velocity.z
 		_impact_velocity = _impact_velocity.move_toward(Vector3.ZERO, IMPACT_DECAY * delta)
 		_boon_move_and_slide()
+		_impact_left = maxf(0.0, _impact_left - delta)
 		return
 	var offset := target.global_position - global_position
 	var flat := Vector3(offset.x, 0, offset.z)
@@ -148,6 +149,7 @@ func _physics_process(delta: float) -> void:
 	# 冲刺时也亮起来，读起来像红着眼睛撞过来。
 	visual.set_cast(1.0 if warnings_enabled and attack_phase in [Attack.WINDUP, Attack.RUSH] else 0.0)
 	attack_left -= delta * effective_attack_scale()
+	var was_rushing := attack_phase == Attack.RUSH
 	if attack_phase == Attack.APPROACH:
 		_pursue(flat, chase_speed())
 		if variant == Variant.ACCUMULATOR:
@@ -158,7 +160,9 @@ func _physics_process(delta: float) -> void:
 				_stop()
 			if pressure >= 100.0:
 				start_attack()
-		elif distance < (16.0 if variant == Variant.PIERCER else 4.5) and attack_left <= 0 and _line_clear(target.global_position + Vector3.UP):
+		elif distance < (16.0 if variant == Variant.PIERCER else 4.5) and attack_left <= 0 \
+				and _line_clear(target.global_position + Vector3.UP) \
+				and _can_rush_toward(target.global_position):
 			start_attack()
 	elif attack_phase == Attack.WINDUP:
 		_stop()
@@ -216,6 +220,13 @@ func _physics_process(delta: float) -> void:
 			_stop()
 			attack_phase = Attack.RECOVER
 			attack_left = 0.65
+		if was_rushing and attack_phase == Attack.RUSH and _rush_elapsed > 0.0 \
+				and get_slide_collision_count() == 0 \
+				and Vector2(velocity.x, velocity.z).length() < 1.0 \
+				and not is_knockback_bypassing_terrain_boundary():
+			_stop()
+			attack_phase = Attack.RECOVER
+			attack_left = 1.0 if variant == Variant.PIERCER else 0.65
 		if attack_phase == Attack.RUSH and attack_left <= 0:
 			attack_phase = Attack.RECOVER
 			attack_left = 1.0
@@ -242,18 +253,47 @@ func _try_rush_contact_hit(offset: Vector3, distance: float, hit_player_body: bo
 	if target.has_method("apply_external_impulse"):
 		target.call("apply_external_impulse", locked_direction, 8.0, 0.18)
 
-func recover_from_slag(landing: Vector3) -> void:
-	global_position = landing
-	velocity = Vector3.ZERO
-	_impact_left = 0.0
-	_impact_velocity = Vector3.ZERO
-	attack_phase = Attack.RECOVER
-	attack_left = 0.75
-	_agent.target_position = landing
-
 func _pursue(_flat: Vector3, speed: float) -> void:
 	_move_or_direct(target.global_position, speed)
 	visual.play_motion("walk")
+
+
+## Verifies that the immediate rush corridor toward `goal` is clear of lava boundaries,
+## hazardous drops, and ramp side walls so Piercers/Aggressors route around via NavMesh
+## instead of repeatedly charging into the rim.
+func _can_rush_toward(goal: Vector3) -> bool:
+	if not is_inside_tree():
+		return true
+	var delta_vec := goal - global_position
+	if absf(delta_vec.y) > 1.8:
+		return false
+	var flat := Vector3(delta_vec.x, 0.0, delta_vec.z)
+	var dist := flat.length()
+	if dist < 0.4:
+		return true
+	var dir := flat / dist
+	var check_len := minf(dist, 4.8)
+	var space := get_world_3d().direct_space_state
+	if space != null:
+		var ray := PhysicsRayQueryParameters3D.create(
+			global_position + Vector3.UP * 0.5,
+			global_position + Vector3.UP * 0.5 + dir * check_len,
+			_nav_obstacle_mask()
+		)
+		var hit := space.intersect_ray(ray)
+		if not hit.is_empty():
+			var col_obj := hit.collider as CollisionObject3D
+			if col_obj != null and (col_obj.collision_layer & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0:
+				return false
+			var hit_pos: Vector3 = hit.position
+			if Vector2(hit_pos.x - global_position.x, hit_pos.z - global_position.z).length() < minf(dist - 0.5, 2.2):
+				return false
+	var step := 0.75
+	while step <= check_len:
+		if not _has_safe_floor_at(global_position + dir * step):
+			return false
+		step += 0.85
+	return true
 
 
 ## 追击速度：穿刺者每层狂怒再快一点，其它变体保持原速。
@@ -294,7 +334,7 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 			return
 		# 连发中：不再走前摇，直接补下一发；打完一轮进冷却。
 		if paper_torn and _burst_left > 0:
-			if distance > READER_FIRE_MAX or not _line_clear(target.global_position + Vector3.UP):
+			if distance > READER_FIRE_MAX or not _has_reader_sight():
 				_burst_left = 0
 				attack_phase = Attack.APPROACH
 				return
@@ -310,7 +350,7 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 		visual.set_cast(1.0 if warnings_enabled else 0.0)
 		if attack_left <= 0.0:
 			visual.set_cast(0.0)
-			if distance > READER_FIRE_MAX or not _line_clear(target.global_position + Vector3.UP):
+			if distance > READER_FIRE_MAX or not _has_reader_sight():
 				attack_phase = Attack.APPROACH
 				return
 			_fire_reader_bolt()
@@ -322,18 +362,25 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 				attack_left = READER_SHOT_INTERVAL
 		return
 	_face(flat, delta)
+	var has_sight := _has_reader_sight()
 	# 报纸完好时它也一手拿枪，只是打得慢；撕碎后节奏翻倍。
-	if distance > READER_KITE_MAX:
+	# 超过射程或被掩体/斜坡挡住视线时主动沿 NavMesh 绕出寻找射界，不再原地发呆。
+	if distance > READER_KITE_MAX or not has_sight:
 		_pursue(flat, run_speed)
 		return
-	# 不再后退：进了射程就站定开火，玩家压上来它也不会跑。
+	# 不再后退：进了射程且视线通畅就站定开火，玩家压上来它也不会跑。
 	_stop()
 	visual.play_motion("idle")
-	# 不限制高度差：玩家跳到多高都要能锁到，否则高台就是无伤位。
-	# 遮挡仍然由视线判定负责，所以隔着楼板还是打不到。
+	attack_phase = Attack.WINDUP
+	attack_left = (READER_SHOT_WINDUP_TORN if paper_torn else READER_SHOT_WINDUP) * boon_windup_scale
+
+
+func _has_reader_sight() -> bool:
+	if not is_instance_valid(target):
+		return false
 	if _line_clear(target.global_position + Vector3.UP):
-		attack_phase = Attack.WINDUP
-		attack_left = (READER_SHOT_WINDUP_TORN if paper_torn else READER_SHOT_WINDUP) * boon_windup_scale
+		return true
+	return _has_clear_los_to(target.global_position, 1.35, [1.35, 0.85, 1.65])
 
 
 ## 从枪管末端打一发直线弹丸；玩家能看清来向，也留出了左右横移的空间。
@@ -341,15 +388,22 @@ func _fire_reader_bolt() -> void:
 	if not is_instance_valid(target):
 		return
 	var chest := global_position + Vector3.UP * 1.3
-	var aim := target.global_position + Vector3.UP * 0.9
+	var space := get_world_3d().direct_space_state
 	var origin := visual.muzzle_position() if is_instance_valid(visual) else global_position + Vector3.UP * 1.15
-	if chest.distance_squared_to(aim) <= chest.distance_squared_to(origin):
+	var default_aim := target.global_position + Vector3.UP * 0.9
+	if chest.distance_squared_to(default_aim) <= chest.distance_squared_to(origin):
 		origin = chest
 	else:
-		var wall_hit := get_world_3d().direct_space_state.intersect_ray(
+		var wall_hit := space.intersect_ray(
 			PhysicsRayQueryParameters3D.create(chest, origin, CollisionLayers.WORLD))
 		if not wall_hit.is_empty():
 			origin = (wall_hit["position"] as Vector3) + (wall_hit["normal"] as Vector3) * 0.08
+	var aim := default_aim
+	for aim_h: float in [0.9, 1.35, 1.65]:
+		var candidate := target.global_position + Vector3.UP * aim_h
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, candidate, CollisionLayers.WORLD)).is_empty():
+			aim = candidate
+			break
 	var direction := (aim - origin).normalized()
 	var bolt := Projectile.spawn(get_parent(), origin, direction, self,
 		READER_SHOT_DAMAGE * realm_damage_scale, READER_SHOT_SPEED,

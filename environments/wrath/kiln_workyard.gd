@@ -116,22 +116,32 @@ func _platform_side_nav_curbs(label: String, lo: float, hi: float, profile: Arra
 	curb.name = label + "SideNavCurb"
 	curb.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	curb.collision_mask = CollisionLayers.NONE
+	curb.set_meta("walkable_surface", false)
 	curb.add_to_group("navigation_geometry")
 	add_child(curb)
 	for i in range(profile.size() - 1):
 		var a: Vector2 = profile[i]
 		var b: Vector2 = profile[i + 1]
-		var z_len := absf(a.x - b.x)
+		var z_hi := maxf(a.x, b.x)
+		var z_lo := minf(a.x, b.x)
+		if minf(a.y, b.y) <= 0.05:
+			if a.y <= 0.05:
+				z_hi -= 0.25 if a.x > b.x else 0.0
+				z_lo += 0.25 if a.x < b.x else 0.0
+			if b.y <= 0.05:
+				z_hi -= 0.25 if b.x > a.x else 0.0
+				z_lo += 0.25 if b.x < a.x else 0.0
+		var z_len := z_hi - z_lo
 		if z_len <= 0.05:
 			continue
 		var top_y := maxf(a.y, b.y) + 1.2
 		var height := top_y + 0.2
 		var center_y := (top_y - 0.2) * 0.5
-		var center_z := (a.x + b.x) * 0.5
-		for side_x in [lo + 0.08, hi - 0.08]:
+		var center_z := (z_hi + z_lo) * 0.5
+		for side_x in [lo + 0.04, hi - 0.04]:
 			var node := CollisionShape3D.new()
 			var box := BoxShape3D.new()
-			box.size = Vector3(0.16, height, z_len)
+			box.size = Vector3(0.08, height, z_len)
 			node.shape = box
 			node.position = Vector3(side_x, center_y, center_z)
 			curb.add_child(node)
@@ -139,7 +149,7 @@ func _platform_side_nav_curbs(label: String, lo: float, hi: float, profile: Arra
 
 func _build_tipped_skip() -> void:
 	var skip := _solid("TippedSlagSkip")
-	skip.position = Vector3(14.25, 0.65, 12.85)
+	skip.position = Vector3(14.72, 0.65, 12.85)
 	skip.rotation.y = -0.22
 	var base := [Vector3(-0.59, 0, 0.54), Vector3(0.59, 0, 0.54),
 		Vector3(0.59, 0, -0.49), Vector3(-0.59, 0, -0.49)]

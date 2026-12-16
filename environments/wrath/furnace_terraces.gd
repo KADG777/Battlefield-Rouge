@@ -86,8 +86,10 @@ func _build_floor() -> void:
 	for i in TRENCHES.size():
 		var slot: Vector2 = TRENCHES[i]
 		_floor_strip("DryChannelCrossing", edge, slot.x, FAR_BANK, NEAR_BANK)
-		_block("SlagChannelBed", Vector3((slot.x + slot.y) * 0.5,TRENCH_FLOOR - 0.18,-8.5),
+		var slag_bed := _block("SlagChannelBed", Vector3((slot.x + slot.y) * 0.5,TRENCH_FLOOR - 0.18,-8.5),
 			Vector3(slot.y - slot.x,0.36,5.0),_ash,false)
+		slag_bed.set_meta("walkable_surface", false)
+		slag_bed.set_meta("lava_hazard", true)
 		_guard_channel(slot)
 		for bank: float in [NEAR_BANK, FAR_BANK]:
 			_detail(Vector3((slot.x+slot.y)*0.5,0.077,bank),Vector3(slot.y-slot.x,0.16,0.34),_iron)
@@ -99,15 +101,15 @@ func _build_floor() -> void:
 
 	# Different elevations create a covered detour, a bridge and a back route.
 	_deck("WestTransferBridge",-14.0,5.8,[
-		Vector2(10,0.012),Vector2(1,2.1),Vector2(-15,2.1),Vector2(-22,0.012)])
+		Vector2(10,0.002),Vector2(1,2.1),Vector2(-15,2.1),Vector2(-22,0.002)])
 	_deck("EastLoadingTerrace",18.0,7.2,[
-		Vector2(32,0.012),Vector2(24.3,1.45),Vector2(16.6,1.45),Vector2(8.5,0.012)])
+		Vector2(32,0.002),Vector2(24.3,1.45),Vector2(16.6,1.45),Vector2(8.5,0.002)])
 	_deck("FurnaceThroat",7.0,10.8,[
-		Vector2(-22,0.012),Vector2(-29,2.2),Vector2(-38,2.2),Vector2(-44,0.012)])
+		Vector2(-22,0.002),Vector2(-29,2.2),Vector2(-38,2.2),Vector2(-44,0.002)])
 	_deck("EastTrenchBypass",32.0,4.65,[
-		Vector2(9.0,0.012),Vector2(-0.5,2.45),Vector2(-17,2.45),Vector2(-26,0.012)])
+		Vector2(9.0,0.002),Vector2(-0.5,2.45),Vector2(-17,2.45),Vector2(-26,0.002)])
 	_deck("AnnealingTerrace",-27.2,6.5,[
-		Vector2(-22.2,0.012),Vector2(-31,1.85),Vector2(-40,1.85),Vector2(-47,0.012)])
+		Vector2(-22.2,0.002),Vector2(-31,1.85),Vector2(-40,1.85),Vector2(-47,0.002)])
 
 	for side: float in [-1.0,1.0]:
 		_block("CeramicBank",Vector3(side*(half_width-0.35),2.15,0),Vector3(0.7,4.3,LENGTH),_ash)
@@ -129,68 +131,34 @@ func _build_floor() -> void:
 func _guard_channel(slot: Vector2) -> void:
 	var center := Vector3((slot.x + slot.y) * 0.5, 1.1, (NEAR_BANK + FAR_BANK) * 0.5)
 	var span := Vector3(slot.y - slot.x - 0.08, 4.0, NEAR_BANK - FAR_BANK - 0.08)
+	var carver := NavigationObstacle3D.new()
+	carver.name = "SlagNavCarver"
+	carver.position = Vector3(center.x, TRENCH_FLOOR, center.z)
+	carver.affect_navigation_mesh = true
+	carver.carve_navigation_mesh = true
+	carver.avoidance_enabled = false
+	carver.height = 3.0
+	var hx := (slot.y - slot.x) * 0.5 + 0.12
+	var hz := (NEAR_BANK - FAR_BANK) * 0.5 + 0.12
+	carver.vertices = PackedVector3Array([
+		Vector3(-hx, 0.0, -hz),
+		Vector3(hx, 0.0, -hz),
+		Vector3(hx, 0.0, hz),
+		Vector3(-hx, 0.0, hz),
+	])
+	carver.add_to_group("navigation_geometry")
+	add_child(carver, true)
 	var barrier := StaticBody3D.new()
 	barrier.name = "SlagGuardBoundary"
 	barrier.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	barrier.collision_mask = CollisionLayers.NONE
+	barrier.set_meta("walkable_surface", false)
+	barrier.set_meta("lava_hazard", true)
 	barrier.position = center
 	var shape := BoxShape3D.new()
 	shape.size = span
 	_collision(barrier, shape)
 	add_child(barrier, true)
-
-	var recovery := Area3D.new()
-	recovery.name = "StrandedGuardRecovery"
-	recovery.collision_layer = CollisionLayers.NONE
-	recovery.collision_mask = CollisionLayers.ENEMIES
-	recovery.monitorable = false
-	recovery.position = Vector3(center.x, TRENCH_FLOOR, center.z)
-	var detector := CollisionShape3D.new()
-	var recovery_shape := BoxShape3D.new()
-	recovery_shape.size = Vector3(span.x, 0.43, span.z)
-	detector.shape = recovery_shape
-	recovery.add_child(detector)
-	recovery.body_entered.connect(_queue_slag_recovery.bind(slot))
-	add_child(recovery, true)
-
-
-func _queue_slag_recovery(body: Node3D, slot: Vector2) -> void:
-	if body is WrathRealmEnemy and (body as WrathRealmEnemy).use_slag_boundary:
-		_recover_slag_guard.call_deferred(body, slot)
-
-
-func _recover_slag_guard(guard: WrathRealmEnemy, slot: Vector2) -> void:
-	if not is_instance_valid(guard) or guard.health.is_dead():
-		return
-	var position_in_court := to_local(guard.global_position)
-	if position_in_court.y > -0.4 or position_in_court.x < slot.x or position_in_court.x > slot.y \
-			or position_in_court.z > NEAR_BANK or position_in_court.z < FAR_BANK:
-		return
-	var nav := get_world_3d().navigation_map
-	var collider := guard.get_node("CollisionShape3D") as CollisionShape3D
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = collider.shape
-	query.collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS | CollisionLayers.ENEMY_TERRAIN_BOUNDARY
-	var bank_candidates: Array[Vector3] = [
-		Vector3(position_in_court.x, 0.0, NEAR_BANK + 1.05),
-		Vector3(position_in_court.x, 0.0, FAR_BANK - 1.05),
-		Vector3(slot.x - 1.05, 0.0, position_in_court.z),
-		Vector3(slot.y + 1.05, 0.0, position_in_court.z),
-	]
-	bank_candidates.append_array(wave_points(1))
-	var closest := Vector3.INF
-	var best_distance := INF
-	for point in bank_candidates:
-		var landing := NavigationServer3D.map_get_closest_point(nav, to_global(point)) + Vector3.UP * 0.10
-		var distance := guard.global_position.distance_squared_to(landing)
-		if distance >= best_distance:
-			continue
-		query.transform = Transform3D(guard.global_basis, landing + guard.global_basis * collider.position)
-		if get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
-			best_distance = distance
-			closest = landing
-	if closest != Vector3.INF:
-		guard.recover_from_slag(closest)
 
 
 func _build_courts() -> void:
@@ -518,21 +486,31 @@ func _deck_side_nav_curbs(label: String, left: float, right: float, profile: Arr
 	curb.name = label + "SideNavCurb"
 	curb.collision_layer = CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	curb.collision_mask = CollisionLayers.NONE
+	curb.set_meta("walkable_surface", false)
 	curb.add_to_group("navigation_geometry")
 	for i in range(profile.size() - 1):
 		var a := profile[i]
 		var b := profile[i + 1]
-		var z_len := absf(a.x - b.x)
+		var z_hi := maxf(a.x, b.x)
+		var z_lo := minf(a.x, b.x)
+		if minf(a.y, b.y) <= 0.05:
+			if a.y <= 0.05:
+				z_hi -= 0.25 if a.x > b.x else 0.0
+				z_lo += 0.25 if a.x < b.x else 0.0
+			if b.y <= 0.05:
+				z_hi -= 0.25 if b.x > a.x else 0.0
+				z_lo += 0.25 if b.x < a.x else 0.0
+		var z_len := z_hi - z_lo
 		if z_len <= 0.05:
 			continue
 		var top_y := maxf(a.y, b.y) + 1.2
 		var height := top_y + 0.2
 		var center_y := (top_y - 0.2) * 0.5
-		var center_z := (a.x + b.x) * 0.5
-		for side_x in [left + 0.08, right - 0.08]:
+		var center_z := (z_hi + z_lo) * 0.5
+		for side_x in [left + 0.04, right - 0.04]:
 			var node := CollisionShape3D.new()
 			var box := BoxShape3D.new()
-			box.size = Vector3(0.16, height, z_len)
+			box.size = Vector3(0.08, height, z_len)
 			node.shape = box
 			node.position = Vector3(side_x, center_y, center_z)
 			curb.add_child(node)
