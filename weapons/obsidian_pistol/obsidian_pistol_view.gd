@@ -179,6 +179,13 @@ func _apply_muzzle_light() -> void:
 	_muzzle_light.visible = _muzzle_light_left > 0.0
 
 
+func hand_frame() -> Transform3D:
+	# During the crystal split the original grip moves within the view.
+	if reassembly_progress >= 1.0 or _pieces.size() < 3:
+		return global_transform
+	return _pieces[2].global_transform * _rest[2].affine_inverse()
+
+
 func _bloom_amount(p: float) -> float:
 	if p > FLOAT_END:
 		var snap := (p - FLOAT_END) / (1.0 - FLOAT_END)

@@ -28,6 +28,8 @@ var _skeleton: Skeleton3D
 var _age := 0.0
 var _wrist_rest := Vector3.ZERO
 var _left_hand_shard: MeshInstance3D
+var _right_hand_shard: MeshInstance3D
+var _hand_pose: StringName = &""
 var _blade_weight := 0.0
 
 
@@ -78,8 +80,7 @@ func set_fracture_level(level: int) -> void:
 		mesh.mesh = entry.original_mesh if fracture_level == 0 else entry.seam_mesh
 		mesh.material_override = entry.original_material if fracture_level == 0 else entry.material
 		mesh.material_overlay = entry.original_overlay if fracture_level == 0 else null
-		if part == "forearm_L":
-			GRIP_MESHES.set_blade_weight(mesh, _blade_weight)
+	_apply_grip()
 	_update_pose()
 
 
@@ -111,16 +112,29 @@ func set_armed(enabled: bool) -> void:
 		(fragment.node as MeshInstance3D).mesh = variant.seam_mesh
 	if not armed:
 		_blade_weight = 0.0
+		_hand_pose = &""
 	set_fracture_level(fracture_level)
 
 
-func set_blade_grip(weight: float) -> void:
-	if is_equal_approx(_blade_weight, weight):
+func set_blade_grip(weight: float, pose: StringName = &"") -> void:
+	if is_equal_approx(_blade_weight, weight) and pose == _hand_pose:
 		return
 	_blade_weight = weight
-	GRIP_MESHES.set_blade_weight(source_meshes.forearm_L.node, weight)
-	if is_instance_valid(_left_hand_shard):
-		GRIP_MESHES.set_blade_weight(_left_hand_shard, weight)
+	_hand_pose = pose
+	_apply_grip()
+
+
+func _apply_grip() -> void:
+	# Swapping seam meshes resets blend weights. Keep the rigid shards in sync
+	# with the skinned arms, including when a fracture changes mid-swing.
+	for part in ["forearm_L", "forearm_R"]:
+		if not source_meshes.has(part):
+			continue
+		var blade := _blade_weight if part == "forearm_L" else 0.0
+		GRIP_MESHES.set_pose(source_meshes[part].node, _hand_pose, blade)
+		var shard := _left_hand_shard if part == "forearm_L" else _right_hand_shard
+		if is_instance_valid(shard):
+			GRIP_MESHES.set_pose(shard, _hand_pose, blade)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -229,6 +243,8 @@ func _build_fragments() -> void:
 				bone = hand
 				if side == "Left":
 					_left_hand_shard = piece
+				else:
+					_right_hand_shard = piece
 				relaxed_variant = {"rest": rest, "mesh": mesh, "seam_mesh": null}
 				armed_variant = {"rest": _skeleton.get_bone_global_rest(hand),
 					"mesh": GRIP_MESHES.hand_mesh(side), "seam_mesh": null}

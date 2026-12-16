@@ -24,6 +24,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 
 	# 1. Default obsidian pistol: no LeftGrip -> exact legacy fallback.
+	_check_catalog_poses(player, body)
 	_pose(player, body, 0.0)
 	_check("default pistol has no active LeftGrip", body.active_left_grip() == null)
 	var pistol_grip := player.weapon.grip_transform()
@@ -145,6 +146,42 @@ func _ready() -> void:
 	else:
 		print("WEAPON LEFT GRIP: FAIL (%d failed)" % _failures)
 		get_tree().quit(1)
+
+
+func _check_catalog_poses(player: Player, body: ProtagonistBody) -> void:
+	var w := player.weapon
+	var sk := body._skeleton
+	# Return to the default pistol last and verify that no fitted keys linger.
+	var ids := WeaponCatalog.IDS.duplicate()
+	ids.reverse()
+	for id in ids:
+		player.equip_weapon(id, 1)
+		w._view.position = w.data.hip_position
+		_pose(player, body, 0)
+		var shape := "" if id == "obsidian_pistol" else "Fit" + String(id).capitalize()
+		for level in [3, 0]:
+			body.fracture.set_fracture_level(level)
+			for side in ["L", "R"]:
+				var mesh := body.find_child("GEO_m_forearm_" + side, true, false) as MeshInstance3D
+				var shard: MeshInstance3D = body.fracture._left_hand_shard if side == "L" else body.fracture._right_hand_shard
+				for piece: MeshInstance3D in [mesh, shard]:
+					var ok := shape.is_empty() or piece.find_blend_shape_by_name(shape) >= 0
+					for i in piece.get_blend_shape_count():
+						var key := (piece.mesh as ArrayMesh).get_blend_shape_name(i)
+						var expected := 1.0 if key == shape else 0.0
+						ok = ok and is_equal_approx(piece.get_blend_shape_value(i), expected)
+					_check("%s level %d %s pose on %s" % [id, level, side, piece.name], ok)
+		var worst := 0.0
+		for pitch in range(-80, 81, 5):
+			_pose(player, body, pitch)
+			for side in ["Left", "Right"]:
+				var left: bool = side == "Left"
+				var grip := body.active_left_grip() if left else body.active_right_grip()
+				var anchor := grip.global_transform if grip else w.grip_transform()
+				var offset := ProtagonistBody.LEFT_PISTOL_WRIST if left else ProtagonistBody.RIGHT_PISTOL_WRIST
+				var wrist := sk.get_bone_global_pose(sk.find_bone(side + "Hand")).origin
+				worst = maxf(worst, sk.to_global(wrist).distance_to(anchor * offset))
+		_check("%s both wrists at 33 pitches (max %.3f mm)" % [id, worst * 1000], worst < 0.001)
 
 
 func _swap_view(player: Player, new_view: Node3D, local_pos: Vector3) -> void:

@@ -260,9 +260,10 @@ func can_secondary_spin_up() -> bool:
 		and data.spin_up_time > 0.0
 
 
-## World-space grip frame for the owning player's hand rig. The imported
-## pistol root is centred on the grip; internal reassembly pieces stay separate.
+## World-space hand frame. A view may animate it during crystal reassembly.
 func grip_transform() -> Transform3D:
+	if is_instance_valid(_view) and _view.has_method("hand_frame"):
+		return _view.hand_frame()
 	return _view.global_transform if is_instance_valid(_view) else global_transform
 
 

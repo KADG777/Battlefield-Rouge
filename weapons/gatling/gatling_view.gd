@@ -38,6 +38,23 @@ var _thermal_pulse_time := 0.0
 func _ready() -> void:
 	var model := get_node_or_null("Model") as Node3D
 	if model != null:
+		# The imported rear loop sits inside the opaque drum. Offset the
+		# render meshes with the wrist marker, keeping the two joins anchored.
+		var shift := ($RightGrip as Marker3D).position.z
+		for child in model.find_children("Rear_*", "MeshInstance3D", true, false):
+			var piece := child as MeshInstance3D
+			var pose := piece.transform
+			if piece.name in [&"Rear_Grip_Top_Bridge", &"Rear_Grip_Lower_Strut"]:
+				var bounds := pose * piece.get_aabb()
+				var stretch := 1.0 + shift / bounds.size.z
+				pose = pose.scaled(Vector3(1,1,stretch))
+				pose.origin.z += bounds.position.z * (1.0-stretch)
+				pose.origin.y += 0.016 if piece.name == &"Rear_Grip_Top_Bridge" else -0.012
+			elif piece.name.begins_with("Rear_Trigger_"):
+				pose.origin += Vector3(0,0.038,shift-0.019)
+			else:
+				pose.origin.z += shift
+			piece.transform = pose
 		for i in range(1, 7):
 			var barrel := _find_mesh_variant(model, "Cylinder_%03d" % i, "Cylinder.%03d" % i)
 			if barrel == null:
