@@ -40,7 +40,7 @@ static func reachable_path(
 	if not nav_map.is_valid() or NavigationServer3D.map_get_iteration_id(nav_map) == 0 \
 			or NavigationServer3D.map_get_regions(nav_map).is_empty():
 		return PackedVector3Array()
-	var path := NavigationServer3D.map_get_path(nav_map, from, to, true)
+	var path := GroundLocomotion3D.query_nav_path(nav_map, from, to, true)
 	if path.is_empty():
 		return PackedVector3Array()
 	var last := path[path.size() - 1]

@@ -277,19 +277,24 @@ func _can_rush_toward(goal: Vector3) -> bool:
 	var check_len := minf(dist, 4.8)
 	var space := get_world_3d().direct_space_state
 	if space != null:
-		var ray := PhysicsRayQueryParameters3D.create(
-			global_position + Vector3.UP * 0.5,
-			global_position + Vector3.UP * 0.5 + dir * check_len,
-			_nav_obstacle_mask()
-		)
-		var hit := space.intersect_ray(ray)
-		if not hit.is_empty():
-			var col_obj := hit.collider as CollisionObject3D
-			if col_obj != null and (col_obj.collision_layer & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0:
-				return false
-			var hit_pos: Vector3 = hit.position
-			if Vector2(hit_pos.x - global_position.x, hit_pos.z - global_position.z).length() < minf(dist - 0.5, 2.2):
-				return false
+		var side := Vector3(-dir.z, 0.0, dir.x) * 0.35
+		for lateral: Vector3 in [Vector3.ZERO, side, -side]:
+			var ray := PhysicsRayQueryParameters3D.create(
+				global_position + Vector3.UP * 0.5 + lateral,
+				global_position + Vector3.UP * 0.5 + lateral + dir * check_len,
+				_nav_obstacle_mask()
+			)
+			var hit := space.intersect_ray(ray)
+			if not hit.is_empty():
+				var col_obj := hit.collider as CollisionObject3D
+				if col_obj != null and (col_obj.collision_layer & CollisionLayers.ENEMY_TERRAIN_BOUNDARY) != 0:
+					return false
+				if lateral == Vector3.ZERO:
+					var hit_pos: Vector3 = hit.position
+					var hit_normal: Vector3 = hit.get("normal", Vector3.ZERO)
+					if hit_normal.y < cos(floor_max_angle) \
+							and Vector2(hit_pos.x - global_position.x, hit_pos.z - global_position.z).length() < dist - 0.5:
+						return false
 	var step := 0.75
 	while step <= check_len:
 		if not _has_safe_floor_at(global_position + dir * step):

@@ -102,10 +102,94 @@ var reward_sin := 0
 var reward_type: int = -1
 var reward_marker: DoorRewardMarker
 var _reward_offer: Array[BoonData] = []
+var _standard_nav_map: RID = RID()
+var _boss_region: NavigationRegion3D
+var _boss_nav_map: RID = RID()
+var _steering_serial := 0
 
 
 func _enter_tree() -> void:
 	add_to_group("zone_director")
+
+
+func _exit_tree() -> void:
+	_cleanup_boss_nav_map()
+
+
+func get_standard_navigation_map() -> RID:
+	if _standard_nav_map.is_valid():
+		return _standard_nav_map
+	if navigation_region != null:
+		return navigation_region.get_navigation_map()
+	return RID()
+
+
+func get_boss_navigation_map() -> RID:
+	return _boss_nav_map if _boss_nav_map.is_valid() else RID()
+
+
+func get_navigation_map_for_actor(actor: Enemy) -> RID:
+	if actor == null or actor.is_flying:
+		return RID()
+	if actor.is_boss and _boss_nav_map.is_valid() and is_instance_valid(_boss_region) \
+			and _boss_region.navigation_mesh != null \
+			and _boss_region.navigation_mesh.get_polygon_count() > 0:
+		return _boss_nav_map
+	return get_standard_navigation_map()
+
+
+func _cleanup_boss_nav_map() -> void:
+	if is_instance_valid(_boss_region):
+		_boss_region.set_navigation_map(RID())
+	if _boss_nav_map.is_valid():
+		NavigationServer3D.free_rid(_boss_nav_map)
+		_boss_nav_map = RID()
+
+
+func _bake_zone_navigation() -> void:
+	_cleanup_boss_nav_map()
+	if navigation_region == null:
+		return
+	var parent_node := get_parent() as Node3D
+	if parent_node != null:
+		parent_node.force_update_transform()
+	_standard_nav_map = navigation_region.get_navigation_map()
+	if _standard_nav_map.is_valid():
+		NavigationServer3D.map_set_cell_size(_standard_nav_map, GroundLocomotion3D.STANDARD_CELL_SIZE)
+		NavigationServer3D.map_set_cell_height(_standard_nav_map, GroundLocomotion3D.STANDARD_CELL_HEIGHT)
+	if navigation_region.navigation_mesh != null:
+		# Duplicate so runtime parameter alignment never mutates a shared resource.
+		var std_nav := navigation_region.navigation_mesh.duplicate() as NavigationMesh
+		GroundLocomotion3D.apply_standard_nav_mesh_params(std_nav)
+		navigation_region.navigation_mesh = std_nav
+	navigation_region.force_update_transform()
+	navigation_region.bake_navigation_mesh(false)
+	if _standard_nav_map.is_valid():
+		NavigationServer3D.map_force_update(_standard_nav_map)
+
+	if is_boss_zone and is_instance_valid(boss) and not boss.is_flying \
+			and navigation_region.navigation_mesh != null:
+		var boss_radius := GroundLocomotion3D.extract_body_capsule_radius(boss, -1.0)
+		_boss_nav_map = NavigationServer3D.map_create()
+		NavigationServer3D.map_set_up(_boss_nav_map, Vector3.UP)
+		NavigationServer3D.map_set_cell_size(_boss_nav_map, GroundLocomotion3D.BOSS_CELL_SIZE)
+		NavigationServer3D.map_set_cell_height(_boss_nav_map, GroundLocomotion3D.BOSS_CELL_HEIGHT)
+		NavigationServer3D.map_set_active(_boss_nav_map, true)
+
+		_boss_region = NavigationRegion3D.new()
+		_boss_region.name = "BossNavigationRegion"
+		var boss_nav := navigation_region.navigation_mesh.duplicate() as NavigationMesh
+		GroundLocomotion3D.apply_boss_nav_mesh_params(boss_nav, boss_radius)
+		_boss_region.navigation_mesh = boss_nav
+		_boss_region.set_navigation_map(_boss_nav_map)
+		add_child(_boss_region)
+		_boss_region.global_transform = navigation_region.global_transform
+		_boss_region.set_navigation_map(_boss_nav_map)
+		_boss_region.force_update_transform()
+		_boss_region.bake_navigation_mesh(false)
+		if _standard_nav_map.is_valid():
+			NavigationServer3D.map_force_update(_standard_nav_map)
+		NavigationServer3D.map_force_update(_boss_nav_map)
 
 
 func _ready() -> void:
@@ -116,8 +200,6 @@ func _ready() -> void:
 	# on follows from the run's seed, and every time in it counts from here (AC-07).
 	seed(RunState.zone_seed())
 	SimClock.restart()
-	if navigation_region != null:
-		navigation_region.bake_navigation_mesh(false)
 
 	for node in get_tree().get_nodes_in_group("player"):
 		if get_parent().is_ancestor_of(node):
@@ -149,6 +231,19 @@ func _ready() -> void:
 		if enemy.is_boss:
 			boss = enemy
 	enemies_total = _guards.size()
+	_bake_zone_navigation()
+	for enemy in _guards:
+		if enemy.has_method("set_steering_serial"):
+			enemy.set_steering_serial(_steering_serial)
+			_steering_serial += 1
+		if enemy.has_method("bind_navigation_map"):
+			enemy.bind_navigation_map(get_navigation_map_for_actor(enemy))
+	# Flush queued agent_set_map bindings synchronously so first-run and restarted
+	# runs observe identical map_iteration_id on Tick 1 (AC-07).
+	if _standard_nav_map.is_valid():
+		NavigationServer3D.map_force_update(_standard_nav_map)
+	if _boss_nav_map.is_valid():
+		NavigationServer3D.map_force_update(_boss_nav_map)
 
 	Events.enemy_killed.connect(_on_enemy_killed)
 	Events.player_died.connect(_on_player_died)
@@ -304,6 +399,14 @@ func _spawn_one() -> void:
 	_reinforcements.append(enemy)
 	reinforcement_spawn_log.append(enemy.global_position)
 	_watch_departure(enemy)
+	if enemy.has_method("set_steering_serial"):
+		enemy.set_steering_serial(_steering_serial)
+		_steering_serial += 1
+	if enemy.has_method("bind_navigation_map"):
+		var bound_map := get_navigation_map_for_actor(enemy)
+		enemy.bind_navigation_map(bound_map)
+		if bound_map.is_valid():
+			NavigationServer3D.map_force_update(bound_map)
 	enemy.setup(_player, _cover_points, _firing_board)
 	enemy.begin_hunt()
 	reinforcement_spawned.emit(enemy.global_position)

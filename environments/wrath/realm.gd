@@ -346,10 +346,13 @@ func _block(label: String, pos: Vector3, size_value: Vector3, solid: bool, rot :
 	visual.mesh = mesh
 	visual.material_override = _white
 	body.add_child(visual)
+	# Mark tall solid box interiors non-walkable without zero-margin carving so Recast
+	# eliminates hollow-box interior polygons while still applying full agent_radius erosion.
 	if solid and pos.y + size_value.y * 0.5 > 0.3 and is_zero_approx(rot.x) and is_zero_approx(rot.z):
 		var obs := NavigationObstacle3D.new()
 		obs.affect_navigation_mesh = true
-		obs.carve_navigation_mesh = true
+		obs.carve_navigation_mesh = false
+		obs.avoidance_enabled = false
 		obs.position = Vector3(0.0, -size_value.y * 0.5 - 0.5, 0.0)
 		obs.height = size_value.y + 1.0
 		var hx := size_value.x * 0.5

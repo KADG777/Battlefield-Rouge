@@ -65,13 +65,19 @@ func _run_eight_realm_maps() -> void:
 		var nav_mesh := stage._region.navigation_mesh if is_instance_valid(stage._region) else null
 		var nav_map := stage._region.get_navigation_map() if is_instance_valid(stage._region) else RID()
 		var nav_ok := nav_mesh != null \
-			and nav_mesh.agent_max_climb >= 0.44 \
-			and nav_mesh.agent_max_slope >= 45.9 \
+			and is_equal_approx(nav_mesh.agent_radius, GroundLocomotion3D.STANDARD_AGENT_RADIUS) \
+			and is_equal_approx(nav_mesh.cell_size, GroundLocomotion3D.STANDARD_CELL_SIZE) \
+			and is_equal_approx(nav_mesh.cell_height, GroundLocomotion3D.STANDARD_CELL_HEIGHT) \
+			and is_equal_approx(nav_mesh.agent_max_climb, GroundLocomotion3D.STANDARD_AGENT_MAX_CLIMB) \
+			and is_equal_approx(nav_mesh.agent_max_slope, GroundLocomotion3D.STANDARD_AGENT_MAX_SLOPE) \
 			and nav_mesh.region_min_size >= 2.0 \
 			and nav_map.is_valid() \
 			and NavigationServer3D.map_get_iteration_id(nav_map) > 0
 		_check("%s NavMesh bake baseline unified and active" % label, nav_ok,
-			"climb=%.2f slope=%.1f min_reg=%.1f iter=%d" % [
+			"r=%.2f cell=%.2f/%.2f climb=%.2f slope=%.1f min_reg=%.1f iter=%d" % [
+				nav_mesh.agent_radius if nav_mesh else -1.0,
+				nav_mesh.cell_size if nav_mesh else -1.0,
+				nav_mesh.cell_height if nav_mesh else -1.0,
 				nav_mesh.agent_max_climb if nav_mesh else -1.0,
 				nav_mesh.agent_max_slope if nav_mesh else -1.0,
 				nav_mesh.region_min_size if nav_mesh else -1.0,
