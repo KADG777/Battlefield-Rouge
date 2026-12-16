@@ -359,6 +359,7 @@ func _build_ui() -> void:
 	frame.custom_minimum_size = Vector2(1180, 644)
 	frame.add_theme_stylebox_override("panel", _sharp_box(PANEL_BG, GOLD_MID, 2, 18, 16, Vector2(8, 8), 4))
 	center.add_child(frame)
+	CrystalModalOrnaments.attach_frame(frame, {"corner_scale": 0.86})
 	_motion = CrystalModalMotion.create(self, scrim, frame, {"slide_target": center})
 
 	var root_vbox := VBoxContainer.new()

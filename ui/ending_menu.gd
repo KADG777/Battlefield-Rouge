@@ -59,6 +59,7 @@ func _ready() -> void:
 		"pad_top": 44.0,
 		"pad_bottom": 42.0,
 	})
+	CrystalModalOrnaments.attach_frame(frame, {"corner_scale": 0.92})
 	_menu_box = frame
 
 	var box := VBoxContainer.new()

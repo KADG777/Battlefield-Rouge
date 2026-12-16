@@ -241,6 +241,7 @@ func _build() -> void:
 	shell.custom_minimum_size = Vector2(1220, 676)
 	shell.add_theme_stylebox_override("panel", _box(SHELL_BG, SHELL_BORDER, 6, 1, 20, 14, SHELL_TOP_EDGE))
 	center.add_child(shell)
+	CrystalModalOrnaments.attach_frame(shell, {"corner_scale": 0.84})
 	_motion = CrystalModalMotion.create(self, scrim, shell, {"slide_target": center})
 
 	var root_col := VBoxContainer.new()

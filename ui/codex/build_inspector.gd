@@ -57,6 +57,7 @@ func _ready() -> void:
 		"pad_y": 0.0,
 	})
 	add_child(panel)
+	CrystalModalOrnaments.attach_frame(panel, {"corner_scale": 0.90})
 	_motion = CrystalModalMotion.create(self, _background, panel, {"animate_in_headless": true})
 
 	var shell := VBoxContainer.new()

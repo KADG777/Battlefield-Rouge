@@ -264,6 +264,7 @@ func _build_ui() -> void:
 	shell_style.content_margin_bottom = 14
 	shell.add_theme_stylebox_override("panel", shell_style)
 	center.add_child(shell)
+	CrystalModalOrnaments.attach_frame(shell, {"corner_scale": 0.86})
 	_motion = CrystalModalMotion.create(root, scrim, shell, {"slide_target": center})
 
 	var main_col := VBoxContainer.new()

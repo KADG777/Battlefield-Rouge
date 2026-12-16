@@ -20,25 +20,27 @@ script = ExtResource("1")
 environment = ExtResource("3")
 
 [node name="Sun" type="DirectionalLight3D" parent="Gallery"]
-rotation_degrees = Vector3(-36, 143, 0)
-light_energy = 1.28
+rotation_degrees = Vector3(-24, 138, 0)
+light_color = Color(1, 0.86, 0.62, 1)
+light_energy = 1.45
 shadow_enabled = true
 
 [node name="Portrait" type="Node3D" parent="Gallery"]
-rotation_degrees = Vector3(-3, -40, 0)
+rotation_degrees = Vector3(0, -34, 0)
 
 [node name="Body" parent="Gallery/Portrait" instance=ExtResource("2")]
 script = ExtResource("4")
 portrait = true
 
 [node name="CrownLight" type="OmniLight3D" parent="Gallery/Portrait"]
-light_color = Color(1, 0.68, 0.32, 1)
-omni_range = 0.66
+light_color = Color(1, 0.76, 0.34, 1)
+omni_range = 1.15
 
 [node name="Camera" type="Camera3D" parent="Gallery"]
-position = Vector3(0.91, 1.59, -3.4)
-rotation_degrees = Vector3(0, 165, 0)
-projection = 1
-size = 0.99
+position = Vector3(0.0, 1.48, -3.18)
+rotation_degrees = Vector3(-1.0, 180, 0)
+projection = 0
+fov = 31.0
 near = 0.05
+far = 60.0
 current = true

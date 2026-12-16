@@ -39,6 +39,8 @@ var _show_title_exit := false
 var _title_exit_note := ""
 var _title_exit: Button
 var _exit_note: Label
+var _footer_hint: Label
+var _panel: PanelContainer
 var _resume: Button
 var _esc_hint: Label
 var _build_strip: PanelContainer
@@ -236,6 +238,8 @@ func _build() -> void:
 	CrystalStyle.ensure_back_buffer_copy(self, 1)
 
 	var panel := PanelContainer.new()
+	panel.name = "PausePanel"
+	_panel = panel
 	panel.anchor_left = 0.5
 	panel.anchor_top = 0.5
 	panel.anchor_right = 0.5
@@ -256,6 +260,10 @@ func _build() -> void:
 		"pad_x": 0.0,
 		"pad_y": 0.0,
 	})
+	CrystalModalOrnaments.attach_frame(panel, {
+		"corner_scale": 1.04,
+		"show_finials": true,
+	})
 	_motion = CrystalModalMotion.create(self, dim, panel)
 
 	var shell := VBoxContainer.new()
@@ -264,7 +272,7 @@ func _build() -> void:
 
 	# Carved obsidian recessed header bar
 	var header_bar := PanelContainer.new()
-	var header_style := CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 28, 16, 2)
+	var header_style := CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 46, 16, 2)
 	header_style.bg_color = Color(0.022, 0.026, 0.036, 0.96)
 	header_style.border_width_left = 0
 	header_style.border_width_right = 0
@@ -343,6 +351,11 @@ func _build() -> void:
 
 	box.add_child(CrystalStyle.make_divider(CrystalStyle.DIVIDER_SLATE, 1))
 
+	const DEFAULT_FOOTER_HINT := "悬停或切换任意选项查看说明 · 设置改动立即生效并在关闭时自动落盘"
+	var footer_spec := CrystalModalOrnaments.create_footer_hint_bar(DEFAULT_FOOTER_HINT)
+	_footer_hint = footer_spec.label as Label
+	box.add_child(footer_spec.bar as Control)
+
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override("separation", 14)
@@ -361,6 +374,18 @@ func _build() -> void:
 	_resume.pressed.connect(close)
 	buttons.add_child(_resume)
 	box.add_child(buttons)
+
+	CrystalModalOrnaments.attach_focus_cursor(_tab_settings, {"offset_x": -10.0, "show_when_toggled": true})
+	CrystalModalOrnaments.attach_focus_cursor(_tab_bindings, {"offset_x": -10.0, "show_when_toggled": true})
+	CrystalModalOrnaments.attach_focus_cursor(_title_exit, {"offset_x": -10.0})
+	CrystalModalOrnaments.attach_focus_cursor(reset, {"offset_x": -10.0})
+	CrystalModalOrnaments.attach_focus_cursor(_resume, {"offset_x": -10.0})
+
+	CrystalModalOrnaments.bind_footer_hint(_tab_settings, _footer_hint, "调整灵敏度、准星外观、音量与动态效果偏好。", DEFAULT_FOOTER_HINT)
+	CrystalModalOrnaments.bind_footer_hint(_tab_bindings, _footer_hint, "自定义移动、射击、意志短刃与技能快捷键。", DEFAULT_FOOTER_HINT)
+	CrystalModalOrnaments.bind_footer_hint(_title_exit, _footer_hint, "返回标题画面；当前房间起点快照与已结算碎屑将保留。", DEFAULT_FOOTER_HINT)
+	CrystalModalOrnaments.bind_footer_hint(reset, _footer_hint, "将当前标签页的灵敏度、准星或键位恢复为出厂默认值。", DEFAULT_FOOTER_HINT)
+	CrystalModalOrnaments.bind_footer_hint(_resume, _footer_hint, "保存当前设置并返回游戏（快捷键 ESC）。", DEFAULT_FOOTER_HINT)
 
 
 func _build_settings(parent: VBoxContainer) -> void:
