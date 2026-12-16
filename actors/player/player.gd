@@ -32,10 +32,15 @@ const FEEL_SEED := 0x5A4E
 
 ## Getting hit flinches the rendering camera. Degrees grow with the share of
 ## max health taken; the cap keeps a burst from throwing the picture around.
-const HURT_SHAKE_BASE := 0.5
-const HURT_SHAKE_PER_HP := 8.0
-const HURT_SHAKE_MAX := 2.2
-const HURT_SHAKE_DURATION := 0.2
+const HURT_SHAKE_BASE := 0.72
+const HURT_SHAKE_PER_HP := 9.0
+const HURT_SHAKE_MAX := 2.5
+const HURT_SHAKE_DURATION := 0.22
+const HURT_ROLL_MIN_DEG := 1.8
+const HURT_ROLL_MAX_DEG := 3.6
+const HURT_PITCH_MIN_DEG := 1.1
+const HURT_PITCH_MAX_DEG := 2.6
+const HURT_KICK_DURATION := 0.24
 const CURRENT_SINK_DEPTH := 1.18
 const CURRENT_SINK_SPEED := 0.64
 const CURRENT_RISE_SPEED := 2.9
@@ -45,6 +50,10 @@ var team := 0
 var boons: BoonManager
 var realm_effects: RealmPlayerEffects
 var fragments: PsycheFragments
+var _hurt_kick_peak := Vector3.ZERO
+var _hurt_kick_left := 0.0
+var _hurt_kick_total := HURT_KICK_DURATION
+var _hurt_roll_alt := 1.0
 var _external_impulse := Vector3.ZERO
 var _external_impulse_left := 0.0
 var current_trapped := false
@@ -722,13 +731,57 @@ func _on_weapon_shake(degrees: float, fov_punch: float, duration: float) -> void
 
 ## Taking damage knocks the rendering camera only: `$Head/Camera3D` stays where
 ## the player aims, so rays, melee and the fixture replay do not move.
-func _on_hurt(dealt: float, _part: Hitbox.BodyPart, _source: Node) -> void:
+func _on_hurt(dealt: float, part: Hitbox.BodyPart, source: Node) -> void:
 	# Armor resists the existing hurt flinch; Health/HUD still report damage.
 	if stats.get_value(Stats.ARMOR) > 0.0:
 		return
 	var max_health := maxf(health.max_health, 1.0)
+	var motion_scale := 0.45 if reduced_motion else 1.0
 	add_view_shake(clampf(HURT_SHAKE_BASE + HURT_SHAKE_PER_HP * dealt / max_health,
-		HURT_SHAKE_BASE, HURT_SHAKE_MAX), 0.0, HURT_SHAKE_DURATION)
+		HURT_SHAKE_BASE, HURT_SHAKE_MAX) * motion_scale, 0.0, HURT_SHAKE_DURATION)
+	_apply_hurt_camera_kick(dealt, part, source)
+
+
+func _apply_hurt_camera_kick(dealt: float, part: Hitbox.BodyPart, source: Node) -> void:
+	var max_health := maxf(health.max_health, 1.0)
+	var severity := clampf(dealt / (max_health * 0.28), 0.0, 1.0)
+	var head_mul := 1.25 if part == Hitbox.BodyPart.HEAD else 1.0
+	var motion_mul := 0.35 if reduced_motion else 1.0
+	var roll_deg := lerpf(HURT_ROLL_MIN_DEG, HURT_ROLL_MAX_DEG, severity) * head_mul * motion_mul
+	var pitch_deg := lerpf(HURT_PITCH_MIN_DEG, HURT_PITCH_MAX_DEG, severity) * head_mul * motion_mul
+	var roll_sign := _hurt_roll_alt
+	var pitch_sign := 1.0
+	if source is Node3D and is_instance_valid(source):
+		var to_src := ((source as Node3D).global_position - global_position) * Vector3(1.0, 0.0, 1.0)
+		if to_src.length_squared() > 0.001:
+			var dir := to_src.normalized()
+			var fwd := (-global_basis.z * Vector3(1.0, 0.0, 1.0)).normalized()
+			var right := (global_basis.x * Vector3(1.0, 0.0, 1.0)).normalized()
+			var side := dir.dot(right)
+			var front := dir.dot(fwd)
+			# Hit from left (side < 0) rolls camera right (-Z); hit from right rolls left (+Z).
+			if absf(side) > 0.12:
+				roll_sign = 1.0 if side > 0.0 else -1.0
+			else:
+				_hurt_roll_alt = -_hurt_roll_alt
+				roll_sign = _hurt_roll_alt
+				roll_deg *= 0.65
+			# Backstab jolts nose downward (-pitch); frontal hit snaps head back (+pitch).
+			pitch_sign = -1.0 if front < -0.25 else 1.0
+	else:
+		_hurt_roll_alt = -_hurt_roll_alt
+		roll_sign = _hurt_roll_alt
+		roll_deg *= 0.70
+	_hurt_kick_peak = Vector3(pitch_deg * pitch_sign, 0.0, roll_deg * roll_sign)
+	_hurt_kick_total = HURT_KICK_DURATION
+	_hurt_kick_left = HURT_KICK_DURATION
+
+
+func hurt_kick_euler() -> Vector3:
+	if _hurt_kick_left <= 0.0:
+		return Vector3.ZERO
+	var frac := clampf(_hurt_kick_left / maxf(_hurt_kick_total, 0.001), 0.0, 1.0)
+	return _hurt_kick_peak * (frac * frac)
 
 
 ## Poses the rendering camera: shake rotation on its local transform and the FOV
@@ -749,8 +802,15 @@ func _update_view_camera(delta: float) -> void:
 			sin(_shake_time * 38.0 + _shake_phase.z) * amp * 0.9)
 		if _shake_left == 0.0:
 			_shake_unscaled = false
+	var kick_deg := Vector3.ZERO
+	if _hurt_kick_left > 0.0:
+		_hurt_kick_left = maxf(_hurt_kick_left - delta, 0.0)
+		kick_deg = hurt_kick_euler()
+		if _hurt_kick_left == 0.0:
+			_hurt_kick_peak = Vector3.ZERO
+	var total_rot := rotation_shake + kick_deg
 	view_camera.transform = Transform3D(Basis.from_euler(Vector3(
-		deg_to_rad(rotation_shake.x), deg_to_rad(rotation_shake.y), deg_to_rad(rotation_shake.z))), Vector3.ZERO)
+		deg_to_rad(total_rot.x), deg_to_rad(total_rot.y), deg_to_rad(total_rot.z))), Vector3.ZERO)
 	var punch := 0.0
 	if _punch_left > 0.0:
 		_punch_left = maxf(_punch_left - punch_dt, 0.0)
@@ -770,7 +830,7 @@ func _update_view_camera(delta: float) -> void:
 
 ## True while the rendering camera is off the aim camera. For tests.
 func view_is_shaking() -> bool:
-	return _shake_left > 0.0 or _punch_left > 0.0
+	return _shake_left > 0.0 or _punch_left > 0.0 or _hurt_kick_left > 0.0
 
 
 func _on_died(_source: Node) -> void:
@@ -779,6 +839,8 @@ func _on_died(_source: Node) -> void:
 	velocity = Vector3.ZERO
 	_shake_left = 0.0
 	_shake_unscaled = false
+	_hurt_kick_left = 0.0
+	_hurt_kick_peak = Vector3.ZERO
 	_punch = 0.0
 	_punch_left = 0.0
 	_punch_unscaled = false

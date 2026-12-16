@@ -12,6 +12,7 @@ var player: Player
 var boss: Enemy
 var settings: GameSettings
 var crosshair: Crosshair
+var damage_indicator: DirectionalDamageIndicator
 var vitals: Vitals
 var weapon_panel: EditorialWeaponPanel
 var ammo: Label
@@ -71,6 +72,13 @@ func _ready() -> void:
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	combat_root.add_child(crosshair)
 
+	damage_indicator = DirectionalDamageIndicator.new()
+	damage_indicator.name = "DirectionalDamageIndicator"
+	damage_indicator.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	damage_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	combat_root.add_child(damage_indicator)
+	damage_indicator.setup(player)
+
 	vitals = Vitals.new()
 	vitals.size = Vector2(456, 78)
 	vitals.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -124,6 +132,7 @@ func _ready() -> void:
 	add_child(combat_feedback)
 	combat_feedback.setup(player)
 	hurt_feedback.combat_feedback = combat_feedback
+	player.health.damaged.connect(_on_player_damaged)
 
 	settings = GameSettings.new()
 	if DisplayServer.get_name() != "headless":
@@ -312,6 +321,17 @@ func set_combat_visible(value: bool) -> void:
 		combat_feedback.set_enabled(combat_root.visible)
 	if not combat_root.visible and is_instance_valid(hurt_feedback):
 		hurt_feedback.clear()
+	if not combat_root.visible and is_instance_valid(damage_indicator):
+		damage_indicator.clear()
+
+
+func _on_player_damaged(amount: float, _part: Hitbox.BodyPart, source: Node) -> void:
+	if not combat_root.visible or not is_instance_valid(damage_indicator):
+		return
+	if source is Node3D:
+		damage_indicator.add_hit(source as Node3D, amount)
+	else:
+		damage_indicator.add_untargeted_hit(amount)
 
 
 func _process(_delta: float) -> void:
@@ -346,6 +366,12 @@ func _apply_settings() -> void:
 		combat_feedback.reduced_motion = settings.reduced_motion
 	if is_instance_valid(vitals):
 		vitals.reduced_motion = settings.reduced_motion
+	if is_instance_valid(damage_indicator):
+		damage_indicator.reduced_motion = settings.reduced_motion
+	if is_instance_valid(hurt_feedback):
+		hurt_feedback.reduced_motion = settings.reduced_motion
+	if is_instance_valid(player):
+		player.reduced_motion = settings.reduced_motion
 	var bus := AudioServer.get_bus_index(MusicDirector.BUS)
 	if bus >= 0:
 		AudioServer.set_bus_mute(bus, settings.music_volume <= 0.001)

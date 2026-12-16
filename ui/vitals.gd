@@ -23,6 +23,10 @@ const DASH_GAP := 6.0
 
 const HP_BAR_CORE := Color("bf383f")
 const HP_BAR_EDGE := Color("7d1e24")
+const HP_TRAIL_BRIGHT := Color("ffe6c2")
+const HURT_FLASH_SECONDS := 0.24
+const HURT_SHAKE_SECONDS := 0.22
+const HURT_SHAKE_MAX_PX := 5.0
 const REVIVE_RIM_READY := Color("dfb96f")
 const REVIVE_RIM_SPENT := Color(0.38, 0.41, 0.48, 0.72)
 const BAR_FRAME_OUTER := Color(0.012, 0.015, 0.022, 0.96)
@@ -52,9 +56,18 @@ var revive_pips: Array[Dictionary] = []
 
 var _trail := HealthTrail.new()
 var _pulse := 0.0
+var hurt_flash := 0.0
+var hurt_shake_offset := 0.0
+var _prev_health := -1.0
+var _hurt_flash_left := 0.0
+var _hurt_shake_left := 0.0
+var _hurt_shake_amp := 0.0
+var _hurt_shake_phase := 0.0
 
 var _shield_groove: ColorRect
 var _hp_groove: ColorRect
+var _ghost_highlight: ColorRect
+var _hp_flash_overlay: ColorRect
 var _dash_tex: Texture2D
 var _defiance_tex: Texture2D
 var _ember_tex: Texture2D
@@ -72,6 +85,12 @@ func setup(owner: Player) -> void:
 	low_hp_tier = LowHpState.Tier.NONE
 	warning = false
 	critical = false
+	hurt_flash = 0.0
+	hurt_shake_offset = 0.0
+	_hurt_flash_left = 0.0
+	_hurt_shake_left = 0.0
+	_hurt_shake_amp = 0.0
+	_prev_health = player.health.health
 	_trail.reset(player.health.health)
 	advance(0.0)
 
@@ -87,6 +106,29 @@ func advance(delta: float) -> void:
 	var health := player.health
 	var current := health.health
 	max_health = maxf(health.max_health, 1.0)
+	if _prev_health < 0.0:
+		_prev_health = current
+	elif current < _prev_health - 0.01:
+		var drop_frac := clampf((_prev_health - current) / max_health, 0.04, 0.50)
+		_hurt_flash_left = HURT_FLASH_SECONDS
+		hurt_flash = 1.0
+		_hurt_shake_left = HURT_SHAKE_SECONDS
+		_hurt_shake_phase = 0.0
+		_hurt_shake_amp = 0.0 if reduced_motion else lerpf(3.0, HURT_SHAKE_MAX_PX, clampf(drop_frac / 0.28, 0.0, 1.0))
+	_prev_health = current
+	if _hurt_flash_left > 0.0:
+		_hurt_flash_left = maxf(0.0, _hurt_flash_left - delta)
+		hurt_flash = pow(_hurt_flash_left / HURT_FLASH_SECONDS, 1.35) if _hurt_flash_left > 0.0 else 0.0
+	else:
+		hurt_flash = 0.0
+	if _hurt_shake_left > 0.0 and not reduced_motion:
+		_hurt_shake_left = maxf(0.0, _hurt_shake_left - delta)
+		_hurt_shake_phase += delta * 58.0
+		var shake_fade := clampf(_hurt_shake_left / HURT_SHAKE_SECONDS, 0.0, 1.0)
+		hurt_shake_offset = sin(_hurt_shake_phase) * _hurt_shake_amp * shake_fade if _hurt_shake_left > 0.0 else 0.0
+	else:
+		_hurt_shake_left = 0.0
+		hurt_shake_offset = 0.0
 	_trail.advance(current, delta)
 	if health.unbuffered:
 		_trail.reset(current)
@@ -235,7 +277,7 @@ func _ensure_visuals() -> void:
 			1.0,
 			CrystalStyle.HP_CRIMSON_CORE,
 			CrystalStyle.HP_CRIMSON_EDGE,
-			CrystalStyle.HP_TRAIL_ASH,
+			HP_TRAIL_BRIGHT,
 			CrystalStyle.MUTED_SLATE_LIP,
 			6.0,
 			0.0,
@@ -243,15 +285,30 @@ func _ensure_visuals() -> void:
 			0.07,
 			true
 		)
+	if not is_instance_valid(_ghost_highlight):
+		_ghost_highlight = ColorRect.new()
+		_ghost_highlight.name = "GhostDamageTrail"
+		_ghost_highlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_ghost_highlight.color = Color(1.0, 0.92, 0.78, 0.86)
+		_ghost_highlight.visible = false
+		add_child(_ghost_highlight)
+	if not is_instance_valid(_hp_flash_overlay):
+		_hp_flash_overlay = ColorRect.new()
+		_hp_flash_overlay.name = "HpHurtFlash"
+		_hp_flash_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hp_flash_overlay.color = Color(1.0, 0.94, 0.92, 0.0)
+		_hp_flash_overlay.visible = false
+		add_child(_hp_flash_overlay)
 
 
 func _layout_metrics() -> Dictionary:
 	var h := maxf(size.y, 76.0)
 	var bar_w := minf(BAR_WIDTH, maxf(size.x * 0.48, 168.0))
 	var hp_y := h - BAR_HEIGHT - 8.0
-	var hp_rect := Rect2(2.0, hp_y, bar_w, BAR_HEIGHT)
+	var hp_x := 2.0 + hurt_shake_offset
+	var hp_rect := Rect2(hp_x, hp_y, bar_w, BAR_HEIGHT)
 	var shield_y := hp_y - SHIELD_HEIGHT - 4.0
-	var shield_rect := Rect2(2.0, shield_y, bar_w, SHIELD_HEIGHT)
+	var shield_rect := Rect2(hp_x, shield_y, bar_w, SHIELD_HEIGHT)
 	var revive_y := (shield_y if shield_visible else hp_y) - REVIVE_PIP_SIZE - 5.0
 	return {
 		"hp_rect": hp_rect,
@@ -288,15 +345,37 @@ func _sync_visuals() -> void:
 
 	var hp_frac := clampf(displayed_health / maxf(max_health, 1.0), 0.0, 1.0)
 	var trail_frac := clampf(delayed_health / maxf(max_health, 1.0), 0.0, 1.0)
+	var flash_w := hurt_flash * (0.45 if reduced_motion else 1.0)
+	if flash_w > 0.01:
+		hp_core = hp_core.lerp(Color(1.0, 0.88, 0.85), flash_w * 0.72)
+		hp_edge = hp_edge.lerp(Color(0.96, 0.24, 0.24), flash_w * 0.65)
+		groove_shimmer = maxf(groove_shimmer, flash_w * 0.95)
+	var hp_rect: Rect2 = m["hp_rect"]
 	CrystalStyle.sync_groove(
 		_hp_groove,
-		m["hp_rect"],
+		hp_rect,
 		hp_frac,
 		maxf(trail_frac, hp_frac),
 		groove_shimmer,
 		hp_core,
-		hp_edge
+		hp_edge,
+		CrystalStyle.MUTED_SLATE_LIP.lerp(Color(1.0, 0.92, 0.88), flash_w)
 	)
+	if is_instance_valid(_ghost_highlight):
+		var ghost_span := maxf(trail_frac - hp_frac, 0.0)
+		_ghost_highlight.visible = ghost_span > 0.004
+		if _ghost_highlight.visible:
+			var gx := hp_rect.position.x + hp_rect.size.x * hp_frac
+			var gw := maxf(hp_rect.size.x * ghost_span, 2.0)
+			_ghost_highlight.position = Vector2(gx, hp_rect.position.y + 1.5)
+			_ghost_highlight.size = Vector2(gw, maxf(hp_rect.size.y - 3.0, 4.0))
+			_ghost_highlight.color = Color(1.0, 0.94, 0.80, 0.84 + 0.14 * flash_w)
+	if is_instance_valid(_hp_flash_overlay):
+		_hp_flash_overlay.visible = flash_w > 0.02
+		if _hp_flash_overlay.visible:
+			_hp_flash_overlay.position = hp_rect.position
+			_hp_flash_overlay.size = hp_rect.size
+			_hp_flash_overlay.color = Color(1.0, 0.90, 0.88, flash_w * 0.58)
 
 	_shield_groove.visible = shield_visible
 	if shield_visible:
@@ -333,7 +412,9 @@ func _draw() -> void:
 		trim_col = Color("e05259").lerp(BAR_FRAME_TRIM, 0.25 * (1.0 - pulse))
 	elif low_hp_tier == LowHpState.Tier.WARNING:
 		trim_col = BAR_FRAME_TRIM.lerp(Color("d65a60"), 0.45 + 0.35 * pulse)
-	draw_rect(hp_rect.grow(1.0), trim_col, false, 1.1)
+	if hurt_flash > 0.02:
+		trim_col = trim_col.lerp(Color(1.0, 0.94, 0.90), hurt_flash * 0.88)
+	draw_rect(hp_rect.grow(1.0), trim_col, false, 1.6 if hurt_flash > 0.1 else 1.1)
 
 	# Conditional shield trim and numeric readout
 	if shield_visible:
@@ -374,6 +455,8 @@ func _draw() -> void:
 		hp_col = Color("ff6b72")
 	elif low_hp_tier == LowHpState.Tier.WARNING:
 		hp_col = Color("f09396")
+	if hurt_flash > 0.05:
+		hp_col = hp_col.lerp(Color(1.0, 0.42, 0.42), hurt_flash * 0.85)
 	var hp_font_px := 21
 	var hp_text_x := hp_rect.end.x + 12.0
 	var hp_baseline := hp_rect.position.y + hp_rect.size.y - 1.0

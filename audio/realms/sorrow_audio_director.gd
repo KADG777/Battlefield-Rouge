@@ -12,7 +12,7 @@ func _ready() -> void:
 	# Prepare motion and realm cues during room load rather than first trigger.
 	SorrowSoundBank.get_sound(&"water_step")
 	SorrowSoundBank.get_sound(&"water_slide")
-	for kind in [&"water_bell", &"tear_return", &"tear_spray", &"glass"]:
+	for kind in [&"water_bell", &"tear_return", &"tear_spray", &"glass", &"corroder_dive", &"corroder_emerge"]:
 		SorrowSoundBank.get_sound(kind)
 	SorrowSoundBank.get_sound(&"rain", true)
 	SorrowCry.prepare()

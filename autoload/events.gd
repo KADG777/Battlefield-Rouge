@@ -21,3 +21,6 @@ signal run_won
 signal sin_defeated(count: int)
 ## Successful blade reflection; UI owns the optional hitstop.
 signal blade_parried(position: Vector3)
+## Off-screen ambush / flank telegraph; HUD renders a directional warning arc.
+signal ambush_warning(source: Node3D, world_position: Vector3, duration: float, color: Color)
+signal ambush_warning_cleared(source: Node3D)

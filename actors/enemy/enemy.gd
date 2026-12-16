@@ -1015,9 +1015,49 @@ func try_elite_blink() -> bool:
 		var floor_hit := space.intersect_ray(floor_q)
 		if not _is_safe_floor_hit(floor_hit, dest.y, 1.8):
 			continue
+		var origin_pos := global_position
 		global_position = Vector3(dest.x, floor_hit.position.y + 0.05, dest.z)
+		_emit_elite_blink_feedback(origin_pos, global_position)
 		return true
 	return false
+
+
+func _emit_elite_blink_feedback(origin_pos: Vector3, dest_pos: Vector3) -> void:
+	if not is_inside_tree():
+		return
+	var voice := get_node_or_null("EliteBlinkAudio") as AudioStreamPlayer3D
+	if voice == null:
+		voice = AudioStreamPlayer3D.new()
+		voice.name = "EliteBlinkAudio"
+		voice.unit_size = 5.5
+		voice.max_distance = 28.0
+		voice.attenuation_filter_cutoff_hz = 14000.0
+		add_child(voice)
+	voice.top_level = true
+	voice.global_position = dest_pos + Vector3.UP * 1.0
+	voice.stream = ProceduralAudio.generate("elite_blink")
+	voice.volume_db = -3.5
+	voice.play()
+	if get_parent() != null:
+		for pos: Vector3 in [origin_pos, dest_pos]:
+			var ring := MeshInstance3D.new()
+			ring.mesh = EnemyVfxStyle.carved_halo_mesh(0.42, 0.78, 0.10, 12)
+			ring.material_override = EnemyVfxStyle.make_status_material(
+				0, Color(0.55, 0.42, 0.96), Color(0.86, 0.82, 1.0), 1.45)
+			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			get_parent().add_child(ring)
+			ring.global_position = pos + Vector3.UP * 0.95
+			var tw := ring.create_tween()
+			tw.set_parallel(true)
+			tw.tween_property(ring, "scale", Vector3(1.8, 0.35, 1.8), 0.28).set_ease(Tween.EASE_OUT)
+			tw.tween_property(ring, "rotation:y", PI * 0.85, 0.28)
+			tw.chain().tween_callback(ring.queue_free)
+	if is_instance_valid(target):
+		var to_self := (dest_pos - target.global_position) * Vector3(1.0, 0.0, 1.0)
+		var player_fwd := (-target.global_basis.z) * Vector3(1.0, 0.0, 1.0)
+		if to_self.length_squared() > 0.01 and player_fwd.length_squared() > 0.01:
+			if to_self.normalized().dot(player_fwd.normalized()) < 0.35:
+				Events.ambush_warning.emit(self, dest_pos, 0.75, Color(0.62, 0.48, 0.96))
 
 ## Idempotent. Only regular patrol/chase speed follows tempo at half strength;
 ## a standing actor stays at 0.0 and lunge/knockback impulses are untouched.

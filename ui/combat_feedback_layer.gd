@@ -22,6 +22,9 @@ const LOW_HP_ENTER := LowHpState.WARNING_ENTER
 const LOW_HP_EXIT := LowHpState.WARNING_EXIT
 const CRITICAL_HP_ENTER := LowHpState.CRITICAL_ENTER
 const CRITICAL_HP_EXIT := LowHpState.CRITICAL_EXIT
+const LOW_HP_ALERT_FRACTION := 0.30
+const LOW_HP_ALERT_REARM := 0.42
+const LOW_HP_ALERT_COOLDOWN := 4.0
 
 var hitmarker: Label
 var kill_text: Label
@@ -35,11 +38,13 @@ var evaded_audio: AudioStreamPlayer
 var hurt_audio: AudioStreamPlayer
 var hurt_heavy_audio: AudioStreamPlayer
 var heartbeat: AudioStreamPlayer
+var low_hp_alert_audio: AudioStreamPlayer
 
 var kill_combo := 0
 var kill_combo_left := 0.0
 var kill_text_left := 0.0
 var hurt_sound_plays := 0
+var low_hp_alert_plays := 0
 var low_hp_state := LowHpState.new()
 var low_hp := false
 var low_hp_tier: LowHpState.Tier = LowHpState.Tier.NONE
@@ -59,6 +64,8 @@ var _pitch_left := 0.0
 var _hurt_pending := 0.0
 var _hurt_headshot := false
 var _hurt_merge_left := 0.0
+var _low_hp_alert_armed := true
+var _low_hp_alert_cooldown := 0.0
 
 
 func setup(player: Player, options := {}) -> void:
@@ -92,6 +99,7 @@ func setup(player: Player, options := {}) -> void:
 	hurt_audio = _voice("HurtAudio", ProceduralAudio.generate("player_hurt"))
 	hurt_heavy_audio = _voice("HurtHeavyAudio", ProceduralAudio.generate("player_hurt_heavy"))
 	heartbeat = _voice("Heartbeat", ProceduralAudio.generate("heartbeat"), -14.0)
+	low_hp_alert_audio = _voice("LowHpAlertAudio", ProceduralAudio.generate("low_hp_alert"), -2.5)
 	player.weapon.hit_landed.connect(on_hit_landed)
 	player.melee.hit_landed.connect(on_hit_landed.bind(true))
 	for emitter: Node in [player.weapon, player.melee]:
@@ -268,8 +276,10 @@ func _on_player_damaged(amount: float, part: Hitbox.BodyPart, _source: Node) -> 
 
 func _play_hurt_sound(amount: float, headshot: bool) -> void:
 	var threshold := HURT_HEAVY_FRACTION * maxf(_player.health.max_health, 1.0)
-	var voice := hurt_heavy_audio if headshot or amount >= threshold else hurt_audio
-	voice.volume_db = lerpf(-5.0, 0.0, minf(amount / threshold, 1.0))
+	var heavy := headshot or amount >= threshold
+	var voice := hurt_heavy_audio if heavy else hurt_audio
+	var ratio := minf(amount / threshold, 1.0)
+	voice.volume_db = lerpf(1.5, 3.5, ratio) if heavy else lerpf(-1.0, 2.0, ratio)
 	voice.play()
 	hurt_sound_plays += 1
 
@@ -281,6 +291,8 @@ func set_low_hp_suppressed(value: bool) -> void:
 	if value:
 		if is_instance_valid(heartbeat) and heartbeat.playing:
 			heartbeat.stop()
+		if is_instance_valid(low_hp_alert_audio) and low_hp_alert_audio.playing:
+			low_hp_alert_audio.stop()
 		low_hp_state.tier = LowHpState.Tier.NONE
 		low_hp_state.heartbeat_left = 0.0
 		low_hp = false
@@ -298,6 +310,17 @@ func _exit_tree() -> void:
 
 func _update_low_health(delta: float) -> void:
 	var health := _player.health
+	var hp_ratio := health.health / maxf(health.max_health, 1.0)
+	_low_hp_alert_cooldown = maxf(0.0, _low_hp_alert_cooldown - delta)
+	if not _low_hp_suppressed and not health.is_dead() and health.health > 0.0:
+		if hp_ratio > LOW_HP_ALERT_REARM:
+			_low_hp_alert_armed = true
+		elif _low_hp_alert_armed and hp_ratio <= LOW_HP_ALERT_FRACTION and _low_hp_alert_cooldown <= 0.0:
+			_low_hp_alert_armed = false
+			_low_hp_alert_cooldown = LOW_HP_ALERT_COOLDOWN
+			if is_instance_valid(low_hp_alert_audio):
+				low_hp_alert_audio.play()
+				low_hp_alert_plays += 1
 	var step_result := low_hp_state.step(
 		health.health, health.max_health, delta, _low_hp_suppressed, reduced_motion
 	)
@@ -323,6 +346,10 @@ func _update_low_health(delta: float) -> void:
 func _clear_heartbeat() -> void:
 	if is_instance_valid(heartbeat) and heartbeat.playing:
 		heartbeat.stop()
+	if is_instance_valid(low_hp_alert_audio) and low_hp_alert_audio.playing:
+		low_hp_alert_audio.stop()
+	_low_hp_alert_armed = true
+	_low_hp_alert_cooldown = 0.0
 	low_hp_state.reset()
 	low_hp = false
 	low_hp_tier = LowHpState.Tier.NONE
@@ -339,7 +366,7 @@ func _on_player_died(_source: Node) -> void:
 func _clear_feedback(keep_numbers := false) -> void:
 	_clear_heartbeat()
 	for voice: AudioStreamPlayer in [hit_audio, kill_audio, kill_head_audio, tink_audio,
-			blocked_audio, evaded_audio, hurt_audio, hurt_heavy_audio]:
+			blocked_audio, evaded_audio, hurt_audio, hurt_heavy_audio, low_hp_alert_audio]:
 		if is_instance_valid(voice):
 			voice.stop()
 	if _marker_tween != null:

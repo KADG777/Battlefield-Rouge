@@ -31,6 +31,9 @@ const COMMON_KINDS := [
 	"clock_hit", "clock_perfect", "clock_break", "shockwave",
 	"hit_block", "pistol_low_ammo",
 ]
+const FEEDBACK_KINDS := [
+	"low_hp_alert", "elite_blink",
+]
 const ARSENAL_KINDS := [
 	"gun_pistol", "gun_pistol_fan", "gun_rifle", "gun_shotgun",
 	"gun_gatling", "gatling_spin_loop", "gun_laser", "laser_overheat_vent",
@@ -90,6 +93,8 @@ static var _cache: Dictionary = {}
 static func prepare_common() -> void:
 	for kind in COMMON_KINDS:
 		generate(kind)
+	for kind in FEEDBACK_KINDS:
+		generate(kind)
 
 
 static func prepare_arsenal() -> void:
@@ -123,14 +128,18 @@ static func _generate_uncached(kind: String) -> AudioStreamWAV:
 			return _ping(0.16, [2900.0, 4300.0], 30.0)
 		"brittle_glass":
 			return _ping(0.24, [2700.0, 4250.0, 6150.0, 8310.0], 18.0)
-		# Taking a hit: a low muffled thud with a little grit. The heavy variant
-		# falls deeper and rings longer for big hits and headshots.
+		# Taking a hit: chest punch layered with a sharp obsidian-crystal fracture
+		# snap so hurt cues cut cleanly through gunshots. Heavy rings deeper & longer.
 		"player_hurt":
-			return _hurt_thump(0.18, 170.0, 62.0, 26.0, 0.55, 31)
+			return _hurt_thump(0.19, 175.0, 56.0, 22.0, 0.65, 31, false)
 		"player_hurt_heavy":
-			return _hurt_thump(0.30, 120.0, 42.0, 15.0, 0.8, 32)
+			return _hurt_thump(0.32, 124.0, 38.0, 13.5, 0.92, 32, true)
 		"heartbeat":
 			return _heartbeat()
+		"low_hp_alert":
+			return _low_hp_alert()
+		"elite_blink":
+			return _elite_blink()
 		"dry":
 			return _click_sequence([0.0], 0.04)
 		"hit_flesh":
@@ -398,25 +407,99 @@ static func _kill_confirm(head: bool) -> AudioStreamWAV:
 	return _make_wav(data)
 
 
-## Player hurt: a sine thud falling from `from` to `to` Hz with low-passed
-## noise grit on top. The heavy variant starts lower and decays slower.
+## Player hurt: chest impact thud + sharp obsidian-crystal armor crackle so
+## damage cuts cleanly through weapon fire and realm ambience.
 static func _hurt_thump(duration: float, from: float, to: float, decay: float,
-		grit: float, seed: int) -> AudioStreamWAV:
+		grit: float, seed: int, heavy := false) -> AudioStreamWAV:
 	var sample_count := int(duration * SAMPLE_RATE)
 	var data := PackedByteArray()
 	data.resize(sample_count * 2)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20240712 + seed
-	var grit_alpha := _legacy_alpha(0.12)
+	var grit_alpha := _legacy_alpha(0.16)
+	var hp_alpha := _legacy_alpha(0.42)
 	var phase := 0.0
+	var sub_phase := 0.0
 	var lowpass := 0.0
+	var highpass_lp := 0.0
+	var partials: Array[float] = [2380.0, 3620.0, 5140.0]
+	if heavy:
+		partials = [1960.0, 2940.0, 4380.0, 6120.0]
+	var crack_decay := 34.0 if not heavy else 21.0
 	for i in sample_count:
 		var t := float(i) / SAMPLE_RATE
-		phase += TAU * lerpf(from, to, 1.0 - exp(-t * 30.0)) / SAMPLE_RATE
-		var thud := sin(phase) * exp(-t * decay) * 0.9
-		lowpass += (rng.randf_range(-1.0, 1.0) - lowpass) * grit_alpha
-		var dust := lowpass * exp(-t * 34.0) * grit * 1.6
-		var mixed := tanh((thud + dust) * 1.2) * minf(t / 0.003, 1.0)
+		var white := rng.randf_range(-1.0, 1.0)
+		phase += TAU * lerpf(from, to, 1.0 - exp(-t * 32.0)) / SAMPLE_RATE
+		sub_phase += TAU * lerpf(from * 0.55, to * 0.72, 1.0 - exp(-t * 18.0)) / SAMPLE_RATE
+		var thud := sin(phase) * exp(-t * decay) * (0.95 if not heavy else 1.05)
+		if heavy:
+			thud += sin(sub_phase) * exp(-t * 11.0) * 0.55
+		lowpass += (white - lowpass) * grit_alpha
+		var dust := lowpass * exp(-t * 30.0) * grit * 1.45
+		# High-frequency mineral/crystal fracture snap (cuts through gunshots).
+		highpass_lp += (white - highpass_lp) * hp_alpha
+		var crisp_noise := (white - highpass_lp) * (
+			exp(-t * 78.0) * 0.52
+			+ (exp(-maxf(t - 0.022, 0.0) * 65.0) * 0.34 if t >= 0.022 else 0.0)
+		)
+		var crystal := 0.0
+		for p_idx in partials.size():
+			var gain := (0.20 if not heavy else 0.24) / sqrt(float(p_idx + 1))
+			crystal += sin(TAU * partials[p_idx] * t) * exp(-t * crack_decay) * gain
+		var attack := minf(t / 0.002, 1.0)
+		var release := minf((duration - t) / 0.015, 1.0)
+		var mixed := tanh((thud + dust + crisp_noise + crystal) * 1.38) * attack * release
+		var value := int(clampf(mixed, -1.0, 1.0) * 32767.0) & 0xFFFF
+		data[i * 2] = value & 0xFF
+		data[i * 2 + 1] = (value >> 8) & 0xFF
+	return _make_wav(data)
+
+
+## Restrained dual-tone obsidian crystal chime played once when crossing into low HP.
+static func _low_hp_alert() -> AudioStreamWAV:
+	var duration := 0.38
+	var sample_count := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(sample_count * 2)
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		var tone_a := (sin(TAU * 784.0 * t) * 0.44 + sin(TAU * 1568.0 * t) * 0.16) * exp(-t * 10.5)
+		var tone_b := 0.0
+		if t >= 0.11:
+			var local := t - 0.11
+			tone_b = (sin(TAU * 587.33 * local) * 0.50 + sin(TAU * 1174.66 * local) * 0.18) * exp(-local * 8.5)
+		var attack := minf(t / 0.004, 1.0)
+		var release := minf((duration - t) / 0.03, 1.0)
+		var mixed := tanh((tone_a + tone_b) * 1.15) * attack * release * 0.85
+		var value := int(clampf(mixed, -1.0, 1.0) * 32767.0) & 0xFFFF
+		data[i * 2] = value & 0xFF
+		data[i * 2 + 1] = (value >> 8) & 0xFF
+	return _make_wav(data)
+
+
+## Crisp crystalline phase-shift shimmer for elite blink telegraphs.
+static func _elite_blink() -> AudioStreamWAV:
+	var duration := 0.26
+	var sample_count := int(duration * SAMPLE_RATE)
+	var data := PackedByteArray()
+	data.resize(sample_count * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20240799
+	var lp := 0.0
+	var hp_alpha := _legacy_alpha(0.35)
+	var phase := 0.0
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		lp += (white - lp) * hp_alpha
+		var freq := lerpf(540.0, 1880.0, clampf(t / 0.14, 0.0, 1.0))
+		phase += TAU * freq / SAMPLE_RATE
+		var sweep := sin(phase) * exp(-t * 12.0) * 0.42
+		var shimmer := (sin(TAU * 2640.0 * t) * 0.20 + sin(TAU * 3960.0 * t) * 0.14) * exp(-t * 15.0)
+		var whoosh := (white - lp) * sin(PI * clampf(t / duration, 0.0, 1.0)) * 0.34
+		var attack := minf(t / 0.003, 1.0)
+		var release := minf((duration - t) / 0.02, 1.0)
+		var mixed := tanh((sweep + shimmer + whoosh) * 1.2) * attack * release * 0.88
 		var value := int(clampf(mixed, -1.0, 1.0) * 32767.0) & 0xFFFF
 		data[i * 2] = value & 0xFF
 		data[i * 2 + 1] = (value >> 8) & 0xFF

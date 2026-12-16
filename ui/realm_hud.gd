@@ -14,7 +14,7 @@ var settings: GameSettings
 var vitals: Vitals
 var weapon_panel: EditorialWeaponPanel
 var crosshair: Crosshair
-var damage_indicator: DamageIndicator
+var damage_indicator: DirectionalDamageIndicator
 var inspector: BuildInspector
 var pause_menu: PauseMenu
 var mind_dust_badge: MindDustBadge
@@ -147,7 +147,7 @@ func _ready() -> void:
 	crosshair.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(crosshair)
 
-	damage_indicator = DamageIndicator.new()
+	damage_indicator = DirectionalDamageIndicator.new()
 	damage_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	damage_indicator.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(damage_indicator)
@@ -1058,8 +1058,11 @@ func _damaged(amount: float, _part: Hitbox.BodyPart, source: Node) -> void:
 	if stage.player.health.last_damage_context.get("environmental_penalty", false):
 		_fall_notice.text = "坠落 -%d 生命  ·  已返回安全平台" % int(amount)
 		_fall_notice_left = 2.5
-	if source is Node3D and stage.player.realm_effects.warnings_enabled:
-		damage_indicator.add_hit(source, amount)
+	if stage.player.realm_effects.warnings_enabled:
+		if source is Node3D:
+			damage_indicator.add_hit(source as Node3D, amount)
+		else:
+			damage_indicator.add_untargeted_hit(amount)
 
 
 func _on_wave_spawned(_stage: RealmStage, wave_index: int, total_waves: int) -> void:
@@ -1190,6 +1193,10 @@ func _apply_settings() -> void:
 		vitals.reduced_motion = settings.reduced_motion
 	if is_instance_valid(room_clear_feedback):
 		room_clear_feedback.reduced_motion = settings.reduced_motion
+	if is_instance_valid(damage_indicator):
+		damage_indicator.reduced_motion = settings.reduced_motion
+	if is_instance_valid(hurt_feedback):
+		hurt_feedback.reduced_motion = settings.reduced_motion
 	if is_instance_valid(stage) and is_instance_valid(stage.player):
 		stage.player.reduced_motion = settings.reduced_motion
 
