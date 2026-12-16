@@ -41,7 +41,8 @@ func _run() -> void:
 	check("title Continue reaches the real Hub forge altar",forge!=null and RunDirector.current_stage==null and get_tree().paused and hub.hub_reason=="title")
 	await capture("campaign-forge-start.png")
 	for id in ["resolve","resolve","reflex","reflex","reflex","focus","focus","focus","reroll","reroll","reroll","defiance","first_edge"]:
-		(forge._cards[id].button as Button).pressed.emit()
+		var row_id := str(MetaProgressionStore.MIRROR_NODES[id]["row"])
+		forge.get_active_upgrade_button(row_id).pressed.emit()
 	check("real Forge button transactions unlock talents and deduct saved currency",MetaProgression.maximum_health()==120 and MetaProgression.level("first_edge")==1 and MetaProgression.will_shards<2000 and MetaProgression.reality_anchors<30)
 	await capture("campaign-forge-upgraded.png")
 	forge.close()

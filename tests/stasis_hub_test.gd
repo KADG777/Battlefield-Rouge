@@ -265,9 +265,9 @@ func _test_forge(hub: StasisHub) -> void:
 	var forge := hub.get_node_or_null("CrownForge") as CrownForge
 	if not _check("interact opens and pauses the real Forge", forge != null and get_tree().paused):
 		return
-	(forge._cards["resolve"].button as Button).pressed.emit()
-	(forge._cards["reflex"].button as Button).pressed.emit()
-	(forge._cards["focus"].button as Button).pressed.emit()
+	forge.get_active_upgrade_button("r2").pressed.emit()
+	forge.get_active_upgrade_button("r4").pressed.emit()
+	forge.get_active_upgrade_button("r5").pressed.emit()
 	_check("real purchases deduct the wallet and update health, dash and crit multiplier while open",
 		MetaProgression.will_shards == 0 and hub.player.health.max_health == 110.0
 		and hub.player.dash_max_charges() == 3 and is_equal_approx(hub.player.stats.get_value(Stats.CRIT_MULTIPLIER), 1.35 * 1.12))

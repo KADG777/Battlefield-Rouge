@@ -360,7 +360,7 @@ func _run() -> void:
 		return
 	var will_before := MetaProgression.will_shards
 	var max_before := hub.player.health.max_health
-	(forge._cards["resolve"].button as Button).pressed.emit()
+	forge.get_active_upgrade_button("r2").pressed.emit()
 	_check("the forge charges once and refreshes the hub player immediately",
 		MetaProgression.will_shards < will_before and MetaProgression.level("resolve") == 1
 		and hub.player.health.max_health == max_before + 10.0)
