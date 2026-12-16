@@ -63,7 +63,7 @@ func _ready() -> void:
 	crown.set_cinematic_hidden(false)
 	crown.configure_history(5,4,"combat")
 	await get_tree().process_frame
-	player.health.apply_damage(99999, Hitbox.BodyPart.BODY)
+	player.health.apply_damage(99999, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	check("actual Player death stops speech and clears subtitles and glare", not crown.audio.playing and crown.subtitle.text.is_empty() and not crown.layer.visible)
 	crown.configure_history(6,4,"abyss")
 	await get_tree().process_frame

@@ -111,10 +111,11 @@ func _run() -> void:
 	_check("a breaking hit absorbs capacity and applies only the overflow",player.health.health==hp-30
 		and before-target.health==100.0 and pulses[0]==3)
 	shield._process(8.01)
+	player.health.clear_hurt_grace()
 	shield.try_activate()
 	player.health.apply_damage(10,Hitbox.BodyPart.HEAD,source)
 	player.health.apply_damage(10,Hitbox.BodyPart.LIMB,source)
-	_check("absorption uses real body-part-scaled damage",shield.absorbed_damage()==21.0)
+	_check("absorption uses real body-part-scaled damage",is_equal_approx(shield.absorbed_damage(), 16.0))
 	shield.cancel()
 	player.stats.apply_buff(BuffPool.ALL[6])
 	player.stats.apply_buff(BuffPool.ALL[7])

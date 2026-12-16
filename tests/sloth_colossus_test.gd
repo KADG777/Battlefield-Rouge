@@ -43,7 +43,7 @@ func _ready() -> void:
 	check("the pause freezes the visible pendulum", sculpture._pendulum.rotation.x == frozen_pendulum)
 	get_tree().paused = false
 	await frames(100)
-	check("expanding slam hits the player's actual Health",player.health.health==78 and slam.hit_count==1)
+	check("expanding slam hits the player's actual Health",is_equal_approx(player.health.health, 100.0 - SlothColossusAttack.WAVE_DAMAGE) and slam.hit_count==1)
 	await frames(80)
 	check("slam ends and gives a recovery window",not is_instance_valid(boss.active_attack) and boss.recovery_left>0)
 	check("phase 1 recovery and cooldown breathe at 1.25/1.15",is_equal_approx(boss.recovery_left,SlothColossus.RECOVERY_PHASE1) and is_equal_approx(boss.cooldown_left,SlothColossus.COOLDOWN_PHASE1))
@@ -170,7 +170,7 @@ func _ready() -> void:
 		if is_instance_valid(phase_two_wave):
 			double_wave = maxi(double_wave,phase_two_wave.hit_count)
 		await get_tree().physics_frame
-	check("phase 2 slam adds a faster second wave (%d hits, %.0f HP)" % [double_wave,player.health.health],player.health.health==56 and double_wave==2)
+	check("phase 2 slam adds a faster second wave (%d hits, %.0f HP)" % [double_wave,player.health.health],is_equal_approx(player.health.health, 100.0 - 2.0 * SlothColossusAttack.WAVE_DAMAGE) and double_wave==2)
 	# Leave one hazard and one suspended shell alive so death has to clear both.
 	boss.start_attack(3)
 	await frames(120)

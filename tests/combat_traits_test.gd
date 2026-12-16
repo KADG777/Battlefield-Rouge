@@ -111,6 +111,7 @@ func _run() -> void:
 	player.stats.apply_buff(BuffPool.ALL[3])
 	_check("repeated blade core raises storage capacity", traits.capacity() == 2)
 	print("== shield counterattack")
+	player.health.clear_hurt_grace()
 	player.stats.apply_buff(BuffPool.ALL[6])
 	var pulses := [0]
 	traits.shield_pulsed.connect(func(): pulses[0] += 1)

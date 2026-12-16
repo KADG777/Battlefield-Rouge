@@ -96,6 +96,7 @@ func run_checks() -> void:
 		grounded_limbs = grounded_limbs and joint.y >= 0.0 and joint.y < 0.2
 	check("crawler has four anatomical contact limbs beneath its horizontal torso", grounded_limbs)
 	check("faller starts warned pounce", faller.start_attack())
+	player.health.clear_hurt_grace()
 	hp_before = player.health.health
 	faller.advance_attack(0.9)
 	check("pounce has real forward velocity and a single claw hit", faller.velocity.length() > 10 and player.health.health < hp_before and faller.pounce_hits == 1)

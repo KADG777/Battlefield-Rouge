@@ -83,7 +83,7 @@ func _run() -> void:
 	if is_instance_valid(stage.selection): stage.selection._buttons[0].pressed.emit()
 	await frames()
 	stage.player.health.health = 100
-	stage.player.health.apply_damage(99999,Hitbox.BodyPart.BODY)
+	stage.player.health.apply_damage(99999,Hitbox.BodyPart.BODY,null,{"true_damage":true})
 	check("real fatal combat uses one revival without settling or recording death",MetaProgression.defiance_consumed and not RunDirector._dead and is_equal_approx(stage.player.health.health,stage.player.health.max_health*0.5))
 	stage.player.health.health = 37
 	RunDirector.capture_player(stage.player)

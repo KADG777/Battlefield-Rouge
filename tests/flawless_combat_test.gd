@@ -62,7 +62,8 @@ func _run() -> void:
 	boss.begin_move(FlawlessDoppelganger.Move.DASH_BLADE)
 	hp = player.health.health
 	await frames(60)
-	check("dash blade and crescent land for 28 + 16 when not dodged",is_equal_approx(hp-player.health.health,44.0) and boss.slashes==2)
+	check("dash blade lands for 28 and hurt_grace prevents same-frame crescent double-hit",
+		is_equal_approx(hp-player.health.health,FlawlessDoppelganger.SLASH_DAMAGE) and boss.slashes==2 and boss.crescents>=2)
 	await frames(35)
 	player.position = boss.position+Vector3(5,0,4)
 

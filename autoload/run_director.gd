@@ -133,7 +133,7 @@ const TEMPO_SCALES := [1.12, 1.24, 1.38, 1.52]
 ## Pride (FlawlessDoppelganger) lives in the endgame climax with its own 1.0x
 ## baseline and must never stack with BOSS_HP_SCALES.
 const BOSS_HP_SCALES := [1.40, 2.20, 3.20, 4.50]
-const BOSS_DAMAGE_SCALES := [1.15, 1.32, 1.52, 1.75]
+const BOSS_DAMAGE_SCALES := [0.85, 0.95, 1.08, 1.22]
 const BOSS_TEMPO_SCALES := [1.15, 1.28, 1.42, 1.55]
 ## Losing Sloth deprives the run of rest: every later room runs faster.
 const SLOTH_HASTE := 0.12

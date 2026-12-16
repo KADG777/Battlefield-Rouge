@@ -69,6 +69,7 @@ func run_checks() -> void:
 	wall.queue_free()
 	await frames(2)
 	boss.start_attack(1)
+	player.health.clear_hurt_grace()
 	direction = (player.global_position + Vector3.UP - boss.eye_position()).normalized()
 	boss.beam_damage(direction)
 	check("cutting beam resolves a real Hitbox ray", player.health.health < hp)

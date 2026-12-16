@@ -169,7 +169,7 @@ func run_checks() -> void:
 		WrathSoundBank.get_sound(&"wrath_kiln", true).save_to_wav("res://docs/proof/issue-178/kiln.wav")
 		WrathSoundBank.get_sound(&"wrath_wall_slam").save_to_wav("res://docs/proof/issue-178/wall-slam.wav")
 	stage.player.health.invulnerable = false
-	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY)
+	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	check("real death stops every managed sound", director.stopped and director.voices.all(func(v): return not v.playing) and director.actor_voices.bindings.is_empty())
 	# Remove this room's geometry and actors before placing another room at the origin.
 	stage.queue_free()
@@ -225,7 +225,7 @@ func legacy_fallback_checks() -> void:
 			if mode == "paused":
 				get_tree().paused = true
 			elif mode == "dead":
-				legacy_player.health.apply_damage(99999, Hitbox.BodyPart.BODY)
+				legacy_player.health.apply_damage(99999, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 			elif mode == "removed":
 				legacy_player.boons.remove(WrathBoons.GUN))
 		await frames(3)

@@ -182,7 +182,7 @@ func _run() -> void:
 	_check("a swing before the boss falls adds nothing", point.progress == 0.0 and point.locked)
 	(scene.get_node("Boss") as Enemy).health.apply_damage(9999.0, Hitbox.BodyPart.BODY)
 	_check("the core is open and still empty", not point.locked and point.progress == 0.0)
-	player.health.apply_damage(9999.0, Hitbox.BodyPart.BODY)
+	player.health.apply_damage(9999.0, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	_check("the player is dead", player.health.is_dead())
 	end = _end_screen(director)
 	_check("death skips RunEnd and starts third-person shatter",

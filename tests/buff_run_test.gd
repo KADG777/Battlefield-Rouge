@@ -58,7 +58,7 @@ func _run() -> void:
 	var director := _director()
 	await _choose(director, 2)
 	var player := get_tree().get_first_node_in_group("player") as Player
-	player.health.apply_damage(99999.0, Hitbox.BodyPart.BODY)
+	player.health.apply_damage(99999.0, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	await get_tree().process_frame
 	_check("death clears build and history", RunState.buffs.is_empty() and RunState.boons.is_empty() and RunState.selection_history.is_empty() and RunState.zone_index == 0)
 	_check("death skips RunEnd popup and plays third-person shatter",

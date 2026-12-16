@@ -67,7 +67,7 @@ func _ready() -> void:
 	death_panel.player = player
 	add_child(death_panel)
 	death_panel.try_open()
-	player.health.apply_damage(99999,Hitbox.BodyPart.BODY)
+	player.health.apply_damage(99999,Hitbox.BodyPart.BODY,null,{"true_damage":true})
 	check("real lethal Health signal closes panel",player.health.is_dead() and not death_panel.opened)
 	check("death keeps pause ownership for death screen",get_tree().paused)
 	death_panel.queue_free()

@@ -241,7 +241,7 @@ func _test_legendary() -> void:
 	_manager.equip(_card("panoptic_dread"))
 	var final_target := _enemy(Vector3(96, 0, 0))
 	status = _fear.status_for(final_target)
-	_manager.health.apply_damage(2000.0, Hitbox.BodyPart.BODY, first)
+	_manager.health.apply_damage(2000.0, Hitbox.BodyPart.BODY, first, {"true_damage": true})
 	_check("actual player death releases permanent flaws and owned temporary effects", _manager.health.is_dead() and not status.is_active() and _fear._decoys.is_empty() and _fear._homing.is_empty())
 
 

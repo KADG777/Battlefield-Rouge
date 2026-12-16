@@ -21,7 +21,7 @@ func _ready() -> void:
 	for level in 5:
 		Events.sin_defeated.emit(level)
 		_check("bench body follows level %d" % level, hand.fracture_level == level)
-	_player.health.apply_damage(20000, Hitbox.BodyPart.BODY)
+	_player.health.apply_damage(20000, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	_check("death cancels both weapons", not _player.melee.is_swinging()
 		and not _player.weapon.trigger_enabled and not _player.weapon.is_reloading()
 		and not _player.melee.swing_now())

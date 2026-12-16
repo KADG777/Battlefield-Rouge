@@ -263,6 +263,7 @@ func _run_suite() -> void:
 		and is_equal_approx(float(player.health.last_damage_context.get("armor_reduction", 0.0)), 0.50),
 		"hp_lost=%.1f dr=%.2f" % [hp_before_armor - player.health.health, float(player.health.last_damage_context.get("armor_reduction", 0.0))]
 	)
+	player.health.clear_hurt_grace()
 	player.boons.grant_shield(35.0)
 	var hp_with_boon_sh := player.health.health
 	player.health.apply_damage(40.0, Hitbox.BodyPart.BODY, null)
@@ -294,6 +295,7 @@ func _run_suite() -> void:
 		is_equal_approx(player.health.health, hp_pre_true - 12.0) and is_equal_approx(player.boons.shield_amount, sh_pre_true),
 		"hp=%.1f boon_shield=%.1f" % [player.health.health, player.boons.shield_amount]
 	)
+	player.health.clear_hurt_grace()
 	player.health.unbuffered = true
 	var hp_pre_unbuf := player.health.health
 	var sh_pre_unbuf := player.boons.shield_amount

@@ -398,7 +398,7 @@ func _test_anchor_watch_revive_priority() -> void:
 	store.apply_to_player(player)
 
 	# Lethal hit #1 -> consumes R3-A Defiance first, Anchor Watch stays unspent
-	player.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null)
+	player.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null, {"bypass_osp": true, "ignore_hurt_grace": true})
 	_check("Lethal #1 triggers Crown R3-A Defiance first without swallowing Anchor Watch",
 		not player.health.is_dead()
 		and store.defiance_used_count == 1
@@ -410,7 +410,7 @@ func _test_anchor_watch_revive_priority() -> void:
 	player.health._revival_invulnerable_left = 0.0
 
 	# Lethal hit #2 -> triggers 2★ Anchor Watch (65 HP + 2.0s invuln)
-	player.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null)
+	player.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null, {"bypass_osp": true, "ignore_hurt_grace": true})
 	_check("Lethal #2 triggers 2★ Anchor Watch (65 HP + 2.0s invuln) and marks used",
 		not player.health.is_dead()
 		and store.anchor_watch_used
@@ -421,7 +421,7 @@ func _test_anchor_watch_revive_priority() -> void:
 	# Lethal hit #3 -> both spent, player dies
 	player.health.revival_invulnerable = false
 	player.health._revival_invulnerable_left = 0.0
-	player.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null)
+	player.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null, {"bypass_osp": true, "ignore_hurt_grace": true})
 	_check("Lethal #3 kills player once both Defiance and Anchor Watch are spent (1/run)",
 		player.health.is_dead())
 
@@ -767,12 +767,12 @@ func _test_r1_review_regressions() -> void:
 	add_child(p5)
 	await _frames(2)
 	MetaProgression.apply_to_player(p5)
-	p5.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null)
+	p5.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null, {"bypass_osp": true, "ignore_hurt_grace": true})
 	MetaProgression.override_path = blocked_dir
 	var failed_save := MetaProgression.save_active_run(RunDirector.snapshot())
 	p5.health.revival_invulnerable = false
 	p5.health._revival_invulnerable_left = 0.0
-	p5.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null)
+	p5.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null, {"bypass_osp": true, "ignore_hurt_grace": true})
 	_check("R1-P1#5: Failed revive checkpoint write preserves anchor_watch_used=true and prevents double revive",
 		not failed_save
 		and MetaProgression.anchor_watch_used

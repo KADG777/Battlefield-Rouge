@@ -180,7 +180,7 @@ func _sim_hits_to_kill_player(hit_damage: float, armor: float, boon_shield: floa
 	var hits := 0
 	while not p.health.is_dead() and hits < 50:
 		hits += 1
-		p.health.apply_damage(hit_damage, Hitbox.BodyPart.BODY, null)
+		p.health.apply_damage(hit_damage, Hitbox.BodyPart.BODY, null, {"ignore_hurt_grace": true})
 	p.queue_free()
 	return hits
 

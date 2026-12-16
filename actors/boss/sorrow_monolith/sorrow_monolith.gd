@@ -33,7 +33,7 @@ const BREACH_WARNING_TIME := 1.15
 const BREACH_IMPACT_TIME := 0.14
 const BREACH_DURATION := 0.76
 const BREACH_RADIUS := 5.2
-const BREACH_DAMAGE := 32.0
+const BREACH_DAMAGE := 26.0
 const BREACH_HEIGHT := 2.4
 const BREACH_LEAD_TIME := 0.25
 const BREACH_WARNING := preload("res://actors/boss/sorrow_monolith/breach_warning.gdshader")
@@ -46,7 +46,8 @@ const SUMMON_THRESHOLDS: Array[float] = [0.66, 0.33]
 const MAX_TIDAL_MINIONS := 4
 const TIDE_CREST_HEIGHT := 1.8
 const TIDE_CLEARANCE := 0.66
-const TIDE_DAMAGE := 22.0
+const TIDE_DAMAGE := 18.0
+const SLAP_DAMAGE := 20.0
 const UNDERTOW_MOVE := 0.72
 const UNDERTOW_PULL := 3.4
 const AIM_OFFSET := Vector3.UP * 0.8
@@ -672,7 +673,7 @@ func _release_slap() -> void:
 	var offset := target.global_position-locked_point
 	if Vector2(offset.x,offset.z).length() < SLAP_REACH and _line_clear(target.global_position+Vector3.UP):
 		var hp := target.get_node("Health") as Health
-		var dealt := hp.apply_damage(24*realm_damage_scale,Hitbox.BodyPart.BODY,self,{"tag":&"monolith_slap"})
+		var dealt := hp.apply_damage(SLAP_DAMAGE*realm_damage_scale,Hitbox.BodyPart.BODY,self,{"tag":&"monolith_slap"})
 		if dealt > 0 and target.has_method("apply_external_impulse"):
 			target.call("apply_external_impulse",target.global_position-global_position,12.0,0.25)
 	_water_shock(locked_point)

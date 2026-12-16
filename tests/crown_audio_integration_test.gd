@@ -80,7 +80,7 @@ func _ready() -> void:
 	var tears := audio.get_node("SorrowBoonAudio") as SorrowBoonAudio
 	check("final-boss real tear pickup uses cross-realm voice",tears.cue_counts.get(&"tear_return",0)==1 and tears.realm == -1)
 	encounter.voice.play()
-	player.health.apply_damage(99999,Hitbox.BodyPart.BODY)
+	player.health.apply_damage(99999,Hitbox.BodyPart.BODY,null,{"true_damage":true})
 	check("death stops final cinematic speech and all combat pools",not encounter.voice.playing and audio.stopped and tears.stopped and audio.voices.all(func(v):return not v.playing))
 	encounter.phase = DoppelgangerSpawn.Phase.DROP
 	encounter.carrier.position = Vector3(0,0.12,0)

@@ -420,7 +420,7 @@ func _restart_and_die() -> void:
 	var player := dead_director.get("_player") as Player
 	player.health.invulnerable = false
 	player.health.dash_invulnerable = false
-	player.health.apply_damage(99999,Hitbox.BodyPart.BODY)
+	player.health.apply_damage(99999,Hitbox.BodyPart.BODY,null,{"true_damage":true})
 	await get_tree().process_frame
 	_check(_end_screen(dead_director)==null and is_instance_valid(dead_director.death_shatter) and dead_director.death_shatter.is_active() and RunState.buffs.is_empty() and RunState.boons.is_empty() and RunState.selection_history.is_empty(),"Real player death skips RunEnd, plays shatter, and clears the build")
 	for _frame in 420:

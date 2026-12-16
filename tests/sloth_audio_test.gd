@@ -59,7 +59,7 @@ func _ready() -> void:
 	check("reused rhythm voices reset gameplay burst routing to Master",director.voices.filter(func(v):return v.stream == RealmSoundBank.get_sound(&"delayed_burst")).all(func(v):return v.bus == &"Master"))
 	var stream := RealmSoundBank.get_sound(&"warm_pad",true)
 	check("loop is cached stereo PCM with finite seamless window",stream==RealmSoundBank.get_sound(&"warm_pad",true) and stream.stereo and stream.data.size()==352800 and stream.data.decode_s16(0)==0)
-	stage.player.health.apply_damage(999999,Hitbox.BodyPart.BODY)
+	stage.player.health.apply_damage(999999,Hitbox.BodyPart.BODY,null,{"true_damage":true})
 	check("real player death stops all room audio",director.stopped and not director.ambient.playing and director.voices.all(func(v):return not v.playing))
 	director.set_deprived(false)
 	check("late state refresh cannot restart dead-room ambience",not director.ambient.playing and not director.ambient_tail.playing)

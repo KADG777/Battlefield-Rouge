@@ -20,7 +20,7 @@ func _ready() -> void:
 	RunDirector.floor_index = 1
 	RunDirector.install_stage(load(RunDirector.scene_path()))
 	var death_stage := RunDirector.current_stage as RealmStage
-	death_stage.player.health.apply_damage(99999,Hitbox.BodyPart.BODY,death_stage)
+	death_stage.player.health.apply_damage(99999,Hitbox.BodyPart.BODY,death_stage,{"true_damage":true})
 	check("actual player death passes through campaign archive hook",RunDirector._dead and death_stage.fallen and MetaProgression.visited_realms.has(1) and MetaProgression.defeated_realms.is_empty())
 	RunDirector.begin_run(175)
 	RunDirector.order.assign([0,1,2,3])

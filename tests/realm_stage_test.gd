@@ -92,8 +92,8 @@ func _ready() -> void:
 	var carried: Array = stage.player.boons.all_equipped()
 	var fall_signals := [0]
 	stage.player_fallen.connect(func(_stage,_cause):fall_signals[0]+=1)
-	stage.player.health.apply_damage(9999,Hitbox.BodyPart.BODY,null)
-	stage.player.health.apply_damage(9999,Hitbox.BodyPart.BODY,null)
+	stage.player.health.apply_damage(9999,Hitbox.BodyPart.BODY,null,{"true_damage":true})
+	stage.player.health.apply_damage(9999,Hitbox.BodyPart.BODY,null,{"true_damage":true})
 	check("actual player death emits one failure and closes exit",stage.fallen and fall_signals[0]==1 and not stage.request_exit())
 	stage.queue_free()
 	await frames(3)

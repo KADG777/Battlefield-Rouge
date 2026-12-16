@@ -6,7 +6,7 @@ extends Node3D
 ## Well beneath the player plus a predictive heavy cannon burst across the arena;
 ## kind 6 applies a heavy Lethargy slow and drops a Shift-dodgeable collapse seal.
 const WARNING_TIMES := [0.90, 1.05, 1.20, 0.95, 0.40, 0.78, 0.65]
-const WAVE_DAMAGE := 22.0
+const WAVE_DAMAGE := 18.0
 const WAVE_SPEED := 12.5
 const WAVE_SECOND_SPEED := 16.5
 const WAVE_SECOND_DELAY := 0.68

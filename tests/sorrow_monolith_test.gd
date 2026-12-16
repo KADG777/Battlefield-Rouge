@@ -45,7 +45,7 @@ func _run() -> void:
 	_check("real full-room tide hits grounded player",boss.tides_released == 1 and player.health.health < before and player.health.last_damage_context.get("tag") == &"sorrow_tide")
 	_check("tide pushes actual player with collision motion",player.position.z > 10.2)
 	var tide: SorrowTide = get_children().filter(func(node: Node): return node is SorrowTide)[0]
-	_check("full-room attack uses the tall blue breaking crest",tide.crest_height == 1.8 and tide.damage == 22.0 and tide.radius>10.0)
+	_check("full-room attack uses the tall blue breaking crest",tide.crest_height == 1.8 and is_equal_approx(tide.damage, SorrowMonolith.TIDE_DAMAGE) and tide.radius>10.0)
 	player.position = Vector3(0,0,10)
 	boss.begin_move(SorrowMonolith.Move.RAIN)
 	before = player.health.health

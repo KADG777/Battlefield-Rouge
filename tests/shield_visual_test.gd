@@ -127,11 +127,12 @@ func _run() -> void:
 	_check("extra feedback updates cannot deal a second pulse", pulses[0] == 1
 		and is_equal_approx(target.health, 985.0))
 	shield._process(shield.cooldown_remaining + 0.01)
+	player.health.clear_hurt_grace()
 	shield.try_activate()
 	player.health.apply_damage(5.0, Hitbox.BodyPart.BODY, source)
 	shield.try_release()
 	_check("a later actual block can prime a fresh counter", pulses[0] == 2 and overlay.visible)
-	player.health.apply_damage(1000.0, Hitbox.BodyPart.BODY, source)
+	player.health.apply_damage(1000.0, Hitbox.BodyPart.BODY, source, {"true_damage": true})
 	_check("real death clears all shield feedback without another counter", player.health.is_dead()
 		and not overlay.visible and not overlay.active and not overlay.charged
 		and overlay.impact_remaining == 0.0 and overlay.counter_remaining == 0.0 and pulses[0] == 2)

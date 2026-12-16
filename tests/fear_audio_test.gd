@@ -140,7 +140,7 @@ func run_checks() -> void:
 		FearSoundBank.get_sound(&"fear_abyss", true).save_to_wav("res://docs/proof/issue-177/abyss.wav")
 		phase.save_to_wav("res://docs/proof/issue-177/phase.wav")
 		FearSoundBank.get_sound(&"fear_flaw_shatter").save_to_wav("res://docs/proof/issue-177/flaw-shatter.wav")
-	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY)
+	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	check("real player death stops ambient, transients and locks", director.stopped and not director.ambient.playing and director.voices.all(func(v): return not v.playing) and director.actor_voices.bindings.is_empty())
 	await cross_realm_check()
 

@@ -44,7 +44,7 @@ func _ready() -> void:
 	check("cinematic lock clears retained blur",focus.amount==0 and not focus.attributes.dof_blur_near_enabled)
 	player.process_mode = Node.PROCESS_MODE_INHERIT
 	focus._process(0.2)
-	player.health.apply_damage(10000,Hitbox.BodyPart.BODY)
+	player.health.apply_damage(10000,Hitbox.BodyPart.BODY,null,{"true_damage":true})
 	check("death clears DOF immediately",focus.amount==0 and not focus.attributes.dof_blur_far_enabled)
 	var resource := preload("res://environments/default_env.tres")
 	check("white-space profile includes SSAO and SSIL",resource.ssao_enabled and resource.ssil_enabled)

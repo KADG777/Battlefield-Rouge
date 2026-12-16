@@ -65,7 +65,7 @@ func _room(realm: String) -> void:
 	player.fragments.configure_deprivation([1])
 	player.health.apply_damage(1,Hitbox.BodyPart.BODY,room.enemies[0])
 	check(realm+" warning deprivation preserves non-directional HP feedback",not player.realm_effects.warnings_enabled and feedback.visible)
-	for index in 5: player.health.apply_damage(5,Hitbox.BodyPart.BODY,room.enemies[0])
+	for index in 5: player.health.apply_damage(5,Hitbox.BodyPart.BODY,room.enemies[0],{"ignore_hurt_grace":true})
 	check(realm+" a burst merges and stays under its opacity cap",feedback.color.a <= RealmHurtFeedback.MAX_ALPHA and feedback.color.a > 0.65)
 	player.health.apply_damage(9999,Hitbox.BodyPart.BODY,null,{"true_damage":true})
 	check(realm+" death clears the border for retry UI",player.health.is_dead() and not feedback.visible)

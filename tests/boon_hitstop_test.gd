@@ -42,7 +42,7 @@ func _ready() -> void:
 	player.boons.event_dispatched.emit(&"wall_slam", {})
 	check("freed HUD disconnects from action bus", HitStop.last_requested == 0.0)
 	BoonHitstop.attach(self, player)
-	player.health.apply_damage(999999.0, Hitbox.BodyPart.BODY)
+	player.health.apply_damage(999999.0, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	player.boons.event_dispatched.emit(&"wall_slam", {})
 	check("death rejects feedback", HitStop.last_requested == 0.0)
 	HitStop.allow_headless = false

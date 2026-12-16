@@ -561,7 +561,7 @@ func _test_safety_exits() -> void:
 	_check(HitStop.is_active() and s_death.hud.room_clear_feedback.is_playing()
 		and RealmAudioDirector.is_master_muffle_enabled(),
 		"death setup: HitStop, RoomClearFeedback & Master LPF active")
-	s_death.player.health.apply_damage(999999.0, Hitbox.BodyPart.BODY, null)
+	s_death.player.health.apply_damage(999999.0, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	_check(not HitStop.is_active() and is_equal_approx(Engine.time_scale, 1.0),
 		"player death mid-hitstop immediately restores Engine.time_scale == 1.0")
 	_check(_all_postfx_zeroed(s_death.hud.room_clear_feedback),

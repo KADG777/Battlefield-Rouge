@@ -169,7 +169,7 @@ func _run() -> void:
 	manager.equip(_card("death_probe", BoonData.Slot.GUN))
 	manager.freeze_world(5.0)
 	manager.set_modifier(&"death_timed", {Stats.MOVE_SPEED: {"mul": 1.5}}, 5.0)
-	actor.health.apply_damage(9999.0, Hitbox.BodyPart.BODY, target)
+	actor.health.apply_damage(9999.0, Hitbox.BodyPart.BODY, target, {"true_damage": true})
 	_check("real death removes cards, timed stats and local freeze", actor.health.is_dead()
 		and manager.all_equipped().is_empty() and target.boon_time_scale == 1.0
 		and actor.stats.get_value(Stats.MOVE_SPEED) == 1.0)
@@ -210,6 +210,7 @@ func _extended_contracts() -> void:
 	_check("natural regeneration resumes after all blockers clear", target_health.shield_points == 10.0)
 	manager.set_modifier(&"debt_test", {Stats.DAMAGE_TAKEN: {"mul": 0.5}})
 	actor.health.shield_points = 0.0
+	actor.health.clear_hurt_grace()
 	hp_before = actor.health.health
 	actor.health.apply_damage(4.0, Hitbox.BodyPart.BODY, target, {"skip_damage_multiplier": true})
 	_check("fixed deferred damage is not mitigated twice", is_equal_approx(hp_before - actor.health.health, 4.0))

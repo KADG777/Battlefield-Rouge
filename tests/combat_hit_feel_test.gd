@@ -180,12 +180,12 @@ func _player_hurt(label: String, player: Player, layer: CombatFeedbackLayer) -> 
 	await _seconds(0.09)
 	_check(label + " invulnerability and full shielding leave hurt audio silent",
 		health.health == max_hp and layer.hurt_sound_plays == plays)
-	health.apply_damage(max_hp * 0.05, Hitbox.BodyPart.BODY)
+	health.apply_damage(max_hp * 0.05, Hitbox.BodyPart.BODY, null, {"ignore_hurt_grace": true})
 	await _seconds(0.09)
 	_check(label + " a light HP hit plays the light hurt sound", layer.hurt_sound_plays == plays + 1
 		and layer.hurt_audio.playing and not layer.hurt_heavy_audio.playing)
-	health.apply_damage(max_hp * 0.10, Hitbox.BodyPart.BODY)
-	health.apply_damage(max_hp * 0.11, Hitbox.BodyPart.BODY)
+	health.apply_damage(max_hp * 0.10, Hitbox.BodyPart.BODY, null, {"ignore_hurt_grace": true})
+	health.apply_damage(max_hp * 0.11, Hitbox.BodyPart.BODY, null, {"ignore_hurt_grace": true})
 	get_tree().paused = true
 	await _seconds(0.10)
 	_check(label + " pause freezes the pending hurt merge", layer.hurt_sound_plays == plays + 1)
@@ -193,7 +193,7 @@ func _player_hurt(label: String, player: Player, layer: CombatFeedbackLayer) -> 
 	await _seconds(0.09)
 	_check(label + " merged damage above 20% plays one heavy hurt sound",
 		layer.hurt_sound_plays == plays + 2 and layer.hurt_heavy_audio.playing)
-	health.apply_damage(max_hp * 0.01, Hitbox.BodyPart.HEAD)
+	health.apply_damage(max_hp * 0.01, Hitbox.BodyPart.HEAD, null, {"ignore_hurt_grace": true})
 	await _seconds(0.09)
 	_check(label + " small headshot plays heavy hurt", layer.hurt_sound_plays == plays + 3
 		and layer.hurt_heavy_audio.playing)

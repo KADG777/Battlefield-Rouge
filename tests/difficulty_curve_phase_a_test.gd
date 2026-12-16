@@ -91,7 +91,8 @@ func _run_final_boss() -> void:
 	boss.begin_move(FlawlessDoppelganger.Move.DASH_BLADE)
 	before = player.health.health
 	await _frames(60)
-	check("a real final slash and crescent remove 28 + 16 HP", is_equal_approx(before-player.health.health,FlawlessDoppelganger.SLASH_DAMAGE+FlawlessDoppelganger.CRESCENT_DAMAGE) and boss.slashes==1)
+	check("a real final slash removes 28 HP and hurt_grace blocks same-frame crescent double-hit",
+		is_equal_approx(before-player.health.health,FlawlessDoppelganger.SLASH_DAMAGE) and boss.slashes==1 and boss.crescents>=1)
 
 	boss.health.health = boss.health.max_health
 	boss._recover()

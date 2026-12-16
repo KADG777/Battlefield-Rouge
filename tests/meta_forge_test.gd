@@ -53,13 +53,13 @@ func _ready() -> void:
 	player.health.break_shield()
 	var died := [0]
 	player.health.died.connect(func(_source):died[0]+=1)
-	player.health.apply_damage(999,Hitbox.BodyPart.BODY,null)
+	player.health.apply_damage(999,Hitbox.BodyPart.BODY,null,{"bypass_osp":true,"ignore_hurt_grace":true})
 	check("final lethal damage restores 50 percent with 1.5s invulnerability without emitting death",store.defiance_consumed and is_equal_approx(player.health.health,75.0) and player.health.revival_invulnerable and is_equal_approx(player.health.revival_invulnerable_remaining(),1.5) and died[0]==0 and player.health.last_damage_context.get("death_prevented",false))
 	check("revival context reports actual life loss before restoration",player.health.last_damage_context.dealt==100 and is_equal_approx(player.health.last_damage_context.get("restored_health",0.0),75.0))
 	player.health._revival_invulnerable_left = 0.0
 	player.health.revival_invulnerable = false
 	store.apply_to_player(player)
-	player.health.apply_damage(999,Hitbox.BodyPart.BODY,null)
+	player.health.apply_damage(999,Hitbox.BodyPart.BODY,null,{"bypass_osp":true,"ignore_hurt_grace":true})
 	check("rebinding cannot replenish a spent once-per-run revival",player.health.is_dead() and died[0]==1)
 	player.queue_free()
 	await frames(3)

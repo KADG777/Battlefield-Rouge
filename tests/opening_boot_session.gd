@@ -90,7 +90,7 @@ func _run() -> void:
 		var ammo := actor.weapon.ammo
 		check("real pistol fires after the scene handoff", actor.weapon.try_fire() and actor.weapon.ammo == ammo - 1)
 		await capture(route + "-combat.png")
-		actor.health.apply_damage(99999, Hitbox.BodyPart.BODY)
+		actor.health.apply_damage(99999, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 		await get_tree().process_frame
 		check("real death records historical depth and cause", RunDirector._dead and RunDirector.last_death_depth == 1)
 		RunDirector.restart()

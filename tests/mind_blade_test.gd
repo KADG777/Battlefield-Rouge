@@ -74,7 +74,7 @@ func _test_player_integration() -> void:
 	var step := Vector2(player.position.x - start.x, player.position.z - start.z).length()
 	_check("real Player lunge stops at exactly 0.45m", absf(step - 0.45) < 0.002
 		and Vector2(player.velocity.x, player.velocity.z).length() < 0.001)
-	player.health.apply_damage(99999.0, Hitbox.BodyPart.BODY)
+	player.health.apply_damage(99999.0, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	_check("player death cancels and disables the blade", not player.melee.is_swinging()
 		and not player.melee.swing_now() and not player.melee.view_visible())
 	player.free()

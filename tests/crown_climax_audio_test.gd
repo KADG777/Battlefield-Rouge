@@ -116,7 +116,7 @@ func _ready() -> void:
 	var doomed := preload("res://levels/climax/threshold_corridor.tscn").instantiate()
 	add_child(doomed)
 	doomed.reassembly.begin()
-	doomed.player.health.apply_damage(99999, Hitbox.BodyPart.BODY)
+	doomed.player.health.apply_damage(99999, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	check("death during actual sequence releases vacuum and stops voices", not AudioServer.is_bus_mute(0) and doomed.reassembly.soundscape.stopped and not doomed.reassembly.soundscape.vacuum.active)
 	doomed.free()
 	await frames(2)

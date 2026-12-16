@@ -50,7 +50,7 @@ func _run_traits() -> void:
 	_player.health.invulnerable = false
 	_player.health.shield_points = 0.0
 	before = _player.health.health
-	_player.health.apply_damage(20.0, Hitbox.BodyPart.BODY, pressured)
+	_player.health.apply_damage(20.0, Hitbox.BodyPart.BODY, pressured, {"ignore_hurt_grace": true})
 	_check("stationary status reduces actual incoming HP loss by 40 percent", is_equal_approx(before - _player.health.health, 12.0))
 	_player.weapon.ammo = 0
 	_player.weapon.try_reload()
@@ -59,7 +59,7 @@ func _run_traits() -> void:
 	_player.position.x += 1.0
 	traits.tick(0.01)
 	before = _player.health.health
-	_player.health.apply_damage(20.0, Hitbox.BodyPart.BODY, pressured)
+	_player.health.apply_damage(20.0, Hitbox.BodyPart.BODY, pressured, {"ignore_hurt_grace": true})
 	_check("movement removes damage reduction source immediately", is_equal_approx(before - _player.health.health, 20.0))
 	_manager.remove(SlothTraits.STILLNESS)
 	_manager.equip(_card(SlothTraits.RELOAD))
@@ -68,11 +68,11 @@ func _run_traits() -> void:
 	_player.weapon._finish_reload()
 	_check("clean empty refill grants 35 actual barrier", is_equal_approx(_manager.shield_amount, 35.0))
 	before = _player.health.health
-	_player.health.apply_damage(35.0, Hitbox.BodyPart.BODY, pressured)
+	_player.health.apply_damage(35.0, Hitbox.BodyPart.BODY, pressured, {"ignore_hurt_grace": true})
 	_check("over-shield absorbs real incoming damage", is_equal_approx(before, _player.health.health) and is_zero_approx(_manager.shield_amount))
 	_player.weapon.ammo = 0
 	_player.weapon.try_reload()
-	_player.health.apply_damage(1.0, Hitbox.BodyPart.BODY, pressured)
+	_player.health.apply_damage(1.0, Hitbox.BodyPart.BODY, pressured, {"ignore_hurt_grace": true})
 	_player.weapon._finish_reload()
 	_check("damaged bloom does not grant shield", is_zero_approx(_manager.shield_amount))
 	_player.weapon.ammo = 4

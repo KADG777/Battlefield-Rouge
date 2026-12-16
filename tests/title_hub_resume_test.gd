@@ -238,7 +238,7 @@ func _run() -> void:
 	stage.player.set_physics_process(false)
 
 	stage.player.health.health = stage.player.health.max_health
-	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY)
+	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	await _frames(4)
 	_check("lethal damage consumes the single defiance revival",
 		MetaProgression.defiance_consumed and not stage.fallen
@@ -307,7 +307,7 @@ func _run() -> void:
 	var wallet := MetaProgression.will_shards
 	var anchor_wallet := MetaProgression.reality_anchors
 	stage.player.health.health = 1.0
-	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY)
+	stage.player.health.apply_damage(99999, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	await _frames(4)
 	_check("final death settles once, clears the checkpoint and banks safe income only",
 		RunDirector._dead and MetaProgression.active_run.is_empty()

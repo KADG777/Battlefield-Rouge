@@ -79,7 +79,7 @@ func _ready() -> void:
 	check("every actual unbuffered HP hit uses existing single glass source", player.fragments.brittle_hits == hits + 3 and player.fragments._glass.stream == SorrowSoundBank.get_sound(&"glass"))
 	for i in 30: player.boons.dispatch(&"sorrow_tear_broken", {"position": player.position})
 	check("rapid tear spray is bounded", feedback.voices.size() == 8 and director.voices.size() == 16)
-	player.health.apply_damage(99999, Hitbox.BodyPart.BODY)
+	player.health.apply_damage(99999, Hitbox.BodyPart.BODY, null, {"true_damage": true})
 	check("death stops all environmental and tear voices", director.stopped and feedback.stopped and feedback.voices.all(func(v): return not v.playing))
 	room.free()
 	await frames(3)

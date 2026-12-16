@@ -414,7 +414,7 @@ func _test_efficient_recovery() -> void:
 
 	# Player takes 40 HP damage -> 100 -> 60; 30% rally pool = 12 HP (strictly <= 40 lost).
 	player.health.shield_points = 0.0
-	player.health.apply_damage(40.0, Hitbox.BodyPart.BODY, enemy)
+	player.health.apply_damage(40.0, Hitbox.BodyPart.BODY, enemy, {"ignore_hurt_grace": true})
 	_check("Player lost 40 HP to seed 高效复原 rally pool", is_equal_approx(player.health.health, 60.0))
 
 	# Deal 50 damage within 2s -> recovers exactly 12 HP (capped at 30% of lost HP, <= lost HP).
@@ -428,14 +428,14 @@ func _test_efficient_recovery() -> void:
 	_check("高效复原 stops healing once rally pool is exhausted", is_equal_approx(player.health.health, 72.0))
 
 	# Take another 20 damage (72 -> 52), wait 2.1s (> 2s window), then deal damage -> heals 0.
-	player.health.apply_damage(20.0, Hitbox.BodyPart.BODY, enemy)
+	player.health.apply_damage(20.0, Hitbox.BodyPart.BODY, enemy, {"ignore_hurt_grace": true})
 	m._physics_process(2.1)
 	m.apply_damage(enemy, 50.0, {"source": player})
 	_check("高效复原 expires after 2s window and heals 0", is_equal_approx(player.health.health, 52.0))
 
 	# Per-hit independent expiration: 40 dmg at t=0 (12 HP), 10 dmg at t=1.9s (3 HP); at t=2.1s only 3 HP remains!
 	player.health.health = 100.0
-	player.health.apply_damage(40.0, Hitbox.BodyPart.BODY, enemy)
+	player.health.apply_damage(40.0, Hitbox.BodyPart.BODY, enemy, {"ignore_hurt_grace": true})
 	m._physics_process(1.9)
 	player.health.apply_damage(10.0, Hitbox.BodyPart.BODY, enemy)
 	m._physics_process(0.2)

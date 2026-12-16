@@ -64,6 +64,7 @@ func _make_player(pos: Vector3) -> Player:
 	})
 	p.health.max_shield = 0.0
 	p.health.shield_points = 0.0
+	p.health.hurt_grace_seconds = 0.0
 	p.health.health = p.health.max_health
 	return p
 

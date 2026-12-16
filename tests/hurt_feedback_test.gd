@@ -192,6 +192,7 @@ func _test_low_health() -> void:
 func _reset_feedback() -> void:
 	_health.health = _health.max_health
 	_health.shield_points = 0.0
+	_health.clear_hurt_grace()
 	_hud._hurt_flash = 0.0
 	_hud._hurt_pending = 0.0
 	_hud._hurt_merge_left = 0.0
