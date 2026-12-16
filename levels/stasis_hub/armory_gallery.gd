@@ -292,10 +292,11 @@ func prompt_lines_for(weapon_id: String, meta: MetaProgressionStore, picked_up: 
 				"secondary": spec.summary,
 			}
 		_:
+			var lock_detail := "封存 · 只读存档" if meta._read_only else "封存 · 需 %d 意志，当前 %d" % [
+				spec.unlock_will_cost, meta.will_shards
+			]
 			return {
-				"primary": "[ %s ] %s（封存 · 需 %d 意志，当前 %d）· 查看详情" % [
-					key_interact, spec.display_name, spec.unlock_will_cost, meta.will_shards
-				],
+				"primary": "[ %s ] %s（%s）· 查看详情" % [key_interact, spec.display_name, lock_detail],
 				"secondary": spec.summary,
 			}
 
@@ -544,6 +545,19 @@ func _build_gallery_dais_and_crest() -> void:
 	crest.name = "GalleryCrest"
 	crest.position = Vector3(-1.58, 0.0, 0.0)
 	add_child(crest)
+
+	# Jolt Frame-0 rule: set StaticBody3D position BEFORE add_child().
+	var crest_body := StaticBody3D.new()
+	crest_body.name = "Collider"
+	crest_body.position = Vector3(0.0, 1.33, 0.0)
+	crest_body.collision_layer = CollisionLayers.WORLD
+	crest_body.collision_mask = 0
+	var crest_col := CollisionShape3D.new()
+	var crest_box := BoxShape3D.new()
+	crest_box.size = Vector3(0.32, 2.66, 1.70)
+	crest_col.shape = crest_box
+	crest_body.add_child(crest_col)
+	crest.add_child(crest_body)
 
 	_add_box(crest, "CrestPlinth", Vector3(0.32, 0.24, 1.70), Vector3(0.0, 0.12, 0.0), _stone_mat)
 	_add_box(crest, "CrestSlab", Vector3(0.18, 2.46, 1.38), Vector3(0.0, 1.42, 0.0), _wall_mat)

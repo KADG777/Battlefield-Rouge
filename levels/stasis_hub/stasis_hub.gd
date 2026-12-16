@@ -627,8 +627,23 @@ func _interaction_target() -> Node3D:
 		if offset.length_squared() > range_limit * range_limit:
 			continue
 		if target == _gate:
-			if absf(offset.x) < GATE_HALF_WIDTH:
-				return target
+			if absf(offset.x) >= GATE_HALF_WIDTH:
+				continue
+			var gate_pt := Vector3(
+				clampf(player.global_position.x, -GATE_HALF_WIDTH, GATE_HALF_WIDTH),
+				target.global_position.y,
+				target.global_position.z
+			)
+			var gate_off := Vector2(gate_pt.x - player.global_position.x, gate_pt.z - player.global_position.z)
+			var gate_dist := gate_off.length()
+			if gate_dist < 0.001:
+				continue
+			var gate_dot := flat_fwd.dot(gate_off / gate_dist)
+			if gate_dot > 0.45:
+				var gate_score := gate_dot - gate_dist * 0.14
+				if gate_score > best_station_score:
+					best_station_score = gate_score
+					best_station = target
 			continue
 		var flat_off := Vector2(offset.x, offset.z)
 		var dist := flat_off.length()

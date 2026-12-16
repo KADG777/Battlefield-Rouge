@@ -257,13 +257,33 @@ func _run() -> void:
 		and not gallery.is_slot_showing_weapon("obsidian_pistol")
 		and gallery.is_slot_showing_held_sigil("obsidian_pistol"))
 
-	# 9. Unlock & equip laser directly, then re-interact on held laser plinth to open its Aspect/Upgrade panel.
-	_face_slot(player, gallery, "laser")
+	# 9. North-edge laser plinth inside DepartureGate 3m radius must NOT be hijacked by DepartureGate!
+	var laser_pos := gallery.slot_world_position("laser")
+	var gate_overlap_pos := Vector3(-2.45, 0.02, -9.20)
+	_place_player(player, gate_overlap_pos, laser_pos + Vector3(0.0, 1.38, 0.0))
+	await _physics_frames(2)
+	_check("facing north-edge laser plinth from inside gate 3m radius targets laser, not DepartureGate",
+		hub._prompt.visible
+		and hub._prompt_label.text.contains("棱镜光束枪")
+		and not hub._prompt_label.text.contains("心智之门"))
+	_send_action(&"reconcile")
+	await _frames(2)
+	var overlap_armory := hub.get_node_or_null("WeaponArmory") as WeaponArmory
+	_check("pressing [E] at north-edge laser plinth inside gate radius opens WeaponArmory on laser",
+		overlap_armory != null and tree.paused and overlap_armory.selected_weapon_id == "laser" and departures[0] == 0)
+	_send_key(KEY_ESCAPE)
+	await _frames(2)
+
+	# Unlock & equip laser directly from the same gate-overlap vantage (must NOT trigger departure!),
+	# then re-interact on held laser plinth to open its Aspect/Upgrade panel.
+	_place_player(player, gate_overlap_pos, laser_pos + Vector3(0.0, 1.38, 0.0))
 	await _physics_frames(2)
 	_send_action(&"interact")
 	await _frames(2)
-	_check("directly unlocking and equipping laser puts obsidian_pistol back and clears laser plinth",
-		MetaProgression.is_weapon_unlocked("laser")
+	_check("directly unlocking and equipping laser from gate-overlap vantage equips laser without departing",
+		departures[0] == 0
+		and not hub._departing
+		and MetaProgression.is_weapon_unlocked("laser")
 		and player.equipped_weapon_id == "laser"
 		and not gallery.is_slot_showing_weapon("laser")
 		and gallery.is_slot_showing_held_sigil("laser")
