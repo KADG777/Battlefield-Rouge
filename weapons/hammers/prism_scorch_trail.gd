@@ -10,6 +10,10 @@ const SLOW_SCALE := 0.75
 const SLOW_SOURCE := &"laser_scorch_trail"
 const ZONE_RADIUS := 1.45
 const DAMAGE_TICK := 0.1
+const LAYER_STEP_Y := 0.0008
+const LAYER_SLOTS := 16
+
+static var _layer_seq := 0
 
 var owner_actor: Node
 var owner_team := 0
@@ -24,6 +28,7 @@ var _inside_health_ids: Dictionary = {} # health instance_id -> true
 var _scorch_mat: ShaderMaterial
 var _heat_mat: ShaderMaterial
 var _crystal_mat: ShaderMaterial
+var _sliver_nodes: Array[MeshInstance3D] = []
 var _ember_nodes: Array[MeshInstance3D] = []
 var _ember_phases: PackedFloat32Array = PackedFloat32Array()
 var _phase := 0.0
@@ -59,15 +64,18 @@ func _build_visual() -> void:
 	var p := WeaponVFXStyle.params()
 	var is_arc := WeaponVFXStyle.is_deadzone_arc()
 
-	# 1. Organic molten Voronoi obsidian-lava scorch decal (replaces hard hexagonal slab + sticks!)
+	# 1. Seamless world-space molten basalt-lava scorch decal (no violet/cyan rim ring)
+	_layer_seq = (_layer_seq + 1) % LAYER_SLOTS
+	var layer_offset := float(_layer_seq) * LAYER_STEP_Y
+
 	_scorch_mat = ShaderMaterial.new()
 	_scorch_mat.shader = WeaponVFXStyle.SH_SCORCH
 	_scorch_mat.set_shader_parameter("mode", 0.0)
-	_scorch_mat.set_shader_parameter("char_color", Color(0.025, 0.020, 0.034, 1.0))
-	_scorch_mat.set_shader_parameter("outer_ember", Color(1.0, 0.24, 0.06) if is_arc else Color(0.95, 0.34, 0.09))
-	_scorch_mat.set_shader_parameter("mid_ember", Color(1.0, 0.72, 0.20))
-	_scorch_mat.set_shader_parameter("core_ember", Color(1.0, 0.96, 0.84))
-	_scorch_mat.set_shader_parameter("prism_accent", Color(0.32, 0.88, 1.0) if is_arc else Color(0.54, 0.42, 0.96))
+	_scorch_mat.set_shader_parameter("char_color", Color(0.042, 0.018, 0.014, 1.0))
+	_scorch_mat.set_shader_parameter("outer_ember", Color(0.98, 0.16, 0.03, 1.0) if is_arc else Color(0.92, 0.14, 0.03, 1.0))
+	_scorch_mat.set_shader_parameter("mid_ember", Color(1.0, 0.48, 0.08, 1.0))
+	_scorch_mat.set_shader_parameter("core_ember", Color(1.0, 0.94, 0.74, 1.0))
+	_scorch_mat.set_shader_parameter("prism_accent", Color(0.95, 0.22, 0.05, 1.0))
 	_scorch_mat.set_shader_parameter("hdr_peak", 6.8 * float(p["hdr_scale"]))
 	_scorch_mat.set_shader_parameter("life_ratio", 1.0)
 	_scorch_mat.set_shader_parameter("pulse_phase", fmod(global_position.x * 3.7 + global_position.z * 5.1, 40.0))
@@ -76,7 +84,7 @@ func _build_visual() -> void:
 	slab.name = "ScorchSlab"
 	slab.mesh = WeaponVFXStyle.unit_plane_mesh()
 	slab.scale = Vector3(ZONE_RADIUS * 2.05, 1.0, ZONE_RADIUS * 2.05)
-	slab.position = Vector3(0.0, 0.015, 0.0)
+	slab.position = Vector3(0.0, 0.015 + layer_offset, 0.0)
 	slab.material_override = _scorch_mat
 	slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(slab)
@@ -84,8 +92,8 @@ func _build_visual() -> void:
 	# 2. Rising refractive heat-shimmer veil above molten fissures
 	_heat_mat = ShaderMaterial.new()
 	_heat_mat.shader = WeaponVFXStyle.SH_HEAT
-	_heat_mat.set_shader_parameter("tint_color", Color(1.0, 0.42, 0.14))
-	_heat_mat.set_shader_parameter("core_color", Color(1.0, 0.88, 0.56))
+	_heat_mat.set_shader_parameter("tint_color", Color(1.0, 0.36, 0.09))
+	_heat_mat.set_shader_parameter("core_color", Color(1.0, 0.84, 0.46))
 	_heat_mat.set_shader_parameter("distortion_strength", 0.012)
 	_heat_mat.set_shader_parameter("heat_intensity", 0.78)
 	_heat_mat.set_shader_parameter("plume_speed", 3.4)
@@ -95,22 +103,23 @@ func _build_visual() -> void:
 	heat_plume.name = "ScorchHeatWave"
 	heat_plume.mesh = WeaponVFXStyle.muzzle_plume_mesh()
 	heat_plume.rotation.x = PI * 0.5
-	heat_plume.position = Vector3(0.0, 0.02, 0.0)
+	heat_plume.position = Vector3(0.0, 0.02 + layer_offset, 0.0)
 	heat_plume.scale = Vector3(ZONE_RADIUS * 1.05, ZONE_RADIUS * 1.05, 0.78)
 	heat_plume.material_override = _heat_mat
 	heat_plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(heat_plume)
 
-	# 3. Physical obsidian crystal splinters erupting sparsely from the scorch edge
+	# 3. Charred obsidian splinters with molten ember rim and amber fissures
 	_crystal_mat = WeaponVFXStyle.make_crystal_shard_material(
-		Color(0.32, 0.86, 1.0),
-		Color(1.0, 0.68, 0.22),
-		Color(0.03, 0.032, 0.048, 1.0),
-		1.35,
+		Color(0.96, 0.28, 0.06),
+		Color(1.0, 0.64, 0.16),
+		Color(0.045, 0.020, 0.016, 1.0),
+		1.25,
 		"scorch_crystal"
 	)
+	var angle_seed := fmod(absf(global_position.x * 1.93 + global_position.z * 2.71), TAU)
 	for i in 4:
-		var angle := TAU * float(i) / 4.0 + 0.45
+		var angle := TAU * float(i) / 4.0 + 0.45 + angle_seed
 		var sliver := MeshInstance3D.new()
 		sliver.mesh = WeaponVFXStyle.obsidian_shard_mesh(i % 3)
 		sliver.position = Vector3(cos(angle) * ZONE_RADIUS * 0.48, 0.11, sin(angle) * ZONE_RADIUS * 0.48)
@@ -119,10 +128,11 @@ func _build_visual() -> void:
 		sliver.material_override = _crystal_mat
 		sliver.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(sliver)
+		_sliver_nodes.append(sliver)
 
 	# 4. Rising glowing ember sparks drifting off the molten floor
 	var ember_mat := WeaponVFXStyle.make_ballistic_material(
-		Color(1.0, 0.66, 0.20), float(p["impact_hdr"]) * 0.9, 0.0, 0.6, 0.55, "scorch_ember"
+		Color(1.0, 0.56, 0.14), float(p["impact_hdr"]) * 0.9, 0.0, 0.6, 0.55, "scorch_ember"
 	)
 	for k in 5:
 		var ang := TAU * float(k) / 5.0 + 0.2
@@ -162,6 +172,10 @@ func step(delta: float) -> void:
 		_scorch_mat.set_shader_parameter("life_ratio", life_ratio)
 	if _heat_mat != null:
 		_heat_mat.set_shader_parameter("heat_intensity", 0.78 * life_ratio)
+	var sliver_vis := clampf(life_ratio / 0.30, 0.0, 1.0)
+	for sliver in _sliver_nodes:
+		sliver.scale = Vector3(0.14, 0.26, 0.12) * sliver_vis
+		sliver.position.y = 0.11 * sliver_vis
 	for k in _ember_nodes.size():
 		var ph := fposmod(_ember_phases[k] + _phase * 0.18, 1.0)
 		var em := _ember_nodes[k]
