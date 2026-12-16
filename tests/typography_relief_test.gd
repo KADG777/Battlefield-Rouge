@@ -109,14 +109,16 @@ func _run() -> void:
 		and _base_font_path(mono_var.fallbacks[0]) == EditorialStyle.FONT_SANS_PATH,
 		"fallbacks=%d" % (mono_var.fallbacks.size() if mono_var != null else -1))
 
-	var custom_font_path := str(ProjectSettings.get_setting("gui/theme/custom_font", ""))
-	var default_ui_font := load(custom_font_path) as Font
-	_check("project.godot custom_font loads embedded NotoSansSC variation",
-		custom_font_path == "res://assets/fonts/default_ui_font.tres"
-		and _is_embedded_font(default_ui_font)
-		and default_ui_font is FontVariation
-		and _base_font_path(default_ui_font) == EditorialStyle.FONT_SANS_PATH,
-		custom_font_path)
+	var raw_lbl := Label.new()
+	var resolved_default := raw_lbl.get_theme_font("font")
+	raw_lbl.free()
+	var ink_default := _glyph_ink(resolved_default, "门")
+	_check("Runtime default UI font resolves embedded NotoSansSC-VF at Medium weight",
+		_is_embedded_font(ThemeDB.fallback_font)
+		and _is_embedded_font(resolved_default)
+		and _base_font_path(resolved_default) == EditorialStyle.FONT_SANS_PATH
+		and ink_default > 350.0,
+		"path=%s ink=%.1f" % [_base_font_path(resolved_default), ink_default])
 
 	# 2. CJK glyph coverage, variable weight ink scaling, and tabular metric alignment
 	var miss_sans := _all_chars_supported(sans_500)

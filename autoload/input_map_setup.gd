@@ -26,6 +26,7 @@ var _bindings := {
 
 
 func _enter_tree() -> void:
+	EditorialStyle.install_default_font()
 	for action: String in _bindings:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action)

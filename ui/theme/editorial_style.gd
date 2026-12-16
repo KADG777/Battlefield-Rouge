@@ -402,3 +402,17 @@ static func build_theme() -> Theme:
 static func apply_theme(control: Control) -> void:
 	if control != null:
 		control.theme = build_theme()
+
+
+## Install embedded Noto Sans SC (wght=500) as Godot's runtime fallback/default UI font.
+## Applied at runtime via autoload instead of project.godot gui/theme/custom_font so
+## incremental `--import` runs with a stale .godot/ cache never fail before .fontdata exists.
+static func install_default_font() -> void:
+	var default_font := font_sans(500)
+	ThemeDB.fallback_font = default_font
+	var default_theme := ThemeDB.get_default_theme()
+	if default_theme != null:
+		default_theme.default_font = default_font
+	var project_theme := ThemeDB.get_project_theme()
+	if project_theme != null:
+		project_theme.default_font = default_font
