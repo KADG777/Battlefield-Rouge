@@ -200,6 +200,8 @@ func play_motion(motion: String) -> void:
 	if animation == null or _dead:
 		return
 	_motion = motion
+	if motion == "idle" and _locomotion.move_blend > 0.12 and animation.current_animation in ["walk", "run"]:
+		return
 	var clip := motion
 	match motion:
 		"idle": clip = "CowerIdle" if kind == 2 else "idle"
@@ -298,8 +300,10 @@ func _sync_sloth_animation(time_scale: float, stunned: bool) -> void:
 			animation.play(want, 0.16)
 		animation.speed_scale = _locomotion.anim_speed_scale * time_scale
 	elif _motion == "idle" and _locomotion.move_blend > 0.35 and animation.has_animation("walk"):
-		if animation.current_animation != "walk":
+		if animation.current_animation not in ["walk", "run"]:
 			animation.play("walk", 0.16)
+		animation.speed_scale = _locomotion.anim_speed_scale * time_scale
+	elif _motion == "idle" and _locomotion.move_blend >= 0.12 and animation.current_animation in ["walk", "run"]:
 		animation.speed_scale = _locomotion.anim_speed_scale * time_scale
 	elif _motion == "idle" and _locomotion.move_blend < 0.12:
 		var idle_clip := "CowerIdle" if kind == 2 else "idle"

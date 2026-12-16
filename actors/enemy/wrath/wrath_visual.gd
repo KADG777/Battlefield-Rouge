@@ -481,6 +481,8 @@ func play_motion(motion: String) -> void:
 	if animation == null or _dead:
 		return
 	_motion = motion
+	if motion == "idle" and _locomotion.move_blend > 0.12 and animation.current_animation in ["walk", "run"]:
+		return
 	var clip := "idle"
 	if motion == "run":
 		clip = "run" if animation.has_animation("run") else "walk"
@@ -505,15 +507,19 @@ func _process(delta: float) -> void:
 		if stunned:
 			animation.speed_scale = 0.0
 		else:
-			if _motion in ["walk", "run"]:
+			var stopped_body := get_parent() is CharacterBody3D and _locomotion.move_blend < 0.12 and _locomotion.horiz_speed <= 0.08
+			if _motion in ["walk", "run"] and not stopped_body:
 				var want := "run" if (_locomotion.should_run() and animation.has_animation("run")) else "walk"
 				if animation.has_animation(want) and animation.current_animation != want:
 					animation.play(want, 0.14)
 				animation.speed_scale = _locomotion.anim_speed_scale * time_scale
 			elif _motion == "idle" and _locomotion.move_blend > 0.35:
-				var want := "run" if (_locomotion.should_run() and animation.has_animation("run")) else "walk"
-				if animation.has_animation(want) and animation.current_animation != want:
-					animation.play(want, 0.14)
+				if animation.current_animation not in ["walk", "run"]:
+					var want := "run" if (_locomotion.should_run() and animation.has_animation("run")) else "walk"
+					if animation.has_animation(want):
+						animation.play(want, 0.14)
+				animation.speed_scale = _locomotion.anim_speed_scale * time_scale
+			elif _motion == "idle" and _locomotion.move_blend >= 0.12 and animation.current_animation in ["walk", "run"]:
 				animation.speed_scale = _locomotion.anim_speed_scale * time_scale
 			else:
 				if animation.has_animation("idle") and animation.current_animation != "idle" and _locomotion.move_blend < 0.12:

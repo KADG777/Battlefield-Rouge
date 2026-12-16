@@ -60,7 +60,8 @@ func _build() -> void:
 			_pose_scale("Head", Vector3(0.3, 0.3, 0.3))
 			for limb in ["LeftArm", "RightArm", "LeftForeArm", "RightForeArm", "LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg"]:
 				_pose_scale(limb, Vector3(0.52, 1.2, 0.52))
-			face_crystal = _plate(_outfit, Vector3(0, 2.18, -0.05), Vector3(0.26, 0.38, 0.26), light)
+			face_crystal = _plate(_outfit, Vector3(0, 1.73, -0.05), Vector3(0.26, 0.38, 0.26), light)
+			_outfit.transform = model.transform
 		1:
 			_pose_scale("Spine", Vector3(0.78, 1.06, 0.78))
 			_pose_stalker(0.0, 0.0)
@@ -353,8 +354,7 @@ func _process(delta: float) -> void:
 				sin(_locomotion.breath_time * 0.9) * 0.05,
 				_locomotion.bank_rad
 			)
-			_outfit.position = Vector3(_locomotion.sway_lat, hover_delta, 0.0)
-			_outfit.rotation = model.rotation
+			_outfit.transform = model.transform
 			_pose_watcher(_locomotion.move_blend)
 		1:
 			model.position = Vector3.ZERO

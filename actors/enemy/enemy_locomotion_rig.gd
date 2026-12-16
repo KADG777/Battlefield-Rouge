@@ -208,7 +208,7 @@ static func solve_two_bone_ik(
 	var to_target := target_pos - root_pos
 	var dist := to_target.length()
 	var min_reach := absf(len_a - len_b) + 0.015
-	var max_reach := (len_a + len_b) - 0.015
+	var max_reach := maxf(min_reach, (len_a + len_b) - 0.015)
 	if dist < 1e-5:
 		var fallback := pole_dir.normalized() if pole_dir.length_squared() > 1e-6 else Vector3.FORWARD
 		return root_pos + fallback * len_a

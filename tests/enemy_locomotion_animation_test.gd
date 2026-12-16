@@ -173,16 +173,26 @@ func _test_fear_stalker_stride() -> void:
 
 func _test_fear_watcher_reaper_wisp() -> void:
 	print("-- fear watcher, reaper & wisp locomotion")
-	# Watcher (kind 0)
+	# Watcher (kind 0): verify forward glide pitch AND face_crystal stays locked to Head pivot under pitch/bank.
 	var w_host := CharacterBody3D.new()
 	var watcher := FearRealmVisual.new()
 	watcher.configure(0)
 	w_host.add_child(watcher)
 	_stage.add_child(w_host)
 	await get_tree().process_frame
-	w_host.velocity = Vector3(0.0, 0.0, -4.0)
-	_step_visual(watcher, 30)
+	var head_idx := watcher.skeleton.find_bone("Head")
+	var rest_head_w := (watcher.model.global_transform * watcher.skeleton.get_bone_global_pose(head_idx)).origin
+	var rest_offset := watcher.face_crystal.global_position - rest_head_w
+	for _i in 30:
+		w_host.rotation.y += 0.03
+		w_host.velocity = -w_host.global_basis.z * 5.0
+		watcher._process(1.0 / 60.0)
+	var tilted_head_w := (watcher.model.global_transform * watcher.skeleton.get_bone_global_pose(head_idx)).origin
+	var expected_crystal := tilted_head_w + watcher.model.global_basis * rest_offset
+	var crystal_drift := watcher.face_crystal.global_position.distance_to(expected_crystal)
 	_check("watcher pitches forward when gliding", watcher.model.rotation.x < -0.05, "pitch=%.3f" % watcher.model.rotation.x)
+	_check("watcher face_crystal stays locked to Head pivot under pitch & bank", crystal_drift < 0.03,
+		"drift=%.4fm" % crystal_drift)
 	w_host.queue_free()
 
 	# Reaper
@@ -201,13 +211,28 @@ func _test_fear_watcher_reaper_wisp() -> void:
 	var fast_pitch := reaper.model.rotation.x
 	reaper.set_ritual(0.6, true)
 	var melee_scythe_z := reaper.scythe.rotation.z
+	# Verify repeated per-frame play_motion("idle") during deceleration never ping-pongs/resets clip to 0.
 	r_host.velocity = Vector3.ZERO
 	reaper.set_ritual(0.0, false)
-	reaper.play_motion("idle")
-	_step_visual(reaper, 60)
+	var decel_resets := 0
+	var prev_pos := reaper.animation.current_animation_position
+	var prev_clip := reaper.animation.current_animation
+	for _i in 20:
+		reaper.play_motion("idle")
+		reaper._process(1.0 / 60.0)
+		reaper.animation.advance(1.0 / 60.0)
+		var cur_clip := reaper.animation.current_animation
+		var cur_pos := reaper.animation.current_animation_position
+		if cur_clip == prev_clip and cur_pos < prev_pos - 0.01 and prev_pos < reaper.animation.current_animation_length - 0.05:
+			decel_resets += 1
+		prev_clip = cur_clip
+		prev_pos = cur_pos
+	_step_visual(reaper, 45)
 	_check("reaper switches to sprint/leans forward at 6.5 m/s",
 		fast_clip == "run" and fast_pitch < -0.10, "clip=%s pitch=%.3f slow_scale=%.2f" % [fast_clip, fast_pitch, slow_scale])
 	_check("reaper raises scythe during melee windup", melee_scythe_z < PI * 0.5 - 0.3, "scythe_z=%.3f" % melee_scythe_z)
+	_check("reaper per-frame idle calls during decel do not ping-pong reset animation",
+		decel_resets == 0, "resets=%d" % decel_resets)
 	_check("reaper returns smoothly to idle when stopped", absf(reaper.model.rotation.x) < 0.05, "rest_pitch=%.3f" % reaper.model.rotation.x)
 	r_host.queue_free()
 
@@ -262,6 +287,22 @@ func _test_sorrow_wading_and_emerge() -> void:
 	_check("SorrowVisual bones finite and grounded", all_finite and foot_min_y >= 0.0, "min_y=%.3fm" % foot_min_y)
 	host.queue_free()
 
+	# Kind 1 Bell Bearer on real SorrowRealmEnemy scene (regalia != null): crystal arms stay tucked inside sleeves.
+	var sorrow_scene := preload("res://actors/enemy/sorrow/sorrow_realm_enemy.tscn")
+	var reg_host := sorrow_scene.instantiate() as SorrowRealmEnemy
+	reg_host.variant = 1
+	_stage.add_child(reg_host)
+	await get_tree().process_frame
+	var reg_sorrow := reg_host.visual
+	reg_sorrow.play_motion("walk")
+	reg_sorrow.set_cast(1.0)
+	_step_visual(reg_sorrow, 35)
+	var hand_p := reg_sorrow.skeleton.get_bone_global_pose(reg_sorrow.skeleton.find_bone("LeftHand")).origin
+	_check("SorrowVisual with VigilRegalia keeps crystal hands inside sleeve/gauntlet envelope",
+		reg_sorrow.regalia != null and hand_p.y <= 0.72 and absf(hand_p.z - (-0.155)) < 0.08,
+		"regalia=%s hand=(%.3f,%.3f,%.3f)" % [str(reg_sorrow.regalia != null), hand_p.x, hand_p.y, hand_p.z])
+	reg_host.queue_free()
+
 	# Kind 0 Lurker break-water emerge
 	var l_host := CharacterBody3D.new()
 	var lurker := SorrowVisual.new()
@@ -306,11 +347,26 @@ func _test_wrath_and_sloth_dynamics() -> void:
 	var fast_speed_scale := wrath.animation.speed_scale
 	var fast_bank := wrath.model.rotation.z
 	wr_host.velocity = Vector3.ZERO
-	wrath.play_motion("idle")
-	_step_visual(wrath, 60)
+	var wrath_decel_resets := 0
+	var w_prev_pos := wrath.animation.current_animation_position
+	var w_prev_clip := wrath.animation.current_animation
+	for _i in 20:
+		wrath.play_motion("idle")
+		wrath._process(1.0 / 60.0)
+		wrath.animation.advance(1.0 / 60.0)
+		var w_cur_clip := wrath.animation.current_animation
+		var w_cur_pos := wrath.animation.current_animation_position
+		if w_cur_clip == w_prev_clip and w_cur_pos < w_prev_pos - 0.01 and w_prev_pos < wrath.animation.current_animation_length - 0.05:
+			wrath_decel_resets += 1
+		w_prev_clip = w_cur_clip
+		w_prev_pos = w_cur_pos
+	_step_visual(wrath, 45)
 	_check("wrath promotes to run & scales cadence at 8.5 m/s",
 		fast_clip == "run" and fast_speed_scale > slow_speed_scale,
 		"clip=%s slow=%.2f fast=%.2f" % [fast_clip, slow_speed_scale, fast_speed_scale])
+	_check("wrath per-frame idle calls during decel do not ping-pong reset animation",
+		wrath_decel_resets == 0 and wrath.animation.current_animation == "idle",
+		"resets=%d final_clip=%s" % [wrath_decel_resets, wrath.animation.current_animation])
 	_check("wrath banks smoothly into turns and settles on stop",
 		absf(fast_bank) > 0.05 and absf(wrath.model.rotation.z) < 0.04,
 		"turn_bank=%.3f rest_bank=%.3f" % [fast_bank, wrath.model.rotation.z])

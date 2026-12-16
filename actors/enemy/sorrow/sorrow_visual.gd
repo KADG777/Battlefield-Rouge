@@ -226,19 +226,31 @@ func _pose_bell_wading(phase: float, blend: float) -> void:
 		points[side + "Foot"] = foot_pos
 		points[side + "Toe"] = toe_pos
 
-		# Heavy counter-swinging arms that raise forward during cast.
-		var arm_fwd := -l_fwd
-		var sh_z := -sign_x * twist * 0.24
-		var shoulder_pos := chest_pos + Vector3(sign_x * 0.06, 0.06, -0.02 + sh_z)
-		var arm_pos := chest_pos + Vector3(sign_x * 0.21, 0.01, 0.02 + sh_z)
-		var hand_pos := Vector3(
-			sign_x * (0.39 + cast_v * 0.14),
-			0.36 + bob * 0.5 + cast_v * 0.92 + maxf(0.0, arm_fwd) * 0.16 * blend + _cast_recoil * 0.15,
-			-arm_fwd * 0.26 * blend - cast_v * 0.42
-		)
-		var forearm_pos := EnemyLocomotionRig.solve_two_bone_ik(
-			arm_pos, hand_pos, 0.27, 0.30, Vector3(sign_x * 0.45, -0.10, 1.0)
-		)
+		# Keep crystal arms tucked inside rigid VigilRegalia sleeves/gauntlets when robed;
+		# unrobed variants swing arms freely and raise them forward on cast.
+		var shoulder_pos: Vector3
+		var arm_pos: Vector3
+		var forearm_pos: Vector3
+		var hand_pos: Vector3
+		if regalia != null:
+			var cuff_lift := smoothstep(0.0, 0.9, cast_v) * 0.19
+			shoulder_pos = chest_pos + Vector3(sign_x * 0.06, 0.05, -0.02)
+			arm_pos = Vector3(sign_x * 0.34, 1.40, -0.055)
+			forearm_pos = Vector3(sign_x * 0.40, 0.95 + cuff_lift * 0.45, -0.11)
+			hand_pos = Vector3(sign_x * 0.44, 0.48 + cuff_lift, -0.155)
+		else:
+			var arm_fwd := -l_fwd
+			var sh_z := -sign_x * twist * 0.24
+			shoulder_pos = chest_pos + Vector3(sign_x * 0.06, 0.06, -0.02 + sh_z)
+			arm_pos = chest_pos + Vector3(sign_x * 0.21, 0.01, 0.02 + sh_z)
+			hand_pos = Vector3(
+				sign_x * (0.39 + cast_v * 0.14),
+				0.36 + bob * 0.5 + cast_v * 0.92 + maxf(0.0, arm_fwd) * 0.16 * blend + _cast_recoil * 0.15,
+				-arm_fwd * 0.26 * blend - cast_v * 0.42
+			)
+			forearm_pos = EnemyLocomotionRig.solve_two_bone_ik(
+				arm_pos, hand_pos, 0.27, 0.30, Vector3(sign_x * 0.45, -0.10, 1.0)
+			)
 
 		points[side + "Shoulder"] = shoulder_pos
 		points[side + "Arm"] = arm_pos
@@ -257,8 +269,10 @@ func _pose_kneeling(phase: float, blend: float, initial := false) -> void:
 	var drift := sin(phase) * 0.07 * blend
 	var trail_z := blend * 0.14
 	for label in ["Hips", "Spine", "Chest", "LeftShoulder", "RightShoulder"]:
-		var rest := skeleton.get_bone_global_rest(skeleton.find_bone(label))
-		_place_bone(label, rest.origin - Vector3.UP * (0.25 - cast_v * 0.06))
+		var b_idx := skeleton.find_bone(label)
+		if b_idx >= 0:
+			var rest := skeleton.get_bone_global_rest(b_idx)
+			_place_bone(label, rest.origin - Vector3.UP * (0.25 - cast_v * 0.06))
 	_place_bone("Neck", Vector3(0, 1.35 + cast_v * 0.06, 0.03 - blend * 0.04))
 	_place_bone("Head", Vector3(0, 1.42 + cast_v * 0.08, -0.08 - blend * 0.05))
 	for i in 2:
@@ -371,7 +385,9 @@ func _process(delta: float) -> void:
 		_outfit.transform = model.transform
 		_pose_kneeling(_locomotion.gait_phase, _locomotion.move_blend)
 		if drops != null:
-			drops.position = model.transform * skeleton.get_bone_global_pose(skeleton.find_bone("Head")).origin + Vector3(0, -0.05, -0.08)
+			var head_idx := skeleton.find_bone("Head")
+			if head_idx >= 0:
+				drops.position = model.transform * skeleton.get_bone_global_pose(head_idx).origin + Vector3(0, -0.05, -0.08)
 			for i in _drop_nodes.size():
 				var cycle := fposmod(_time + float(i) * (_drop_lifetime / float(_drop_nodes.size())), _drop_lifetime)
 				var angle := float(i) * 1.618 * TAU
