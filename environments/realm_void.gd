@@ -2,12 +2,11 @@ class_name RealmVoid
 extends Node3D
 ## 四领域共用的坠落边界。
 ##
-## 玩家掉出战场：扣固定的 30 点真实生命，并送回上一次站得稳的位置；扣到 0 才死。
+## 玩家掉出战场：先结算固定 30 点真实生命伤害；若仍存活（血量足够或被复活机制救回），
+## 再送回上一次站得稳的位置并发出 `recovered`；若本次坠落致死，保留深渊坠落坐标与惯性
+## 速度（绝不传回桥面），发出 `fatal_fall` 交由深渊坠落死亡演出接管。
 ## 其它角色（敌人）掉出去：直接死亡——走 environmental_fatal，绕过护盾、无敌与
 ## 伤害缓冲，因此不会出现"掉下去还活着"的敌人。
-##
-## 恐惧关有一份等价的内联实现（它要驱动翻转板与深渊视觉，测试也直接读那边
-## 的内部状态），这里抽出来给其余三关用，规则完全一致。
 
 signal recovered
 signal fatal_fall(body: Node3D)
@@ -91,28 +90,41 @@ func _queue_recovery(value: Player) -> void:
 		return
 	_recover_pending = true
 	_recover_cooldown = 0.3
-	value.cancel_forced_movement()
 	_recover_player.call_deferred(weakref(value))
 
 
 func _recover_player(reference: WeakRef) -> void:
 	var value := reference.get_ref() as Player
 	if is_instance_valid(value) and not value.health.is_dead():
-		var landing := _safe_position
-		if landing == Vector3.INF or not _landing_clear(landing):
-			landing = _origin() + spawn_fallback + Vector3.UP * 0.12
-			for offset in [Vector3.ZERO, Vector3(-2, 0, 0), Vector3(2, 0, 0), Vector3(0, 0, -2),
-					Vector3(0, 0, 2), Vector3(-2, 0, -2), Vector3(2, 0, -2), Vector3(-2, 0, 2),
-					Vector3(2, 0, 2)]:
-				var candidate: Vector3 = _origin() + spawn_fallback + offset + Vector3.UP * 0.12
-				if _landing_clear(candidate):
-					landing = candidate
-					break
-		value.recover_from_fall(landing)
+		# Capture real plunge momentum before fatal damage zeros player.velocity.
+		value.set_meta(&"abyss_fall_velocity", value.velocity)
 		value.health.apply_damage(FALL_DAMAGE, Hitbox.BodyPart.BODY, null,
 			{"environmental_penalty": true, "true_damage": true, "tag": &"abyss"})
-		recovered.emit()
+		if not is_instance_valid(value):
+			_recover_pending = false
+			return
+		if value.health.is_dead():
+			fatal_fall.emit(value)
+		else:
+			if value.has_meta(&"abyss_fall_velocity"):
+				value.remove_meta(&"abyss_fall_velocity")
+			value.recover_from_fall(_resolve_landing())
+			recovered.emit()
 	_recover_pending = false
+
+
+func _resolve_landing() -> Vector3:
+	var landing := _safe_position
+	if landing == Vector3.INF or not _landing_clear(landing):
+		landing = _origin() + spawn_fallback + Vector3.UP * 0.12
+		for offset in [Vector3.ZERO, Vector3(-2, 0, 0), Vector3(2, 0, 0), Vector3(0, 0, -2),
+				Vector3(0, 0, 2), Vector3(-2, 0, -2), Vector3(2, 0, -2), Vector3(-2, 0, 2),
+				Vector3(2, 0, 2)]:
+			var candidate: Vector3 = _origin() + spawn_fallback + offset + Vector3.UP * 0.12
+			if _landing_clear(candidate):
+				landing = candidate
+				break
+	return landing
 
 
 ## 落点必须踩得住：脚下有 WORLD 支撑且法线朝上，胶囊体积不与世界或敌人重叠。
