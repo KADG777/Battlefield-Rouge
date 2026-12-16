@@ -242,9 +242,9 @@ func crossing_points(wave: int, approach_x := 0.0) -> Array[Vector3]:
 			Vector3(side*28,y,3.8), Vector3(side*28,y,-1.8)]
 	match wave:
 		0:
-			return [Vector3(-5,0.06,37),Vector3(6,0.06,36),Vector3(0,0.06,30),
-				Vector3(10,0.06,27),Vector3(-10,1.66,29),Vector3(1,0.06,21),
-				Vector3(-7,0.06,19),Vector3(7,0.06,21)]
+			return [Vector3(0,0.06,30),Vector3(10,0.06,31),Vector3(10,0.06,26),
+				Vector3(-10,1.66,29),Vector3(1,0.06,21),Vector3(-7,0.06,19),
+				Vector3(7,0.06,21),Vector3(-12,0.06,20)]
 		1:
 			return [Vector3(-7.1,0.06,8.0), Vector3(7.7,0.06,8.2),
 				Vector3(-7.25,0.06,-8.9), Vector3(7.55,0.06,-8.9),

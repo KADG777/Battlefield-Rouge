@@ -45,6 +45,7 @@ const ACCUMULATOR_WAVE_SPEED := 13.0
 @export_enum("Piercer", "Accumulator", "Aggressor", "Reader") var variant := 0
 @export var warnings_enabled := true
 @export var realm_damage_scale := 1.0
+@export var opening_delay := 0.0
 var shield_standoff_requires_sight := false
 var use_slag_boundary := false
 var visual: WrathVisual
@@ -85,6 +86,7 @@ func _ready() -> void:
 	health.health = health.max_health
 	run_speed = [3.2, 1.6, 5.0, READER_WALK_SPEED][variant]
 	engage_range = [16.0, 8.0, 4.5, READER_KITE_MAX][variant]
+	attack_left = maxf(0.0, opening_delay)
 	wall_min_slide_angle = 0.0
 	health.before_damage.connect(_before_damage)
 	health.damaged.connect(_on_damaged)
@@ -371,6 +373,8 @@ func _process_reader(delta: float, flat: Vector3) -> void:
 	# 不再后退：进了射程且视线通畅就站定开火，玩家压上来它也不会跑。
 	_stop()
 	visual.play_motion("idle")
+	if attack_left > 0.0:
+		return
 	attack_phase = Attack.WINDUP
 	attack_left = (READER_SHOT_WINDUP_TORN if paper_torn else READER_SHOT_WINDUP) * boon_windup_scale
 

@@ -6,8 +6,12 @@ const LOCK_LINE_RANGE := 26.0
 const PANIC_DURATION := 1.4
 const LOCK_COLOR_IDLE := Color(1.0, 0.06, 0.14)
 const LOCK_COLOR_PANIC := Color(1.0, 0.16, 0.72)
+const WATCHER_LOCK_META := &"_fear_watcher_lock_slot"
+const WATCHER_RELAY_DELAY := 0.6
+const WATCHER_QUEUE_RETRY := 0.25
 @export_enum("Watcher", "Trembler", "Faller") var variant := 0
 @export var realm_damage_scale := 1.0
+@export var opening_delay := -1.0
 @export var warnings_enabled := true:
 	set(value):
 		warnings_enabled = value
@@ -59,6 +63,8 @@ func _ready() -> void:
 		floor_snap_length = 0.25
 		run_speed = 5.0
 		attack_cooldown = 0.35
+	if opening_delay >= 0.0:
+		attack_cooldown = opening_delay
 	eye_height = [2.1, 1.6, 0.75][variant]
 	$HeadHitbox.position.y = eye_height
 	$TorsoHitbox.position.y = [1.35, 0.94, 0.65][variant]
@@ -95,15 +101,93 @@ func begin_hunt() -> void:
 
 func begin_retreat(goal: Vector3, timeout: float) -> void:
 	attack_elapsed = -1.0
+	_release_watcher_lock()
 	_reset_lock_line_visual()
 	_line.hide()
 	super.begin_retreat(goal, timeout)
+
+func _exit_tree() -> void:
+	_release_watcher_lock()
+
+func is_locking_player() -> bool:
+	return variant == Variant.WATCHER and attack_elapsed >= 0.0 \
+		and state != State.DEAD and state != State.FLEE \
+		and not health.is_dead() and not boon_stunned and boon_time_scale > 0.0
+
+func _watcher_lock_slot() -> Dictionary:
+	var parent := get_parent()
+	if not is_instance_valid(parent):
+		return {}
+	if not parent.has_meta(WATCHER_LOCK_META):
+		parent.set_meta(WATCHER_LOCK_META, {
+			"holder": null,
+			"last_holder_id": 0,
+			"relay_ready_at": 0.0,
+		})
+	return parent.get_meta(WATCHER_LOCK_META) as Dictionary
+
+func _is_watcher_lock_holder_active(holder: FearRealmEnemy) -> bool:
+	return is_instance_valid(holder) and holder.is_inside_tree() \
+		and holder.get_parent() == get_parent() \
+		and holder.is_locking_player()
+
+func _try_acquire_watcher_lock() -> bool:
+	if variant != Variant.WATCHER:
+		return true
+	var slot := _watcher_lock_slot()
+	if slot.is_empty():
+		return true
+	var holder_ref = slot.get("holder")
+	var holder: FearRealmEnemy = holder_ref.get_ref() as FearRealmEnemy if holder_ref is WeakRef else null
+	if holder == self:
+		return true
+	if holder != null and _is_watcher_lock_holder_active(holder):
+		return false
+	if holder != null:
+		slot["holder"] = null
+	var last_id := int(slot.get("last_holder_id", 0))
+	if last_id != 0 and last_id != get_instance_id():
+		var now := SimClock.now()
+		var ready_at := float(slot.get("relay_ready_at", 0.0))
+		if ready_at - now > WATCHER_RELAY_DELAY + 0.05:
+			ready_at = 0.0
+			slot["relay_ready_at"] = 0.0
+		if now < ready_at:
+			return false
+	slot["holder"] = weakref(self)
+	slot["last_holder_id"] = get_instance_id()
+	return true
+
+func _owns_watcher_lock() -> bool:
+	if variant != Variant.WATCHER:
+		return true
+	var slot := _watcher_lock_slot()
+	if slot.is_empty():
+		return true
+	var holder_ref = slot.get("holder")
+	var holder: FearRealmEnemy = holder_ref.get_ref() as FearRealmEnemy if holder_ref is WeakRef else null
+	return holder == self
+
+func _release_watcher_lock() -> void:
+	if variant != Variant.WATCHER:
+		return
+	var parent := get_parent()
+	if not is_instance_valid(parent) or not parent.has_meta(WATCHER_LOCK_META):
+		return
+	var slot := parent.get_meta(WATCHER_LOCK_META) as Dictionary
+	var holder_ref = slot.get("holder")
+	var holder: FearRealmEnemy = holder_ref.get_ref() as FearRealmEnemy if holder_ref is WeakRef else null
+	if holder == self:
+		slot["holder"] = null
+		slot["last_holder_id"] = get_instance_id()
+		slot["relay_ready_at"] = SimClock.now() + WATCHER_RELAY_DELAY
 
 func _physics_process(delta: float) -> void:
 	if get_tree().paused or state == State.DEAD:
 		return
 	if boon_time_scale <= 0.0 or boon_stunned:
 		if variant == Variant.WATCHER:
+			_release_watcher_lock()
 			_reset_lock_line_visual()
 			_line.hide()
 		return
@@ -125,6 +209,7 @@ func _physics_process(delta: float) -> void:
 	_stop()
 	if not is_instance_valid(target) or (target.get_node_or_null("Health") != null and (target.get_node("Health") as Health).is_dead()):
 		attack_elapsed = -1.0
+		_release_watcher_lock()
 		_line.hide()
 		_boon_move_and_slide()
 		return
@@ -149,7 +234,8 @@ func _physics_process(delta: float) -> void:
 			_reset_nav_stuck_tracker()
 	attack_cooldown = maxf(0.0, attack_cooldown - delta * effective_attack_scale())
 	if not knocked and attack_elapsed < 0.0 and attack_cooldown <= 0.0 and has_line_of_sight():
-		start_attack()
+		if not start_attack() and variant == Variant.WATCHER:
+			attack_cooldown = WATCHER_QUEUE_RETRY
 	if attack_elapsed >= 0.0:
 		advance_attack(delta)
 	_boon_move_and_slide()
@@ -179,6 +265,8 @@ func start_attack() -> bool:
 	if not _is_target_in_attack_range(engage_range):
 		return false
 	if variant == Variant.FALLER and not _can_pounce_target():
+		return false
+	if variant == Variant.WATCHER and not _try_acquire_watcher_lock():
 		return false
 	attack_elapsed = 0.0
 	gaze_progress = 0.0
@@ -255,6 +343,9 @@ func advance_attack(delta: float) -> void:
 	visual.set_cast(0.0 if not warnings_enabled else clampf(attack_elapsed / windup(), 0.0, 1.0))
 	match variant:
 		Variant.WATCHER:
+			if not _owns_watcher_lock() and not _try_acquire_watcher_lock():
+				_finish_attack(WATCHER_QUEUE_RETRY)
+				return
 			# 玩家在免疫窗口里（开局三秒 / 刚被翻过的八秒）时，连锁定射线都不放：
 			# 怪照常走攻击时间轴、到点开枪，但不会给玩家画那条红/紫的操控线。
 			var suppressed := _target_is_immune()
@@ -297,6 +388,7 @@ func windup() -> float:
 func _finish_attack(cooldown: float) -> void:
 	attack_elapsed = -1.0
 	attack_cooldown = cooldown
+	_release_watcher_lock()
 	_reset_lock_line_visual()
 	_line.hide()
 	visual.set_cast(0.0)
@@ -450,6 +542,7 @@ func _on_died(_source: Node) -> void:
 		return
 	state = State.DEAD
 	attack_elapsed = -1.0
+	_release_watcher_lock()
 	stealth_suppressed_left = 0.0
 	if is_instance_valid(_drenched_halo):
 		_drenched_halo.queue_free()

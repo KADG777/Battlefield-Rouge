@@ -14,7 +14,9 @@ const ACCELERATION := 12.0
 const GOLD := Color("ffc46a")
 const HOT := Color("ff6f38")
 
+@export var opening_delay := 0.0
 var charge_elapsed := 0.0
+var _opening_left := 0.0
 var released := false
 var _core_material := StandardMaterial3D.new()
 var _ring_material := StandardMaterial3D.new()
@@ -57,6 +59,7 @@ func _ready() -> void:
 	health.died.connect(_on_died)
 	run_speed = ADVANCE_SPEED
 	engage_range = ENGAGE_RANGE
+	_opening_left = maxf(0.0, opening_delay)
 	eye_height = 1.55
 	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
@@ -127,16 +130,21 @@ func _physics_process(delta: float) -> void:
 		_head.global_position = visual.head_center.global_position
 		return
 	_stop()
+	if _opening_left > 0.0:
+		_opening_left = maxf(0.0, _opening_left - delta)
 	var can_charge := _has_charge_sight(opponent, CHARGE_BREAK_RANGE if charge_elapsed > 0.0 else engage_range)
 	if can_charge:
 		if state == State.IDLE:
 			_enable_charge()
 		_face(opponent.global_position - global_position, delta)
-		charge_elapsed = minf(CHARGE_SECONDS, charge_elapsed + delta)
-		_show_charge()
-		visual.play_motion("idle")
-		if is_equal_approx(charge_elapsed, CHARGE_SECONDS):
-			_launch(opponent)
+		if _opening_left > 0.0:
+			visual.play_motion("idle")
+		else:
+			charge_elapsed = minf(CHARGE_SECONDS, charge_elapsed + delta)
+			_show_charge()
+			visual.play_motion("idle")
+			if is_equal_approx(charge_elapsed, CHARGE_SECONDS):
+				_launch(opponent)
 	else:
 		if charge_elapsed > 0.0:
 			charge_elapsed = maxf(0.0, charge_elapsed - delta * 1.5)

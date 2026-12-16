@@ -137,7 +137,7 @@ func _terrace_z(side: float) -> float:
 	return 3.0 if side < 0.0 else -5.0
 
 func charge_mage_spawn() -> Vector3:
-	return Vector3(2.55, 0.08, 38.0 if counterweight_yard else 11.0)
+	return Vector3(0.0, 0.08, 26.0) if counterweight_yard else Vector3(3.0, 0.08, -1.0)
 
 
 func guard_positions() -> Array[Vector3]:
@@ -156,8 +156,8 @@ func guard_positions() -> Array[Vector3]:
 func wave_spawn_points() -> Array[Vector3]:
 	if counterweight_yard:
 		return [
-			Vector3(-7,0.08,31), Vector3(8,0.08,28), Vector3(-2,0.08,23),
-			Vector3(13,0.08,34), Vector3(-15,0.08,25), Vector3(0,0.08,32),
+			Vector3(-8,0.08,27), Vector3(8,0.08,28), Vector3(-2,0.08,23),
+			Vector3(13,0.08,34), Vector3(-15,0.08,25), Vector3(10,0.08,24),
 		]
 	var points: Array[Vector3] = [
 		Vector3(-7.8,0.08,3), Vector3(7.7,0.08,-6), Vector3(0,0.08,-12),

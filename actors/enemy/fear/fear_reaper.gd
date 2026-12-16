@@ -9,6 +9,7 @@ const SCYTHE_WINDUP := 0.9
 const SCYTHE_RANGE := 3.1
 @export var realm_damage_scale := 1.0
 @export var warnings_enabled := true
+@export var opening_delay := -1.0
 var wisps: Array[WeakRef] = []
 var attack_elapsed := -1.0
 var melee := false
@@ -26,6 +27,8 @@ func _ready() -> void:
 	health.health = health.max_health
 	run_speed = 2.4
 	engage_range = 20.0
+	if opening_delay >= 0.0:
+		attack_cooldown = opening_delay
 	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
 	for box in find_children("*","Hitbox",true,false): _hitbox_rids.append((box as Hitbox).get_rid())

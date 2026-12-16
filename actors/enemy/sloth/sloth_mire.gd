@@ -71,6 +71,7 @@ class ResinBall extends Projectile:
 	func _exit_tree() -> void:
 		_clear_warning()
 
+@export var opening_delay := -1.0
 var realm_damage_scale := 1.0
 var warnings_enabled := true
 var cooldown_left := 1.35
@@ -88,6 +89,8 @@ func _ready() -> void:
 	health.died.connect(_on_died)
 	run_speed = 2.45
 	engage_range = 18.0
+	if opening_delay >= 0.0:
+		cooldown_left = opening_delay
 	eye_height = 1.35
 	_agent.path_height_offset = 0.5
 	$CoreHitbox.collision_layer = CollisionLayers.NONE

@@ -653,7 +653,7 @@ func _spawn_encounter() -> void:
 			actor.set("variant",i%3)
 		actor.position = points[i]
 		if "opening_delay" in actor:
-			actor.set("opening_delay",1.0 + i*0.2)
+			actor.set("opening_delay",WAVE0_OPENING_DELAY_BASE + i*WAVE0_OPENING_DELAY_STEP)
 		if "arena" in actor:
 			actor.set("arena",geometry)
 		add_child(actor)
@@ -661,8 +661,15 @@ func _spawn_encounter() -> void:
 	if realm == 1:
 		var reaper := preload("res://actors/enemy/fear/fear_reaper.tscn").instantiate() as FearReaper
 		reaper.position = Vector3(7,0.05,-8) if room_index == 0 else Vector3(-9.8,1.25,0)
+		reaper.opening_delay = WAVE0_OPENING_DELAY_BASE + count*WAVE0_OPENING_DELAY_STEP
 		add_child(reaper)
 		_register_actor(reaper)
+
+const WAVE0_MIN_SAFE_DISTANCE := 15.0
+const WAVE0_OPENING_DELAY_BASE := 1.45
+const WAVE0_OPENING_DELAY_STEP := 0.35
+const REINFORCEMENT_OPENING_DELAY_BASE := 0.60
+const REINFORCEMENT_OPENING_DELAY_STEP := 0.20
 
 func current_wave() -> int:
 	return maxi(1,_waves_spawned)
@@ -682,20 +689,25 @@ func remaining_encounter_enemies() -> int:
 
 func _spawn_wave(wave_index: int) -> void:
 	var slots := _encounter.wave_slots(wave_index)
-	var points := _wave_points(wave_index,slots.size())
+	var pool_count := 0
+	for slot in slots:
+		if slot.type != &"sloth_charge_mage":
+			pool_count += 1
+	var pool_points := _wave_points(wave_index,pool_count)
+	var points := _assign_wave_points(slots,pool_points,wave_index)
 	for i in slots.size():
 		var actor := _instantiate_slot(slots[i])
 		actor.position = points[i]
-		if actor is SlothChargeMage:
-			actor.position = (geometry as SlothRealm).charge_mage_spawn()
 		if is_instance_valid(_kiln_route) and actor is WrathRealmEnemy:
 			var guard := actor as WrathRealmEnemy
 			guard.shield_standoff_requires_sight = true
 			guard.use_slag_boundary = _kiln_route.furnace_terraces or _kiln_route.lava_pools != null
+		var opening := (WAVE0_OPENING_DELAY_BASE + i*WAVE0_OPENING_DELAY_STEP) if wave_index == 0 \
+			else (REINFORCEMENT_OPENING_DELAY_BASE + i*REINFORCEMENT_OPENING_DELAY_STEP)
 		if actor is SlothEnemy:
-			(actor as SlothEnemy).opening_delay = (0.75 + i*0.22) if wave_index == 0 else (0.35 + i*0.12)
+			(actor as SlothEnemy).opening_delay = opening
 		elif "opening_delay" in actor:
-			actor.set("opening_delay",(1.0 + i*0.2) if wave_index == 0 else (0.5 + i*0.15))
+			actor.set("opening_delay",opening)
 		if "arena" in actor:
 			actor.set("arena",geometry)
 		add_child(actor)
@@ -737,15 +749,103 @@ func _wave_pool() -> Array[Vector3]:
 func _has_counterweight_yard() -> bool:
 	return geometry is SlothRealm and (geometry as SlothRealm).counterweight_yard
 
+func _wave_origin(wave_index: int) -> Vector3:
+	if wave_index == 0 and is_instance_valid(geometry) and geometry.has_method("player_spawn"):
+		return geometry.call("player_spawn")
+	return to_local(player.global_position)
+
+func _select_wave0_points(pool: Array[Vector3], count: int) -> Array[Vector3]:
+	if count <= 0 or pool.is_empty():
+		return []
+	var origin := _wave_origin(0)
+	var safe: Array[Vector3] = []
+	var fallback: Array[Vector3] = []
+	for point in pool:
+		if _flat_distance(point,origin) >= WAVE0_MIN_SAFE_DISTANCE:
+			safe.append(point)
+		else:
+			fallback.append(point)
+	fallback.sort_custom(func(a: Vector3,b: Vector3) -> bool:
+		var da := _flat_distance(a,origin)
+		var db := _flat_distance(b,origin)
+		if is_equal_approx(da,db):
+			return a.x < b.x if not is_equal_approx(a.x,b.x) else a.z < b.z
+		return da > db)
+	var chosen: Array[Vector3] = []
+	for group in [safe,fallback]:
+		for point in group:
+			if chosen.size() >= count:
+				return chosen
+			chosen.append(point)
+	return chosen
+
+func _slot_depth_priority(slot: Dictionary) -> int:
+	var slot_type: StringName = slot.get("type", &"regular")
+	var variant := int(slot.get("variant", 0))
+	if slot_type == &"fear_reaper" or slot_type == &"sloth_mire":
+		return 2
+	if slot_type != &"regular":
+		return 1
+	match realm:
+		1:
+			if variant == FearRealmEnemy.Variant.WATCHER:
+				return 3
+			return 1 if variant == FearRealmEnemy.Variant.TREMBLER else 0
+		2:
+			return 3 if variant == WrathRealmEnemy.Variant.READER else 0
+		3:
+			if variant == 2 or variant == 3:
+				return 2
+			return 1 if variant == 0 else 0
+		0:
+			return 1 if variant != 0 else 0
+	return 0
+
+func _assign_wave_points(slots: Array[Dictionary], pool_points: Array[Vector3], wave_index: int) -> Array[Vector3]:
+	var assigned: Array[Vector3] = []
+	assigned.resize(slots.size())
+	var assignable: Array[int] = []
+	for i in slots.size():
+		if slots[i].get("type", &"regular") == &"sloth_charge_mage" and geometry is SlothRealm:
+			assigned[i] = (geometry as SlothRealm).charge_mage_spawn()
+		else:
+			assignable.append(i)
+	if assignable.is_empty():
+		return assigned
+	var origin := _wave_origin(wave_index)
+	var sorted_points: Array[Vector3] = pool_points.duplicate()
+	var occluded_cache: Dictionary = {}
+	if wave_index == 0 and is_instance_valid(player) and get_world_3d() != null:
+		for p in sorted_points:
+			occluded_cache[p] = _spawn_occluded(p)
+	sorted_points.sort_custom(func(a: Vector3,b: Vector3) -> bool:
+		var da := _flat_distance(a,origin)
+		var db := _flat_distance(b,origin)
+		if not is_equal_approx(da,db):
+			return da > db
+		var oa := bool(occluded_cache.get(a, false))
+		var ob := bool(occluded_cache.get(b, false))
+		if oa != ob:
+			return oa
+		return a.x < b.x if not is_equal_approx(a.x,b.x) else a.z < b.z)
+	assignable.sort_custom(func(a: int,b: int) -> bool:
+		var pa := _slot_depth_priority(slots[a])
+		var pb := _slot_depth_priority(slots[b])
+		return pa > pb if pa != pb else a < b)
+	for rank in assignable.size():
+		var slot_idx := assignable[rank]
+		assigned[slot_idx] = sorted_points[rank] if rank < sorted_points.size() else origin
+	return assigned
+
 func _wave_points(wave_index: int, count: int) -> Array[Vector3]:
 	if is_instance_valid(_crossing_route):
 		var crossing_points := _crossing_route.crossing_points(wave_index, _crossing_route.to_local(player.global_position).x)
-		return crossing_points.slice(0, count) if wave_index == 0 else _pick_reinforcement_points(count, crossing_points, true)
+		return _select_wave0_points(crossing_points, count) if wave_index == 0 else _pick_reinforcement_points(count, crossing_points, true)
 	if is_instance_valid(_court_route):
 		var court_points := _court_route.court_wave_points(wave_index)
-		return court_points.slice(0, count) if wave_index == 0 else _pick_reinforcement_points(count, court_points, true)
+		return _select_wave0_points(court_points, count) if wave_index == 0 else _pick_reinforcement_points(count, court_points, true)
 	if wave_index == 0:
-		return _wave_pool().slice(0,count)
+		return _select_wave0_points(_wave_pool(),count)
 	if is_instance_valid(_kiln_route):
 		return _pick_reinforcement_points(count, _kiln_route.encounter_wave_points(wave_index), true)
 	if _has_counterweight_yard():

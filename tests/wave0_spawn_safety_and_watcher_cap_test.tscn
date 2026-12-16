@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/wave0_spawn_safety_and_watcher_cap_test.gd" id="1"]
+
+[node name="Wave0SpawnSafetyAndWatcherCapTest" type="Node3D"]
+script = ExtResource("1")

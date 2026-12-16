@@ -543,7 +543,7 @@ func spawn_points() -> Array[Vector3]:
 		return [
 			Vector3(-7,0.1,33), Vector3(4,0.1,32), Vector3(-3,0.1,27),
 			Vector3(12,0.1,28), Vector3(-14,0.1,25), Vector3(14,0.1,38),
-			Vector3(-17,0.1,30), Vector3(6,0.1,23), Vector3(2,0.1,36),
+			Vector3(-17,0.1,30), Vector3(6,0.1,23), Vector3(2,0.1,30),
 		]
 	return [
 		Vector3(-8, 0.1, 3), Vector3(11.5, 0.1, -4), Vector3(0, 0.1, -12),
@@ -560,7 +560,7 @@ func court_wave_threshold(next_wave: int) -> float:
 func court_wave_points(wave_index: int) -> Array[Vector3]:
 	if ordinary_layout == 1:
 		if wave_index == 0:
-			return [Vector3(-8,0.1,3), Vector3(2,0.1,8), Vector3(0,0.1,2),
+			return [Vector3(-8,0.1,3), Vector3(6,0.1,1.5), Vector3(0,0.1,0.2),
 				Vector3(14,0.1,8), Vector3(-14,0.1,10)]
 		return [Vector3(-11,0.1,-12), Vector3(11,0.1,-14), Vector3(0,0.1,-12),
 			Vector3(-12,0.1,-19), Vector3(13,0.1,-18), Vector3(3,0.1,-16), Vector3(-3,0.1,-16)]

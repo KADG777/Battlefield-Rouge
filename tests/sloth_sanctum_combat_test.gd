@@ -165,7 +165,7 @@ func verify_charge_mage(mage: SlothChargeMage) -> void:
 	player.aim_at(mage.global_position + Vector3(0.0, 1.65, 0.0))
 	var hp := player.health.health
 	mage.set_physics_process(true)
-	await frames(144)
+	await frames(int(round(mage.opening_delay * 60.0)) + 144)
 	var hat := mage.visual.find_child("WovenStrawHat", true, false) as Node3D
 	check("the mage wears a straw hat on the existing skinned yellow-crystal body",
 		is_instance_valid(hat) and mage.visual.skeleton.get_bone_count() == 24

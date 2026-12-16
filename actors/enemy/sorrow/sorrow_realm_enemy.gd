@@ -3,6 +3,7 @@ extends Enemy
 @export_enum("Corroder","Sunken","Lantern","Mourner") var variant := 0
 @export var warnings_enabled := true
 @export var realm_damage_scale := 1.0
+@export var opening_delay := -1.0
 const RELIEF_DURATION := 2.0
 const TIDAL_RADIUS := 5.4
 const TIDAL_CHARGE := 1.15
@@ -63,6 +64,8 @@ func _ready() -> void:
 	# Let the original Mourner open first when both casters share a wave.
 	if variant == 2 and not is_boss and arena != null and arena.ordinary_layout > 0:
 		action_left = 2.4
+	if opening_delay >= 0.0:
+		action_left = (opening_delay + 1.4) if (variant == 2 and not is_boss and arena != null and arena.ordinary_layout > 0) else opening_delay
 	effect_key = StringName("sorrow_%d" % get_instance_id())
 	_shear_effect_key = StringName("sorrow_shear_%d" % get_instance_id())
 	health.damaged.connect(_on_damaged)

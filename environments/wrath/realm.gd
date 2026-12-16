@@ -246,7 +246,7 @@ func spawn_points() -> Array[Vector3]:
 		return [
 			Vector3(-8, 0.1, 6), Vector3(8, 0.1, 10), Vector3(-10, 0.1, 1),
 			Vector3(2, 0.1, 1.4), Vector3(12, 0.1, -3), Vector3(-3, 0.1, 8),
-			Vector3(-4, 0.1, 14), Vector3(5, 0.1, 11), Vector3(9, 0.1, -2),
+			Vector3(1.5, 0.1, 10), Vector3(5, 0.1, 11), Vector3(9, 0.1, -2),
 		]
 	return [
 		# 第一点固定分给穿刺者（variant = i % 3 落在 i=0）：后移到约 23 米外，
