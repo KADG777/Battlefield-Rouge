@@ -66,6 +66,8 @@ func _ready() -> void:
 		action_left = 2.4
 	if opening_delay >= 0.0:
 		action_left = (opening_delay + 1.4) if (variant == 2 and not is_boss and arena != null and arena.ordinary_layout > 0) else opening_delay
+		if variant == 1:
+			tidal_cooldown = opening_delay
 	effect_key = StringName("sorrow_%d" % get_instance_id())
 	_shear_effect_key = StringName("sorrow_shear_%d" % get_instance_id())
 	health.damaged.connect(_on_damaged)

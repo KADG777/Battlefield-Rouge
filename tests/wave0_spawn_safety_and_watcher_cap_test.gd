@@ -417,6 +417,13 @@ func _test_all_four_realms_opening_delay() -> void:
 	arena.add_child(sorrow_corroder)
 	sorrow_corroder.setup(player, [])
 
+	var sorrow_sunken := preload("res://actors/enemy/sorrow/sorrow_realm_enemy.tscn").instantiate() as SorrowRealmEnemy
+	sorrow_sunken.variant = 1
+	sorrow_sunken.opening_delay = delay
+	sorrow_sunken.position = Vector3(0.0, 0.05, -6.5)
+	arena.add_child(sorrow_sunken)
+	sorrow_sunken.setup(player, [])
+
 	# Step 48 frames (0.80s < 1.2s): ZERO enemies may start attacking or charging.
 	await _frames(48)
 	_check("FearRealmEnemy respects opening_delay (silent at 0.8s)", fear_w.attack_elapsed < 0.0 and fear_w.shots_fired == 0)
@@ -425,7 +432,8 @@ func _test_all_four_realms_opening_delay() -> void:
 	_check("Wrath PIERCER respects opening_delay (silent at 0.8s)", wrath_piercer.attack_phase == WrathRealmEnemy.Attack.APPROACH)
 	_check("SlothMire respects opening_delay (silent at 0.8s)", mire.cast_left <= 0.0 and mire.shots_fired == 0)
 	_check("SlothChargeMage respects opening_delay (0 charge at 0.8s)", is_zero_approx(mage.charge_elapsed) and not mage.released)
-	_check("SorrowRealmEnemy respects opening_delay (silent at 0.8s)", sorrow_corroder.action == 0 and sorrow_corroder.glob_count == 0)
+	_check("SorrowRealmEnemy Corroder respects opening_delay (silent at 0.8s)", sorrow_corroder.action == 0 and sorrow_corroder.glob_count == 0)
+	_check("SorrowRealmEnemy Sunken (<9.5m) respects opening_delay via tidal_cooldown (silent at 0.8s)", sorrow_sunken.action == 0 and sorrow_sunken.tidal_bursts == 0)
 
 	# Step another 90 frames (total 2.3s > 1.2s): all enemies engage normally!
 	var fear_engaged := false
@@ -434,6 +442,7 @@ func _test_all_four_realms_opening_delay() -> void:
 	var piercer_engaged := false
 	var mire_engaged := false
 	var sorrow_engaged := false
+	var sunken_engaged := false
 	for _f in 90:
 		await get_tree().physics_frame
 		if fear_w.attack_elapsed >= 0.0 or fear_w.shots_fired > 0:
@@ -448,13 +457,15 @@ func _test_all_four_realms_opening_delay() -> void:
 			mire_engaged = true
 		if sorrow_corroder.action != 0 or sorrow_corroder.glob_count > 0:
 			sorrow_engaged = true
+		if sorrow_sunken.action != 0 or sorrow_sunken.tidal_bursts > 0:
+			sunken_engaged = true
 
 	_check("all 4 realms enemies engage normally once opening_delay expires",
 		fear_engaged and reaper_engaged and reader_engaged and piercer_engaged
-		and mire_engaged and mage.charge_elapsed > 0.5 and sorrow_engaged,
-		"fear=%s reaper=%s reader=%s piercer=%s mire=%s mage=%.2f sorrow=%s" % [
+		and mire_engaged and mage.charge_elapsed > 0.5 and sorrow_engaged and sunken_engaged,
+		"fear=%s reaper=%s reader=%s piercer=%s mire=%s mage=%.2f sorrow=%s sunken=%s" % [
 			fear_engaged, reaper_engaged, reader_engaged, piercer_engaged,
-			mire_engaged, mage.charge_elapsed, sorrow_engaged])
+			mire_engaged, mage.charge_elapsed, sorrow_engaged, sunken_engaged])
 
 	_stop_audio(arena)
 	arena.queue_free()
