@@ -130,7 +130,7 @@ func is_in_range(player: Node3D) -> bool:
 func prompt_text() -> String:
 	if swap_available:
 		return "[ %s ]  便携心锚盒 · 层间免费更换信物（本层余 1 次）" % KeyHint.of("interact")
-	return "便携心锚盒 · 本层已更换信物（已锁定）"
+	return "[ %s ]  便携心锚盒 · 本层已更换信物（已锁定 · 查看）" % KeyHint.of("interact")
 
 
 func set_prompt_visible(show_prompt: bool) -> void:
@@ -187,11 +187,19 @@ func _sync_visual_state() -> void:
 				]
 				status.modulate = Color(0.76, 0.68, 0.50, 0.72)
 		else:
-			status.text = "本层已更换 · 已锁定\n当前：%s %s" % [
-				KeepsakeCatalog.display_name(keepsake_id),
-				KeepsakeCatalog.stars_text(keepsake_rank),
-			]
-			status.modulate = Color("9fa8b8")
+			if _focused:
+				status.text = "[ %s ] 本层已更换（已锁定 · 查看）\n当前：%s %s" % [
+					KeyHint.of("interact"),
+					KeepsakeCatalog.display_name(keepsake_id),
+					KeepsakeCatalog.stars_text(keepsake_rank),
+				]
+				status.modulate = Color("c5cfdf")
+			else:
+				status.text = "本层已更换 · 已锁定\n当前：%s %s" % [
+					KeepsakeCatalog.display_name(keepsake_id),
+					KeepsakeCatalog.stars_text(keepsake_rank),
+				]
+				status.modulate = Color("9fa8b8")
 	var light := _parts.get("light") as OmniLight3D
 	if is_instance_valid(light):
 		light.light_color = accent.lerp(Color("f5d38c"), 0.55) if swap_available else Color("70788c")

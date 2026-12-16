@@ -2650,6 +2650,7 @@ func attach_keepsake_picker(ui: Node) -> void:
 func _on_keepsake_picker_closed() -> void:
 	keepsake_selection = null
 	refresh_keepsake_runtime()
+	_sync_interact_focus()
 
 
 func _commit_boss_keepsake_swap(new_id: String) -> bool:
@@ -2830,13 +2831,15 @@ func resolve_interact_focus() -> Dictionary:
 		))
 	if can_interact_keepsake_box() and is_instance_valid(keepsake_box):
 		var kd := player.global_position - keepsake_box.global_position
+		var box_priority := 0.0 if keepsake_box.swap_available else -0.25
 		candidates.append(InteractFocus.make_candidate(
 			InteractFocus.Kind.KEEPSAKE_BOX,
 			keepsake_box.global_position + Vector3(0.0, 1.05, 0.0),
 			Vector2(kd.x, kd.z).length(),
 			KeepsakeBox.INTERACT_RANGE,
 			-1,
-			keepsake_box
+			keepsake_box,
+			box_priority
 		))
 	for door_cand in _exit_door_focus_candidates():
 		candidates.append(door_cand)
@@ -3090,6 +3093,11 @@ func _unhandled_input(event: InputEvent) -> void:
 					return
 			InteractFocus.Kind.EXIT_DOOR:
 				if request_exit_door(int(focus.get("index", -1))):
+					get_viewport().set_input_as_handled()
+					return
+			InteractFocus.Kind.NONE:
+				if _rift_portal_in_interact_context() and is_rift_portal_combat_locked():
+					request_rift_interact()
 					get_viewport().set_input_as_handled()
 					return
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:

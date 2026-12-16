@@ -26,6 +26,7 @@ func _ready() -> void:
 	_test_interact_focus_unit_grid()
 	await _test_boss_transition_focus_and_dispatch()
 	await _test_multi_door_gaze_focus()
+	await _test_combat_locked_rift_rejection_dispatch()
 
 	if _fails.is_empty():
 		print("PASS boss_keepsake_portal_focus_test (%d checks)" % _checks)
@@ -306,7 +307,35 @@ func _test_boss_transition_focus_and_dispatch() -> void:
 		counts["box"] == 1 and counts["exit"] == 0,
 		"counts=%s" % str(counts))
 
+	# --- Case 5 (R1-P1#2): Locked keepsake box (swap_available=false) in overlap yields to looked-at portal ---
+	stage.boss_keepsake_swap_available = false
+	stage.keepsake_box.set_swap_available(false)
+	var near_box_overlap := door_pos.lerp(box_pos, 0.72)
+	near_box_overlap.y = door_pos.y
+	stage.player.global_position = near_box_overlap
+	# Look slightly toward portal while both targets are in front (dot_door > dot_box >= 0.35).
+	var mid_bias_door := door_pos.lerp(box_pos, 0.25) + Vector3(0.0, 1.4, 0.0)
+	stage.player.aim_at(mid_bias_door)
+	await _frames(3)
+	var focus_locked_portal := stage.get_focused_interact()
+	_check("Case 5 (locked box in overlap -> look toward portal): EXIT_DOOR beats closer locked box",
+		int(focus_locked_portal["kind"]) == InteractFocus.Kind.EXIT_DOOR and not stage.keepsake_box.is_prompt_visible(),
+		"focus=%s" % str(focus_locked_portal))
+
+	# Looking directly at locked keepsake box still focuses it with explicit [F] view prompt.
+	stage.player.aim_at(box_pos + Vector3(0.0, 1.05, 0.0))
+	await _frames(3)
+	var focus_locked_box := stage.get_focused_interact()
+	var locked_prompt := stage.get_active_interact_prompt()
+	_check("Case 5 (locked box -> look at box): focuses KEEPSAKE_BOX and prompt includes interact key",
+		int(focus_locked_box["kind"]) == InteractFocus.Kind.KEEPSAKE_BOX
+		and stage.keepsake_box.is_prompt_visible()
+		and str(locked_prompt["text"]).contains(KeyHint.of("interact")),
+		"focus=%s prompt=%s" % [str(focus_locked_box), str(locked_prompt)])
+
 	if not _capture_dir.is_empty():
+		stage.boss_keepsake_swap_available = true
+		stage.keepsake_box.set_swap_available(true)
 		await _capture_visual_comparison(stage, door_pos, box_pos)
 
 	stage.queue_free()
@@ -397,6 +426,45 @@ func _test_multi_door_gaze_focus() -> void:
 		and int(stage.nearest_exit_door_info()["index"]) == 1
 		and p1.is_focused() and not p0.is_focused() and not p2.is_focused(),
 		"focus=%s" % str(stage.get_focused_interact()))
+
+	stage.queue_free()
+	await _frames(2)
+
+
+func _test_combat_locked_rift_rejection_dispatch() -> void:
+	const SLOTH_1 := preload("res://maps/realms/sloth_1.tscn")
+	var stage := SLOTH_1.instantiate() as RealmStage
+	stage.campaign = true
+	stage.boss_room = false
+	stage.rift_portal_enabled = true
+	stage.skip_entry_reward = true
+	stage.run_seed = 7703
+	add_child(stage)
+	await _frames(6)
+
+	_check("R1-P1#1: combat room spawns combat-locked floor RiftPortal",
+		is_instance_valid(stage.rift_portal) and stage.is_rift_portal_combat_locked())
+	if not is_instance_valid(stage.rift_portal):
+		stage.queue_free()
+		await _frames(2)
+		return
+
+	var rejected := {"count": 0, "message": ""}
+	stage.rift_entry_rejected.connect(func(_s: RealmStage, msg: String) -> void:
+		rejected["count"] += 1
+		rejected["message"] = msg
+	)
+
+	stage.player.set_physics_process(false)
+	stage.player.global_position = stage.rift_portal.global_position + Vector3(0.0, 0.1, 1.2)
+	stage.player.aim_at(stage.rift_portal.global_position + Vector3(0.0, 1.2, 0.0))
+	await _frames(3)
+
+	stage._unhandled_input(_make_interact_event())
+	await _frames(2)
+	_check("R1-P1#1: pressing F on combat-locked RiftPortal still emits combat-locked rejection feedback",
+		int(rejected["count"]) == 1 and str(rejected["message"]) == RiftPortal.COMBAT_LOCKED_MESSAGE,
+		"rejected=%s" % str(rejected))
 
 	stage.queue_free()
 	await _frames(2)
