@@ -8,10 +8,10 @@ extends Control
 const PANEL_BG := Color(0.036, 0.041, 0.052, 0.91)
 const PANEL_BORDER := Color(0.56, 0.62, 0.72, 0.72)
 const PANEL_SHADOW := Color(0.01, 0.012, 0.018, 0.52)
-const SILVER_CORE := Color(0.88, 0.91, 0.96, 1.0)
-const SILVER_MIST := Color(0.64, 0.69, 0.78, 0.94)
-const SILVER_GLOW := Color(0.76, 0.82, 0.92, 0.35)
-const SPEND_TINT := Color(0.58, 0.63, 0.71, 0.90)
+const GOLD_CORE := Color("f5cc6b")
+const GOLD_MIST := Color("d6b474")
+const GOLD_GLOW := Color(0.96, 0.76, 0.34, 0.38)
+const SPEND_TINT := Color(0.68, 0.65, 0.58, 0.90)
 const POPUP_OUTLINE := Color(0.014, 0.018, 0.026, 0.94)
 
 const POPUP_DURATION := 1.15
@@ -31,6 +31,7 @@ var _sources: Array[Object] = []
 var _label_font: Font
 var _mono_font: Font
 var _slab: ColorRect
+var _coin_tex: Texture2D
 
 
 func _init() -> void:
@@ -44,6 +45,8 @@ func _ready() -> void:
 	clip_contents = false
 	_label_font = EditorialStyle.font_sans(600, 1)
 	_mono_font = EditorialStyle.font_mono(800, 1)
+	_coin_tex = CrystalIconBadge.icon_texture("mind_dust")
+	tooltip_text = "思绪尘（局内货币）"
 	_ensure_visuals()
 	queue_redraw()
 
@@ -60,7 +63,7 @@ func _ensure_visuals() -> void:
 			"cuts": Vector4(4.0, 10.0, 4.0, 10.0),
 			"bevel_width": 4.2,
 			"shadow_pad": 12.0,
-			"accent": Color("7d8b9e"),
+			"accent": Color("b8934a"),
 			"accent_inlay_width": 2.0,
 			"crack_seed": 8.2,
 			"inner_groove_alpha": 0.28,
@@ -182,19 +185,19 @@ func _draw() -> void:
 		CrystalStyle.sync_slab_rect(_slab, Rect2(Vector2.ZERO, Vector2(w, h)))
 		CrystalStyle.update_slab_state(_slab, _pulse * 0.42)
 
-	# Silver-slate faceted crystal diamond emblem + orbiting dust motes
+	# 3D-rendered golden crystalline Mind Dust coin emblem + subtle dust motes
 	_draw_dust_emblem(Vector2(24.0, h * 0.5))
 
 	var sans := _label_font if _label_font != null else ThemeDB.fallback_font
 	var mono := _mono_font if _mono_font != null else ThemeDB.fallback_font
 
 	var label_baseline := h * 0.5 + 5.0
-	CrystalStyle.draw_engraved_text(self, sans, Vector2(40.0, label_baseline), "思绪尘", 12, SILVER_MIST)
+	CrystalStyle.draw_engraved_text(self, sans, Vector2(44.0, label_baseline), "思绪尘", 12, GOLD_MIST)
 
 	var count_text := str(_amount)
-	var count_size := 19 + int(round(_pulse * 2.0))
+	var count_size := 20 + int(round(_pulse * 2.0))
 	var count_baseline := h * 0.5 + 7.0
-	var count_color := CrystalStyle.TEXT_PRIMARY if _pulse <= 0.0 else CrystalStyle.TEXT_PRIMARY.lerp(SILVER_CORE, _pulse)
+	var count_color := CrystalStyle.TEXT_PRIMARY if _pulse <= 0.0 else CrystalStyle.TEXT_PRIMARY.lerp(GOLD_CORE, _pulse)
 	CrystalStyle.draw_engraved_text(
 		self, mono, Vector2(88.0, count_baseline),
 		count_text, count_size, count_color, CrystalStyle.TEXT_SHADOW, CrystalStyle.TEXT_ETCH_HI,
@@ -206,20 +209,27 @@ func _draw() -> void:
 
 
 func _draw_dust_emblem(center: Vector2) -> void:
-	var glow_r := 8.5 + _pulse * 2.5
-	draw_circle(center, glow_r, Color(SILVER_GLOW.r, SILVER_GLOW.g, SILVER_GLOW.b, 0.12 + _pulse * 0.20))
-	var r := 5.5 + _pulse * 0.9
-	CrystalStyle.draw_faceted_diamond(self, center, r * 0.82, r, Color("8d9cb0"), SILVER_CORE)
+	var glow_r := 12.0 + _pulse * 3.2
+	draw_circle(center, glow_r, Color(GOLD_GLOW.r, GOLD_GLOW.g, GOLD_GLOW.b, 0.14 + _pulse * 0.24))
+	if _coin_tex == null:
+		_coin_tex = CrystalIconBadge.icon_texture("mind_dust")
+	var icon_half := 13.5 + _pulse * 1.8
+	if _coin_tex != null:
+		var dst := Rect2(center - Vector2(icon_half, icon_half), Vector2(icon_half * 2.0, icon_half * 2.0))
+		draw_texture_rect(_coin_tex, dst, false, Color.WHITE)
+	else:
+		var r := 6.0 + _pulse * 0.9
+		CrystalStyle.draw_faceted_diamond(self, center, r * 0.82, r, GOLD_MIST, GOLD_CORE)
 
 	var mote_offsets := [
-		Vector2(-7.5, -5.8 + sin(_ambient_phase) * 1.1),
-		Vector2(8.0, -4.5 + cos(_ambient_phase * 1.3) * 1.1),
-		Vector2(6.0, 6.0 + sin(_ambient_phase * 0.9 + 1.4) * 1.0),
+		Vector2(-12.0, -9.0 + sin(_ambient_phase) * 1.1),
+		Vector2(12.0, -7.5 + cos(_ambient_phase * 1.3) * 1.1),
+		Vector2(10.5, 9.5 + sin(_ambient_phase * 0.9 + 1.4) * 1.0),
 	]
 	var mote_radii := [1.4, 1.2, 1.0]
 	for i in mote_offsets.size():
-		var alpha := 0.50 + 0.35 * (0.5 + 0.5 * sin(_ambient_phase + float(i) * 2.1))
-		draw_circle(center + mote_offsets[i], mote_radii[i], Color(SILVER_CORE.r, SILVER_CORE.g, SILVER_CORE.b, alpha))
+		var alpha := 0.45 + 0.35 * (0.5 + 0.5 * sin(_ambient_phase + float(i) * 2.1))
+		draw_circle(center + mote_offsets[i], mote_radii[i], Color(GOLD_CORE.r, GOLD_CORE.g, GOLD_CORE.b, alpha))
 
 
 func _draw_popup(entry: Dictionary, font: Font, w: float, h: float) -> void:
@@ -238,7 +248,7 @@ func _draw_popup(entry: Dictionary, font: Font, w: float, h: float) -> void:
 	var text := str(entry["text"])
 	var positive := bool(entry["positive"])
 	var font_size := int(round(18.0 * pop_scale))
-	var tint := SILVER_CORE if positive else SPEND_TINT
+	var tint := GOLD_CORE if positive else SPEND_TINT
 	var color := Color(tint.r, tint.g, tint.b, alpha)
 	var outline := Color(POPUP_OUTLINE.r, POPUP_OUTLINE.g, POPUP_OUTLINE.b, alpha * 0.92)
 
@@ -246,8 +256,8 @@ func _draw_popup(entry: Dictionary, font: Font, w: float, h: float) -> void:
 		var text_w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_RIGHT, -1, font_size).x
 		var anchor_x := w - 12.0 - text_w - 10.0
 		var drift := t * 8.0
-		draw_circle(Vector2(anchor_x - drift, baseline_y - 6.0 - drift * 0.4), 1.9, Color(SILVER_CORE.r, SILVER_CORE.g, SILVER_CORE.b, alpha * 0.9))
-		draw_circle(Vector2(anchor_x - 5.0 - drift * 1.4, baseline_y - 2.0 + drift * 0.3), 1.3, Color(SILVER_MIST.r, SILVER_MIST.g, SILVER_MIST.b, alpha * 0.72))
+		draw_circle(Vector2(anchor_x - drift, baseline_y - 6.0 - drift * 0.4), 1.9, Color(GOLD_CORE.r, GOLD_CORE.g, GOLD_CORE.b, alpha * 0.9))
+		draw_circle(Vector2(anchor_x - 5.0 - drift * 1.4, baseline_y - 2.0 + drift * 0.3), 1.3, Color(GOLD_MIST.r, GOLD_MIST.g, GOLD_MIST.b, alpha * 0.72))
 
 	draw_string_outline(font, Vector2(0.0, baseline_y), text, HORIZONTAL_ALIGNMENT_RIGHT, w - 12.0, font_size, 5, outline)
 	draw_string(font, Vector2(0.0, baseline_y), text, HORIZONTAL_ALIGNMENT_RIGHT, w - 12.0, font_size, color)

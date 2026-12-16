@@ -7,8 +7,8 @@ func _ready() -> void:
 	add_child(bench)
 	await get_tree().create_timer(0.5,true).timeout
 	await capture("forge-before")
-	for id in ["resolve","resolve","reflex","focus","reroll","defiance"]:
-		(bench.forge._cards[id].button as Button).pressed.emit()
+	for row_id in ["r2","r2","r4","r5","r8","r3"]:
+		bench.forge.get_active_upgrade_button(row_id).pressed.emit()
 	await get_tree().create_timer(0.3,true).timeout
 	await capture("forge-after")
 	print("META FORGE PURCHASES: wallet=%d/%d HP=%d slots=%d/%d" % [bench.store.will_shards,bench.store.reality_anchors,bench.player.health.max_health,bench.store.slots_used(),bench.store.slots_capacity()])

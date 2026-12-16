@@ -165,6 +165,8 @@ var store: MetaProgressionStore
 var player: Player
 var selected_weapon_id: String = WeaponCatalog.DEFAULT_WEAPON_ID
 var _wallet: Label
+var _wallet_will_label: Label
+var _wallet_anchor_label: Label
 var _equipped_summary: Label
 var _detail_title: Label
 var _detail_meta: Label
@@ -264,10 +266,30 @@ func _build() -> void:
 
 	var wallet_box := PanelContainer.new()
 	wallet_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	wallet_box.add_theme_stylebox_override("panel", _box(INSET_BG, BRONZE_DIM, 4, 1, 16, 8))
+	wallet_box.add_theme_stylebox_override("panel", _box(INSET_BG, BRONZE_DIM, 4, 1, 14, 6))
 	header.add_child(wallet_box)
+	var wallet_row := HBoxContainer.new()
+	wallet_row.add_theme_constant_override("separation", 14)
+	wallet_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	wallet_box.add_child(wallet_row)
+
+	var will_pill := CrystalIconBadge.make_stat_pill(
+		"will_shard", "0", TEXT_BRIGHT, Color("141722"), Color("4b3c6e"),
+		"意志碎屑", 22, 17, 8, 3
+	)
+	_wallet_will_label = will_pill.label
+	wallet_row.add_child(will_pill.panel)
+
+	var anchor_pill := CrystalIconBadge.make_stat_pill(
+		"reality_anchor", "0", BRONZE_SOFT, Color("141722"), BRONZE_DIM,
+		"现实锚点", 22, 17, 8, 3
+	)
+	_wallet_anchor_label = anchor_pill.label
+	wallet_row.add_child(anchor_pill.panel)
+
 	_wallet = _label("", 15, BRONZE_SOFT, 800)
-	wallet_box.add_child(_wallet)
+	_wallet.visible = false
+	wallet_row.add_child(_wallet)
 
 	var close_btn := _button("关闭 [ESC]", 112, 36, false)
 	close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -646,6 +668,10 @@ func _refresh() -> void:
 		_rebuild_aspect_cards()
 
 	_wallet.text = "意志碎屑 %d   //   现实锚点 %d" % [store.will_shards, store.reality_anchors]
+	if is_instance_valid(_wallet_will_label):
+		_wallet_will_label.text = str(store.will_shards)
+	if is_instance_valid(_wallet_anchor_label):
+		_wallet_anchor_label.text = str(store.reality_anchors)
 	var eq_spec := WeaponCatalog.get_spec(store.equipped_weapon)
 	var eq_name := eq_spec.display_name if eq_spec != null else store.equipped_weapon
 	var eq_lvl := store.get_weapon_level(store.equipped_weapon)

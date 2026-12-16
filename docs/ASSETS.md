@@ -1,5 +1,15 @@
 # 素材登记
 
+## 3D 实体建模货币属性与皇冠双态圣镜 PBR 立体图标（2026-12-16）
+
+由本项目原创无头 Blender 5.2 确定性建模与 Cycles AgX PBR 摄影棚烘焙脚本 `tools/gen_crystal_icons.py` 一套资产两用生成，全部为项目原创几何与材质，沿用仓库许可（零外部素材、零矢量图标）：
+
+- **3D 可复用模型**（`assets/models/items/*.glb`，共 24 件）：
+  `will_shard.glb`、`reality_anchor.glb`、`mind_dust.glb`、`reroll_die.glb`、`door_die.glb`、`vitality_heart.glb`、`shield_prism.glb`、`dash_wing.glb`、`mirror_first_edge.glb`、`mirror_scar_resonance.glb`、`mirror_resolve.glb`、`mirror_breathing_mend.glb`、`mirror_defiance.glb`、`mirror_stubborn_ember.glb`、`mirror_reflex.glb`、`mirror_unbalanced_counter.glb`、`mirror_focus.glb`、`mirror_emotion_confluence.glb`、`mirror_order_ration.glb`、`mirror_renunciation.glb`、`mirror_edict_selection.glb`、`mirror_twin_resonance.glb`、`mirror_reroll.glb`、`mirror_reroute_authority.glb`。
+- **256×256 透明底 3D PBR 烘焙 2D 图标**（`assets/ui/icons/*.png`，共 24 枚）：
+  - 核心货币与属性（8 枚）：`will_shard.png`、`reality_anchor.png`、`mind_dust.png`、`reroll_die.png`、`door_die.png`、`vitality_heart.png`、`shield_prism.png`、`dash_wing.png`。
+  - 皇冠双态圣镜 R1–R8 白金 A 面与琥珀 B 面天赋（16 枚）：`mirror_first_edge.png`、`mirror_scar_resonance.png`、`mirror_resolve.png`、`mirror_breathing_mend.png`、`mirror_defiance.png`、`mirror_stubborn_ember.png`、`mirror_reflex.png`、`mirror_unbalanced_counter.png`、`mirror_focus.png`、`mirror_emotion_confluence.png`、`mirror_order_ration.png`、`mirror_renunciation.png`、`mirror_edict_selection.png`、`mirror_twin_resonance.png`、`mirror_reroll.png`、`mirror_reroute_authority.png`。
+
 ## 全局内嵌开源字体（2026-12-16）
 
 - `assets/fonts/NotoSansSC-VF.otf`：Google / Adobe 官方开源思源黑体简体中文可变字体（Noto Sans SC Variable OTF Subset，来源 `https://github.com/notofonts/noto-cjk/tree/main/Sans/Variable/OTF/Subset`），许可为 **SIL Open Font License 1.1**（随附 `assets/fonts/OFL-NotoSansSC.txt`），覆盖 `wght` 100–900 全字重，用于全局中文与标题/正文渲染及等宽字体中文回退。

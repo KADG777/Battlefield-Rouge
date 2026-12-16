@@ -555,9 +555,9 @@ func _test_crown_forge_ui_interactions() -> void:
 	add_child(forge)
 	forge.setup(store)
 	await _frames(2)
-	_check("CrownForge renders all 16 side cards and 8 free flip toggles",
-		forge._cards.size() == 16 and forge._row_toggles.size() == 8)
-	(forge._cards["first_edge"].button as Button).pressed.emit()
+	_check("CrownForge renders 8 single-side focus rows, 8 free flip toggles, and fixed detail panel",
+		forge._rows.size() == 8 and forge._row_toggles.size() == 8 and is_instance_valid(forge._detail_panel))
+	forge.get_active_upgrade_button("r1").pressed.emit()
 	_check("CrownForge upgrade button spends shards and updates mirror rank",
 		store.mirror_rank("first_edge") == 1 and store.will_shards == 470)
 	(forge._row_toggles["r1"] as Button).pressed.emit()

@@ -76,7 +76,12 @@ func _ready() -> void:
 	var forge := preload("res://ui/meta_forge/crown_forge.tscn").instantiate() as CrownForge
 	add_child(forge)
 	forge.setup(store,next)
-	check("forge shows real wallet and 8-row dual mirror cards",forge._wallet.text.contains(str(store.will_shards)) and forge._cards.size()==16 and forge._row_toggles.size()==8 and forge._cards.resolve.button.disabled)
+	check("forge shows graphical wallet and 8-row single-side focus mirror",
+		(forge._will_pill.label as Label).text == str(store.will_shards)
+		and forge._wallet.text.contains(str(store.will_shards))
+		and forge._rows.size() == 8
+		and forge._row_toggles.size() == 8
+		and forge.get_active_upgrade_button("r2").disabled)
 	var close_count := [0]
 	forge.closed.connect(func():close_count[0]+=1)
 	forge.close()
