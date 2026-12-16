@@ -2813,6 +2813,8 @@ func _on_player_died(_source: Node) -> void:
 		if is_instance_valid(hud.room_clear_feedback):
 			hud.room_clear_feedback.cancel()
 		hud.set_cinematic_hidden(true)
+	if is_instance_valid(edict_overlay):
+		edict_overlay.visible = false
 	if geometry != null and geometry.has_method("stop_audio"):
 		geometry.call("stop_audio")
 	if is_instance_valid(selection):

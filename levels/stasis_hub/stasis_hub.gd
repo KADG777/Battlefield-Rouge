@@ -9,6 +9,7 @@ const FORGE := preload("res://ui/meta_forge/crown_forge.tscn")
 const ARMORY := preload("res://ui/weapon_armory/weapon_armory.tscn")
 const KEEPSAKE_CABINET_UI := preload("res://ui/keepsakes/keepsake_cabinet_ui.tscn")
 const EDICTS_HEAT_UI := preload("res://ui/edicts/edicts_heat_ui.tscn")
+const TITLE_SCENE := "res://ui/game_start.tscn"
 const INTERACT_RANGE := 3.0
 const GATE_HALF_WIDTH := 2.8
 const WHITE := Color("f4f4f3")
@@ -24,6 +25,7 @@ enum ArmoryState {
 var armory_state: ArmoryState = ArmoryState.ON_DISPLAY
 var armory_gallery: ArmoryGallery
 var hub_reason := ""
+var standalone_departure_scene := ""
 var run_count := 0
 var last_death_depth := 0
 var last_death_cause: StringName
@@ -102,6 +104,10 @@ func is_reassembling() -> bool:
 func _start_post_death_reassembly() -> void:
 	if is_instance_valid(reassembly):
 		return
+	if is_instance_valid(_pause_menu):
+		if _pause_menu.is_open():
+			_pause_menu.close()
+		_pause_menu.process_mode = Node.PROCESS_MODE_DISABLED
 	if is_instance_valid(_hub_ui):
 		_hub_ui.visible = false
 	if is_instance_valid(_prompt):
@@ -114,6 +120,8 @@ func _start_post_death_reassembly() -> void:
 
 
 func _on_reassembly_completed() -> void:
+	if is_instance_valid(_pause_menu):
+		_pause_menu.process_mode = Node.PROCESS_MODE_ALWAYS
 	if is_instance_valid(_hub_ui):
 		_hub_ui.visible = true
 	if is_instance_valid(_weapon_hud):
@@ -130,6 +138,8 @@ func _on_reassembly_completed() -> void:
 
 
 func _exit_tree() -> void:
+	if is_instance_valid(_pause_menu):
+		_pause_menu.process_mode = Node.PROCESS_MODE_ALWAYS
 	_clear_pickup_vfx()
 	if is_instance_valid(_pickup_audio):
 		_pickup_audio.stop()
@@ -359,7 +369,7 @@ func _build_interface() -> void:
 	_apply_settings()
 	pause_menu.setup(_settings, player)
 	pause_menu.configure_exit_button(true)
-	pause_menu.return_to_title_requested.connect(func(): title_requested.emit())
+	pause_menu.return_to_title_requested.connect(_on_title_requested)
 
 
 func _apply_settings() -> void:
@@ -777,6 +787,39 @@ func _request_departure() -> void:
 	_departing = true
 	_prompt.hide()
 	departure_requested.emit()
+	if departure_requested.get_connections().is_empty():
+		_standalone_depart.call_deferred()
+
+
+func _standalone_depart() -> void:
+	if not is_inside_tree() or get_tree().current_scene != self:
+		return
+	if not standalone_departure_scene.is_empty():
+		RunState.start_new_run()
+		get_tree().paused = false
+		get_tree().change_scene_to_file(standalone_departure_scene)
+		return
+	RunDirector._depart_from_hub(self)
+
+
+func _on_title_requested() -> void:
+	title_requested.emit()
+	if title_requested.get_connections().is_empty() and is_inside_tree() and get_tree().current_scene == self:
+		_standalone_return_to_title.call_deferred()
+
+
+func _standalone_return_to_title() -> void:
+	if not is_inside_tree() or get_tree().current_scene != self:
+		return
+	RunState.clear_fixture()
+	RunState.start_new_run()
+	var title := (load(TITLE_SCENE) as PackedScene).instantiate()
+	title.set("allow_cli_bypass", false)
+	var tree := get_tree()
+	tree.paused = false
+	tree.root.add_child(title)
+	tree.current_scene = title
+	queue_free()
 
 
 func allow_departure_retry() -> void:

@@ -131,6 +131,16 @@ func _test_campaign_death_to_hub_reassembly() -> void:
 		return
 
 	# Wait for mid-convergence (~62% into CONVERGE) so the converging humanoid silhouette is unmistakable.
+	var prev_allow_pause := PauseMenu.allow_headless
+	PauseMenu.allow_headless = true
+	var esc_ev := InputEventKey.new()
+	esc_ev.physical_keycode = KEY_ESCAPE
+	esc_ev.pressed = true
+	Input.parse_input_event(esc_ev)
+	await _physics_frames(2)
+	_check("pressing ESC during hub reassembly does not silently pause or freeze",
+		not tree.paused and is_instance_valid(hub._pause_menu) and not hub._pause_menu.is_open())
+
 	var reached_converge := await _wait_until(
 		func() -> bool:
 			return (is_instance_valid(reassembly)
@@ -168,6 +178,10 @@ func _test_campaign_death_to_hub_reassembly() -> void:
 		and is_equal_approx(Engine.time_scale, 1.0)
 		and not tree.paused
 		and hub.player.view_forward().dot(Vector3.FORWARD) > 0.98)
+	_check("pause menu is re-enabled after hub reassembly completes",
+		is_instance_valid(hub._pause_menu)
+		and hub._pause_menu.process_mode == Node.PROCESS_MODE_ALWAYS)
+	PauseMenu.allow_headless = prev_allow_pause
 
 	if not _proof_dir.is_empty():
 		await _save_shot("03_hub_first_person_restored.png")
@@ -219,9 +233,21 @@ func _test_zone_director_death_skips_run_end() -> void:
 		and is_instance_valid(director.death_shatter) and director.death_shatter.is_active()
 		and RunState.buffs.is_empty() and RunState.boons.is_empty())
 	var routed := await _wait_until(func() -> bool: return tree.current_scene is StasisHub, 360)
+	var standalone_hub := tree.current_scene as StasisHub
 	_check("ZoneDirector death shatter routes directly to post-death StasisHub",
-		routed and (tree.current_scene as StasisHub).hub_reason == "post_death")
+		routed and standalone_hub != null and standalone_hub.hub_reason == "post_death")
+	if standalone_hub != null:
+		await _wait_until(func() -> bool: return not standalone_hub.is_reassembling(), 360)
+		standalone_hub.confirm_armory_pickup(false)
+		standalone_hub._request_departure()
+		var departed := await _wait_until(
+			func() -> bool:
+				return tree.current_scene != null and tree.current_scene.get_node_or_null("ZoneDirector") != null,
+			120
+		)
+		_check("standalone post-death StasisHub departs cleanly without softlock", departed)
 	if is_instance_valid(tree.current_scene):
+		tree.paused = false
 		tree.current_scene.queue_free()
 		tree.current_scene = null
 	await _physics_frames(2)

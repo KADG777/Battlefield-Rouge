@@ -631,6 +631,7 @@ func _route_death_to_hub() -> void:
 	if hub_scene != null:
 		var hub := hub_scene.instantiate() as StasisHub
 		hub.hub_reason = "post_death"
+		hub.standalone_departure_scene = RunState.zone_scene()
 		var previous := tree.current_scene
 		tree.paused = false
 		tree.root.add_child(hub)

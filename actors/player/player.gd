@@ -214,12 +214,15 @@ func set_cinematic_locked(locked: bool) -> void:
 			weapon.set_secondary_spin_held(false)
 			weapon.set_secondary_spin_blocked(true)
 		if is_instance_valid(melee):
-			melee.deactivate()
+			melee.cancel()
+			melee.set_process(false)
 		if is_instance_valid(dash):
 			dash.set_physics_process(false)
 	else:
 		if is_instance_valid(dash):
 			dash.set_physics_process(not health.is_dead())
+		if is_instance_valid(melee):
+			melee.set_process(combat_enabled and not health.is_dead())
 		if is_instance_valid(weapon):
 			weapon.trigger_enabled = combat_enabled and _weapon_held and not health.is_dead()
 			weapon.set_secondary_spin_blocked(not combat_enabled or not _weapon_held or health.is_dead())
