@@ -46,12 +46,9 @@ var _pending_pickup_vfx := false
 var _weapon_hud: EditorialWeaponPanel
 var _pickup_audio: AudioStreamPlayer
 var _block_audio: AudioStreamPlayer
-var _pillar_bodies: Array[MeshInstance3D] = []
-var _pillar_caps: Array[MeshInstance3D] = []
-var _pillar_inlays: Array[Node3D] = []
+var _archive_lectern: ArchiveLectern
 var _white: Material
 var _stone: Material
-var _pillar_white: StandardMaterial3D = CrownModel.material(WHITE, 0.0, 0.85)
 var _elapsed := 0.0
 var _departing := false
 var _hub_ui: CanvasLayer
@@ -266,38 +263,10 @@ func _build_armory() -> void:
 
 
 func _build_archive() -> void:
-	_slab(_stele, Vector3(0, 0.32, 0), Vector3(1.15, 0.64, 0.58), _white, true)
-	var tablet := _slab(_stele, Vector3(0, 0.69, 0), Vector3(1.2, 0.1, 0.65), _stone)
-	tablet.rotation.x = deg_to_rad(-12)
-
-	for realm in REALM_NAMES.size():
-		var pillar := Node3D.new()
-		pillar.name = "Pillar%d" % realm
-		pillar.position = Vector3((realm - 1.5) * 1.02, 0, -1.19)
-		_stele.add_child(pillar)
-		var body := _facet(pillar, Vector3(0, 1.38, 0), 0.33, 0.33, 2.65, 4, _pillar_white)
-		body.name = "Crystal"
-		body.rotation.y = PI / 4.0
-		_pillar_bodies.append(body)
-		var cap := _facet(pillar, Vector3(0, 2.78, 0), 0.11, 0.33, 0.15, 4, _pillar_white)
-		cap.name = "Trim"
-		cap.rotation.y = body.rotation.y
-		_pillar_caps.append(cap)
-		_collider(pillar, Vector3(0, 1.4, 0), Vector3(0.47, 2.8, 0.47))
-		_world_label(pillar, Vector3(0, 0.6, 0.237), REALM_NAMES[realm], 0.0026)
-		var inlay := Node3D.new()
-		inlay.name = "Kintsugi"
-		pillar.add_child(inlay)
-		var gold := CrownModel.material(GOLD, 0.35, 0.45)
-		var points := [Vector2(-0.22, 0.65), Vector2(-0.03, 1.24), Vector2(-0.08, 1.52), Vector2(0.22, 2.11)]
-		for segment in points.size() - 1:
-			var start: Vector2 = points[segment]
-			var end: Vector2 = points[segment + 1]
-			var center := (start + end) * 0.5
-			var strip := _slab(inlay, Vector3(center.x, center.y, 0.235),
-				Vector3(0.023, start.distance_to(end), 0.008), gold)
-			strip.rotation.z = (end - start).angle() - PI / 2.0
-		_pillar_inlays.append(inlay)
+	_archive_lectern = ArchiveLectern.new()
+	_archive_lectern.name = "ArchiveLectern"
+	_stele.add_child(_archive_lectern)
+	_archive_lectern.build(_white, _stone)
 
 
 func _build_gate() -> void:
@@ -410,14 +379,8 @@ func _refresh_progression() -> void:
 	_update_armory_visual(0.0)
 	_update_cabinet_visual()
 
-	var archive := MetaProgression.archive_snapshot()
-	for realm in REALM_NAMES.size():
-		var accent := EditorialStyle.realm_accent(realm)
-		_pillar_caps[realm].material_override = CrownModel.material(accent, 0.0, 0.52) \
-			if archive.visited_realms.has(realm) else _pillar_white
-		_pillar_bodies[realm].material_override = CrownModel.material(WHITE.lerp(accent, 0.66), 0.0, 0.62) \
-			if archive.defeated_realms.has(realm) else _pillar_white
-		_pillar_inlays[realm].visible = archive.reconciled
+	if is_instance_valid(_archive_lectern):
+		_archive_lectern.apply_archive_state(MetaProgression.archive_snapshot())
 
 
 func _update_forge_visual() -> void:
@@ -560,12 +523,13 @@ func _physics_process(delta: float) -> void:
 	_elapsed += delta
 	if _armory_gate_notice_left > 0.0:
 		_armory_gate_notice_left = maxf(0.0, _armory_gate_notice_left - delta)
-
 	if is_reassembling():
 		_focused_weapon_id = ""
 		_update_forge_visual()
 		_update_armory_visual(delta)
 		_update_cabinet_visual()
+		if is_instance_valid(_archive_lectern):
+			_archive_lectern.update_motion(_elapsed)
 		EdictAltarVisuals.update_motion(_edict_altar_parts, _elapsed)
 		if is_instance_valid(_prompt):
 			_prompt.hide()
@@ -583,6 +547,8 @@ func _physics_process(delta: float) -> void:
 	_update_forge_visual()
 	_update_armory_visual(delta)
 	_update_cabinet_visual()
+	if is_instance_valid(_archive_lectern):
+		_archive_lectern.update_motion(_elapsed)
 	EdictAltarVisuals.update_motion(_edict_altar_parts, _elapsed)
 	if _edict_lock_notice_left > 0.0:
 		_edict_lock_notice_left = maxf(0.0, _edict_lock_notice_left - delta)

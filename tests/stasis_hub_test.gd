@@ -283,27 +283,43 @@ func _test_forge(hub: StasisHub) -> void:
 
 func _test_archive(hub: StasisHub) -> void:
 	var stele := hub.get_node("ArchiveStele")
+	var lectern := stele.get_node_or_null("ArchiveLectern") as ArchiveLectern
+	_check("archive replaces four tall pillars with ArchiveLectern and open tome",
+		lectern != null and lectern.get_open_tome_node() != null
+		and stele.get_node_or_null("Pillar0") == null
+		and stele.get_node_or_null("Pillar3") == null)
 	for realm in 4:
-		var pillar := stele.get_node("Pillar%d" % realm)
-		var core := pillar.get_node("Crystal") as MeshInstance3D
-		var trim := pillar.get_node("Trim") as MeshInstance3D
-		var inlay := pillar.get_node("Kintsugi") as Node3D
-		var white := _mesh_color(core)
+		var vol := lectern.get_volume_node(realm)
+		var cover := vol.get_node("Cover") as MeshInstance3D
+		var gem := vol.get_node("RealmGem") as MeshInstance3D
+		var inlay := vol.get_node("Kintsugi") as Node3D
+		var gem_mat := gem.material_override as StandardMaterial3D
 		var unvisited := not MetaProgression.visited_realms.has(realm)
-		var white_initial := not unvisited or _mesh_color(trim) == white
+		var dormant_initial := not unvisited or (
+			_mesh_color(cover).is_equal_approx(ArchiveLectern.LEATHER_DORMANT)
+			and not gem_mat.emission_enabled
+		)
 		MetaProgression.record_archive(realm)
 		var accent := EditorialStyle.realm_accent(realm)
-		var visited_only := _mesh_color(core) == white and _mesh_color(trim) == accent and not inlay.visible
+		var visited_only := (
+			_mesh_color(cover).is_equal_approx(ArchiveLectern.LEATHER_DORMANT)
+			and gem_mat.emission_enabled
+			and gem_mat.emission.is_equal_approx(accent)
+			and not inlay.visible
+		)
 		MetaProgression.record_archive(realm, true)
-		_check("realm %d maps white, visited trim and defeated tint" % realm,
-			white_initial and visited_only and _mesh_color(core).is_equal_approx(white.lerp(accent, 0.66)))
+		var expected_cover := ArchiveLectern.LEATHER_DORMANT.lerp(accent, 0.24)
+		_check("realm %d volume maps dormant, visited crystal gem, and defeated leather tint" % realm,
+			dormant_initial and visited_only
+			and _mesh_color(cover).is_equal_approx(expected_cover)
+			and gem_mat.emission_energy_multiplier > 0.9)
 	MetaProgression.record_archive(-1, false, true)
-	var inlays := stele.find_children("Kintsugi", "Node3D", true, false)
-	_check("reconciliation reveals gold inlays on all four pillars",
+	var inlays := lectern.find_children("Kintsugi", "Node3D", true, false)
+	_check("reconciliation reveals gold kintsugi inlays on all four bound volumes",
 		inlays.size() == 4 and inlays.all(func(inlay: Node3D):
-			return inlay.visible and _mesh_color(inlay.get_child(0)) == StasisHub.GOLD))
+			return inlay.visible and _mesh_color(inlay.get_child(0)).is_equal_approx(ArchiveLectern.GOLD_KINTSUGI)))
 
-	_place_player(hub.player, Vector3(4.2, 0.02, 0.65), Vector3(4.2, 1.35, -1.8))
+	_place_player(hub.player, Vector3(4.2, 0.02, 0.65), Vector3(4.2, 1.05, -1.5))
 	await _physics_frames()
 	_check("right-side prompt names both archive pages",
 		hub._prompt.visible and hub._prompt_label.text == "[ F ] 心象档案与赐福图鉴")
