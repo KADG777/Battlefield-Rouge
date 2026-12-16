@@ -1,110 +1,175 @@
 class_name HitStop
 extends RefCounted
-## A few frames of near-freeze on a kill, done by dropping Engine.time_scale and
-## restoring it from a timer that ignores time scale. Pure game feel, so:
-##  - the caller decides whether it is allowed (the HUD refuses under a fixture,
-##    which has to replay identically),
-##  - it never runs headless unless a test opts in,
-##  - the restore timer lives on the SceneTree, not on a scene node, so a scene
-##    change in the middle of a stop cannot leave the game slowed down.
+## Explicit 3-state hitstop controller (IDLE -> FREEZE_HOLD -> SLOWMO_RELEASE -> IDLE).
+## Runs on SceneTree.process_frame so scene teardowns never strand Engine.time_scale,
+## supports Hades-style freeze-frame + eased slow-mo release, and enforces priority
+## escalation so lower-priority kill/boon stops never clobber room/boss clear stops.
+
+enum Phase {
+	IDLE,
+	FREEZE_HOLD,
+	SLOWMO_RELEASE,
+}
 
 ## Tests set this to exercise the real thing without a window.
 static var allow_headless := false
-## The duration the last caller asked for, even when the stop was refused.
-## For tests: the headless path never actually slows the game.
+## The total duration (hold + release) the last accepted/headless-refused caller asked for.
 static var last_requested := 0.0
+static var last_hold_duration := 0.0
+static var last_release_duration := 0.0
 
 static var _active := false
+static var _phase: Phase = Phase.IDLE
 static var _saved_scale := 1.0
-static var _generation := 0
 static var _active_priority := 0
-static var _active_duration := 0.0
-static var _end_usec := 0
+static var _active_total_duration := 0.0
+static var _hold_duration := 0.0
+static var _hold_scale := 0.04
+static var _release_duration := 0.0
+static var _release_start_scale := 0.08
+static var _phase_elapsed := 0.0
+static var _phase_start_usec := 0
 static var _start_frame := 0
+static var _tree: SceneTree
 static var _callbacks: Array[Callable] = []
 
 
 ## Starts a stop of `duration` real seconds. False when refused (headless,
-## already stopping, no tree).
+## already stopping, paused, no tree).
 static func request(tree: SceneTree, duration := 0.05, time_scale := 0.04) -> bool:
 	return request_priority(tree, duration, time_scale, 0)
 
 
-## Starts or escalates a stop of `duration` real seconds at `priority`.
-## Higher-priority stops (such as last-enemy room clear) cleanly supersede a
-## shorter in-flight kill stop without clobbering `_saved_scale` or allowing
-## the earlier timer to restore `Engine.time_scale` prematurely.
+## Starts or escalates a stop of `duration` freeze hold + `release_duration` eased
+## slow-mo release at `priority`. Higher-priority stops cleanly supersede lower-priority
+## or shorter same-priority stops without clobbering `_saved_scale`.
 static func request_priority(
 	tree: SceneTree,
 	duration := 0.05,
 	time_scale := 0.04,
 	priority := 0,
-	on_finished: Callable = Callable()
+	on_finished: Callable = Callable(),
+	release_duration := 0.0,
+	release_start_scale := -1.0
 ) -> bool:
-	last_requested = duration
-	if tree == null:
-		return false
-	if DisplayServer.get_name() == "headless" and not allow_headless:
-		return false
+	var hold := maxf(duration, 0.0)
+	var release := maxf(release_duration, 0.0)
+	var total_duration := hold + release
 	if _active:
 		if priority < _active_priority:
 			return false
-		if priority == _active_priority and duration <= _active_duration:
+		if priority == _active_priority and total_duration <= _active_total_duration:
 			return false
-	else:
+	if tree == null or tree.paused:
+		return false
+	last_requested = total_duration
+	last_hold_duration = hold
+	last_release_duration = release
+	if DisplayServer.get_name() == "headless" and not allow_headless:
+		return false
+	if not _active:
 		_saved_scale = Engine.time_scale
 	_active = true
-	_generation += 1
+	_phase = Phase.FREEZE_HOLD
 	_active_priority = priority
-	_active_duration = duration
+	_active_total_duration = total_duration
+	_hold_duration = hold
+	_hold_scale = clampf(time_scale, 0.002, 1.0)
+	_release_duration = release
+	var raw_release_start := release_start_scale if release_start_scale > 0.0 else maxf(_hold_scale * 3.0, 0.08)
+	_release_start_scale = clampf(raw_release_start, minf(_hold_scale, _saved_scale), maxf(_hold_scale, _saved_scale))
 	_start_frame = Engine.get_process_frames()
-	_end_usec = Time.get_ticks_usec() + int(round(maxf(duration, 0.0) * 1000000.0))
+	_phase_elapsed = 0.0
+	_phase_start_usec = Time.get_ticks_usec()
 	if on_finished.is_valid():
 		_callbacks.append(on_finished)
-	Engine.time_scale = time_scale
-	_arm_timer(tree, maxf(duration, 0.001), _generation)
+	Engine.time_scale = _hold_scale
+	if _tree != tree and _tree != null and is_instance_valid(_tree):
+		if _tree.process_frame.is_connected(HitStop._on_process_frame):
+			_tree.process_frame.disconnect(HitStop._on_process_frame)
+	_tree = tree
+	if not _tree.process_frame.is_connected(HitStop._on_process_frame):
+		_tree.process_frame.connect(HitStop._on_process_frame)
 	return true
 
 
-static func _arm_timer(tree: SceneTree, wait_sec: float, token: int) -> void:
-	# process_always, not in physics, ignoring time scale.
-	tree.create_timer(wait_sec, true, false, true).timeout.connect(
-		func() -> void:
-			HitStop._on_timer_done(tree, token)
-	)
-
-
-static func _on_timer_done(tree: SceneTree, token: int) -> void:
-	if not _active or token != _generation:
+static func _on_process_frame() -> void:
+	if not _active:
+		_disconnect_tree()
 		return
-	# Guard against a single heavy creation-frame delta expiring priority / real-display stops in 0 frames.
+	if _tree == null or not is_instance_valid(_tree):
+		restore()
+		return
+	if _tree.paused:
+		restore()
+		return
 	if (_active_priority > 0 or DisplayServer.get_name() != "headless") \
-			and _start_frame >= 0 and Engine.get_process_frames() <= _start_frame and is_instance_valid(tree):
-		_start_frame = -1
-		_arm_timer(tree, maxf(_active_duration, 0.001), token)
+			and Engine.get_process_frames() <= _start_frame:
 		return
-	# On real displays, ensure the full real wall-clock freeze elapsed even across a hitch.
+
+	var current_scale := maxf(Engine.time_scale, 0.001)
+	var raw_dt := _tree.root.get_process_delta_time() / current_scale if is_instance_valid(_tree.root) else (1.0 / 60.0)
+	var clamp_hitches := _active_priority > 0 or _release_duration > 0.001 or DisplayServer.get_name() != "headless"
+	var unscaled_dt := clampf(raw_dt, 0.001, 0.05) if clamp_hitches else maxf(raw_dt, 0.001)
+	_phase_elapsed += unscaled_dt
+	var elapsed := _phase_elapsed
 	if DisplayServer.get_name() != "headless":
-		var remaining_sec := float(_end_usec - Time.get_ticks_usec()) / 1000000.0
-		if remaining_sec > 0.004 and is_instance_valid(tree):
-			_arm_timer(tree, remaining_sec, token)
-			return
-	restore()
+		var wall_elapsed := float(Time.get_ticks_usec() - _phase_start_usec) / 1000000.0
+		elapsed = minf(_phase_elapsed, wall_elapsed)
+
+	if _phase == Phase.FREEZE_HOLD:
+		Engine.time_scale = _hold_scale
+		if elapsed >= _hold_duration:
+			if _release_duration <= 0.001:
+				restore()
+				return
+			_phase = Phase.SLOWMO_RELEASE
+			_phase_elapsed = 0.0
+			_phase_start_usec = Time.get_ticks_usec()
+			Engine.time_scale = _release_start_scale
+		return
+
+	if _phase == Phase.SLOWMO_RELEASE:
+		var t := clampf(elapsed / maxf(_release_duration, 0.001), 0.0, 1.0)
+		var eased := pow(t, 2.2)
+		Engine.time_scale = lerpf(_release_start_scale, _saved_scale, eased)
+		if t >= 1.0:
+			restore()
+
+
+static func _disconnect_tree() -> void:
+	if _tree != null and is_instance_valid(_tree):
+		if _tree.process_frame.is_connected(HitStop._on_process_frame):
+			_tree.process_frame.disconnect(HitStop._on_process_frame)
+	_tree = null
 
 
 static func is_active() -> bool:
 	return _active
 
 
-## Safe to call at any time (also from a scene teardown).
+static func phase() -> Phase:
+	return _phase
+
+
+static func active_priority() -> int:
+	return _active_priority
+
+
+## Safe to call at any time (also from a scene teardown or pause entry).
 static func restore() -> void:
 	if not _active:
+		_disconnect_tree()
 		return
+	_disconnect_tree()
 	_active = false
-	_generation += 1
+	_phase = Phase.IDLE
 	_active_priority = 0
-	_active_duration = 0.0
-	_end_usec = 0
+	_active_total_duration = 0.0
+	_hold_duration = 0.0
+	_release_duration = 0.0
+	_phase_elapsed = 0.0
+	_phase_start_usec = 0
 	_start_frame = 0
 	Engine.time_scale = _saved_scale
 	if _callbacks.is_empty():

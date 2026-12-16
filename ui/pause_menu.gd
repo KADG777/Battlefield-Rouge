@@ -91,6 +91,7 @@ func try_open() -> bool:
 	visible = true
 	_was_paused = get_tree().paused
 	_prev_mouse_mode = Input.mouse_mode
+	HitStop.restore()
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_refresh()

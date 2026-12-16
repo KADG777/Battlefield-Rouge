@@ -127,8 +127,8 @@ func _test_hitstop_escalation_and_deferred_spawn() -> void:
 	_check(audio != null and int(audio.cue_counts.get(&"room_clear_impact", 0)) == 1,
 		"RealmAudioDirector plays room_clear_impact cue")
 
-	# Wait for the 0.24s hitstop to finish cleanly.
-	var wait_deadline := Time.get_ticks_msec() + 1500
+	# Wait for the 0.62s freeze-hold + slow-mo release hitstop to finish cleanly.
+	var wait_deadline := Time.get_ticks_msec() + 2500
 	while HitStop.is_active() and Time.get_ticks_msec() < wait_deadline:
 		await get_tree().process_frame
 	await get_tree().process_frame

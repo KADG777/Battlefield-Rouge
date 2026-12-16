@@ -55,7 +55,7 @@ func _ready() -> void:
 		add_child(ui_voice)
 		_ceremony_voices.append(ui_voice)
 	# Pre-warm room-clear / orb crystallization cues so the final kill frame never stutters.
-	for cue in [&"room_clear_impact", &"orb_crystallize", &"gate_crystal_unlock"]:
+	for cue in [&"room_clear_impact", &"boss_clear_impact", &"orb_crystallize", &"gate_crystal_unlock"]:
 		RealmSoundBank.get_sound(cue, false)
 	player.boons.event_dispatched.connect(_on_boon_event)
 	if ResourceLoader.exists("res://audio/realms/wrath_sound_bank.gd"):
@@ -158,7 +158,7 @@ func play_ceremony_cue(kind: StringName, pitch := 1.0, volume := -6.0) -> void:
 
 func _on_combat_room_cleared(_room: RealmStage, payload: Dictionary) -> void:
 	var miniboss := bool(payload.get("is_miniboss", false))
-	play_ceremony_cue(&"room_clear_impact", 0.92 if miniboss else 1.0, -4.5 if miniboss else -6.0)
+	play_ceremony_cue(&"room_clear_impact", 0.90 if miniboss else 1.0, -3.0 if miniboss else -4.5)
 
 func _on_orb_materializing(_room: RealmStage, _orb: Node3D, _spawn_info: Dictionary) -> void:
 	play_ceremony_cue(&"orb_crystallize", 1.0, -7.5)
@@ -169,6 +169,7 @@ func _on_exit_doors_unlocked(_room: RealmStage, _doors: Array) -> void:
 
 func _on_realm_defeated(_room: RealmStage) -> void:
 	set_deprived(true)
+	play_ceremony_cue(&"boss_clear_impact", 0.96, -2.0)
 
 func _on_player_died(_source: Node) -> void:
 	stop_all()

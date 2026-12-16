@@ -216,6 +216,8 @@ func _ready() -> void:
 		stage.hammer_fallback_granted.connect(_on_hammer_fallback)
 	if stage.has_signal("combat_room_cleared"):
 		stage.combat_room_cleared.connect(_on_combat_room_cleared)
+	if stage.has_signal("realm_defeated"):
+		stage.realm_defeated.connect(_on_realm_defeated)
 
 
 func _on_combat_room_cleared(_room: RealmStage, payload: Dictionary) -> void:
@@ -223,7 +225,24 @@ func _on_combat_room_cleared(_room: RealmStage, payload: Dictionary) -> void:
 		return
 	var accent: Color = payload.get("accent", CrystalStyle.sin_accent(stage.realm))
 	var miniboss := bool(payload.get("is_miniboss", false))
-	room_clear_feedback.trigger(accent, miniboss)
+	var tier := int(payload.get("clear_tier", RoomClearFeedback.Tier.MINIBOSS if miniboss else RoomClearFeedback.Tier.COMBAT))
+	var pulse_duration := float(payload.get("pulse_duration", -1.0))
+	var pulse_hold_ratio := float(payload.get("pulse_hold_ratio", -1.0))
+	var pulse_peak := float(payload.get("pulse_peak", -1.0))
+	room_clear_feedback.trigger_tier(accent, tier, pulse_duration, pulse_hold_ratio, pulse_peak)
+
+
+func _on_realm_defeated(_room: RealmStage) -> void:
+	if not is_instance_valid(room_clear_feedback):
+		return
+	var profile := RealmStage.clear_profile(RealmStage.ClearTier.BOSS)
+	room_clear_feedback.trigger_tier(
+		CrystalStyle.sin_accent(stage.realm),
+		RoomClearFeedback.Tier.BOSS,
+		float(profile["pulse_duration"]),
+		float(profile["pulse_hold_ratio"]),
+		float(profile["pulse_peak"])
+	)
 
 
 func _build_top_left_plaque() -> void:

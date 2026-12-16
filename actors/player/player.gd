@@ -102,9 +102,11 @@ var _dash_left := 0.0
 var _shake_degrees := 0.0
 var _shake_left := 0.0
 var _shake_total := 0.0
+var _shake_unscaled := false
 var _punch := 0.0
 var _punch_left := 0.0
 var _punch_total := 0.0
+var _punch_unscaled := false
 var _shake_phase := Vector3.ZERO
 var _shake_time := 0.0
 var _feel_rng := RandomNumberGenerator.new()
@@ -685,18 +687,21 @@ func _on_weapon_recoil(pitch: float, yaw: float, manual: float) -> void:
 ## kick takes over only if it is stronger than what is left of the last, so a
 ## burst shudders instead of piling up. Public because getting hurt flinches
 ## the view through the same path.
-func add_view_shake(degrees: float, fov_punch: float, duration: float) -> void:
+func add_view_shake(degrees: float, fov_punch: float, duration: float, unscaled := false) -> void:
 	var left_fraction := _shake_left / maxf(_shake_total, 0.001)
 	if degrees >= _shake_degrees * left_fraction * left_fraction:
 		_shake_degrees = degrees
 		_shake_left = duration
 		_shake_total = duration
+		_shake_unscaled = unscaled
 		_shake_phase = Vector3(_feel_rng.randf() * TAU, _feel_rng.randf() * TAU, _feel_rng.randf() * TAU)
 	var punch_fraction := _punch_left / maxf(_punch_total, 0.001)
-	if fov_punch >= _punch * punch_fraction * punch_fraction:
-		_punch = fov_punch
+	var clamped_punch := clampf(fov_punch, -0.22, 0.28)
+	if absf(clamped_punch) >= absf(_punch * punch_fraction * punch_fraction):
+		_punch = clamped_punch
 		_punch_left = duration
 		_punch_total = duration
+		_punch_unscaled = unscaled
 
 
 ## A shot's camera shake, straight from the weapon.
@@ -718,24 +723,32 @@ func _on_hurt(dealt: float, _part: Hitbox.BodyPart, _source: Node) -> void:
 ## Poses the rendering camera: shake rotation on its local transform and the FOV
 ## punch on top of the aimed field of view. Settles back to exactly identity.
 func _update_view_camera(delta: float) -> void:
+	var unscaled_dt := clampf(delta / Engine.time_scale, 0.0, 0.05) if Engine.time_scale > 0.0001 else 0.0
+	var shake_dt := unscaled_dt if _shake_unscaled else delta
+	var punch_dt := unscaled_dt if _punch_unscaled else delta
 	var rotation_shake := Vector3.ZERO
 	if _shake_left > 0.0:
-		_shake_left = maxf(_shake_left - delta, 0.0)
-		_shake_time += delta
-		var fade := _shake_left / _shake_total
+		_shake_left = maxf(_shake_left - shake_dt, 0.0)
+		_shake_time += shake_dt
+		var fade := clampf(_shake_left / maxf(_shake_total, 0.001), 0.0, 1.0)
 		var amp := _shake_degrees * fade * fade
 		rotation_shake = Vector3(
 			sin(_shake_time * 61.0 + _shake_phase.x) * amp,
 			sin(_shake_time * 47.0 + _shake_phase.y) * amp * 0.6,
 			sin(_shake_time * 38.0 + _shake_phase.z) * amp * 0.9)
+		if _shake_left == 0.0:
+			_shake_unscaled = false
 	view_camera.transform = Transform3D(Basis.from_euler(Vector3(
 		deg_to_rad(rotation_shake.x), deg_to_rad(rotation_shake.y), deg_to_rad(rotation_shake.z))), Vector3.ZERO)
 	var punch := 0.0
 	if _punch_left > 0.0:
-		_punch_left = maxf(_punch_left - delta, 0.0)
-		var fade := _punch_left / _punch_total
-		punch = _punch * fade * fade
-	view_camera.fov = _camera.fov * (1.0 + punch)
+		_punch_left = maxf(_punch_left - punch_dt, 0.0)
+		var fade := clampf(_punch_left / maxf(_punch_total, 0.001), 0.0, 1.0)
+		punch = _punch * (pow(fade, 1.45) if _punch_unscaled else fade * fade)
+		if _punch_left == 0.0:
+			_punch = 0.0
+			_punch_unscaled = false
+	view_camera.fov = _camera.fov * clampf(1.0 + punch, 0.75, 1.35)
 
 
 ## True while the rendering camera is off the aim camera. For tests.

@@ -87,7 +87,7 @@ func _ready() -> void:
 	CrystalBurst.spawn(stage, kill_spot, stage.realm, &"shatter")
 	if is_instance_valid(stage.hud) and is_instance_valid(stage.hud.room_clear_feedback):
 		stage.hud.room_clear_feedback.set_preview_state(0.30, accent, 1.08)
-	stage.player.add_view_shake(0.9, -2.0, 0.25)
+	stage.player.add_view_shake(1.35, -0.055, 0.62, true)
 	await _frames(4)
 	_save_png(await _grab_frame(), "02_room_clear_hitstop_crystal_pulse.png")
 

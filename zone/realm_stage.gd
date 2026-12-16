@@ -75,9 +75,69 @@ const PLAYER := preload("res://actors/player/player.tscn")
 const PICKER := preload("res://ui/boon_picker/boon_picker.tscn")
 const DOOR_MARKER := preload("res://zone/door/door_reward_marker.tscn")
 const ORB_SPAWN_PRISM_SHADER := preload("res://assets/materials/orb_spawn_prism.gdshader")
-const CLEAR_HITSTOP_DURATION := 0.24
-const MINIBOSS_CLEAR_HITSTOP_DURATION := 0.28
-const CLEAR_HITSTOP_SCALE := 0.035
+const CLEAR_HITSTOP_HOLD_DURATION := 0.34
+const CLEAR_HITSTOP_RELEASE_DURATION := 0.28
+const CLEAR_HITSTOP_DURATION := 0.62
+const MINIBOSS_CLEAR_HITSTOP_HOLD_DURATION := 0.46
+const MINIBOSS_CLEAR_HITSTOP_RELEASE_DURATION := 0.36
+const MINIBOSS_CLEAR_HITSTOP_DURATION := 0.82
+const BOSS_CLEAR_HITSTOP_HOLD_DURATION := 0.62
+const BOSS_CLEAR_HITSTOP_RELEASE_DURATION := 0.52
+const BOSS_CLEAR_HITSTOP_DURATION := 1.14
+const CLEAR_HITSTOP_SCALE := 0.018
+const MINIBOSS_CLEAR_HITSTOP_SCALE := 0.014
+const BOSS_CLEAR_HITSTOP_SCALE := 0.010
+
+enum ClearTier {
+	COMBAT = 0,
+	MINIBOSS = 1,
+	BOSS = 2,
+}
+
+const CLEAR_PROFILES := {
+	ClearTier.COMBAT: {
+		"priority": 1,
+		"hold_duration": CLEAR_HITSTOP_HOLD_DURATION,
+		"hold_scale": CLEAR_HITSTOP_SCALE,
+		"release_duration": CLEAR_HITSTOP_RELEASE_DURATION,
+		"release_start_scale": 0.10,
+		"total_duration": CLEAR_HITSTOP_DURATION,
+		"shake_degrees": 1.35,
+		"fov_punch": -0.055,
+		"camera_duration": CLEAR_HITSTOP_DURATION,
+		"pulse_duration": 0.82,
+		"pulse_hold_ratio": 0.42,
+		"pulse_peak": 1.08,
+	},
+	ClearTier.MINIBOSS: {
+		"priority": 2,
+		"hold_duration": MINIBOSS_CLEAR_HITSTOP_HOLD_DURATION,
+		"hold_scale": MINIBOSS_CLEAR_HITSTOP_SCALE,
+		"release_duration": MINIBOSS_CLEAR_HITSTOP_RELEASE_DURATION,
+		"release_start_scale": 0.08,
+		"total_duration": MINIBOSS_CLEAR_HITSTOP_DURATION,
+		"shake_degrees": 1.85,
+		"fov_punch": -0.078,
+		"camera_duration": MINIBOSS_CLEAR_HITSTOP_DURATION,
+		"pulse_duration": 1.05,
+		"pulse_hold_ratio": 0.44,
+		"pulse_peak": 1.28,
+	},
+	ClearTier.BOSS: {
+		"priority": 3,
+		"hold_duration": BOSS_CLEAR_HITSTOP_HOLD_DURATION,
+		"hold_scale": BOSS_CLEAR_HITSTOP_SCALE,
+		"release_duration": BOSS_CLEAR_HITSTOP_RELEASE_DURATION,
+		"release_start_scale": 0.06,
+		"total_duration": BOSS_CLEAR_HITSTOP_DURATION,
+		"shake_degrees": 2.45,
+		"fov_punch": -0.105,
+		"camera_duration": BOSS_CLEAR_HITSTOP_DURATION,
+		"pulse_duration": 1.42,
+		"pulse_hold_ratio": 0.45,
+		"pulse_peak": 1.45,
+	},
+}
 const ORB_ARRIVAL_PIECE_STEP := 0.008
 const ORB_ARRIVAL_REVEAL := 0.28
 const ORB_ARRIVAL_ASSEMBLE_DELAY := 0.14
@@ -120,6 +180,7 @@ var boss_escorts: Array[Enemy] = []
 var boss_drop_position := Vector3.ZERO
 var shard: PsycheShardPickup
 var boss_defeated := false
+var _boss_impact_holding := false
 var hud: RealmHUD
 var selection: RewardPicker
 var resonance_selection: RewardPicker
@@ -948,6 +1009,10 @@ func _check_clear() -> void:
 		_spawn_talent_orb()
 
 
+static func clear_profile(tier: ClearTier) -> Dictionary:
+	return CLEAR_PROFILES.get(tier, CLEAR_PROFILES[ClearTier.COMBAT])
+
+
 func _trigger_combat_room_clear() -> void:
 	var effective_reward := room_reward if room_reward >= 0 else realm
 	var accent := DoorRewardMarker.color_for(effective_reward)
@@ -957,21 +1022,24 @@ func _trigger_combat_room_clear() -> void:
 		fwd.y = 0.0
 		kill_pos = player.global_position + (fwd.normalized() if fwd.length_squared() > 0.01 else Vector3(0.0, 0.0, -1.0)) * 4.0
 
-	var hitstop_duration := MINIBOSS_CLEAR_HITSTOP_DURATION if is_miniboss else CLEAR_HITSTOP_DURATION
+	var tier := ClearTier.MINIBOSS if is_miniboss else ClearTier.COMBAT
+	var profile := clear_profile(tier)
 	var allow_hitstop := RunState.fixture == null and not get_tree().paused \
 		and is_instance_valid(player) and not player.health.is_dead()
 	var hitstop_started := false
 	if allow_hitstop:
 		hitstop_started = HitStop.request_priority(
 			get_tree(),
-			hitstop_duration,
-			CLEAR_HITSTOP_SCALE,
-			1,
-			_on_clear_hitstop_finished
+			profile["hold_duration"],
+			profile["hold_scale"],
+			profile["priority"],
+			_on_clear_hitstop_finished,
+			profile["release_duration"],
+			profile["release_start_scale"]
 		)
 
 	if is_instance_valid(player) and not player.health.is_dead():
-		player.add_view_shake(1.35 if is_miniboss else 1.05, -2.6 if is_miniboss else -2.0, 0.28)
+		player.add_view_shake(profile["shake_degrees"], profile["fov_punch"], profile["camera_duration"], true)
 	CrystalBurst.spawn(self, kill_pos + Vector3.UP * 0.9, realm, &"shatter")
 
 	var payload := {
@@ -980,8 +1048,14 @@ func _trigger_combat_room_clear() -> void:
 		"realm": realm,
 		"room_reward": effective_reward,
 		"is_miniboss": is_miniboss,
+		"clear_tier": tier,
 		"hitstop_active": hitstop_started,
-		"hitstop_duration": hitstop_duration if hitstop_started else 0.0,
+		"hitstop_hold_duration": profile["hold_duration"] if hitstop_started else 0.0,
+		"hitstop_release_duration": profile["release_duration"] if hitstop_started else 0.0,
+		"hitstop_duration": profile["total_duration"] if hitstop_started else 0.0,
+		"pulse_duration": profile["pulse_duration"],
+		"pulse_hold_ratio": profile["pulse_hold_ratio"],
+		"pulse_peak": profile["pulse_peak"],
 	}
 	if hitstop_started:
 		orb_spawn_state = OrbSpawnState.IMPACT_HOLD
@@ -996,6 +1070,7 @@ func _on_clear_hitstop_finished() -> void:
 		return
 	_spawn_talent_orb()
 
+
 func _finish_boss_defeat() -> void:
 	if boss_defeated:
 		return
@@ -1005,23 +1080,57 @@ func _finish_boss_defeat() -> void:
 		deprivations.append(realm)
 	player.fragments.configure_deprivation(deprivations)
 	_sync_warnings()
-	geometry.call("set_deprivation",true)
+	geometry.call("set_deprivation", true)
 	for actor in enemies:
 		_apply_actor_deprivation(actor)
 	_refresh_enemy_tempo()
+
+	var profile := clear_profile(ClearTier.BOSS)
+	var allow_hitstop := RunState.fixture == null and not get_tree().paused \
+		and is_instance_valid(player) and not player.health.is_dead()
+	var boss_hitstop_started := false
+	if allow_hitstop:
+		boss_hitstop_started = HitStop.request_priority(
+			get_tree(),
+			profile["hold_duration"],
+			profile["hold_scale"],
+			profile["priority"],
+			_on_boss_clear_hitstop_finished,
+			profile["release_duration"],
+			profile["release_start_scale"]
+		)
+	if is_instance_valid(player) and not player.health.is_dead():
+		player.add_view_shake(profile["shake_degrees"], profile["fov_punch"], profile["camera_duration"], true)
+	if is_inside_tree():
+		CrystalBurst.spawn(self, boss_drop_position + Vector3.UP * 1.4, realm, &"shatter")
+	_boss_impact_holding = boss_hitstop_started
 	realm_defeated.emit(self)
+	if not boss_hitstop_started:
+		_spawn_boss_shard()
+
+
+func _spawn_boss_shard() -> void:
+	if is_instance_valid(shard) or cleared or fallen:
+		return
 	# Revisited debug maps can already own the shard; do not create an uncollectable gate.
 	if player.fragments.has_shard(realm):
 		_on_shard_collected(realm)
 		return
 	shard = SHARD.instantiate() as PsycheShardPickup
 	shard.realm = realm
-	var desired := boss_drop_position + Vector3(2,0,2)
-	var landing := NavigationServer3D.map_get_closest_point(_region.get_navigation_map(),desired)
-	shard.position = landing + Vector3.UP*0.1
+	var desired := boss_drop_position + Vector3(2, 0, 2)
+	var landing := NavigationServer3D.map_get_closest_point(_region.get_navigation_map(), desired)
+	shard.position = landing + Vector3.UP * 0.1
 	shard.setup(player)
 	shard.collected.connect(_on_shard_collected)
 	add_child(shard)
+
+
+func _on_boss_clear_hitstop_finished() -> void:
+	if not _boss_impact_holding or fallen or not is_inside_tree():
+		return
+	_boss_impact_holding = false
+	_spawn_boss_shard()
 
 func _on_shard_collected(value: int) -> void:
 	if value != realm or cleared or fallen:
@@ -1980,8 +2089,14 @@ func _prepare_room_rewards() -> void:
 
 
 func _exit_tree() -> void:
+	var restore_hitstop := false
 	if orb_spawn_state == OrbSpawnState.IMPACT_HOLD:
 		orb_spawn_state = OrbSpawnState.NONE
+		restore_hitstop = true
+	if _boss_impact_holding:
+		_boss_impact_holding = false
+		restore_hitstop = true
+	if restore_hitstop:
 		HitStop.restore()
 	_clear_arrival_vfx()
 	if is_instance_valid(_prepared_orb) and not _prepared_orb.is_inside_tree():
@@ -2691,6 +2806,7 @@ func _on_player_died(_source: Node) -> void:
 	_death_hub_routed = false
 	if orb_spawn_state == OrbSpawnState.IMPACT_HOLD:
 		orb_spawn_state = OrbSpawnState.NONE
+	_boss_impact_holding = false
 	HitStop.restore()
 	_clear_arrival_vfx()
 	if is_instance_valid(hud):
