@@ -10,11 +10,14 @@ var _last_shield_pressure := -1.0
 var _pages: Array[Node3D] = []
 var _tear_age := -1.0
 var _grip: GRIP
+var _base_pitch := 0.0
+var _prev_telegraph := 0.0
 
 func _build() -> void:
 	if _built:
 		return
 	_built = true
+	_auto_locomotion = false
 	_crystal = CRYSTAL.duplicate() as ShaderMaterial
 	_crystal.set_shader_parameter("base_color", Color(0.36, 0.025, 0.035))
 	_crystal.set_shader_parameter("emission_color", Color(1.0, 0.055, 0.015))
@@ -32,12 +35,8 @@ func _build() -> void:
 		animation = child as AnimationPlayer
 		break
 	if animation != null:
-		var library := animation.get_animation_library("").duplicate(true) as AnimationLibrary
-		animation.remove_animation_library("")
-		animation.add_animation_library("", library)
-		for clip in ["idle", "walk"]:
-			if animation.has_animation(clip):
-				animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+		EnemyLocomotionRig.prepare_looping_library(animation, ["idle", "walk", "run"])
+	_configure_locomotion()
 	_outfit = Node3D.new()
 	_outfit.name = "FracturedSilhouette"
 	add_child(_outfit)
@@ -54,11 +53,14 @@ func _build() -> void:
 	if kind == 0:
 		var shoulder := _follow("Spine", "HeadArmLance")
 		_build_lance(shoulder)
-		model.rotation.x = -0.16
+		_base_pitch = -0.16
+		model.rotation.x = _base_pitch
 	elif kind == 1:
 		_build_pressure_shield()
+		_base_pitch = 0.0
 		model.scale = Vector3(1.25, 0.88, 1.15)
 	elif kind == WrathRealmEnemy.Variant.READER:
+		_base_pitch = 0.0
 		_build_reader()
 	else:
 		for bone_prefix in ["Left", "Right"]:
@@ -75,7 +77,8 @@ func _build() -> void:
 			_plate(blade, Vector3.ZERO, Vector3(0.70, 0.19, 0.24), _dark)
 			for i in 6:
 				_spike(blade, Vector3(-0.3 + i * 0.12, 0, -0.08), Vector3(-0.27 + i * 0.12, 0, -0.42), 0.10)
-		model.rotation.x = -0.18
+		_base_pitch = -0.18
+		model.rotation.x = _base_pitch
 		model.scale = Vector3(1.05, 1.12, 1.0)
 	_outfit.transform = model.transform
 	play_motion("idle")
@@ -429,22 +432,102 @@ func _spike(parent: Node3D, start: Vector3, end: Vector3, radius: float) -> void
 	node.position = (start + end) * 0.5
 	node.quaternion = Quaternion(Vector3.UP, (end - start).normalized())
 
+func _configure_locomotion() -> void:
+	match kind:
+		0:
+			_locomotion.walk_ref_speed = 3.5
+			_locomotion.run_ref_speed = 6.2
+			_locomotion.run_threshold = 4.4
+			_locomotion.stride_freq = 1.95
+			_locomotion.max_pitch = 0.24
+			_locomotion.max_bank = 0.24
+			_locomotion.bob_height = 0.055
+			_locomotion.sway_x = 0.026
+			_locomotion.twist_y = 0.085
+		1:
+			# Shield bearer keeps heavy stomping cadence rather than light sprint.
+			_locomotion.walk_ref_speed = 2.8
+			_locomotion.run_ref_speed = 5.4
+			_locomotion.run_threshold = 7.5
+			_locomotion.stride_freq = 1.65
+			_locomotion.max_pitch = 0.15
+			_locomotion.max_bank = 0.12
+			_locomotion.bob_height = 0.042
+			_locomotion.sway_x = 0.036
+			_locomotion.twist_y = 0.05
+		WrathRealmEnemy.Variant.READER:
+			_locomotion.walk_ref_speed = 3.0
+			_locomotion.run_ref_speed = 7.2
+			_locomotion.run_threshold = 4.6
+			_locomotion.stride_freq = 2.05
+			_locomotion.max_pitch = 0.28
+			_locomotion.max_bank = 0.26
+			_locomotion.bob_height = 0.058
+			_locomotion.sway_x = 0.030
+			_locomotion.twist_y = 0.085
+		_:
+			_locomotion.walk_ref_speed = 3.6
+			_locomotion.run_ref_speed = 6.5
+			_locomotion.run_threshold = 4.2
+			_locomotion.stride_freq = 2.1
+			_locomotion.max_pitch = 0.26
+			_locomotion.max_bank = 0.28
+			_locomotion.bob_height = 0.068
+			_locomotion.sway_x = 0.032
+			_locomotion.twist_y = 0.10
+
+
 func play_motion(motion: String) -> void:
 	if animation == null or _dead:
 		return
-	var clip := "walk" if motion in ["walk", "run"] else "idle"
+	_motion = motion
+	var clip := "idle"
+	if motion == "run":
+		clip = "run" if animation.has_animation("run") else "walk"
+	elif motion == "walk":
+		clip = "run" if (_locomotion.should_run() and animation.has_animation("run")) else "walk"
 	if animation.has_animation(clip) and animation.current_animation != clip:
-		animation.play(clip)
+		animation.play(clip, 0.15)
+
 
 func _process(delta: float) -> void:
 	if _dead:
 		return
 	var actor := get_parent() as Enemy
+	var time_scale := 1.0
+	var stunned := false
 	if actor != null:
-		delta *= actor.boon_time_scale
-		if actor.boon_stunned:
-			delta = 0.0
-	_time += delta
+		time_scale = clampf(actor.boon_time_scale, 0.0, 3.0)
+		stunned = actor.boon_stunned
+	var dt := _locomotion.step(get_parent() as Node3D, delta)
+	_time += dt
+	if animation != null:
+		if stunned:
+			animation.speed_scale = 0.0
+		else:
+			if _motion in ["walk", "run"]:
+				var want := "run" if (_locomotion.should_run() and animation.has_animation("run")) else "walk"
+				if animation.has_animation(want) and animation.current_animation != want:
+					animation.play(want, 0.14)
+				animation.speed_scale = _locomotion.anim_speed_scale * time_scale
+			elif _motion == "idle" and _locomotion.move_blend > 0.35:
+				var want := "run" if (_locomotion.should_run() and animation.has_animation("run")) else "walk"
+				if animation.has_animation(want) and animation.current_animation != want:
+					animation.play(want, 0.14)
+				animation.speed_scale = _locomotion.anim_speed_scale * time_scale
+			else:
+				if animation.has_animation("idle") and animation.current_animation != "idle" and _locomotion.move_blend < 0.12:
+					animation.play("idle", 0.16)
+				animation.speed_scale = time_scale
+	var stomp_roll := sin(_locomotion.gait_phase) * (0.048 if kind == 1 else 0.025) * _locomotion.move_blend
+	var attack_hunch := -telegraph * (0.14 if kind == 2 else 0.09)
+	model.position = Vector3(_locomotion.sway_lat, _locomotion.bob_y, 0.0)
+	model.rotation = Vector3(
+		_base_pitch + _locomotion.pitch_rad + _locomotion.recoil_pitch + attack_hunch,
+		_locomotion.yaw_twist,
+		_locomotion.bank_rad + stomp_roll
+	)
+	_outfit.transform = model.transform
 	_update_bones()
 	_update_sidearm()
 	_light.emission_energy_multiplier = 0.8 + pressure * 3.0 + (0.9 if _tear_age >= 0.0 else 0.0) + telegraph * (1.0 + sin(_time * 16.0))
@@ -452,11 +535,16 @@ func _process(delta: float) -> void:
 	var torn_boost := 0.70 if _tear_age >= 0.0 else 0.0
 	_crystal.set_shader_parameter("emission_strength", 0.10 + pressure * 0.6 + torn_boost)
 	if not _pages.is_empty():
-		_update_reader(delta, actor as WrathRealmEnemy)
+		_update_reader(dt, actor as WrathRealmEnemy)
 	_update_shield_pressure()
 
+
 func set_cast(amount: float) -> void:
-	telegraph = amount
+	var clamped := clampf(amount, 0.0, 1.0)
+	if _prev_telegraph > 0.50 and clamped <= 0.05:
+		_locomotion.trigger_recoil(0.22)
+	_prev_telegraph = clamped
+	telegraph = clamped
 
 func die(point := Vector3.INF, direction := Vector3.FORWARD) -> void:
 	if _dead:

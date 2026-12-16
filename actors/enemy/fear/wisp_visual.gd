@@ -20,6 +20,7 @@ var fang_meshes: Array[MeshInstance3D] = []
 var tongue_material: ShaderMaterial
 var threat := 0.0
 var visual_time := 0.0
+var _locomotion := EnemyLocomotionRig.new()
 
 static func _material(color: Color, glow := 0.0) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
@@ -133,16 +134,24 @@ func _ready() -> void:
 	tongue_material = ShaderMaterial.new()
 	tongue_material.shader = preload("res://actors/enemy/fear/wisp_tongue.gdshader")
 	_mesh(tongue,_tongue_mesh,tongue_material,Vector3.ZERO,Vector3.ONE)
+	_locomotion.walk_ref_speed = 4.0
+	_locomotion.run_ref_speed = 7.0
+	_locomotion.max_pitch = 0.30
+	_locomotion.max_bank = 0.32
+	_locomotion.bob_height = 0.035
 	advance(0.0,0.0,false)
 
 func advance(delta: float, value: float, lunging: bool) -> void:
 	visual_time += delta
+	if delta > 0.0:
+		_locomotion.step(get_parent() as Node3D, delta)
 	threat = smoothstep(0.0,1.0,clampf(value,0.0,1.0))
 	cloth.set_shader_parameter("visual_time",visual_time)
 	cloth.set_shader_parameter("threat",threat)
 	tongue_material.set_shader_parameter("visual_time",visual_time)
-	position.y = sin(visual_time*4.2)*0.035
-	rotation.x = -threat*(0.18 if lunging else 0.08)
+	position.y = sin(visual_time*4.2)*0.035 + _locomotion.bob_y * 0.5
+	rotation.x = _locomotion.pitch_rad * 0.85 - threat*(0.22 if lunging else 0.09)
+	rotation.z = _locomotion.bank_rad
 	var blink := 0.15 if fmod(visual_time,3.7) > 3.58 and threat < 0.1 else 1.0
 	for index in 2:
 		var side := -1.0 if index == 0 else 1.0

@@ -5,6 +5,7 @@ extends SlothVisual
 
 var head_center: Node3D
 var _staff: Node3D
+var _staff_rest_pos := Vector3.ZERO
 var _release_left := 0.0
 
 
@@ -141,6 +142,7 @@ func _build_sash(parent: Node3D) -> void:
 func _build_mage_staff() -> void:
 	var hand := _follow("RightHand", "StaffHand")
 	var grip := skeleton.get_bone_global_rest(skeleton.find_bone("RightHand")).origin
+	_staff_rest_pos = grip
 	_staff = Node3D.new()
 	_staff.name = "StaffGrip"
 	_staff.position = grip
@@ -163,22 +165,54 @@ func _build_mage_staff() -> void:
 	_pose_staff()
 
 
+func _configure_locomotion() -> void:
+	_locomotion.walk_ref_speed = 2.4
+	_locomotion.run_ref_speed = 4.6
+	_locomotion.run_threshold = 5.5
+	_locomotion.stride_freq = 1.60
+	_locomotion.max_pitch = 0.14
+	_locomotion.max_bank = 0.14
+	_locomotion.bob_height = 0.028
+	_locomotion.sway_x = 0.022
+	_locomotion.twist_y = 0.04
+
+
 func play_release() -> void:
 	_release_left = 0.38
+	_locomotion.trigger_recoil(0.18)
 	set_cast(0.0)
 
 
 func _process(delta: float) -> void:
+	var actor := get_parent() as Enemy
+	var eff_dt := delta
+	if actor != null:
+		eff_dt = 0.0 if actor.boon_stunned else delta * clampf(actor.boon_time_scale, 0.0, 3.0)
 	super._process(delta)
 	if _dead:
 		return
-	_release_left = maxf(0.0, _release_left - delta)
+	_release_left = maxf(0.0, _release_left - eff_dt)
 	_pose_staff()
 
 
 func _pose_staff() -> void:
 	# Palm anchors the grip. Keep the weight of the long staff upright while
-	# the idle animation rolls the hand, then cant it back as the shot leaves.
-	var pose := Basis.from_euler(Vector3(-0.12 - 0.18 * _cast, 0.0,
-		-0.14 - 0.15 * _cast + 0.40 * (_release_left / 0.38)))
-	_staff.global_basis = global_basis * pose
+	# tapping gently with stride cadence, lifting cleanly upright during charge,
+	# and canting back as the shot leaves.
+	var stride_tap := sin(_locomotion.gait_phase) * 0.075 * _locomotion.move_blend
+	var charge_tremor := sin(_time * 24.0) * 0.016 * _cast * _cast
+	var release_ratio := _release_left / 0.38
+	var pose := Basis.from_euler(Vector3(
+		-0.12 + 0.06 * _cast + stride_tap + charge_tremor,
+		0.0,
+		-0.14 + 0.08 * _cast + 0.44 * release_ratio
+	))
+	var lift := _cast * 0.32 - release_ratio * 0.08
+	if is_inside_tree():
+		_staff.global_basis = global_basis * pose
+		var hand_node := _staff.get_parent() as Node3D
+		if hand_node != null:
+			_staff.global_position = hand_node.global_transform * _staff_rest_pos + global_basis.y * lift
+	else:
+		_staff.basis = pose
+		_staff.position = _staff_rest_pos + Vector3(0.0, lift, 0.0)

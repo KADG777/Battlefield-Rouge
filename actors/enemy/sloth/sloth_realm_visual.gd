@@ -41,6 +41,18 @@ func _build() -> void:
 		_plate(_outfit,Vector3(0,1.25,0.31),Vector3(0.60,0.58,0.22),amber)
 	_apply_pose()
 
+func _configure_locomotion() -> void:
+	_locomotion.walk_ref_speed = 2.5
+	_locomotion.run_ref_speed = 4.8
+	_locomotion.run_threshold = 5.8
+	_locomotion.stride_freq = 1.60
+	_locomotion.max_pitch = 0.16
+	_locomotion.max_bank = 0.14
+	_locomotion.bob_height = 0.036
+	_locomotion.sway_x = 0.032
+	_locomotion.twist_y = 0.05
+
+
 func _prepare_shatter() -> void:
 	SlothRealmShatter.prepare_for(self, _crystal)
 

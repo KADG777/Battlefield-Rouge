@@ -40,6 +40,11 @@ var _evade_sign := 1.0
 var _evade_origin := Vector3.ZERO
 var _evade_rotation := 0.0
 var _evade_label: Label3D
+var _locomotion := EnemyLocomotionRig.new()
+var _motion := "idle"
+var _staff_pivot: Node3D
+var _staff_base_pos := Vector3.ZERO
+var _auto_locomotion := true
 
 
 func configure(value: int) -> void:
@@ -91,6 +96,8 @@ func _build() -> void:
 	for child in model.find_children("*", "AnimationPlayer", true, false):
 		animation = child as AnimationPlayer
 		break
+	EnemyLocomotionRig.prepare_looping_library(animation, ["idle", "walk", "run", "CowerIdle"])
+	_configure_locomotion()
 	_build_outfit()
 	if staff_enabled:
 		_build_staff()
@@ -101,6 +108,20 @@ func _build() -> void:
 	set_cast(_cast)
 	set_shell_open(_opening)
 	_prepare_shatter()
+
+
+func _configure_locomotion() -> void:
+	_locomotion.walk_ref_speed = 2.6
+	_locomotion.run_ref_speed = 5.0
+	_locomotion.run_threshold = 5.5
+	_locomotion.stride_freq = 1.65
+	_locomotion.max_pitch = 0.16
+	_locomotion.max_bank = 0.14
+	_locomotion.bob_height = 0.032
+	_locomotion.sway_x = 0.028
+	_locomotion.twist_y = 0.045
+	_locomotion.min_anim_speed = 0.55
+	_locomotion.max_anim_speed = 1.85
 
 
 func _build_outfit() -> void:
@@ -146,18 +167,24 @@ func set_cast(amount: float) -> void:
 
 func _build_staff() -> void:
 	var hand := _follow("RightHand", "LingererStaff")
-	var heel := Vector3(0.60,0.14,-0.10)
-	var crown := Vector3(0.68,2.16,-0.28)
-	_line(hand,heel,crown,0.045,_dark)
+	var grip := skeleton.get_bone_global_rest(skeleton.find_bone("RightHand")).origin
+	_staff_base_pos = grip
+	_staff_pivot = Node3D.new()
+	_staff_pivot.name = "LingererStaffPivot"
+	_staff_pivot.position = grip
+	hand.add_child(_staff_pivot)
+	var heel := Vector3(0.60,0.14,-0.10) - grip
+	var crown := Vector3(0.68,2.16,-0.28) - grip
+	_line(_staff_pivot,heel,crown,0.045,_dark)
 	for height in [0.22,0.93,1.08,1.93]:
-		_plate(hand,Vector3(0.64,height,-0.18),Vector3(0.12,0.07,0.13),_metal)
-	_torus(hand,crown,0.23,0.034,_metal,Vector3(PI*0.5,0,0))
-	_torus(hand,crown,0.18,0.018,_edge,Vector3(PI*0.5,0.9,0))
-	_sphere(hand,crown,0.115,_light).scale.y = 1.65
+		_plate(_staff_pivot,Vector3(0.64,height,-0.18) - grip,Vector3(0.12,0.07,0.13),_metal)
+	_torus(_staff_pivot,crown,0.23,0.034,_metal,Vector3(PI*0.5,0,0))
+	_torus(_staff_pivot,crown,0.18,0.018,_edge,Vector3(PI*0.5,0.9,0))
+	_sphere(_staff_pivot,crown,0.115,_light).scale.y = 1.65
 	staff_tip = Node3D.new()
 	staff_tip.name = "StaffTip"
 	staff_tip.position = crown
-	hand.add_child(staff_tip)
+	_staff_pivot.add_child(staff_tip)
 	_update_bones()
 
 
@@ -172,27 +199,18 @@ func set_shell_open(amount: float) -> void:
 func play_motion(motion: String) -> void:
 	if animation == null or _dead:
 		return
+	_motion = motion
 	var clip := motion
 	match motion:
 		"idle": clip = "CowerIdle" if kind == 2 else "idle"
-		"walk", "run": clip = "walk"
+		"walk": clip = "run" if (_locomotion.should_run() and animation.has_animation("run")) else "walk"
+		"run": clip = "run" if animation.has_animation("run") else "walk"
 		"cast": clip = "ExitCower" if kind == 2 else "punch"
 		"recover": clip = "CowerIdle" if kind == 2 else "idle"
 	if not animation.has_animation(clip):
 		clip = "idle"
 	if animation.current_animation == clip:
 		return
-	if clip in ["idle", "walk", "CowerIdle"]:
-		# Animation resources are shared with the player body. Change only a copy.
-		var library := animation.get_animation_library("")
-		var own := animation.get_animation(clip).duplicate() as Animation
-		own.loop_mode = Animation.LOOP_LINEAR
-		if library != null:
-			var unique := library.duplicate() as AnimationLibrary
-			unique.remove_animation(clip)
-			unique.add_animation(clip, own)
-			animation.remove_animation_library("")
-			animation.add_animation_library("", unique)
 	animation.play(clip, 0.18)
 
 
@@ -225,13 +243,38 @@ func die(point := Vector3.INF, direction := Vector3.FORWARD) -> void:
 
 
 func _process(delta: float) -> void:
-	_time += delta
-	_cloth.set_shader_parameter("visual_time", _time)
-	_lining.set_shader_parameter("visual_time", _time)
+	var actor := get_parent() as Enemy
+	var time_scale := 1.0
+	var stunned := false
+	if actor != null:
+		time_scale = clampf(actor.boon_time_scale, 0.0, 3.0)
+		stunned = actor.boon_stunned
+	var eff_dt := 0.0 if stunned else delta * time_scale
+	_time += eff_dt
+	if _cloth != null:
+		_cloth.set_shader_parameter("visual_time", _time)
+	if _lining != null:
+		_lining.set_shader_parameter("visual_time", _time)
 	if not _dead:
+		_locomotion.step(get_parent() as Node3D, delta)
+		_sync_sloth_animation(time_scale, stunned)
+		if _auto_locomotion and model != null and _outfit != null:
+			_apply_locomotion_transform()
 		_update_bones()
+		if is_instance_valid(_staff_pivot):
+			var tap := sin(_locomotion.gait_phase) * 0.07 * _locomotion.move_blend
+			var pose := Basis.from_euler(Vector3(-0.08 * _cast + tap, 0.0, -0.10 * _cast))
+			var lift := _cast * 0.22
+			if is_inside_tree():
+				_staff_pivot.global_basis = global_basis * pose
+				var hand_node := _staff_pivot.get_parent() as Node3D
+				if hand_node != null:
+					_staff_pivot.global_position = hand_node.global_transform * _staff_base_pos + global_basis.y * lift
+			else:
+				_staff_pivot.basis = pose
+				_staff_pivot.position = _staff_base_pos + Vector3(0.0, lift, 0.0)
 		if _evade_left > 0.0:
-			_evade_left = maxf(0.0, _evade_left - delta)
+			_evade_left = maxf(0.0, _evade_left - eff_dt)
 			var wave := sin(PI * (1.0 - _evade_left / 0.25))
 			position = _evade_origin + Vector3.RIGHT * wave * 0.24 * _evade_sign
 			rotation.z = _evade_rotation + wave * 0.08 * _evade_sign
@@ -241,6 +284,42 @@ func _process(delta: float) -> void:
 				position = _evade_origin
 				rotation.z = _evade_rotation
 				_evade_label.hide()
+
+
+func _sync_sloth_animation(time_scale: float, stunned: bool) -> void:
+	if animation == null:
+		return
+	if stunned:
+		animation.speed_scale = 0.0
+		return
+	if _motion in ["walk", "run"]:
+		var want := "run" if (_locomotion.should_run() and animation.has_animation("run")) else "walk"
+		if animation.has_animation(want) and animation.current_animation != want:
+			animation.play(want, 0.16)
+		animation.speed_scale = _locomotion.anim_speed_scale * time_scale
+	elif _motion == "idle" and _locomotion.move_blend > 0.35 and animation.has_animation("walk"):
+		if animation.current_animation != "walk":
+			animation.play("walk", 0.16)
+		animation.speed_scale = _locomotion.anim_speed_scale * time_scale
+	elif _motion == "idle" and _locomotion.move_blend < 0.12:
+		var idle_clip := "CowerIdle" if kind == 2 else "idle"
+		if animation.has_animation(idle_clip) and animation.current_animation != idle_clip:
+			animation.play(idle_clip, 0.18)
+		animation.speed_scale = time_scale
+	else:
+		animation.speed_scale = time_scale
+
+
+func _apply_locomotion_transform() -> void:
+	var sway_roll := sin(_locomotion.gait_phase) * 0.032 * _locomotion.move_blend
+	var cast_pitch := 0.10 * _cast
+	model.position = Vector3(_locomotion.sway_lat, _locomotion.bob_y, 0.0)
+	model.rotation = Vector3(
+		_locomotion.pitch_rad + _locomotion.recoil_pitch + cast_pitch,
+		_locomotion.yaw_twist,
+		_locomotion.bank_rad + sway_roll
+	)
+	_outfit.transform = model.transform
 
 
 func _follow(bone: String, label: String) -> Node3D:
