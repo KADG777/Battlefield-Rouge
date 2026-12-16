@@ -1,14 +1,13 @@
 extends Node
 ## Real GPU Forward+ screenshot proof for:
-## 1) 01_title_screen_logo_v1.png  (3D crystal protagonist + Pride crown + obsidian pistol + Logo V1)
-## 2) 02_title_screen_logo_v2.png  (3D crystal protagonist + Pride crown + obsidian pistol + Logo V2)
-## 3) 03_pause_modal_ornaments.png (PauseMenu with break-out obsidian crown & amber shards + footer hint)
-## 4) 04_other_modal_ornaments.png (StasisHub WeaponArmory with break-out ornaments)
+## 1) 02_title_screen_minimal.png  (Restored bright faceted crystal protagonist + Pride crown + charcoal gallery + Blender crystal logo + minimal menu)
+## 2) 03_pause_modal_minimal.png   (PauseMenu with restrained pure-code geometric frame accents + footer hint)
+## 3) 04_armory_modal_minimal.png  (StasisHub WeaponArmory with restrained pure-code geometric frame accents)
 
 const TITLE_SCENE := preload("res://ui/title_screen/title_screen.tscn")
 const HUB_SCENE := preload("res://levels/stasis_hub/stasis_hub.tscn")
 
-var _out_dir := "/tmp/title_ornaments_verify"
+var _out_dir := "/tmp/minimal_title_blender_verify"
 var _failures := 0
 
 
@@ -33,7 +32,7 @@ func _ready() -> void:
 	await _frames(4)
 
 	var prev_settings_path := GameSettings.settings_path
-	var tmp_settings := "user://title_ornaments_proof_%d.cfg" % OS.get_process_id()
+	var tmp_settings := "user://minimal_title_proof_%d.cfg" % OS.get_process_id()
 	GameSettings.settings_path = tmp_settings
 
 	await _capture_title_and_pause()
@@ -65,35 +64,44 @@ func _save(filename: String) -> void:
 
 
 func _capture_title_and_pause() -> void:
+	# Use a clean isolated MetaProgressionStore snapshot matching the boss's reference screenshot
+	# (crowned protagonist with crystal seams + continue/new game/settings/quit menu)
+	var sample_store := MetaProgressionStore.new()
+	sample_store.override_path = "user://minimal_title_proof_meta_%d.json" % OS.get_process_id()
+	sample_store.mark_opening_completed()
+	sample_store.record_history(30, 0, "")
+	sample_store.settle_run("proof-sample", 4810, 0)
+	for realm in 4:
+		sample_store.record_archive(realm, true)
+
 	var title := TITLE_SCENE.instantiate() as TitleScreen
 	add_child(title)
 	await _frames(6)
-	# Ensure primary button has focus so hover bar + diamond cursor are visible in capture
+	title.refresh_from_store(sample_store)
 	var primary := title.find_child("Primary", true, false) as Button
 	if primary != null:
 		primary.grab_focus()
-	title.set_logo_variant(TitleScreen.LogoVariant.V1_CHAMPAGNE)
 	await get_tree().create_timer(0.45).timeout
-	await _frames(3)
-	await _save("01_title_screen_logo_v1.png")
-
-	title.set_logo_variant(TitleScreen.LogoVariant.V2_OBSIDIAN)
 	await _frames(4)
-	await _save("02_title_screen_logo_v2.png")
+	await _save("02_title_screen_minimal.png")
 
-	# Open PauseMenu over the live 3D title temple stage
+	# Open PauseMenu over the live 3D title gallery
 	var pause := title.get_node("PauseMenu") as PauseMenu
 	pause.try_open()
 	await get_tree().create_timer(0.35).timeout
 	await _frames(4)
 	pause._resume.grab_focus()
 	await _frames(3)
-	await _save("03_pause_modal_ornaments.png")
+	await _save("03_pause_modal_minimal.png")
 
 	pause.close()
 	await get_tree().create_timer(0.25).timeout
 	title.queue_free()
 	await _frames(3)
+
+	var abs_meta := ProjectSettings.globalize_path(sample_store.save_path())
+	if FileAccess.file_exists(abs_meta):
+		DirAccess.remove_absolute(abs_meta)
 
 
 func _capture_armory_modal() -> void:
@@ -111,7 +119,7 @@ func _capture_armory_modal() -> void:
 		armory.visible = true
 	await get_tree().create_timer(0.35).timeout
 	await _frames(4)
-	await _save("04_other_modal_ornaments.png")
+	await _save("04_armory_modal_minimal.png")
 	if armory.has_method("close"):
 		armory.close()
 	await get_tree().create_timer(0.25).timeout

@@ -1,17 +1,10 @@
 # 素材登记
 
-## 标题字标与弹窗破框器物化挂件透明贴图（2026-12-16）
+## 无头 Blender 5.2 低面晶体标题字标（2026-12-16）
 
-由本项目原创主视觉字标与模块化弹窗破框饰件经高保真预乘透明通道抠图与精修后入库，均为项目原创美术资产，沿用仓库许可：
+由本项目原创无头 Blender 5.2 确定性建模与 Cycles AgX 烘焙脚本 `tools/gen_crystal_title_logo.py` 生成，与封面右侧亮白低面切面 3D 晶体主角同源材质语言，全部为项目原创几何与着色器，沿用仓库许可：
 
-- **标题字标**（`assets/ui/title/*.png`，共 2 版）：
-  - `logo_mindfreak_v1.png`：亮香槟白金晶体 + 晶体无壳子弹击穿字标（透明底 PNG）。
-  - `logo_mindfreak_v2.png`：镜面黑曜石暖金切棱 + 晶体无壳子弹击穿字标（透明底 PNG）。
-- **弹窗破框与菜单器物化挂件**（`assets/ui/ornaments/*.png`，共 4 枚）：
-  - `corner_crown_obsidian.png`：左上角黑曜皇冠晶簇破框角饰。
-  - `corner_amber_shards.png`：右上角琥珀垂晶破框角饰。
-  - `menu_hover_bar.png`：选中/悬停态晶裂黑曜金高亮底条。
-  - `menu_cursor_diamond.png`：菱形金晶菜单游标。
+- `assets/ui/title/logo_mindfreak.png`：`1600×420` 透明底低面冷白晶体 `MIND FREAK` 标题字标（Voronoi 细黑晶缝 + 45° 银白硬斜角 + 黑曜石侧厚 + 晶体无壳弹头击穿微缺口与紧束晶屑）。
 
 ## 3D 实体建模货币属性与皇冠双态圣镜 PBR 立体图标（2026-12-16）
 

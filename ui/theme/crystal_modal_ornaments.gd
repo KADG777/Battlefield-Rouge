@@ -1,151 +1,110 @@
 class_name CrystalModalOrnaments
 extends RefCounted
-## Reusable Hades-inspired break-out obsidian & amber ornament layer for centered stone-slab modals.
-## Attaches non-interactive (MOUSE_FILTER_IGNORE) break-out corner ornaments, subtle architectural
-## antique-gold etched top/bottom borders, focus diamond cursors, and Hades-style footer hint strips.
-## Because the ornament host lives directly inside the modal panel, it scales, slides, and fades
-## in 100% lockstep with CrystalModalMotion without drift, clipping, or ghosting.
-
-const TEX_CORNER_CROWN: Texture2D = preload("res://assets/ui/ornaments/corner_crown_obsidian.png")
-const TEX_CORNER_AMBER: Texture2D = preload("res://assets/ui/ornaments/corner_amber_shards.png")
-const TEX_HOVER_BAR: Texture2D = preload("res://assets/ui/ornaments/menu_hover_bar.png")
-const TEX_CURSOR_DIAMOND: Texture2D = preload("res://assets/ui/ornaments/menu_cursor_diamond.png")
+## Minimalist architectural geometric accent layer for centered obsidian modals.
+## Draws pure-code restrained 1px corner brackets and a single tiny top-center diamond
+## micro-mark without heavy textures, baroque clusters, or overhanging flourishes.
+## Lives inside the modal panel so it scales, slides, and fades cleanly with CrystalModalMotion.
 
 const HOST_NAME := "_CrystalModalOrnamentsHost"
 const ROOT_NAME := "_CrystalModalOrnaments"
 const CURSOR_NAME := "_CrystalFocusCursor"
-const HOVER_BAR_NAME := "_CrystalHoverBar"
 
-const ANTIQUE_GOLD := Color(0.76, 0.59, 0.30, 0.78)
-const ANTIQUE_GOLD_DIM := Color(0.54, 0.42, 0.22, 0.48)
-const ANTIQUE_GOLD_BRIGHT := Color(0.95, 0.80, 0.48, 0.92)
-const CRACK_DARK := Color(0.02, 0.022, 0.03, 0.72)
+const ACCENT_LINE := Color(0.56, 0.62, 0.72, 0.58)
+const ACCENT_MUTED_GOLD := Color(0.76, 0.63, 0.38, 0.66)
+const ACCENT_BRIGHT := Color(0.92, 0.80, 0.54, 0.88)
 
 
-class _FrameEtchingOverlay extends Control:
-	var show_top_rule := true
-	var show_bottom_rule := true
-	var show_bottom_brackets := true
-	var show_finials := true
-	var top_inset_left := 82.0
-	var top_inset_right := 74.0
-	var accent_color := ANTIQUE_GOLD
+class _MinimalFrameOverlay extends Control:
+	var show_top_mark := true
+	var accent_color := ACCENT_LINE
+	var gold_color := ACCENT_MUTED_GOLD
 
 	func _init() -> void:
-		name = "FrameEtching"
+		name = "MinimalFrameGeometry"
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		clip_contents = false
 
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
-		if w < 64.0 or h < 48.0:
+		if w < 48.0 or h < 36.0:
 			return
 
-		var gold := accent_color
-		var dim := Color(gold.r * 0.72, gold.g * 0.72, gold.b * 0.72, gold.a * 0.58)
-		var bright := Color(minf(gold.r * 1.24, 1.0), minf(gold.g * 1.22, 1.0), minf(gold.b * 1.18, 1.0), minf(gold.a * 1.15, 0.95))
+		var line_col := accent_color
+		var corner_col := Color(line_col.r, line_col.g, line_col.b, minf(line_col.a * 1.25, 0.82))
+		var arm := 8.0
+		var inset := 1.0
 
-		# Architectural top double-line rule + central chevron finial
-		if show_top_rule:
-			var lx := minf(top_inset_left, w * 0.28)
-			var rx := maxf(w - top_inset_right, w * 0.72)
-			if rx > lx + 24.0:
-				var mid := w * 0.5
-				var gap := 26.0 if show_finials else 0.0
-				if show_finials and (rx - lx) > 90.0:
-					draw_line(Vector2(lx, 1.5), Vector2(mid - gap, 1.5), gold, 1.8, true)
-					draw_line(Vector2(mid + gap, 1.5), Vector2(rx, 1.5), gold, 1.8, true)
-					draw_line(Vector2(lx + 10.0, 5.5), Vector2(mid - gap - 8.0, 5.5), dim, 1.0, true)
-					draw_line(Vector2(mid + gap + 8.0, 5.5), Vector2(rx - 10.0, 5.5), dim, 1.0, true)
-					_draw_finial(Vector2(mid, 1.5), 1.0, gold, bright)
-				else:
-					draw_line(Vector2(lx, 1.5), Vector2(rx, 1.5), gold, 1.8, true)
-					draw_line(Vector2(lx + 10.0, 5.5), Vector2(rx - 10.0, 5.5), dim, 1.0, true)
+		# Crisp restrained 1px perimeter hairline
+		draw_rect(Rect2(Vector2(inset, inset), Vector2(w - inset * 2.0, h - inset * 2.0)),
+			Color(line_col.r, line_col.g, line_col.b, line_col.a * 0.42), false, 1.0)
 
-		# Architectural bottom double-line rule + central inverted chevron finial
-		if show_bottom_rule:
-			var blx := 22.0
-			var brx := w - 22.0
-			if brx > blx + 40.0:
-				var mid := w * 0.5
-				var gap := 26.0 if show_finials else 0.0
-				if show_finials and (brx - blx) > 100.0:
-					draw_line(Vector2(blx, h - 1.5), Vector2(mid - gap, h - 1.5), gold, 1.8, true)
-					draw_line(Vector2(mid + gap, h - 1.5), Vector2(brx, h - 1.5), gold, 1.8, true)
-					draw_line(Vector2(blx + 12.0, h - 5.5), Vector2(mid - gap - 8.0, h - 5.5), dim, 1.0, true)
-					draw_line(Vector2(mid + gap + 8.0, h - 5.5), Vector2(brx - 12.0, h - 5.5), dim, 1.0, true)
-					_draw_finial(Vector2(mid, h - 1.5), -1.0, gold, bright)
-				else:
-					draw_line(Vector2(blx, h - 1.5), Vector2(brx, h - 1.5), gold, 1.8, true)
+		# Four minimalist 8px architectural corner ticks (pure geometry, zero overhang clutter)
+		# Top-left
+		draw_polyline(PackedVector2Array([
+			Vector2(inset, inset + arm), Vector2(inset, inset), Vector2(inset + arm, inset),
+		]), corner_col, 1.4, true)
+		# Top-right
+		draw_polyline(PackedVector2Array([
+			Vector2(w - inset - arm, inset), Vector2(w - inset, inset), Vector2(w - inset, inset + arm),
+		]), corner_col, 1.4, true)
+		# Bottom-left
+		draw_polyline(PackedVector2Array([
+			Vector2(inset, h - inset - arm), Vector2(inset, h - inset), Vector2(inset + arm, h - inset),
+		]), corner_col, 1.4, true)
+		# Bottom-right
+		draw_polyline(PackedVector2Array([
+			Vector2(w - inset - arm, h - inset), Vector2(w - inset, h - inset), Vector2(w - inset, h - inset - arm),
+		]), corner_col, 1.4, true)
 
-		# Subtle etched bottom-left and bottom-right architectural corner brackets
-		if show_bottom_brackets:
-			var arm := clampf(minf(w, h) * 0.065, 18.0, 34.0)
-			# Bottom-left
-			var bl := Vector2(1.5, h - 1.5)
+		# Optional tiny single 4px geometric diamond accent at top center
+		if show_top_mark and w >= 180.0:
+			var mid := Vector2(w * 0.5, inset)
+			var r := 4.0
+			var diamond := PackedVector2Array([
+				mid + Vector2(0.0, -r),
+				mid + Vector2(r, 0.0),
+				mid + Vector2(0.0, r),
+				mid + Vector2(-r, 0.0),
+			])
+			draw_colored_polygon(diamond, Color(0.04, 0.046, 0.06, 0.96))
 			draw_polyline(PackedVector2Array([
-				bl + Vector2(0.0, -arm),
-				bl,
-				bl + Vector2(arm, 0.0),
-			]), gold, 2.0, true)
-			draw_polyline(PackedVector2Array([
-				bl + Vector2(5.0, -arm * 0.62),
-				bl + Vector2(5.0, -5.0),
-				bl + Vector2(arm * 0.62, -5.0),
-			]), dim, 1.0, true)
-			# Bottom-right
-			var br := Vector2(w - 1.5, h - 1.5)
-			draw_polyline(PackedVector2Array([
-				br + Vector2(0.0, -arm),
-				br,
-				br + Vector2(-arm, 0.0),
-			]), gold, 2.0, true)
-			draw_polyline(PackedVector2Array([
-				br + Vector2(-5.0, -arm * 0.62),
-				br + Vector2(-5.0, -5.0),
-				br + Vector2(-arm * 0.62, -5.0),
-			]), dim, 1.0, true)
+				diamond[0], diamond[1], diamond[2], diamond[3], diamond[0],
+			]), gold_color, 1.1, true)
 
-		# Subtle restrained stone-crack hairlines near lower flanks (non-obtrusive)
-		draw_polyline(PackedVector2Array([
-			Vector2(2.0, h * 0.68),
-			Vector2(11.0, h * 0.66),
-			Vector2(17.0, h * 0.62),
-		]), CRACK_DARK, 1.5, true)
-		draw_polyline(PackedVector2Array([
-			Vector2(2.0, h * 0.68),
-			Vector2(10.0, h * 0.66),
-		]), dim, 0.9, true)
-		draw_polyline(PackedVector2Array([
-			Vector2(w - 2.0, h * 0.74),
-			Vector2(w - 12.0, h * 0.72),
-			Vector2(w - 19.0, h * 0.68),
-		]), CRACK_DARK, 1.5, true)
-		draw_polyline(PackedVector2Array([
-			Vector2(w - 2.0, h * 0.74),
-			Vector2(w - 10.0, h * 0.72),
-		]), dim, 0.9, true)
 
-	func _draw_finial(center: Vector2, dir: float, gold: Color, bright: Color) -> void:
-		# Architectural obsidian-and-gold chevron diamond breaking slightly past the rim
-		var outer := PackedVector2Array([
-			center + Vector2(-22.0, 0.0),
-			center + Vector2(0.0, -7.5 * dir),
-			center + Vector2(22.0, 0.0),
-			center + Vector2(0.0, 7.5 * dir),
-		])
-		draw_colored_polygon(outer, Color(0.055, 0.052, 0.068, 0.96))
-		draw_polyline(PackedVector2Array([
-			outer[0], outer[1], outer[2], outer[3], outer[0]
-		]), gold, 1.6, true)
-		var inner := PackedVector2Array([
-			center + Vector2(-8.0, 0.0),
-			center + Vector2(0.0, -3.5 * dir),
-			center + Vector2(8.0, 0.0),
-			center + Vector2(0.0, 3.5 * dir),
-		])
-		draw_colored_polygon(inner, bright)
+class _MinimalFocusCursor extends Control:
+	var accent_color := ACCENT_BRIGHT
+
+	func _init() -> void:
+		name = CURSOR_NAME
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		clip_contents = false
+
+	func _draw() -> void:
+		var cx := size.x * 0.5
+		var cy := size.y * 0.5
+		var half_h := minf(size.y * 0.34, 7.0)
+		draw_line(Vector2(cx, cy - half_h), Vector2(cx, cy + half_h), accent_color, 2.0, true)
+
+
+class _HintMicroMark extends Control:
+	var color := ACCENT_MUTED_GOLD
+
+	func _init() -> void:
+		name = "HintDiamond"
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(10.0, 10.0)
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := 3.5
+		draw_colored_polygon(PackedVector2Array([
+			c + Vector2(0.0, -r),
+			c + Vector2(r, 0.0),
+			c + Vector2(0.0, r),
+			c + Vector2(-r, 0.0),
+		]), color)
 
 
 static func attach_frame(panel: Control, opts: Dictionary = {}) -> Control:
@@ -160,15 +119,6 @@ static func attach_frame(panel: Control, opts: Dictionary = {}) -> Control:
 		prev_root.free()
 
 	panel.clip_contents = false
-	var parent_ctrl := panel.get_parent() as Control
-	if is_instance_valid(parent_ctrl) and parent_ctrl is CenterContainer:
-		parent_ctrl.clip_contents = false
-
-	var corner_scale := float(opts.get("corner_scale", 1.0))
-	var show_top_left := bool(opts.get("show_top_left", true))
-	var show_top_right := bool(opts.get("show_top_right", true))
-	var show_etching := bool(opts.get("show_etching", true))
-	var accent: Color = opts.get("accent", ANTIQUE_GOLD)
 	var z_order := int(opts.get("z_index", 2))
 
 	var root := Control.new()
@@ -189,25 +139,11 @@ static func attach_frame(panel: Control, opts: Dictionary = {}) -> Control:
 	else:
 		panel.add_child(root)
 
-	var etching: _FrameEtchingOverlay = null
-	if show_etching:
-		etching = _FrameEtchingOverlay.new()
-		etching.show_top_rule = bool(opts.get("show_top_rule", true))
-		etching.show_bottom_rule = bool(opts.get("show_bottom_rule", true))
-		etching.show_bottom_brackets = bool(opts.get("show_bottom_brackets", true))
-		etching.show_finials = bool(opts.get("show_finials", true))
-		etching.accent_color = accent
-		root.add_child(etching)
-
-	var tl_orn: TextureRect = null
-	if show_top_left:
-		tl_orn = _make_ornament_rect("CornerCrownObsidian", TEX_CORNER_CROWN)
-		root.add_child(tl_orn)
-
-	var tr_orn: TextureRect = null
-	if show_top_right:
-		tr_orn = _make_ornament_rect("CornerAmberShards", TEX_CORNER_AMBER)
-		root.add_child(tr_orn)
+	var overlay := _MinimalFrameOverlay.new()
+	overlay.show_top_mark = bool(opts.get("show_finials", true))
+	if opts.has("accent"):
+		overlay.accent_color = opts.get("accent")
+	root.add_child(overlay)
 
 	var sync_fn := func() -> void:
 		if not is_instance_valid(panel) or not is_instance_valid(root):
@@ -216,35 +152,9 @@ static func attach_frame(panel: Control, opts: Dictionary = {}) -> Control:
 		var sz := Vector2(maxf(panel.size.x, 32.0), maxf(panel.size.y, 32.0))
 		root.position = -pad
 		root.size = sz
-
-		# Responsive corner scale so compact dialogs never get swamped
-		var responsive := clampf(minf(sz.x / 900.0, sz.y / 620.0), 0.58, 1.08)
-		var eff_scale := corner_scale * maxf(responsive, 0.72)
-
-		var tl_w := 146.0 * eff_scale
-		var tl_h := tl_w * (437.0 / 426.0)
-		var tr_w := 112.0 * eff_scale
-		var tr_h := tr_w * (376.0 / 338.0)
-
-		if is_instance_valid(tl_orn):
-			tl_orn.size = Vector2(tl_w, tl_h)
-			# Align inner golden L-bracket directly to top-left corner (0, 0),
-			# letting obsidian crown & crystals break cleanly outward past top and left edges
-			# without ever overlapping top-left eyebrow or title text.
-			tl_orn.position = Vector2(-tl_w * 0.58, -tl_h * 0.50)
-
-		if is_instance_valid(tr_orn):
-			tr_orn.size = Vector2(tr_w, tr_h)
-			# Align right-angle golden finial directly to top-right corner (sz.x, 0),
-			# letting amber shards drape cleanly outside the right rim clear of close/ESC buttons.
-			tr_orn.position = Vector2(sz.x - tr_w * 0.70, -tr_h * 0.16)
-
-		if is_instance_valid(etching):
-			etching.position = Vector2.ZERO
-			etching.size = sz
-			etching.top_inset_left = tl_w * 0.46 if is_instance_valid(tl_orn) else 22.0
-			etching.top_inset_right = tr_w * 0.66 if is_instance_valid(tr_orn) else 22.0
-			etching.queue_redraw()
+		overlay.position = Vector2.ZERO
+		overlay.size = sz
+		overlay.queue_redraw()
 
 	if panel.has_meta(&"_crystal_ornaments_sync_cb"):
 		var prev_cb: Variant = panel.get_meta(&"_crystal_ornaments_sync_cb")
@@ -277,49 +187,30 @@ static func attach_focus_cursor(button: Button, opts: Dictionary = {}) -> Contro
 		existing.free()
 
 	button.clip_contents = false
-	var cursor_size := Vector2(float(opts.get("cursor_width", 18.0)), float(opts.get("cursor_height", 26.0)))
-	var offset_x := float(opts.get("offset_x", -11.0))
-	var use_hover_bar := bool(opts.get("use_hover_bar", false))
+	var cursor_size := Vector2(6.0, 20.0)
+	var offset_x := float(opts.get("offset_x", -8.0))
 	var always_show_when_pressed := bool(opts.get("show_when_toggled", false))
 
-	var cursor := _make_ornament_rect(CURSOR_NAME, TEX_CURSOR_DIAMOND)
+	var cursor := _MinimalFocusCursor.new()
 	cursor.size = cursor_size
 	cursor.visible = false
 	cursor.z_index = 3
 	button.add_child(cursor)
 
-	var hover_bar: TextureRect = null
-	if use_hover_bar:
-		var prev_bar := button.get_node_or_null(HOVER_BAR_NAME)
-		if is_instance_valid(prev_bar):
-			prev_bar.free()
-		hover_bar = _make_ornament_rect(HOVER_BAR_NAME, TEX_HOVER_BAR)
-		hover_bar.stretch_mode = TextureRect.STRETCH_SCALE
-		hover_bar.show_behind_parent = true
-		hover_bar.visible = false
-		hover_bar.modulate = Color(1.0, 0.96, 0.88, 0.92)
-		button.add_child(hover_bar)
-		button.move_child(hover_bar, 0)
-
 	var layout_fn := func() -> void:
 		if not is_instance_valid(button) or not is_instance_valid(cursor):
 			return
 		cursor.position = Vector2(offset_x, (button.size.y - cursor_size.y) * 0.5)
-		if is_instance_valid(hover_bar):
-			hover_bar.position = Vector2(-6.0, -3.0)
-			hover_bar.size = button.size + Vector2(12.0, 6.0)
+		cursor.queue_redraw()
 
 	var refresh_fn := func() -> void:
 		if not is_instance_valid(button) or not is_instance_valid(cursor):
 			return
-		var active := not button.disabled and (
+		cursor.visible = not button.disabled and (
 			button.has_focus()
 			or button.is_hovered()
 			or (always_show_when_pressed and button.toggle_mode and button.button_pressed)
 		)
-		cursor.visible = active
-		if is_instance_valid(hover_bar):
-			hover_bar.visible = active
 
 	button.resized.connect(layout_fn)
 	button.mouse_entered.connect(refresh_fn)
@@ -336,8 +227,8 @@ static func attach_focus_cursor(button: Button, opts: Dictionary = {}) -> Contro
 static func create_footer_hint_bar(default_text: String = "") -> Dictionary:
 	var bar := PanelContainer.new()
 	bar.name = "OrnamentsFooterHint"
-	var style := CrystalStyle.make_recessed_stylebox(Color(ANTIQUE_GOLD, 0.42), 14, 7, 2)
-	style.bg_color = Color(0.022, 0.024, 0.032, 0.92)
+	var style := CrystalStyle.make_recessed_stylebox(Color(ACCENT_LINE, 0.34), 12, 6, 1)
+	style.bg_color = Color(0.024, 0.028, 0.036, 0.88)
 	style.border_width_left = 2
 	style.border_width_right = 1
 	style.border_width_top = 1
@@ -345,16 +236,15 @@ static func create_footer_hint_bar(default_text: String = "") -> Dictionary:
 	bar.add_theme_stylebox_override("panel", style)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8)
 	row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	bar.add_child(row)
 
-	var icon := _make_ornament_rect("HintDiamond", TEX_CURSOR_DIAMOND)
-	icon.custom_minimum_size = Vector2(12.0, 17.0)
+	var icon := _HintMicroMark.new()
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(icon)
 
-	var label := CrystalStyle.make_etched_label(default_text, 14, CrystalStyle.MUTED_BRONZE_LIGHT, 500, false, 0)
+	var label := CrystalStyle.make_etched_label(default_text, 13, Color(0.68, 0.72, 0.79, 0.92), 500, false, 0)
 	label.name = "HintLabel"
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -377,17 +267,6 @@ static func bind_footer_hint(control: Control, label: Label, hint_text: String, 
 	control.focus_entered.connect(set_hint)
 	control.mouse_exited.connect(restore_hint)
 	control.focus_exited.connect(restore_hint)
-
-
-static func _make_ornament_rect(node_name: String, tex: Texture2D) -> TextureRect:
-	var rect := TextureRect.new()
-	rect.name = node_name
-	rect.texture = tex
-	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rect.clip_contents = false
-	return rect
 
 
 static func _resolve_panel_pad_offset(panel: Control) -> Vector2:

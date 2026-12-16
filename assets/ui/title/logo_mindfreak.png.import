@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b27fexpc4cmmd"
-path="res://.godot/imported/corner_crown_obsidian.png-8059886fff1f1f798f73ab9ca9f2955c.ctex"
+uid="uid://4nalt3nq25lt"
+path="res://.godot/imported/logo_mindfreak.png-5750849645913bb87f8ebbb44e370d2c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/ornaments/corner_crown_obsidian.png"
-dest_files=["res://.godot/imported/corner_crown_obsidian.png-8059886fff1f1f798f73ab9ca9f2955c.ctex"]
+source_file="res://assets/ui/title/logo_mindfreak.png"
+dest_files=["res://.godot/imported/logo_mindfreak.png-5750849645913bb87f8ebbb44e370d2c.ctex"]
 
 [params]
 

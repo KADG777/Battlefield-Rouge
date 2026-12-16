@@ -272,7 +272,7 @@ func _build() -> void:
 
 	# Carved obsidian recessed header bar
 	var header_bar := PanelContainer.new()
-	var header_style := CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 46, 16, 2)
+	var header_style := CrystalStyle.make_recessed_stylebox(Color.TRANSPARENT, 28, 16, 2)
 	header_style.bg_color = Color(0.022, 0.026, 0.036, 0.96)
 	header_style.border_width_left = 0
 	header_style.border_width_right = 0
