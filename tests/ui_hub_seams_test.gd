@@ -189,23 +189,19 @@ func _test_realm_hud() -> void:
 		and not menu.is_open() and not get_tree().paused and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
 
 	stage.player.health.apply_damage(100000, Hitbox.BodyPart.BODY, null, {"true_damage": true})
-	await get_tree().process_frame
-	await get_tree().process_frame
+	await get_tree().physics_frame
+	await get_tree().physics_frame
 	var panel := stage.hud._death_panel
-	var column := panel.get_child(0) as VBoxContainer
-	var retry := column.get_child(1) as Button
-	var hub := column.get_child(2) as Button
-	_check("death panel preserves its VBox and first two children", panel.visible and panel.get_child_count() == 1
-		and column.get_child_count() == 3 and column.get_child(0) == stage.hud._death_reason
-		and retry.text.contains("重新挑战") and not stage.hud._death_reason.text.is_empty())
-	_check("hub exit shows no forge hint with an empty wallet", hub.text == "返回静滞之门")
-	MetaProgression.will_shards = MetaProgression.cost("resolve").x
-	MetaProgression.changed.emit()
-	_check("hub exit adds forge hint when a real upgrade is affordable", hub.text == "返回静滞之门 · 可锻造")
-	retry.pressed.emit()
-	hub.pressed.emit()
-	_check("both death buttons emit the correct stage and distinct signals",
-		retries == [stage] and hub_requests == [stage] and title_requests == [stage])
+	_check("death keeps death popup hidden and launches PlayerDeathShatter",
+		not panel.visible and not stage.hud._death_backdrop.visible
+		and stage.hud.cinematic_hidden
+		and is_instance_valid(stage.death_shatter) and stage.death_shatter.is_active())
+	for _frame in 300:
+		if not hub_requests.is_empty():
+			break
+		await get_tree().physics_frame
+	_check("death shatter completes by emitting hub_requested without retry",
+		retries.is_empty() and hub_requests == [stage] and title_requests == [stage])
 	_check("HUD exits leave campaign routing to their subscribers", not RunDirector.active)
 	stage.queue_free()
 	await get_tree().process_frame

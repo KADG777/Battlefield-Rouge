@@ -416,15 +416,18 @@ func _restart_and_die() -> void:
 	_check(_director().selection_context=="enter" and RunState.buffs.is_empty() and RunState.boons.is_empty() and RunState.selection_history.is_empty(),"Victory restart resets the run and opens one entry choice")
 	_check(get_tree().current_scene.scene_file_path==RunState.ZONE_SCENES[0],"Restart goes directly to zone one, not the opening")
 	await _choose_card(0)
-	var player := _director().get("_player") as Player
+	var dead_director := _director()
+	var player := dead_director.get("_player") as Player
 	player.health.invulnerable = false
 	player.health.dash_invulnerable = false
 	player.health.apply_damage(99999,Hitbox.BodyPart.BODY)
 	await get_tree().process_frame
-	_check(_end_screen(_director())!=null and RunState.buffs.is_empty() and RunState.boons.is_empty() and RunState.selection_history.is_empty(),"Real player death opens defeat and clears the build")
-	await _key(KEY_R)
-	await _wait_zone(0)
-	_check(_director().selection_context=="enter" and _director().selection_count==1,"Defeat restart creates one fresh entry choice")
+	_check(_end_screen(dead_director)==null and is_instance_valid(dead_director.death_shatter) and dead_director.death_shatter.is_active() and RunState.buffs.is_empty() and RunState.boons.is_empty() and RunState.selection_history.is_empty(),"Real player death skips RunEnd, plays shatter, and clears the build")
+	for _frame in 420:
+		if get_tree().current_scene is StasisHub:
+			break
+		await get_tree().physics_frame
+	_check(get_tree().current_scene is StasisHub and (get_tree().current_scene as StasisHub).hub_reason == "post_death","Death shatter routes directly into post-death StasisHub")
 
 func _wait_zone(index: int) -> void:
 	for frame in 180:

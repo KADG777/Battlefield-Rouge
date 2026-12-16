@@ -185,14 +185,14 @@ func _run() -> void:
 	player.health.apply_damage(9999.0, Hitbox.BodyPart.BODY)
 	_check("the player is dead", player.health.is_dead())
 	end = _end_screen(director)
-	_check("the end screen appears", end != null)
-	_check("it says defeat", end != null and _title(end) == "阵亡")
+	_check("death skips RunEnd and starts third-person shatter",
+		end == null and is_instance_valid(director.death_shatter) and director.death_shatter.is_active())
 	_check("the run is reset to the first zone", RunState.zone_index == 0)
 	_check("the core was not captured", not point.is_captured())
 	_check("no victory was reported", _run_won == 0)
 	point.add_capture_progress(1.0)
 	await get_tree().create_timer(ZoneDirector.FLAG_RAISE_TIME + 0.3).timeout
-	_check("a late capture after death does not turn it into a win", _run_won == 0 and _title(end) == "阵亡")
+	_check("a late capture after death does not turn it into a win", _run_won == 0 and _end_screen(director) == null)
 	get_tree().paused = false
 	scene.queue_free()
 	await get_tree().process_frame

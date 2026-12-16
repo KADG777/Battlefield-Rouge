@@ -61,9 +61,23 @@ func _run() -> void:
 	player.health.apply_damage(99999.0, Hitbox.BodyPart.BODY)
 	await get_tree().process_frame
 	_check("death clears build and history", RunState.buffs.is_empty() and RunState.boons.is_empty() and RunState.selection_history.is_empty() and RunState.zone_index == 0)
-	_check("death shows end screen", director.get_children().any(func(n: Node): return n.has_signal("restart_pressed")))
-	await _restart_from_end()
-	_check("death restart opens exactly one entry choice", _director().selection_context == "enter" and _director().selection_count == 1)
+	_check("death skips RunEnd popup and plays third-person shatter",
+		director.get_children().all(func(n: Node): return not n.has_signal("restart_pressed"))
+		and is_instance_valid(director.death_shatter) and director.death_shatter.is_active())
+	for _frame in 420:
+		if get_tree().current_scene is StasisHub:
+			break
+		await get_tree().physics_frame
+	_check("death shatter routes directly to post-death StasisHub",
+		get_tree().current_scene is StasisHub and (get_tree().current_scene as StasisHub).hub_reason == "post_death")
+	get_tree().paused = false
+	RunState.start_new_run()
+	get_tree().change_scene_to_file(RunState.zone_scene())
+	for _frame in 120:
+		if get_tree().current_scene != null and get_tree().current_scene.get_node_or_null("ZoneDirector") != null:
+			break
+		await get_tree().process_frame
+	_check("new run after hub opens exactly one entry choice", _director() != null and _director().selection_context == "enter" and _director().selection_count == 1)
 	get_tree().paused = false
 	get_tree().current_scene.queue_free()
 	get_tree().current_scene = null

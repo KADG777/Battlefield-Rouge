@@ -66,9 +66,12 @@ var _stone: Material
 var _pillar_white: StandardMaterial3D = CrownModel.material(WHITE, 0.0, 0.85)
 var _elapsed := 0.0
 var _departing := false
+var _hub_ui: CanvasLayer
+var _pause_menu: PauseMenu
 var _prompt: PanelContainer
 var _prompt_label: Label
 var _archive: StasisArchiveModal
+var reassembly: HubBodyReassembly
 
 @onready var player: Player = $Player
 @onready var crown: CrownVoiceSystem = $Player/CrownVoiceSystem
@@ -100,6 +103,43 @@ func _ready() -> void:
 
 	MetaProgression.changed.connect(_refresh_progression)
 	_refresh_progression()
+	if hub_reason == "post_death":
+		_start_post_death_reassembly()
+	else:
+		_announce_history()
+
+
+func is_reassembling() -> bool:
+	return is_instance_valid(reassembly) and reassembly.is_active()
+
+
+func _start_post_death_reassembly() -> void:
+	if is_instance_valid(reassembly):
+		return
+	if is_instance_valid(_hub_ui):
+		_hub_ui.visible = false
+	if is_instance_valid(_prompt):
+		_prompt.hide()
+	reassembly = HubBodyReassembly.new()
+	add_child(reassembly)
+	reassembly.completed.connect(_on_reassembly_completed, CONNECT_ONE_SHOT)
+	if not reassembly.begin(player):
+		_on_reassembly_completed()
+
+
+func _on_reassembly_completed() -> void:
+	if is_instance_valid(_hub_ui):
+		_hub_ui.visible = true
+	if is_instance_valid(_weapon_hud):
+		_weapon_hud.visible = has_picked_weapon()
+	if is_instance_valid(player):
+		player.set_cinematic_locked(false)
+		if is_instance_valid(player.view_camera):
+			player.view_camera.make_current()
+	if is_inside_tree() and not get_tree().paused:
+		var menu_open := is_instance_valid(_pause_menu) and _pause_menu.is_open()
+		if not menu_open:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_announce_history()
 
 
@@ -317,6 +357,7 @@ func _build_interface() -> void:
 	ui.name = "HubInterface"
 	ui.layer = 10
 	add_child(ui)
+	_hub_ui = ui
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	center.offset_top = -218
@@ -352,6 +393,7 @@ func _build_interface() -> void:
 	var pause_menu := PauseMenu.new()
 	pause_menu.name = "PauseMenu"
 	ui.add_child(pause_menu)
+	_pause_menu = pause_menu
 	if DisplayServer.get_name() != "headless":
 		_settings.load_from(GameSettings.settings_path)
 	_base_sensitivity = player.mouse_sensitivity
@@ -719,6 +761,11 @@ func _physics_process(delta: float) -> void:
 	if _edict_lock_notice_left > 0.0:
 		_edict_lock_notice_left = maxf(0.0, _edict_lock_notice_left - delta)
 
+	if is_reassembling():
+		if is_instance_valid(_prompt):
+			_prompt.hide()
+		return
+
 	var point := player.position
 	if point.z < _gate.position.z - 0.7 and absf(point.x) < GATE_HALF_WIDTH:
 		if not has_picked_weapon():
@@ -787,7 +834,7 @@ func _interaction_target() -> Node3D:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _departing or get_tree().paused or not event.is_action_pressed("interact") or event.is_echo():
+	if _departing or is_reassembling() or get_tree().paused or not event.is_action_pressed("interact") or event.is_echo():
 		return
 	var target := _interaction_target()
 	if target == null:

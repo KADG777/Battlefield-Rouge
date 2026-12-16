@@ -36,20 +36,29 @@ func _run() -> void:
 	var stage := RunDirector.current_stage as RealmStage
 	_fall_into_abyss(stage)
 	await _frames()
-	_check("death displays Hub exit and clears old checkpoint",
-		stage.hud._hub_button.is_visible_in_tree() and not MetaProgression.has_active_run())
+	_check("death starts shatter without popup and clears old checkpoint",
+		stage.fallen and not stage.hud._death_panel.visible
+		and is_instance_valid(stage.death_shatter) and stage.death_shatter.is_active()
+		and not MetaProgression.has_active_run())
 	var spawn_points: Array[Vector3] = []
 	var record_spawn := func(node: Node) -> void:
 		if node is Player and node.get_parent() is StasisHub:
 			spawn_points.append(node.position)
 	tree.node_added.connect(record_spawn)
-	stage.hud._hub_button.pressed.emit()
-	await tree.process_frame
+	for _frame in 360:
+		if tree.current_scene is StasisHub:
+			break
+		await tree.physics_frame
 	tree.node_added.disconnect(record_spawn)
 	var hub := tree.current_scene as StasisHub
-	if not _check("death button routes to real post-death Hub", hub != null and hub.hub_reason == "post_death"):
+	if not _check("death shatter routes directly to real post-death Hub", hub != null and hub.hub_reason == "post_death"):
 		tree.quit(1)
 		return
+	for _frame in 360:
+		if not hub.is_reassembling():
+			break
+		await tree.physics_frame
+	await _frames()
 
 	var player := hub.player
 	_check("spawn and camera face -Z at the prescribed point",
@@ -170,11 +179,29 @@ func _run() -> void:
 	await _frames()
 	_send_key(KEY_R)
 	await _frames()
+	_check("R no longer directly restarts after death", RunDirector.current_stage == stage and RunDirector._dead)
+	for _frame in 360:
+		if tree.current_scene is StasisHub:
+			break
+		await tree.physics_frame
+	var return_hub := tree.current_scene as StasisHub
+	if not _check("second death routes automatically back to post-death Hub",
+		return_hub != null and return_hub.hub_reason == "post_death"):
+		tree.quit(1)
+		return
+	for _frame in 360:
+		if not return_hub.is_reassembling():
+			break
+		await tree.physics_frame
+	await tree.create_timer(0.5).timeout
+	_check("post-death Hub debrief reflects the persisted abyss death",
+		return_hub.crown.played_keys == ["early_abyss"])
+	return_hub.confirm_armory_pickup(false)
+	return_hub._request_departure()
 	await _wait_for_room()
 	stage = RunDirector.current_stage as RealmStage
-	if not _check("R directly retries Floor 1 Room 1 with normal history playback",
-		stage != null and stage.get_instance_id() != stage_id and RunDirector.run_count == 3
-		and (stage.player.get_node("CrownVoiceSystem") as CrownVoiceSystem).played_keys == ["early_abyss"]):
+	if not _check("departing post-death Hub starts Floor 1 Room 1 for run 3",
+		stage != null and stage.get_instance_id() != stage_id and RunDirector.run_count == 3):
 		tree.quit(1)
 		return
 

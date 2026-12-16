@@ -119,17 +119,27 @@ func _run() -> void:
 	check("real abyss death atomically banks every earned currency and cause",RunDirector._dead and MetaProgression.will_shards==wallet+earned and MetaProgression.reality_anchors==bank_anchors+1 and MetaProgression.history.death_cause=="abyss" and MetaProgression.settled_runs.has(run_id))
 	RunDirector.settle_rewards()
 	check("repeated death settlement cannot increase wallet",MetaProgression.will_shards==wallet+earned)
-	var retry := InputEventKey.new()
-	retry.physical_keycode = KEY_R
-	retry.pressed = true
-	Input.parse_input_event(retry)
-	while not is_instance_valid(RunDirector.current_stage) or RunDirector.current_stage == stage:
-		await frames(1)
+	for _frame in 420:
+		if get_tree().current_scene is StasisHub:
+			break
+		await get_tree().physics_frame
+	var post_death_hub := get_tree().current_scene as StasisHub
+	check("death shatter routes directly into post-death StasisHub", post_death_hub != null and post_death_hub.hub_reason == "post_death")
+	if post_death_hub != null:
+		for _frame in 420:
+			if not post_death_hub.is_reassembling():
+				break
+			await get_tree().physics_frame
+		await get_tree().create_timer(0.5).timeout
+		check("post-death hub uses actual persisted abyss response", post_death_hub.crown.played_keys.has("early_abyss"))
+		post_death_hub.confirm_armory_pickup(false)
+		post_death_hub._request_departure()
+		while not is_instance_valid(RunDirector.current_stage) or RunDirector.current_stage == stage:
+			await frames(1)
 	await frames(4)
 	stage=RunDirector.current_stage
-	check("instant retry enters combat with banked rewards and old history intact",get_tree().current_scene==stage and MetaProgression.will_shards==wallet+earned and RunDirector.run_count==2 and MetaProgression.history.death_cause=="abyss")
+	check("departing hub enters combat with banked rewards and old history intact",get_tree().current_scene==stage and MetaProgression.will_shards==wallet+earned and RunDirector.run_count==2 and MetaProgression.history.death_cause=="abyss")
 	check("new run refreshes one revival and maximum HP without duplicate starter",not MetaProgression.defiance_consumed and stage.player.health.health==120 and stage.player.boons.all_equipped().is_empty())
-	check("re-entry uses actual persisted abyss response",stage.player.get_node("CrownVoiceSystem").played_keys.has("early_abyss"))
 	if stage.awaiting_entry_boon and is_instance_valid(stage.talent_orb):
 		stage.claim_talent()
 		await frames(3)

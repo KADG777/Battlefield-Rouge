@@ -220,17 +220,31 @@ func _ready() -> void:
 		await get_tree().physics_frame
 	await frames(3)
 	check("insufficient HP still records one genuine abyss death",falling.fallen and falling.player.health.is_dead() and RunDirector.last_death_cause == &"abyss")
-	check("fatal fall displays clear death and retry feedback",falling.hud._death_panel.visible and falling.hud._death_reason.text.contains("坠入深渊"))
+	check("fatal fall triggers third-person shatter without death popup",
+		not falling.hud._death_panel.visible
+		and is_instance_valid(falling.death_shatter) and falling.death_shatter.is_active())
 	await capture("fatal-fall")
-	falling.hud._death_panel.get_child(0).get_child(1).pressed.emit()
-	for frame in 900:
-		var scene := get_tree().current_scene
-		if is_instance_valid(scene) and scene.scene_file_path == "res://ui/game_start.tscn":
-			var forge := scene.get_node_or_null("CrownForge") as CrownForge
-			if is_instance_valid(forge): forge.close()
-		if is_instance_valid(RunDirector.current_stage) and RunDirector.current_stage != falling: break
-		await get_tree().process_frame
-	check("death button restarts the explicit Fear diagnostic route",is_instance_valid(RunDirector.current_stage) and RunDirector.current_stage != falling and RunDirector.scene_path().ends_with("fear_1.tscn") and not RunDirector._dead)
+	for frame in 600:
+		if get_tree().current_scene is StasisHub:
+			break
+		await get_tree().physics_frame
+	var return_hub := get_tree().current_scene as StasisHub
+	check("fatal fall routes automatically to post-death StasisHub",
+		return_hub != null and return_hub.hub_reason == "post_death")
+	if return_hub != null:
+		for frame in 600:
+			if not return_hub.is_reassembling():
+				break
+			await get_tree().physics_frame
+		return_hub.confirm_armory_pickup(false)
+		return_hub._request_departure()
+		for frame in 900:
+			if is_instance_valid(RunDirector.current_stage) and RunDirector.current_stage != falling:
+				break
+			await get_tree().process_frame
+	check("departing post-death Hub restarts the explicit Fear diagnostic route",
+		is_instance_valid(RunDirector.current_stage) and RunDirector.current_stage != falling
+		and RunDirector.scene_path().ends_with("fear_1.tscn") and not RunDirector._dead)
 	get_tree().paused = false
 	if is_instance_valid(RunDirector.current_stage): RunDirector.current_stage.queue_free()
 	RunDirector.current_stage = null

@@ -86,6 +86,7 @@ var _cover_points: Array[CoverPoint] = []
 var _firing_board := FiringPositionBoard.new()
 var _player: Player
 var _ended := false
+var death_shatter: PlayerDeathShatter
 var _combat_started := false
 var _capture_handled := false
 var _transitioning := false
@@ -594,7 +595,50 @@ func _finish_reward(context: String) -> void:
 
 
 func _on_player_died() -> void:
-	_show_end("阵亡", "倒在第 %d 个战区，本局增益已清空" % (zone_index + 1))
+	if _ended:
+		return
+	_ended = true
+	HitStop.restore()
+	selection_context = ""
+	if is_instance_valid(selection) and selection.has_method("dismiss_for_transition"):
+		selection.call("dismiss_for_transition")
+	selection = null
+	get_tree().paused = false
+	if is_instance_valid(_player) and is_inside_tree():
+		death_shatter = PlayerDeathShatter.new()
+		get_parent().add_child(death_shatter)
+		death_shatter.completed.connect(_route_death_to_hub, CONNECT_ONE_SHOT)
+		if not death_shatter.begin(_player, &"combat"):
+			_route_death_to_hub()
+	else:
+		_route_death_to_hub()
+
+
+func _route_death_to_hub() -> void:
+	HitStop.restore()
+	Engine.time_scale = 1.0
+	if not is_inside_tree():
+		return
+	var tree := get_tree()
+	if tree.current_scene != get_parent():
+		return
+	var fade: SceneFade = null
+	if DisplayServer.get_name() != "headless":
+		fade = SceneFade.new()
+		fade.set_alpha(1.0)
+		tree.root.add_child(fade)
+	var hub_scene := load("res://levels/stasis_hub/stasis_hub.tscn") as PackedScene
+	if hub_scene != null:
+		var hub := hub_scene.instantiate() as StasisHub
+		hub.hub_reason = "post_death"
+		var previous := tree.current_scene
+		tree.paused = false
+		tree.root.add_child(hub)
+		tree.current_scene = hub
+		if is_instance_valid(previous):
+			previous.queue_free()
+	if is_instance_valid(fade):
+		fade.reveal(2, 0.34)
 
 
 func _show_end(title: String, subtitle: String) -> void:

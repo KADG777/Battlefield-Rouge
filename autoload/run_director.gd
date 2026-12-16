@@ -2459,7 +2459,14 @@ func _stage_retry(stage: Node) -> void:
 
 func _stage_hub(stage: Node) -> void:
 	if stage == current_stage and _dead:
+		var fade: SceneFade = null
+		if DisplayServer.get_name() != "headless":
+			fade = SceneFade.new()
+			fade.set_alpha(1.0)
+			get_tree().root.add_child(fade)
 		enter_hub("post_death")
+		if is_instance_valid(fade):
+			fade.reveal(2, 0.34)
 
 func _stage_title(stage: Node) -> void:
 	if stage == current_stage:
@@ -2505,6 +2512,8 @@ func return_to_title() -> void:
 	_install_noncombat_scene(title)
 
 func _install_noncombat_scene(next: Node) -> void:
+	HitStop.restore()
+	Engine.time_scale = 1.0
 	var tree := get_tree()
 	var previous := tree.current_scene
 	active = false
@@ -2538,10 +2547,8 @@ func record_death(cause: StringName) -> void:
 	run_failed.emit(last_death_depth,cause)
 	changed.emit()
 
-func _unhandled_input(event: InputEvent) -> void:
-	if active and _dead and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
-		get_viewport().set_input_as_handled()
-		restart.call_deferred()
+func _unhandled_input(_event: InputEvent) -> void:
+	pass
 
 func restart() -> void:
 	if not _dead or completed:

@@ -63,6 +63,7 @@ var _hub_button: Button
 var _fall_notice: Label
 var _fall_notice_left := 0.0
 var _wave_notice: Label
+var cinematic_hidden := false
 var _wave_notice_left := 0.0
 var _rift_curse_bar: VBoxContainer
 var _rift_curse_labels: Array[Label] = []
@@ -756,6 +757,22 @@ func _update_panic_feedback(delta: float, player: Player, selecting: bool) -> vo
 		_panic_banner.offset_right = PANIC_BANNER_HALF_WIDTH
 
 
+func set_cinematic_hidden(hidden: bool) -> void:
+	cinematic_hidden = hidden
+	visible = not hidden
+	if is_instance_valid(_root):
+		_root.visible = not hidden
+	if hidden:
+		if is_instance_valid(pause_menu) and pause_menu.is_open():
+			pause_menu.close()
+		if is_instance_valid(inspector) and inspector.opened:
+			inspector.close()
+		if is_instance_valid(_death_backdrop):
+			_death_backdrop.hide()
+		if is_instance_valid(_death_panel):
+			_death_panel.hide()
+
+
 func _refresh_hub_exit() -> void:
 	if not stage.fallen:
 		return
@@ -764,13 +781,12 @@ func _refresh_hub_exit() -> void:
 
 
 func _update_exit_and_death_feedback() -> void:
-	if stage.fallen and not _death_panel.visible:
-		_refresh_hub_exit()
-	_death_backdrop.visible = stage.fallen
-	_death_panel.visible = stage.fallen
+	# Death routes directly through the third-person crystal shatter into StasisHub.
+	_death_backdrop.visible = false
+	_death_panel.visible = false
 	if stage.fallen:
 		var abyss: bool = stage.player.health.last_damage_context.get("tag", &"") == &"abyss"
-		_death_reason.text = "心智破碎\n%s" % ("坠入深渊" if abyss else "本次挑战结束")
+		_death_reason.text = "心智破碎\n%s" % ("坠入深渊" if abyss else "回归静滞之门")
 
 	var orb := stage.talent_orb
 	var orb_pending: bool = is_instance_valid(orb) and stage.orb_pending()

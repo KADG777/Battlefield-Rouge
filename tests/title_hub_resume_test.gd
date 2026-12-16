@@ -323,23 +323,26 @@ func _run() -> void:
 		MetaProgression.will_shards == banked)
 
 	# ------------------------------------------------------------------ C
-	# StasisHub interaction loop from the death panel.
+	# StasisHub interaction loop after automatic post-death shatter return.
 	await _frames(3)
-	_check("the death panel exposes the stasis gate exit",
-		stage.hud._hub_button.is_visible_in_tree()
-		and stage.hud._hub_button.text.begins_with("返回静滞之门"))
-	stage.hud._hub_button.pressed.emit()
-	if not await _wait_until(func(): return tree.current_scene is StasisHub, 300):
-		_check("返回静滞之门 opens the real hub", false)
+	_check("death skips the death panel and runs crystal shatter",
+		not stage.hud._death_panel.visible
+		and is_instance_valid(stage.death_shatter) and stage.death_shatter.is_active())
+	if not await _wait_until(func(): return tree.current_scene is StasisHub, 420):
+		_check("death shatter opens the real hub automatically", false)
 		_finish()
 		return
-	await _frames(2)
 	var hub := tree.current_scene as StasisHub
 	_check("the hub is the post-death hall with the death context",
 		hub.hub_reason == "post_death" and hub.run_count == RunDirector.run_count
 		and hub.last_death_depth == 1 and hub.last_death_cause == &"combat"
 		and not tree.paused)
-	_check("the crown waits before its debrief", hub.crown.played_keys.is_empty())
+	_check("the crown waits until reassembly finishes before its debrief", hub.crown.played_keys.is_empty())
+	if not await _wait_until(func(): return not hub.is_reassembling(), 420):
+		_check("hub third-person reassembly finishes cleanly", false)
+		_finish()
+		return
+	await _frames(2)
 	await tree.create_timer(0.5).timeout
 	_check("the hub speaks exactly one historical debrief", hub.crown.played_keys == ["early"])
 	await _capture("e2e-hub-spawn.png")

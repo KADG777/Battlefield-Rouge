@@ -180,6 +180,8 @@ var cleared := false
 var exit_ready := false
 var transitioning := false
 var fallen := false
+var death_shatter: PlayerDeathShatter
+var _death_hub_routed := false
 var rest_used := false
 var _floor_has_rest := true
 const REST_INTERACT_RANGE := 3.2
@@ -2611,10 +2613,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if request_exit():
 			get_viewport().set_input_as_handled()
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
-		if fallen and not campaign:
-			retry()
-			get_viewport().set_input_as_handled()
-		elif not fallen and not get_tree().paused:
+		if not fallen and not get_tree().paused:
 			var near_door := find_nearest_exit_door() if exit_ready else -1
 			if near_door >= 0 and can_reroll_exit_door(near_door):
 				if request_reroll_exit_door(near_door):
@@ -2689,12 +2688,15 @@ func _on_player_died(_source: Node) -> void:
 	if fallen:
 		return
 	fallen = true
+	_death_hub_routed = false
 	if orb_spawn_state == OrbSpawnState.IMPACT_HOLD:
 		orb_spawn_state = OrbSpawnState.NONE
-		HitStop.restore()
+	HitStop.restore()
 	_clear_arrival_vfx()
-	if is_instance_valid(hud) and is_instance_valid(hud.room_clear_feedback):
-		hud.room_clear_feedback.cancel()
+	if is_instance_valid(hud):
+		if is_instance_valid(hud.room_clear_feedback):
+			hud.room_clear_feedback.cancel()
+		hud.set_cinematic_hidden(true)
 	if geometry != null and geometry.has_method("stop_audio"):
 		geometry.call("stop_audio")
 	if is_instance_valid(selection):
@@ -2703,16 +2705,47 @@ func _on_player_died(_source: Node) -> void:
 		resonance_selection.dismiss_for_transition()
 	if is_instance_valid(hammer_selection) and hammer_selection != selection:
 		hammer_selection.dismiss_for_transition()
+	if is_instance_valid(rift_selection):
+		rift_selection.dismiss_for_transition()
 	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var cause: StringName = &"combat"
 	if player.health.last_damage_context.get("environmental_fatal",false) or player.health.last_damage_context.get("environmental_penalty",false):
 		cause = StringName(player.health.last_damage_context.get("tag",&"environment"))
 	player_fallen.emit(self,cause)
+	_start_death_shatter(cause)
+
+
+func _start_death_shatter(cause: StringName) -> void:
+	if is_instance_valid(death_shatter):
+		return
+	death_shatter = PlayerDeathShatter.new()
+	add_child(death_shatter)
+	death_shatter.completed.connect(_on_death_shatter_completed, CONNECT_ONE_SHOT)
+	if not death_shatter.begin(player, cause):
+		_on_death_shatter_completed()
+
+
+func _on_death_shatter_completed() -> void:
+	if _death_hub_routed:
+		return
+	_death_hub_routed = true
+	HitStop.restore()
+	Engine.time_scale = 1.0
+	hub_requested.emit(self)
+	if not campaign and is_inside_tree() and get_tree().current_scene == self and hub_requested.get_connections().is_empty():
+		var hub_scene := load("res://levels/stasis_hub/stasis_hub.tscn") as PackedScene
+		if hub_scene != null:
+			var hub := hub_scene.instantiate() as StasisHub
+			hub.hub_reason = "post_death"
+			var tree := get_tree()
+			tree.paused = false
+			tree.root.add_child(hub)
+			tree.current_scene = hub
+			queue_free()
 
 func objective_text() -> String:
 	if fallen:
-		return "心智破碎 · 按 R 重新挑战"
+		return "心智破碎 · 回归静滞之门"
 	if transitioning:
 		return "穿越门扉…"
 	if rift_room:

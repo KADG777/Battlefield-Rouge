@@ -9,6 +9,8 @@ var pause_menu: PauseMenu
 var _settings: GameSettings
 var reconstituted := false
 var duel_started := false
+var fallen := false
+var death_shatter: PlayerDeathShatter
 var encounter: Node3D
 class CorridorTimerDriver extends Node:
 	var host: Node
@@ -205,37 +207,50 @@ func _duel_defeated(crown:Node3D)->void:
 	add_child(ending)
 
 func _on_player_died(_source:Node)->void:
+	if fallen:
+		return
+	fallen = true
+	HitStop.restore()
+	if is_instance_valid(pause_menu):
+		pause_menu.close()
+		pause_menu.configure_exit_button(false)
+		pause_menu.process_mode = Node.PROCESS_MODE_DISABLED
+	if is_instance_valid(edict_overlay):
+		edict_overlay.visible = false
+	get_tree().paused = false
 	if RunDirector.active:
 		RunDirector.record_death(&"doppelganger")
-	var layer:=CanvasLayer.new()
-	layer.layer=50
-	add_child(layer)
-	var backdrop:=ColorRect.new()
-	backdrop.color=Color(0.05,0.06,0.08,0.72)
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(backdrop)
-	var panel:=PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	panel.offset_left=-260
-	panel.offset_right=260
-	panel.offset_top=-90
-	panel.offset_bottom=90
-	var style:=EditorialStyle.plaque(EditorialStyle.PAPER,EditorialStyle.INK,2,Vector2(8,8),Color(EditorialStyle.INK,0.92),32,28)
-	style.border_width_top=6
-	style.border_color=EditorialStyle.WARNING
-	panel.add_theme_stylebox_override("panel",style)
-	layer.add_child(panel)
-	var col:=VBoxContainer.new()
-	col.alignment=BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation",14)
-	panel.add_child(col)
-	var title:=EditorialStyle.make_label("心智破碎",28,EditorialStyle.INK,800,false,2)
-	title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(title)
-	var label:=EditorialStyle.make_label("按 R 再次出发",18,EditorialStyle.SLATE,700,true,1)
-	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(label)
-	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	death_shatter = PlayerDeathShatter.new()
+	add_child(death_shatter)
+	death_shatter.completed.connect(_on_death_shatter_completed, CONNECT_ONE_SHOT)
+	if not death_shatter.begin(player, &"doppelganger"):
+		_on_death_shatter_completed()
+
+
+func _on_death_shatter_completed() -> void:
+	HitStop.restore()
+	Engine.time_scale = 1.0
+	if not is_inside_tree():
+		return
+	var fade: SceneFade = null
+	if DisplayServer.get_name() != "headless":
+		fade = SceneFade.new()
+		fade.set_alpha(1.0)
+		get_tree().root.add_child(fade)
+	if RunDirector.active or RunDirector._dead:
+		RunDirector.enter_hub("post_death")
+	else:
+		var hub_scene := load("res://levels/stasis_hub/stasis_hub.tscn") as PackedScene
+		if hub_scene != null:
+			var hub := hub_scene.instantiate() as StasisHub
+			hub.hub_reason = "post_death"
+			var tree := get_tree()
+			tree.paused = false
+			tree.root.add_child(hub)
+			tree.current_scene = hub
+			queue_free()
+	if is_instance_valid(fade):
+		fade.reveal(2, 0.34)
 
 func _block(pos:Vector3,size:Vector3)->StaticBody3D:
 	var body:=StaticBody3D.new()

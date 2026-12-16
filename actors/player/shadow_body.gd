@@ -52,6 +52,7 @@ var _right_pistol_basis := Basis.from_euler(RIGHT_PISTOL_EULER)
 var _left_pistol_basis := Basis.from_euler(LEFT_PISTOL_EULER)
 var _eye_reference := Vector3.ZERO
 var fracture: Node
+var third_person_visible := false
 
 func _ready() -> void:
 	_anim = find_child("AnimationPlayer", true, false) as AnimationPlayer
@@ -140,9 +141,35 @@ func _process(delta: float) -> void:
 func _dress_meshes() -> void:
 	for node in find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if not portrait and mesh.name == "GEO_m_head" else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mesh.cast_shadow = _head_shadow_mode() if mesh.name == "GEO_m_head" else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		mesh.material_override = MATERIAL.duplicate()
 		mesh.material_overlay = null
+
+
+func _head_shadow_mode() -> GeometryInstance3D.ShadowCastingSetting:
+	if portrait or third_person_visible:
+		return GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+
+
+func set_third_person_visible(enabled: bool) -> void:
+	if third_person_visible == enabled:
+		return
+	third_person_visible = enabled
+	var mode := _head_shadow_mode()
+	for node in find_children("GEO_m_head", "MeshInstance3D", true, false):
+		(node as MeshInstance3D).cast_shadow = mode
+	if fracture is BodyFracture:
+		var body_fracture := fracture as BodyFracture
+		if body_fracture.source_meshes.has("head"):
+			var head_node := body_fracture.source_meshes["head"].get("node") as MeshInstance3D
+			if is_instance_valid(head_node):
+				head_node.cast_shadow = mode
+		for fragment in body_fracture.fragments:
+			if String(fragment.get("part", "")) == "head":
+				var piece := fragment.get("node") as MeshInstance3D
+				if is_instance_valid(piece):
+					piece.cast_shadow = mode
 
 func _sample_pose() -> void:
 	_anim.play(AIM_ANIM)

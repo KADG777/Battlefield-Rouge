@@ -60,6 +60,7 @@ var _base_weapon_data: WeaponData
 var _weapon_initialized := false
 var _weapon_held := true
 var _weapon_held_initialized := false
+var cinematic_locked := false
 
 ## Independent sources take the strongest field, never multiply. Weak handles
 ## also restore walking speed if a caster disappears during a scene change.
@@ -192,6 +193,39 @@ func _ready() -> void:
 
 func is_weapon_held() -> bool:
 	return _weapon_held
+
+
+func set_cinematic_locked(locked: bool) -> void:
+	if cinematic_locked == locked:
+		return
+	cinematic_locked = locked
+	if locked:
+		cancel_forced_movement()
+		velocity = Vector3.ZERO
+		_external_impulse = Vector3.ZERO
+		_external_impulse_left = 0.0
+		_shake_left = 0.0
+		_punch_left = 0.0
+		if is_instance_valid(weapon):
+			weapon.aiming = false
+			weapon.trigger_enabled = false
+			weapon.set_secondary_spin_held(false)
+			weapon.set_secondary_spin_blocked(true)
+		if is_instance_valid(melee):
+			melee.deactivate()
+		if is_instance_valid(dash):
+			dash.set_physics_process(false)
+	else:
+		if is_instance_valid(dash):
+			dash.set_physics_process(not health.is_dead())
+		if is_instance_valid(weapon):
+			weapon.trigger_enabled = combat_enabled and _weapon_held and not health.is_dead()
+			weapon.set_secondary_spin_blocked(not combat_enabled or not _weapon_held or health.is_dead())
+		if is_instance_valid(_camera):
+			_camera.fov = base_fov
+		if is_instance_valid(view_camera):
+			view_camera.transform = Transform3D.IDENTITY
+			view_camera.fov = base_fov
 
 
 func set_weapon_held(held: bool) -> void:
@@ -470,6 +504,8 @@ func apply_look_delta(relative: Vector2) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if cinematic_locked or health.is_dead():
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		apply_look_delta(event.relative)
 	elif event.is_action_pressed("pause"):
@@ -480,7 +516,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if health.is_dead():
+	if health.is_dead() or cinematic_locked:
 		return
 	# The dash owns the whole velocity while it lasts, gravity and jump included,
 	# so a pitched dash is a straight line. Its last step still moves at dash
@@ -578,6 +614,8 @@ func lethargy_remaining() -> float:
 
 
 func movement_input() -> Vector2:
+	if cinematic_locked or health.is_dead():
+		return Vector2.ZERO
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	return -input if is_controls_inverted() else input
 
@@ -708,7 +746,11 @@ func view_is_shaking() -> bool:
 func _on_died(_source: Node) -> void:
 	current_trapped = false
 	_was_panicked = false
+	velocity = Vector3.ZERO
+	cancel_forced_movement()
+	set_cinematic_locked(true)
 	melee.deactivate()
+	melee.hide()
 	dash.cancel()
 	dash.set_physics_process(false)
 	shield.cancel()
@@ -716,6 +758,7 @@ func _on_died(_source: Node) -> void:
 	combat_traits.clear()
 	combat_traits.set_process(false)
 	weapon.deactivate()
+	weapon.hide()
 	Events.player_died.emit()
 
 

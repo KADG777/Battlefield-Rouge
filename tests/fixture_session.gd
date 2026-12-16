@@ -176,6 +176,9 @@ func _play(fixture: RunFixture, run_number: int, label := "") -> Dictionary:
 		_watch_capture()
 		if ticks % _sample_every == 0:
 			_trace.append(_snapshot(ticks))
+		if get_tree().current_scene is StasisHub:
+			title = "阵亡"
+			break
 		end = _end_screen()
 		if end != null:
 			title = (end.get_node("Center/Box/Title") as Label).text

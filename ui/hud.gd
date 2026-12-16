@@ -363,6 +363,7 @@ func _on_player_died(_source: Node) -> void:
 	_hurt_flash = 0.0
 	_damage_flash.color.a = 0.0
 	_set_damage_flash_shader(0.0, 0.0, 0.0)
+	visible = false
 
 
 func low_hp_active() -> bool:
