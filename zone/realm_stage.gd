@@ -239,6 +239,7 @@ var keepsake_sin_rare_bonus: Dictionary = {}
 var boss_keepsake_swap_available := true
 var keepsake_box: KeepsakeBox
 var keepsake_selection: Node
+var _focused_interact: Dictionary = InteractFocus.empty_result()
 var _room_player_damaged := false
 var reward_marker: DoorRewardMarker
 var _fallback_vitality_bonus := 0.0
@@ -974,13 +975,11 @@ func _physics_process(delta: float) -> void:
 		_update_shop_pedestals()
 	if is_instance_valid(rift_portal) and is_instance_valid(player):
 		_sync_rift_portal_state()
-	if is_instance_valid(keepsake_box) and is_instance_valid(player):
-		var show_box_prompt := not fallen and not transitioning and not get_tree().paused \
-			and not is_instance_valid(keepsake_selection) and keepsake_box.is_in_range(player)
-		keepsake_box.set_prompt_visible(show_box_prompt)
+	if is_instance_valid(player) and (is_instance_valid(keepsake_box) or exit_ready):
+		_sync_interact_focus()
 	if _crossed_wave_threshold():
 		_spawn_wave(_waves_spawned)
-		if not has_pending_waves() and not shop_room and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box) \
+		if not has_pending_waves() and not shop_room and not exit_ready and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box) \
 				and not _nav_rebake_dirty and _nav_rebake_cooldown <= 0.0 \
 				and (floor_timer == null or not floor_timer.enabled):
 			set_physics_process(false)
@@ -2383,6 +2382,7 @@ func _build_door_arch(node_name: String, origin: Vector3, door_data: Dictionary)
 	label.double_sided = true
 	label.modulate = accent.lerp(Color(0.96, 0.94, 0.88), 0.50)
 	var key := KeyHint.of("interact")
+	var base_label := ""
 	if reward_val >= 0:
 		# Keep interact prompt hidden in 3D when DoorRewardMarker + HUD proximity bar are active;
 		# retain semantic text for accessibility/tests without cluttering the portal aperture.
@@ -2390,6 +2390,7 @@ func _build_door_arch(node_name: String, origin: Vector3, door_data: Dictionary)
 		label.visible = false
 	else:
 		var custom_text := str(door_data.get("label", "下一关"))
+		base_label = custom_text
 		label.text = custom_text if custom_text.contains("进入") else "%s · 按 %s 进入" % [custom_text, key]
 		label.visible = true
 	portal.add_child(label)
@@ -2401,6 +2402,8 @@ func _build_door_arch(node_name: String, origin: Vector3, door_data: Dictionary)
 		"portal": portal,
 		"label": label,
 		"marker": marker,
+		"base_label": base_label,
+		"label_accent": accent,
 		"locked": false,
 		"selected": false,
 	}
@@ -2425,6 +2428,7 @@ func _unlock_gate(label_text := "") -> void:
 			_sealed_portal.set_state(ObsidianAstrolabePortal.PortalState.UNLOCKED)
 		var reward_val := int(door_data.get("reward_type", -1))
 		var marker: DoorRewardMarker = null
+		var single_base_label := ""
 		if reward_val >= 0:
 			marker = DOOR_MARKER.instantiate() as DoorRewardMarker
 			marker.name = "RewardMarker"
@@ -2442,10 +2446,13 @@ func _unlock_gate(label_text := "") -> void:
 			var first_line := custom_label.split("\n")[0]
 			var key := KeyHint.of("interact")
 			if first_line.is_empty():
+				single_base_label = "下一关"
 				_gate_label.text = "下一关 · 按 %s 进入" % key
 			elif first_line.contains("进入"):
+				single_base_label = first_line
 				_gate_label.text = first_line
 			else:
+				single_base_label = first_line
 				_gate_label.text = "%s · 按 %s 进入" % [first_line, key]
 			_gate_label.modulate = accent.lerp(Color(0.96, 0.94, 0.88), 0.50)
 			_gate_label.visible = true
@@ -2456,6 +2463,8 @@ func _unlock_gate(label_text := "") -> void:
 			"portal": _sealed_portal,
 			"label": _gate_label,
 			"marker": marker,
+			"base_label": single_base_label,
+			"label_accent": accent,
 			"locked": false,
 			"selected": false,
 		})
@@ -2472,6 +2481,8 @@ func _unlock_gate(label_text := "") -> void:
 		_gate_label = exit_door_entries[0]["label"]
 	if boss_room and cleared:
 		_spawn_boss_keepsake_box()
+	set_physics_process(true)
+	_sync_interact_focus()
 	exit_doors_unlocked.emit(self, doors)
 
 
@@ -2580,7 +2591,21 @@ func nearest_exit_door_info() -> Dictionary:
 			"index": -1,
 			"position": gate.global_position if is_instance_valid(gate) else _exit_anchor,
 			"title": "首领门扉" if rest_room else "下一关门扉",
+			"focused": false,
 		}
+	var focus := get_focused_interact()
+	var focus_door_idx := int(focus.get("index", -1)) if int(focus.get("kind", InteractFocus.Kind.NONE)) == InteractFocus.Kind.EXIT_DOOR else -1
+	if focus_door_idx >= 0 and focus_door_idx < exit_door_entries.size():
+		var focused_entry := exit_door_entries[focus_door_idx]
+		var focused_node: Node3D = focused_entry.get("node")
+		if is_instance_valid(focused_node) and not bool(focused_entry.get("locked", false)):
+			return {
+				"index": focus_door_idx,
+				"position": focused_node.global_position,
+				"title": _door_display_title(focused_entry.get("data", {})),
+				"distance": player.global_position.distance_to(focused_node.global_position),
+				"focused": true,
+			}
 	var best_idx := -1
 	var best_dist := INF
 	for i in exit_door_entries.size():
@@ -2603,15 +2628,21 @@ func nearest_exit_door_info() -> Dictionary:
 		"position": chosen_node.global_position if is_instance_valid(chosen_node) else _exit_anchor,
 		"title": _door_display_title(chosen_entry.get("data", {})),
 		"distance": best_dist,
+		"focused": false,
 	}
 
 
-func find_nearest_exit_door() -> int:
-	if not is_instance_valid(player) or exit_door_entries.is_empty():
-		return -1
-	var best_idx := -1
-	var best_dist := INF
-	var space := get_world_3d().direct_space_state
+func _exit_door_focus_candidates() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not exit_ready or not is_instance_valid(player) or exit_door_entries.is_empty():
+		return out
+	var world := get_world_3d()
+	var space := world.direct_space_state if world != null else null
+	var exclude_rids: Array[RID] = []
+	if is_instance_valid(keepsake_box):
+		var box_rid := keepsake_box.collider_rid()
+		if box_rid.is_valid():
+			exclude_rids.append(box_rid)
 	for i in exit_door_entries.size():
 		var entry := exit_door_entries[i]
 		if bool(entry.get("locked", false)):
@@ -2620,14 +2651,181 @@ func find_nearest_exit_door() -> int:
 		if not is_instance_valid(node):
 			continue
 		var dist := player.global_position.distance_to(node.global_position)
-		if dist > EXIT_INTERACT_RANGE or dist >= best_dist:
+		if dist > EXIT_INTERACT_RANGE:
 			continue
-		var ray := PhysicsRayQueryParameters3D.create(player.eye_position(), node.global_position + Vector3.UP, CollisionLayers.WORLD)
-		if not space.intersect_ray(ray).is_empty():
-			continue
-		best_dist = dist
-		best_idx = i
-	return best_idx
+		if space != null:
+			var ray := PhysicsRayQueryParameters3D.create(player.eye_position(), node.global_position + Vector3.UP, CollisionLayers.WORLD)
+			if not exclude_rids.is_empty():
+				ray.exclude = exclude_rids
+			if not space.intersect_ray(ray).is_empty():
+				continue
+		out.append(InteractFocus.make_candidate(
+			InteractFocus.Kind.EXIT_DOOR,
+			node.global_position + Vector3(0.0, 1.6, 0.0),
+			dist,
+			EXIT_INTERACT_RANGE,
+			i,
+			node
+		))
+	return out
+
+
+func find_nearest_exit_door() -> int:
+	var door_candidates := _exit_door_focus_candidates()
+	if door_candidates.is_empty():
+		return -1
+	var chosen := InteractFocus.pick_for_player(player, door_candidates)
+	return int(chosen.get("index", -1))
+
+
+func resolve_interact_focus() -> Dictionary:
+	if not is_instance_valid(player) or fallen or transitioning or get_tree().paused:
+		_focused_interact = InteractFocus.empty_result()
+		return _focused_interact
+	if is_instance_valid(selection) or is_instance_valid(resonance_selection) or is_instance_valid(hammer_selection) or is_instance_valid(rift_selection) or is_instance_valid(keepsake_selection):
+		_focused_interact = InteractFocus.empty_result()
+		return _focused_interact
+
+	var candidates: Array[Dictionary] = []
+	if _orb_ready and is_instance_valid(talent_orb) and talent_orb.player_in_range(player):
+		var orb_dist := player.global_position.distance_to(talent_orb.global_position)
+		candidates.append(InteractFocus.make_candidate(
+			InteractFocus.Kind.TALENT_ORB,
+			talent_orb.global_position,
+			orb_dist,
+			TalentOrb.INTERACT_RANGE,
+			-1,
+			talent_orb,
+			0.25
+		))
+	if shop_room:
+		var pedestal := nearest_shop_pedestal()
+		if is_instance_valid(pedestal):
+			var ped_dist := player.global_position.distance_to(pedestal.global_position)
+			candidates.append(InteractFocus.make_candidate(
+				InteractFocus.Kind.SHOP_PEDESTAL,
+				pedestal.global_position + Vector3(0.0, 1.0, 0.0),
+				ped_dist,
+				ShopPedestal.INTERACT_RANGE,
+				-1,
+				pedestal
+			))
+	if can_interact_rest():
+		var altar: Vector3 = geometry.to_global(geometry.call("rest_position"))
+		candidates.append(InteractFocus.make_candidate(
+			InteractFocus.Kind.REST_ALTAR,
+			altar + Vector3(0.0, 1.0, 0.0),
+			player.global_position.distance_to(altar),
+			REST_INTERACT_RANGE
+		))
+	if can_interact_rift_portal() and is_instance_valid(rift_portal):
+		var rd := player.global_position - rift_portal.global_position
+		candidates.append(InteractFocus.make_candidate(
+			InteractFocus.Kind.RIFT_PORTAL,
+			rift_portal.global_position + Vector3(0.0, 1.2, 0.0),
+			Vector2(rd.x, rd.z).length(),
+			rift_portal.interact_radius,
+			-1,
+			rift_portal
+		))
+	if can_interact_keepsake_box() and is_instance_valid(keepsake_box):
+		var kd := player.global_position - keepsake_box.global_position
+		candidates.append(InteractFocus.make_candidate(
+			InteractFocus.Kind.KEEPSAKE_BOX,
+			keepsake_box.global_position + Vector3(0.0, 1.05, 0.0),
+			Vector2(kd.x, kd.z).length(),
+			KeepsakeBox.INTERACT_RANGE,
+			-1,
+			keepsake_box
+		))
+	for door_cand in _exit_door_focus_candidates():
+		candidates.append(door_cand)
+
+	_focused_interact = InteractFocus.pick_for_player(player, candidates)
+	return _focused_interact
+
+
+func get_focused_interact() -> Dictionary:
+	return resolve_interact_focus()
+
+
+func get_active_interact_prompt() -> Dictionary:
+	var focus := resolve_interact_focus()
+	var kind := int(focus.get("kind", InteractFocus.Kind.NONE))
+	var idx := int(focus.get("index", -1))
+	var key := KeyHint.of("interact")
+	match kind:
+		InteractFocus.Kind.KEEPSAKE_BOX:
+			return {
+				"kind": kind,
+				"index": -1,
+				"visible": is_instance_valid(keepsake_box),
+				"text": keepsake_box.prompt_text() if is_instance_valid(keepsake_box) else "",
+			}
+		InteractFocus.Kind.EXIT_DOOR:
+			var title := "首领门扉" if rest_room else "下一关门扉"
+			if idx >= 0 and idx < exit_door_entries.size():
+				var dtitle := _door_display_title(exit_door_entries[idx].get("data", {}))
+				if not dtitle.is_empty():
+					title = dtitle
+			return {
+				"kind": kind,
+				"index": idx,
+				"visible": true,
+				"text": "%s · [ %s ] 进入" % [title, key],
+			}
+		InteractFocus.Kind.RIFT_PORTAL:
+			return {
+				"kind": kind,
+				"index": -1,
+				"visible": is_instance_valid(rift_portal),
+				"text": rift_portal.prompt_text_for(player) if is_instance_valid(rift_portal) else "",
+			}
+		InteractFocus.Kind.TALENT_ORB:
+			return {"kind": kind, "index": -1, "visible": true, "text": "[ %s ] 领取心智天赋" % key}
+		InteractFocus.Kind.REST_ALTAR:
+			return {"kind": kind, "index": -1, "visible": true, "text": "[ %s ] 恢复生命" % key}
+		InteractFocus.Kind.SHOP_PEDESTAL:
+			return {"kind": kind, "index": -1, "visible": true, "text": "[ %s ] 购买" % key}
+		_:
+			return {"kind": InteractFocus.Kind.NONE, "index": -1, "visible": false, "text": ""}
+
+
+func _sync_interact_focus() -> void:
+	var focus := resolve_interact_focus()
+	var focus_kind := int(focus.get("kind", InteractFocus.Kind.NONE))
+	var focus_door_idx := int(focus.get("index", -1)) if focus_kind == InteractFocus.Kind.EXIT_DOOR else -1
+	if is_instance_valid(keepsake_box):
+		var box_focused := focus_kind == InteractFocus.Kind.KEEPSAKE_BOX
+		keepsake_box.set_focused(box_focused)
+		keepsake_box.set_prompt_visible(box_focused)
+	var key := KeyHint.of("interact")
+	for i in exit_door_entries.size():
+		var entry := exit_door_entries[i]
+		var locked := bool(entry.get("locked", false))
+		var selected := bool(entry.get("selected", false))
+		var door_focused := (i == focus_door_idx) and not locked and not selected and not transitioning
+		var portal := entry.get("portal") as ObsidianAstrolabePortal
+		if is_instance_valid(portal):
+			portal.set_focused(door_focused)
+		var base_label := str(entry.get("base_label", ""))
+		var label := entry.get("label") as Label3D
+		if not base_label.is_empty() and is_instance_valid(label) and not locked and not selected and not transitioning:
+			var accent: Color = entry.get("label_accent", Color("cbb37a"))
+			if door_focused:
+				label.text = base_label if base_label.contains("进入") else "%s · 按 %s 进入" % [base_label, key]
+				label.modulate = accent.lerp(Color(1.0, 0.98, 0.92), 0.68)
+				label.scale = Vector3.ONE * 1.08
+			elif focus_kind != InteractFocus.Kind.NONE:
+				label.text = base_label.split(" · ")[0]
+				var dim_col := accent.lerp(Color(0.68, 0.72, 0.78), 0.45)
+				dim_col.a = 0.65
+				label.modulate = dim_col
+				label.scale = Vector3.ONE
+			else:
+				label.text = base_label if base_label.contains("进入") else "%s · 按 %s 进入" % [base_label, key]
+				label.modulate = accent.lerp(Color(0.96, 0.94, 0.88), 0.50)
+				label.scale = Vector3.ONE
 
 
 func can_reroll_exit_door(door_index: int) -> bool:
@@ -2768,25 +2966,32 @@ func _commit_door_choice(door_index: int) -> bool:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact"):
-		# the orb takes priority over the door while it is still unclaimed
-		if _orb_ready and is_instance_valid(talent_orb) and talent_orb.player_in_range(player):
-			claim_talent()
-			get_viewport().set_input_as_handled()
-			return
-		if request_shop_purchase():
-			get_viewport().set_input_as_handled()
-			return
-		if request_rest():
-			get_viewport().set_input_as_handled()
-			return
-		if request_rift_interact():
-			get_viewport().set_input_as_handled()
-			return
-		if request_keepsake_box_interact():
-			get_viewport().set_input_as_handled()
-			return
-		if request_exit():
-			get_viewport().set_input_as_handled()
+		var focus := resolve_interact_focus()
+		match int(focus.get("kind", InteractFocus.Kind.NONE)):
+			InteractFocus.Kind.TALENT_ORB:
+				claim_talent()
+				get_viewport().set_input_as_handled()
+				return
+			InteractFocus.Kind.SHOP_PEDESTAL:
+				if request_shop_purchase():
+					get_viewport().set_input_as_handled()
+					return
+			InteractFocus.Kind.REST_ALTAR:
+				if request_rest():
+					get_viewport().set_input_as_handled()
+					return
+			InteractFocus.Kind.RIFT_PORTAL:
+				if request_rift_interact():
+					get_viewport().set_input_as_handled()
+					return
+			InteractFocus.Kind.KEEPSAKE_BOX:
+				if request_keepsake_box_interact():
+					get_viewport().set_input_as_handled()
+					return
+			InteractFocus.Kind.EXIT_DOOR:
+				if request_exit_door(int(focus.get("index", -1))):
+					get_viewport().set_input_as_handled()
+					return
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
 		if not fallen and not get_tree().paused:
 			var near_door := find_nearest_exit_door() if exit_ready else -1

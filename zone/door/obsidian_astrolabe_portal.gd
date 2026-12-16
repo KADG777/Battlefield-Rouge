@@ -39,6 +39,8 @@ static var _mesh_cache: Dictionary = {}
 var state: PortalState = PortalState.UNLOCKED
 var _lock_blend := 0.0
 var _select_blend := 0.0
+var _focused := false
+var _focus_blend := 0.0
 var _age := 0.0
 var _phase_offset := 0.0
 
@@ -125,12 +127,32 @@ func set_accent(new_accent: Color) -> void:
 
 func set_state(new_state: PortalState, instant := false) -> void:
 	state = new_state
+	if state != PortalState.UNLOCKED:
+		_focused = false
 	if not _built:
 		return
 	if instant:
 		_lock_blend = 1.0 if state == PortalState.LOCKED else 0.0
 		_select_blend = 1.0 if state == PortalState.SELECTED else 0.0
+		if state != PortalState.UNLOCKED:
+			_focus_blend = 0.0
 		_apply_visual_blend()
+
+
+func set_focused(focused: bool, instant := false) -> void:
+	var next_focus := focused and state == PortalState.UNLOCKED
+	if _focused == next_focus and not instant:
+		return
+	_focused = next_focus
+	if not _built:
+		return
+	if instant:
+		_focus_blend = 1.0 if _focused else 0.0
+		_apply_visual_blend()
+
+
+func is_focused() -> bool:
+	return _focused and state == PortalState.UNLOCKED
 
 
 func _process(delta: float) -> void:
@@ -139,12 +161,14 @@ func _process(delta: float) -> void:
 	_age += delta
 	var target_lock := 1.0 if state == PortalState.LOCKED else 0.0
 	var target_sel := 1.0 if state == PortalState.SELECTED else 0.0
+	var target_focus := 1.0 if (_focused and state == PortalState.UNLOCKED) else 0.0
 	var rate := minf(1.0, delta * 5.2)
 	_lock_blend = lerpf(_lock_blend, target_lock, rate)
 	_select_blend = lerpf(_select_blend, target_sel, rate)
+	_focus_blend = lerpf(_focus_blend, target_focus, minf(1.0, delta * 8.0))
 	_apply_visual_blend()
 
-	var spin_mult := (1.0 - _lock_blend) * (1.0 + _select_blend * 1.45)
+	var spin_mult := (1.0 - _lock_blend) * (1.0 + maxf(_select_blend * 1.45, _focus_blend * 0.42))
 	if is_instance_valid(_outer_ring):
 		if _lock_blend > 0.98:
 			_outer_ring.rotation.z = lerpf(_outer_ring.rotation.z, 0.0, minf(1.0, delta * 6.0))
@@ -164,15 +188,16 @@ func _process(delta: float) -> void:
 
 
 func _apply_visual_blend() -> void:
+	var visual_boost := maxf(_select_blend, _focus_blend * 0.62)
 	if _veil_mat != null:
 		_veil_mat.set_shader_parameter("locked_amount", _lock_blend)
-		_veil_mat.set_shader_parameter("selected_boost", _select_blend)
+		_veil_mat.set_shader_parameter("selected_boost", visual_boost)
 	if is_instance_valid(_iris_lock):
 		_iris_lock.visible = _lock_blend > 0.02
 		var s := clampf(_lock_blend, 0.01, 1.0)
 		_iris_lock.scale = Vector3(s, s, 1.0)
 	if is_instance_valid(_light):
-		var energy := (1.0 - _lock_blend) * (1.15 + _select_blend * 0.75)
+		var energy := (1.0 - _lock_blend) * (1.15 + maxf(_select_blend * 0.75, _focus_blend * 0.48))
 		_light.light_energy = energy
 		_light.visible = energy > 0.02
 	var locked_mat_mode := _lock_blend > 0.55

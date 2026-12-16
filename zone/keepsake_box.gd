@@ -4,7 +4,7 @@ extends Node3D
 ## Allows one free keepsake swap per floor before stepping through the exit gate.
 ## Displays its own localized prompt pill when approached without touching global HUD.
 
-const INTERACT_RANGE := 3.4
+const INTERACT_RANGE := 2.6
 
 var keepsake_id: String = KeepsakeCatalog.DEFAULT_KEEPSAKE_ID
 var keepsake_rank: int = 1
@@ -12,6 +12,8 @@ var swap_available: bool = true
 
 var _parts: Dictionary = {}
 var _elapsed := 0.0
+var _focused := false
+var _collider: StaticBody3D
 var _prompt_layer: CanvasLayer
 var _prompt_panel: PanelContainer
 var _prompt_label: Label
@@ -38,6 +40,11 @@ func _build_collider() -> void:
 	shape.position = Vector3(0.0, 0.58, 0.0)
 	body.add_child(shape)
 	add_child(body)
+	_collider = body
+
+
+func collider_rid() -> RID:
+	return _collider.get_rid() if is_instance_valid(_collider) else RID()
 
 
 func _build_local_prompt() -> void:
@@ -131,6 +138,22 @@ func set_prompt_visible(show_prompt: bool) -> void:
 		_prompt_panel.visible = show_prompt
 
 
+func is_prompt_visible() -> bool:
+	return is_instance_valid(_prompt_panel) and _prompt_panel.visible
+
+
+func set_focused(focused: bool) -> void:
+	if _focused == focused:
+		return
+	_focused = focused
+	if is_node_ready():
+		_sync_visual_state()
+
+
+func is_focused() -> bool:
+	return _focused
+
+
 func _rebuild_relic() -> void:
 	var anchor := _parts.get("relic_anchor") as Node3D
 	if not is_instance_valid(anchor):
@@ -150,12 +173,19 @@ func _sync_visual_state() -> void:
 	var status := _parts.get("status") as Label3D
 	if is_instance_valid(status):
 		if swap_available:
-			status.text = "[ %s ] 免费更换信物（本层余 1 次）\n当前：%s %s" % [
-				KeyHint.of("interact"),
-				KeepsakeCatalog.display_name(keepsake_id),
-				KeepsakeCatalog.stars_text(keepsake_rank),
-			]
-			status.modulate = Color("e2b15a")
+			if _focused:
+				status.text = "[ %s ] 免费更换信物（本层余 1 次）\n当前：%s %s" % [
+					KeyHint.of("interact"),
+					KeepsakeCatalog.display_name(keepsake_id),
+					KeepsakeCatalog.stars_text(keepsake_rank),
+				]
+				status.modulate = Color("f4cc78")
+			else:
+				status.text = "便携心锚盒 · 本层可免费换装\n当前：%s %s" % [
+					KeepsakeCatalog.display_name(keepsake_id),
+					KeepsakeCatalog.stars_text(keepsake_rank),
+				]
+				status.modulate = Color(0.76, 0.68, 0.50, 0.72)
 		else:
 			status.text = "本层已更换 · 已锁定\n当前：%s %s" % [
 				KeepsakeCatalog.display_name(keepsake_id),
@@ -165,7 +195,10 @@ func _sync_visual_state() -> void:
 	var light := _parts.get("light") as OmniLight3D
 	if is_instance_valid(light):
 		light.light_color = accent.lerp(Color("f5d38c"), 0.55) if swap_available else Color("70788c")
-		light.light_energy = 1.25 if swap_available else 0.38
+		if swap_available:
+			light.light_energy = 1.55 if _focused else 1.12
+		else:
+			light.light_energy = 0.38
 	if is_instance_valid(_prompt_label):
 		_prompt_label.text = prompt_text()
 	if is_instance_valid(_prompt_sub):

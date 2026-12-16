@@ -775,7 +775,9 @@ func _update_exit_and_death_feedback() -> void:
 	var orb := stage.talent_orb
 	var orb_pending: bool = is_instance_valid(orb) and stage.orb_pending()
 	var rift_near: bool = stage.has_method("can_interact_rift_portal") and bool(stage.call("can_interact_rift_portal"))
-	var selecting: bool = is_instance_valid(stage.selection) or is_instance_valid(stage.resonance_selection) or is_instance_valid(stage.hammer_selection) or is_instance_valid(stage.rift_selection) or (is_instance_valid(inspector) and inspector.opened)
+	var interact_focus: Dictionary = stage.get_focused_interact() if stage.has_method("get_focused_interact") else {}
+	var focus_kind := int(interact_focus.get("kind", InteractFocus.Kind.NONE))
+	var selecting: bool = is_instance_valid(stage.selection) or is_instance_valid(stage.resonance_selection) or is_instance_valid(stage.hammer_selection) or is_instance_valid(stage.rift_selection) or is_instance_valid(stage.keepsake_selection) or (is_instance_valid(inspector) and inspector.opened)
 	var trapped: bool = stage.player.current_trapped
 	var show_prompt := (orb_pending or rift_near or stage.exit_ready or trapped) and not stage.fallen and not stage.transitioning and not selecting
 	_exit_hint.visible = show_prompt
@@ -792,7 +794,10 @@ func _update_exit_and_death_feedback() -> void:
 		_exit_hint.add_theme_color_override("font_color", CrystalStyle.TEXT_PRIMARY)
 		_exit_hint.text = "[ %s ]  冲刺脱离漩涡" % KeyHint.of("dash")
 		return
-	if rift_near and is_instance_valid(stage.rift_portal):
+	if focus_kind == InteractFocus.Kind.KEEPSAKE_BOX:
+		_exit_hint.hide()
+		return
+	if (focus_kind == InteractFocus.Kind.RIFT_PORTAL or (focus_kind == InteractFocus.Kind.NONE and rift_near)) and is_instance_valid(stage.rift_portal):
 		var portal: RiftPortal = stage.rift_portal
 		var can_enter := portal.can_enter(stage.player)
 		_exit_hint.size = Vector2(540, 84)
@@ -923,13 +928,16 @@ func _update_exit_and_death_feedback() -> void:
 	if gate_name.is_empty():
 		gate_name = default_name
 	var door_idx := int(door_info.get("index", -1))
+	var door_focused := focus_kind == InteractFocus.Kind.EXIT_DOOR and int(interact_focus.get("index", -1)) == door_idx
 	var can_reroute: bool = door_idx >= 0 and stage.has_method("can_reroll_exit_door") and stage.can_reroll_exit_door(door_idx)
 	var action_line := ""
-	if distance <= RealmStage.EXIT_INTERACT_RANGE:
+	if door_focused:
 		if can_reroute:
 			action_line = "[ %s ] 进入   ·   [ R ] 改道重掷 (余 %d 枚)" % [KeyHint.of("interact"), stage.door_rerolls_remaining]
 		else:
 			action_line = "[ %s ] 进入" % KeyHint.of("interact")
+	elif distance <= RealmStage.EXIT_INTERACT_RANGE:
+		action_line = "转向门扉按 %s 进入" % KeyHint.of("interact")
 	elif can_reroute:
 		action_line = "靠近按 %s 进入  ·  按 R 改道 (余 %d)" % [KeyHint.of("interact"), stage.door_rerolls_remaining]
 	else:
