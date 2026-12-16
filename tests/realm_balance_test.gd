@@ -62,7 +62,7 @@ func _wrath() -> void:
 	await frames(3)
 	player.position = boss.global_position+Vector3(0,0,18)
 	boss.begin_move(WrathSpire.Move.VORTEX)
-	check("distant player triggers full-range zigzag flame dash",boss.move_kind == WrathSpire.Move.VORTEX)
+	check("distant player triggers straight-line locked flame dash with telegraph",boss.move_kind == WrathSpire.Move.VORTEX and is_instance_valid(boss._dash_tell))
 	boss.begin_move(WrathSpire.Move.VOLLEY)
 	var aim := boss._locked_aim
 	player.position.x += 5

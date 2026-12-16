@@ -74,6 +74,7 @@ func _run() -> void:
 	boss.attack_phase = WrathRealmEnemy.Attack.APPROACH
 	boss.attack_left = 10.0
 	boss.rage = 0.0
+	boss.vortex_cooldown_left = 0.0
 	await _frames(2)
 	var wave_start := boss.spawned_waves
 	boss.begin_move(WrathSpire.Move.FISSURE)
@@ -175,6 +176,7 @@ func _run() -> void:
 	wall.queue_free()
 	boss._clear_bullets()
 	await _frames(3)
+	await _verify_straight_dash_and_cooldown()
 	boss.attack_phase = WrathRealmEnemy.Attack.RECOVER
 	boss.attack_left = 5.0
 	boss.velocity = Vector3.ZERO
@@ -187,6 +189,7 @@ func _run() -> void:
 	boss.attack_phase = WrathRealmEnemy.Attack.APPROACH
 	boss.attack_left = 10.0
 	boss.rage = 0.0
+	boss.vortex_cooldown_left = 0.0
 	await _frames(2)
 	boss.health.apply_damage(100.0, Hitbox.BodyPart.BODY, player)
 	boss.health.apply_damage(100.0, Hitbox.BodyPart.BODY, player)
@@ -206,6 +209,7 @@ func _run() -> void:
 	_check("boss rigid fragments clean up after two seconds", not is_instance_valid(boss.visual.shatter))
 	boss.health.apply_damage(15000, Hitbox.BodyPart.BODY, player)
 	_check("duplicate damage cannot duplicate clear event", defeats == 1)
+	await _verify_phase2_and_extreme_single_dash()
 	player.fragments.configure_deprivation([2])
 	var guard := preload("res://actors/enemy/wrath/wrath_realm_enemy.tscn").instantiate() as WrathRealmEnemy
 	guard.variant = 2
@@ -287,6 +291,194 @@ func _verify_volley(visual: WrathSpireVisual) -> void:
 		boss.spawned_bullets - shots_before < 15 and not projectile_beyond_wall)
 	wall.queue_free()
 	boss._clear_bullets()
+
+
+func _verify_straight_dash_and_cooldown() -> void:
+	# 1) Straight-line lock during windup + rush + clean lateral sidestep evasion.
+	player.set_physics_process(false)
+	boss.global_position = Vector3(0.0, 0.05, -4.0)
+	boss.velocity = Vector3.ZERO
+	boss.attack_phase = WrathRealmEnemy.Attack.APPROACH
+	boss.attack_left = 10.0
+	boss.rage = 0.0
+	boss.vortex_cooldown_left = 0.0
+	boss._last_completed_move = -1
+	player.global_position = Vector3(0.0, 0.05, 8.0)
+	player.health.health = player.health.max_health
+	var hp_before := player.health.health
+	var dashes_before := boss.vortex_dashes
+	await _frames(2)
+
+	boss.begin_move(WrathSpire.Move.VORTEX)
+	var locked_at_windup := boss.locked_direction
+	var tell_uses_shaders := is_instance_valid(boss._dash_tell) and boss._dash_tell.get_child_count() >= 3
+	if tell_uses_shaders:
+		for child in boss._dash_tell.get_children():
+			if child is MeshInstance3D and not ((child as MeshInstance3D).material_override is ShaderMaterial):
+				tell_uses_shaders = false
+	_check("vortex windup spawns shader-driven ground lane aligned to locked direction",
+		tell_uses_shaders and boss._dash_tell.visible
+		and boss._dash_tell.global_basis.z.dot(locked_at_windup) >= 0.999)
+	boss.warnings_enabled = false
+	await _frames(1)
+	_check("disabling warnings hides vortex dash telegraph", is_instance_valid(boss._dash_tell) and not boss._dash_tell.visible)
+	boss.warnings_enabled = true
+	await _frames(1)
+
+	# Player sidesteps off the telegraphed lane during windup -> must NOT re-lock!
+	player.global_position = Vector3(5.2, 0.05, 4.0)
+	var wait := 0
+	while boss.attack_phase != WrathRealmEnemy.Attack.RUSH and wait < 90:
+		await get_tree().physics_frame
+		wait += 1
+	_check("vortex rush clears ground telegraph and preserves windup lock direction",
+		not is_instance_valid(boss._dash_tell) and boss.locked_direction.dot(locked_at_windup) >= 0.999)
+
+	# Shift player violently to perpendicular flanks during RUSH -> direction & velocity stay straight!
+	var min_dir_dot := 1.0
+	var min_vel_dot := 1.0
+	var rush_frames := 0
+	while boss.attack_phase == WrathRealmEnemy.Attack.RUSH and rush_frames < 120:
+		if rush_frames == 10:
+			player.global_position = Vector3(11.0, 0.05, 0.0)
+		elif rush_frames == 26:
+			player.global_position = Vector3(-11.0, 0.05, -2.0)
+		min_dir_dot = minf(min_dir_dot, boss.locked_direction.dot(locked_at_windup))
+		var hvel := Vector3(boss.velocity.x, 0.0, boss.velocity.z)
+		if hvel.length() > 1.0:
+			min_vel_dot = minf(min_vel_dot, hvel.normalized().dot(locked_at_windup))
+		await get_tree().physics_frame
+		rush_frames += 1
+	_check("vortex rush never turns or tracks moved player (dir_dot=%.4f, vel_dot=%.4f)" % [min_dir_dot, min_vel_dot],
+		min_dir_dot >= 0.999 and min_vel_dot >= 0.999 and rush_frames > 15)
+	_check("vortex executes a single straight segment and sets P1 cooldown",
+		boss.vortex_dashes == dashes_before + 1
+		and boss.attack_phase == WrathRealmEnemy.Attack.RECOVER
+		and boss.vortex_cooldown_left >= WrathSpire.VORTEX_COOLDOWN_PHASE1 - 0.15)
+	_check("lateral sidestep cleanly evades straight dash and locked-axis cinder fan",
+		is_equal_approx(player.health.health, hp_before))
+
+	# 2) Full rage during dash cooldown releases stationary shockwave without extra dash.
+	var bursts_before := boss.rage_bursts
+	var cd_before := boss.vortex_cooldown_left
+	boss.rage = WrathSpire.RAGE_MAX
+	var rage_wait := 0
+	while boss.rage_bursts == bursts_before and rage_wait < 120:
+		await get_tree().physics_frame
+		rage_wait += 1
+	_check("full rage on dash cooldown triggers stationary RAGE_BURST without bypassing cooldown",
+		boss.rage_bursts == bursts_before + 1
+		and boss.move_kind == WrathSpire.Move.RAGE_BURST
+		and boss.vortex_dashes == dashes_before + 1
+		and boss.vortex_cooldown_left < cd_before)
+	boss._clear_bullets()
+
+	# 3) Long-range (20m) 18-second combat loop: cooldown prevents dash spam & rotates ranged moves.
+	var sim_time := 0.0
+	var fixed_dt := 1.0 / float(Engine.physics_ticks_per_second)
+	boss.global_position = Vector3(0.0, 0.05, -10.0)
+	boss.velocity = Vector3.ZERO
+	boss.rage = 0.0
+	boss.vortex_cooldown_left = 0.0
+	boss._last_completed_move = -1
+	boss.move_kind = WrathSpire.Move.VOLLEY
+	boss.attack_phase = WrathRealmEnemy.Attack.APPROACH
+	boss.attack_left = WrathSpire.APPROACH_DELAY
+	player.global_position = Vector3(0.0, 0.05, 10.0)
+	player.health.health = player.health.max_health
+
+	var prev_phase := boss.attack_phase
+	var prev_move := boss.move_kind
+	var move_sequence: Array[int] = []
+	var vortex_starts: Array[float] = []
+	var vortex_ends: Array[float] = []
+	for _tick in 1080:
+		await get_tree().physics_frame
+		sim_time += fixed_dt
+		boss.rage = 0.0
+		player.health.health = player.health.max_health
+		if prev_phase != WrathRealmEnemy.Attack.WINDUP and boss.attack_phase == WrathRealmEnemy.Attack.WINDUP:
+			move_sequence.append(boss.move_kind)
+			if boss.move_kind == WrathSpire.Move.VORTEX:
+				vortex_starts.append(sim_time)
+		if prev_phase == WrathRealmEnemy.Attack.RUSH and boss.attack_phase == WrathRealmEnemy.Attack.RECOVER:
+			if prev_move == WrathSpire.Move.VORTEX:
+				vortex_ends.append(sim_time)
+		if prev_phase == WrathRealmEnemy.Attack.RECOVER and boss.attack_phase == WrathRealmEnemy.Attack.APPROACH:
+			boss.global_position = Vector3(0.0, 0.05, -10.0)
+			boss.velocity = Vector3.ZERO
+			player.global_position = Vector3(0.0, 0.05, 10.0)
+		prev_phase = boss.attack_phase
+		prev_move = boss.move_kind
+
+	var back_to_back_vortex := false
+	for i in range(1, move_sequence.size()):
+		if move_sequence[i] == WrathSpire.Move.VORTEX and move_sequence[i - 1] == WrathSpire.Move.VORTEX:
+			back_to_back_vortex = true
+	var min_gap := 999.0
+	for i in range(1, vortex_starts.size()):
+		if i - 1 < vortex_ends.size():
+			min_gap = minf(min_gap, vortex_starts[i] - vortex_ends[i - 1])
+	_check("long-range 18s combat never chains back-to-back VORTEX and respects P1 cooldown (count=%d, min_gap=%.2fs)" % [vortex_starts.size(), min_gap],
+		not back_to_back_vortex and vortex_starts.size() >= 2 and vortex_starts.size() <= 3
+		and min_gap >= WrathSpire.VORTEX_COOLDOWN_PHASE1 - 0.15)
+	_check("long-range combat rotates VOLLEY, FISSURE and ERUPTION between dashes (seq=%s)" % [str(move_sequence)],
+		move_sequence.has(WrathSpire.Move.VOLLEY)
+		and move_sequence.has(WrathSpire.Move.FISSURE)
+		and move_sequence.has(WrathSpire.Move.ERUPTION))
+	boss._clear_bullets()
+	player.set_physics_process(true)
+
+
+func _verify_phase2_and_extreme_single_dash() -> void:
+	for extreme in [false, true]:
+		var spire := preload("res://actors/boss/wrath_spire/wrath_spire.tscn").instantiate() as WrathSpire
+		spire.position = Vector3(0.0, 0.05, -6.0)
+		spire.arena = realm
+		add_child(spire)
+		spire.setup(player, [])
+		if extreme:
+			spire.apply_extreme_measures(3)
+		await _frames(2)
+		player.set_physics_process(false)
+		player.global_position = Vector3(0.0, 0.05, 10.0)
+		spire.health.apply_damage(spire.health.max_health * 0.55, Hitbox.BodyPart.BODY, player, {"true_damage": true})
+		spire.rage = 0.0
+		spire.vortex_cooldown_left = 0.0
+		await _frames(2)
+		spire.begin_move(WrathSpire.Move.VORTEX)
+		var locked_dir := spire.locked_direction
+		var wait := 0
+		while spire.attack_phase != WrathRealmEnemy.Attack.RUSH and wait < 90:
+			await get_tree().physics_frame
+			wait += 1
+		var min_dot := 1.0
+		var peak_speed := 0.0
+		var rush_ticks := 0
+		while spire.attack_phase == WrathRealmEnemy.Attack.RUSH and rush_ticks < 120:
+			if rush_ticks == 10:
+				player.global_position = Vector3(12.0, 0.05, 0.0)
+			min_dot = minf(min_dot, spire.locked_direction.dot(locked_dir))
+			var hvel := Vector3(spire.velocity.x, 0.0, spire.velocity.z)
+			peak_speed = maxf(peak_speed, hvel.length())
+			if hvel.length() > 1.0:
+				min_dot = minf(min_dot, hvel.normalized().dot(locked_dir))
+			await get_tree().physics_frame
+			rush_ticks += 1
+		var expected_speed := WrathSpire.VORTEX_SPEED_EXTREME if extreme else WrathSpire.VORTEX_SPEED_PHASE2
+		var expected_cd := WrathSpire.VORTEX_COOLDOWN_EXTREME if extreme else WrathSpire.VORTEX_COOLDOWN_PHASE2
+		var tag := "extreme P2" if extreme else "normal P2"
+		_check("%s VORTEX runs a single straight locked dash without re-lock (dashes=%d, min_dot=%.4f, speed=%.1f)" % [tag, spire.vortex_dashes, min_dot, peak_speed],
+			spire.boss_phase == 2 and spire.vortex_dashes == 1 and min_dot >= 0.999
+			and peak_speed >= expected_speed - 0.5
+			and spire.vortex_cooldown_left >= expected_cd - 0.15)
+		if extreme:
+			_check("extreme P2 straight dash spawns start and end magma eruptions instead of multi-dash tracking (combos=%d)" % spire.extreme_combos_triggered,
+				spire.extreme_combos_triggered >= 2)
+		spire._clear_bullets()
+		spire.queue_free()
+		await _frames(2)
+	player.set_physics_process(true)
 
 
 func _frames(count: int) -> void:

@@ -257,47 +257,53 @@ func _test_wrath_anti_camp_and_summons() -> void:
 	boss.setup(player, [])
 	await _frames(3)
 
-	# 1) Distance >13m immediately triggers Move.VORTEX (never falls back to VOLLEY).
+	# 1) Distance > LONG_RANGE_DASH_DIST selects Move.VORTEX when dash cooldown is ready.
 	var chosen := boss._select_move(20.0)
-	_check("Wrath selects VORTEX flame dash when player is >13m away (chosen=%d)" % chosen,
+	_check("Wrath selects VORTEX flame dash when player is >19m away and off cooldown (chosen=%d)" % chosen,
 		chosen == WrathSpire.Move.VORTEX)
 
 	boss.begin_move(WrathSpire.Move.VORTEX)
-	_check("Wrath initiates VORTEX even at 20m range",
-		boss.move_kind == WrathSpire.Move.VORTEX and boss.attack_phase == WrathRealmEnemy.Attack.WINDUP)
+	var windup_dir := boss.locked_direction
+	_check("Wrath initiates VORTEX even at 20m range with straight ground telegraph",
+		boss.move_kind == WrathSpire.Move.VORTEX and boss.attack_phase == WrathRealmEnemy.Attack.WINDUP
+		and is_instance_valid(boss._dash_tell)
+		and boss._dash_tell.global_basis.z.dot(windup_dir) >= 0.999)
 
-	# Move player 90 degrees laterally during windup -> launch must RE-LOCK onto new position!
+	# Move player 90 degrees laterally during windup -> launch must STAY LOCKED to telegraph!
 	await _frames(10)
 	player.position = Vector3(14.0, 0.05, 0.0)
 	var wait := 0
 	while boss.attack_phase != WrathRealmEnemy.Attack.RUSH and wait < 90:
 		await get_tree().physics_frame
 		wait += 1
-	_check("Wrath VORTEX segment 1 re-locks onto player's live position at launch (dir=%s, relocks=%d)" % [boss.locked_direction, boss.vortex_relocks],
-		boss.vortex_relocks >= 1 and boss.locked_direction.x > 0.7)
+	_check("Wrath VORTEX launches straight along windup-locked direction without tracking (dir=%s, dashes=%d)" % [boss.locked_direction, boss.vortex_dashes],
+		boss.vortex_dashes == 1 and boss.locked_direction.dot(windup_dir) >= 0.999
+		and boss.vortex_cooldown_left >= WrathSpire.VORTEX_COOLDOWN_PHASE1 - 0.1)
 	_check("Wrath flame dash wake uses PR #396 ShaderMaterial",
 		is_instance_valid(boss._dash_wake) and boss._dash_wake.material_override is ShaderMaterial and boss._dash_wake.visible)
 
-	# Move player to opposite side before segment 2 -> verify zigzag re-lock + landing fan barrage!
-	await _frames(15)
-	player.position = Vector3(-12.0, 0.05, -6.0)
+	# Move player to opposite side mid-rush -> verify zero mid-dash turning and single straight segment!
 	var bullets_before := boss.spawned_bullets
-	var seg_wait := 0
-	while boss.vortex_relocks < 2 and seg_wait < 90:
+	var min_dir_dot := 1.0
+	var min_vel_dot := 1.0
+	var rush_ticks := 0
+	while boss.attack_phase == WrathRealmEnemy.Attack.RUSH and rush_ticks < 120:
+		if rush_ticks == 12:
+			player.position = Vector3(-12.0, 0.05, -6.0)
+		min_dir_dot = minf(min_dir_dot, boss.locked_direction.dot(windup_dir))
+		var hvel := Vector3(boss.velocity.x, 0.0, boss.velocity.z)
+		if hvel.length() > 1.0:
+			min_vel_dot = minf(min_vel_dot, hvel.normalized().dot(windup_dir))
 		await get_tree().physics_frame
-		seg_wait += 1
-	_check("Wrath zigzag segment 2 re-locks onto moved player (dir=%s, relocks=%d)" % [boss.locked_direction, boss.vortex_relocks],
-		boss.vortex_relocks >= 2 and boss.locked_direction.x < -0.5)
-	_check("Wrath fires high-speed landing fan barrage at dash turn (bursts=%d, new_bullets=%d)" % [boss.dash_fan_bursts, boss.spawned_bullets - bullets_before],
-		boss.dash_fan_bursts >= 1 and boss.spawned_bullets - bullets_before >= 5)
-
-	# Wait for combo to enter shortened RECOVER window (0.45..0.65s).
-	var rec_wait := 0
-	while boss.attack_phase != WrathRealmEnemy.Attack.RECOVER and rec_wait < 120:
-		await get_tree().physics_frame
-		rec_wait += 1
-	_check("Wrath P1 recovery is tightened into 0.45-0.65s (got %.2f)" % boss.attack_left,
+		rush_ticks += 1
+	_check("Wrath single straight dash keeps locked direction and velocity constant (dir_dot=%.4f, vel_dot=%.4f, dashes=%d)" % [min_dir_dot, min_vel_dot, boss.vortex_dashes],
+		boss.vortex_dashes == 1 and min_dir_dot >= 0.999 and min_vel_dot >= 0.999)
+	_check("Wrath fires restrained locked-axis cinder fan at dash end (bursts=%d, new_bullets=%d)" % [boss.dash_fan_bursts, boss.spawned_bullets - bullets_before],
+		boss.dash_fan_bursts == 1 and boss.spawned_bullets - bullets_before == WrathSpire.DASH_FAN_SPREAD_P1.size())
+	_check("Wrath enters tightened P1 recovery directly after single dash (got %.2f)" % boss.attack_left,
 		boss.attack_phase == WrathRealmEnemy.Attack.RECOVER and boss.attack_left >= 0.45 and boss.attack_left <= 0.65)
+	_check("Wrath does not re-select VORTEX at 20m while on dash cooldown",
+		not boss.is_vortex_ready() and boss._select_move(20.0) != WrathSpire.Move.VORTEX)
 
 	# 2) 65% and 30% HP thresholds summon 2 Piercers each (capped at 4), staying on dry shelf near rim.
 	boss.set_physics_process(false)

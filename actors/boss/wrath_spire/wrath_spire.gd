@@ -5,7 +5,7 @@ extends WrathRealmEnemy
 ## active period and a gun/blade punish window.
 signal realm_defeated(realm_id: int)
 signal phase_changed(new_phase: int)
-enum Move { VORTEX, FISSURE, SHRAPNEL, VOLLEY, ERUPTION }
+enum Move { VORTEX, FISSURE, SHRAPNEL, VOLLEY, ERUPTION, RAGE_BURST }
 
 const PIERCER_SCENE := preload("res://actors/enemy/wrath/wrath_realm_enemy.tscn")
 const BASE_HEALTH := 6000.0
@@ -18,7 +18,7 @@ const APPROACH_DELAY := 0.25
 const RECOVER_PHASE1 := 0.62
 const RECOVER_PHASE2 := 0.50
 const RECOVER_EXTREME := 0.45
-const LONG_RANGE_DASH_DIST := 13.0
+const LONG_RANGE_DASH_DIST := 19.0
 const RAGE_MAX := 100.0
 const RAGE_PER_DAMAGE := 0.42
 const RAGE_WAVE_RADIUS := 22.0
@@ -26,18 +26,22 @@ const RAGE_WAVE_SPEED := 18.0
 const RAGE_WAVE_DAMAGE := 14.0
 const RAGE_SHARDS := 8
 const RAGE_WINDUP := 0.65
+const RAGE_BURST_HOLD := 0.45
 const VORTEX_RANGE := 60.0
+const VORTEX_WINDUP := 0.75
 const VORTEX_SPEED := 18.0
 const VORTEX_SPEED_PHASE2 := 21.0
+const VORTEX_SPEED_EXTREME := 22.5
 const VORTEX_DASH_TIME := 0.85
-const VORTEX_PHASE1_DASHES := 2
-const VORTEX_PHASE2_DASHES := 3
-const VORTEX_EXTREME_DASHES := 4
+const VORTEX_COOLDOWN_PHASE1 := 7.5
+const VORTEX_COOLDOWN_PHASE2 := 6.0
+const VORTEX_COOLDOWN_EXTREME := 5.0
+const VORTEX_TELEGRAPH_WIDTH := 2.4
 const DASH_TRAIL_INTERVAL := 0.18
-const DASH_FAN_SPREAD_P1 := [-0.36, -0.18, 0.0, 0.18, 0.36]
-const DASH_FAN_SPREAD_P2 := [-0.48, -0.32, -0.16, 0.0, 0.16, 0.32, 0.48]
-const DASH_FAN_SPEED := 29.0
-const DASH_FAN_DAMAGE := 11.0
+const DASH_FAN_SPREAD_P1 := [-0.24, 0.0, 0.24]
+const DASH_FAN_SPREAD_P2 := [-0.36, -0.18, 0.0, 0.18, 0.36]
+const DASH_FAN_SPEED := 23.5
+const DASH_FAN_DAMAGE := 10.0
 const SUMMON_THRESHOLDS := [0.65, 0.30]
 const SUMMON_COUNT_PER_WAVE := 2
 const MAX_ACTIVE_SUMMONS := 4
@@ -66,6 +70,7 @@ var _volley_round := 0
 var _locked_range := 1.0
 var _locked_aim := Vector3.FORWARD
 var _aim_tell: MeshInstance3D
+var _dash_tell: Node3D
 var _rage_tell: MeshInstance3D
 var _dash_wake: MeshInstance3D
 var _dash_trail_left := 0.0
@@ -78,10 +83,11 @@ var _fissure_aftershock_left := -1.0
 var rage := 0.0
 var rage_bursts := 0
 var wall_slams := 0
-var vortex_relocks := 0
+var vortex_dashes := 0
+var vortex_cooldown_left := 0.0
 var dash_fan_bursts := 0
 var piercers_summoned := 0
-var _dashes_left := 0
+var _last_completed_move := -1
 var _wall_burst_ready := false
 var _move_cursor := 0
 var _summon_waves_triggered: Array[bool] = [false, false]
@@ -253,10 +259,10 @@ func _resolve_summon_ground(offset: Vector3, world: World3D) -> Vector3:
 	return global_position + Vector3.UP * 0.12
 
 
-func _clear_summons() -> void:
+func _clear_summons(play_death_fx := true) -> void:
 	for actor in _summoned_piercers:
 		if is_instance_valid(actor) and not actor.is_queued_for_deletion():
-			if not actor.health.is_dead():
+			if play_death_fx and not actor.health.is_dead():
 				actor.health.apply_damage(
 					actor.health.max_health + actor.health.shield_points + 1.0,
 					Hitbox.BodyPart.BODY,
@@ -317,6 +323,8 @@ func _physics_process(delta: float) -> void:
 	phase_elapsed += attack_delta
 	attack_left -= attack_delta
 	_pulse_left -= delta
+	if vortex_cooldown_left > 0.0 and not (move_kind == Move.VORTEX and (attack_phase == Attack.WINDUP or attack_phase == Attack.RUSH)):
+		vortex_cooldown_left = maxf(0.0, vortex_cooldown_left - delta)
 	if _fissure_aftershock_left > 0.0:
 		_fissure_aftershock_left -= attack_delta
 		if _fissure_aftershock_left <= 0.0:
@@ -328,16 +336,21 @@ func _physics_process(delta: float) -> void:
 	model.telegraph = 1.0 if warnings_enabled and attack_phase == Attack.WINDUP else 0.0
 	if is_instance_valid(_aim_tell):
 		_aim_tell.visible = warnings_enabled and attack_phase == Attack.WINDUP
+	if is_instance_valid(_dash_tell):
+		_dash_tell.visible = warnings_enabled and move_kind == Move.VORTEX and attack_phase == Attack.WINDUP
 	if is_instance_valid(_rage_tell):
 		_rage_tell.visible = warnings_enabled and _rage_primed and attack_phase == Attack.WINDUP
 	if attack_phase == Attack.APPROACH:
 		_pursue_target(delta, flat)
 		if rage >= RAGE_MAX:
 			_prime_rage_burst()
-		elif flat.length() > LONG_RANGE_DASH_DIST:
-			begin_move(Move.VORTEX)
 		elif attack_left <= 0:
-			begin_move(move_kind)
+			if flat.length() > LONG_RANGE_DASH_DIST and is_vortex_ready() and _last_completed_move != Move.VORTEX:
+				begin_move(Move.VORTEX)
+			else:
+				if move_kind == Move.VORTEX and not is_vortex_ready():
+					move_kind = _select_move(flat.length())
+				begin_move(move_kind)
 	elif attack_phase == Attack.WINDUP:
 		_stop()
 		if attack_left <= 0:
@@ -349,8 +362,9 @@ func _physics_process(delta: float) -> void:
 				_rage_primed = false
 				_release_rage_burst()
 			if move_kind == Move.VORTEX:
-				_dashes_left = VORTEX_EXTREME_DASHES if (extreme_measures_active and boss_phase >= 2) else (VORTEX_PHASE2_DASHES if boss_phase >= 2 else VORTEX_PHASE1_DASHES)
-				_start_vortex_dash(false)
+				_start_vortex_dash()
+			elif move_kind == Move.RAGE_BURST:
+				attack_left = RAGE_BURST_HOLD
 			else:
 				attack_left = 0.8
 				if move_kind == Move.FISSURE:
@@ -373,7 +387,7 @@ func _physics_process(delta: float) -> void:
 					_fire_radial(0.0)
 	elif attack_phase == Attack.RUSH:
 		if move_kind == Move.VORTEX:
-			var dash_speed := VORTEX_SPEED_PHASE2 if boss_phase >= 2 else VORTEX_SPEED
+			var dash_speed := _vortex_dash_speed()
 			velocity.x = locked_direction.x * dash_speed
 			velocity.z = locked_direction.z * dash_speed
 			_dash_trail_left -= delta
@@ -386,14 +400,14 @@ func _physics_process(delta: float) -> void:
 				if hp != null:
 					hp.apply_damage(13 * realm_damage_scale, Hitbox.BodyPart.BODY, self, {"tag": &"spire_vortex"})
 				if target.has_method("apply_external_impulse"):
-					target.call("apply_external_impulse", flat.normalized(), 9.0, 0.2)
+					var push_dir := flat.normalized() if flat.length_squared() > 0.0001 else locked_direction
+					target.call("apply_external_impulse", push_dir, 9.0, 0.2)
 			if attack_left <= 0:
-				_fire_dash_fan_barrage()
-				if _dashes_left > 1:
-					_dashes_left -= 1
-					_start_vortex_dash(true)
-				else:
-					_enter_recover()
+				if extreme_measures_active and boss_phase >= 2:
+					_spawn_extreme_dash_eruption()
+				if _wall_burst_ready:
+					_fire_dash_fan_barrage()
+				_enter_recover()
 		else:
 			_stop()
 			if move_kind == Move.SHRAPNEL and phase_elapsed >= 0.35 and not _burst_done:
@@ -440,17 +454,40 @@ func _pursue_target(delta: float, flat: Vector3) -> void:
 		velocity.z = direction.z * run_speed
 	visual.play_motion("walk")
 
-## Every dash segment (initial and each zigzag pivot) re-locks on the player's
-## live coordinates at launch so simple strafing during windup never dodges free.
-func _start_vortex_dash(is_followup: bool) -> void:
-	if _has_live_target():
-		if is_followup and extreme_measures_active:
-			_spawn_extreme_dash_eruption()
-		var to_target := (target.global_position - global_position) * Vector3(1, 0, 1)
-		if to_target.length_squared() > 0.01:
-			locked_direction = to_target.normalized()
-		_face(locked_direction, 1.0)
-		vortex_relocks += 1
+func is_vortex_ready() -> bool:
+	return vortex_cooldown_left <= 0.0
+
+
+func _vortex_cooldown_duration() -> float:
+	if extreme_measures_active and boss_phase >= 2:
+		return VORTEX_COOLDOWN_EXTREME
+	if boss_phase >= 2:
+		return VORTEX_COOLDOWN_PHASE2
+	return VORTEX_COOLDOWN_PHASE1
+
+
+func _vortex_dash_speed() -> float:
+	if extreme_measures_active and boss_phase >= 2:
+		return VORTEX_SPEED_EXTREME
+	if boss_phase >= 2:
+		return VORTEX_SPEED_PHASE2
+	return VORTEX_SPEED
+
+
+func _horizontal_locked_direction() -> Vector3:
+	var flat_dir := Vector3(locked_direction.x, 0.0, locked_direction.z)
+	return flat_dir.normalized() if flat_dir.length_squared() > 0.0001 else Vector3.BACK
+
+
+## Single straight-line charge along the direction locked at windup. Never turns
+## or re-locks mid-dash so lateral strafing / dashing cleanly evades the lane.
+func _start_vortex_dash() -> void:
+	locked_direction = _horizontal_locked_direction()
+	_face(locked_direction, 1.0)
+	vortex_dashes += 1
+	vortex_cooldown_left = _vortex_cooldown_duration()
+	if extreme_measures_active and boss_phase >= 2:
+		_spawn_extreme_dash_eruption()
 	_dash_trail_left = 0.0
 	_spawn_dash_ripple(3.0, 0.42)
 	attack_left = VORTEX_DASH_TIME
@@ -474,13 +511,12 @@ func _spawn_dash_ripple(radius: float, duration: float) -> void:
 	)
 
 
-## High-speed volcanic fan barrage released at the end of a dash segment to cut
-## off straight-line backpedaling.
+## Restrained momentum cinder fan released strictly along the locked charge axis
+## at dash completion when the charge did not already slam a wall.
 func _fire_dash_fan_barrage() -> void:
-	if not _has_live_target() or get_parent() == null:
+	if get_parent() == null:
 		return
-	var aim_flat := (target.global_position - global_position) * Vector3(1, 0, 1)
-	var base_dir := aim_flat.normalized() if aim_flat.length_squared() > 0.01 else locked_direction
+	var base_dir := _horizontal_locked_direction()
 	var spread: Array = DASH_FAN_SPREAD_P2 if boss_phase >= 2 else DASH_FAN_SPREAD_P1
 	var origin_base := global_position + Vector3.UP * 1.45
 	for angle_val in spread:
@@ -534,6 +570,7 @@ func _release_extreme_fissure_aftershock() -> void:
 	extreme_combos_triggered += 1
 
 func _enter_recover() -> void:
+	_last_completed_move = move_kind
 	attack_phase = Attack.RECOVER
 	if extreme_measures_active and boss_phase >= 2:
 		attack_left = RECOVER_EXTREME
@@ -541,42 +578,60 @@ func _enter_recover() -> void:
 		attack_left = RECOVER_PHASE2
 	else:
 		attack_left = RECOVER_PHASE1
-	_dashes_left = 0
 	_wall_burst_ready = false
 	if is_instance_valid(_dash_wake):
 		_dash_wake.visible = false
 
 func _select_move(distance: float) -> int:
-	if distance > LONG_RANGE_DASH_DIST:
+	if distance > LONG_RANGE_DASH_DIST and is_vortex_ready() and move_kind != Move.VORTEX and _last_completed_move != Move.VORTEX:
 		return Move.VORTEX
 	var moves: Array[int] = NEAR_MOVES if distance <= 11.0 else FAR_MOVES
 	for offset in moves.size():
 		var index := (_move_cursor + offset) % moves.size()
 		var candidate: int = moves[index]
+		if candidate == Move.VORTEX and (not is_vortex_ready() or _last_completed_move == Move.VORTEX):
+			continue
 		if candidate != move_kind:
 			_move_cursor = (index + 1) % moves.size()
 			return candidate
-	return moves[_move_cursor % moves.size()]
+	for candidate in moves:
+		if candidate != Move.VORTEX or (is_vortex_ready() and _last_completed_move != Move.VORTEX):
+			return candidate
+	return Move.VOLLEY
 
 func begin_move(kind: int) -> void:
 	if not _has_live_target() or state == State.DEAD:
 		return
 	move_kind = kind
-	locked_direction = ((target.global_position - global_position) * Vector3(1, 0, 1)).normalized()
+	var flat := (target.global_position - global_position) * Vector3(1, 0, 1)
+	if flat.length_squared() > 0.0001:
+		locked_direction = flat.normalized()
+	elif locked_direction.length_squared() <= 0.0001:
+		locked_direction = Vector3.BACK
 	var aim_offset := target.global_position + Vector3.UP - (global_position + VOLLEY_HEIGHT)
-	_locked_aim = aim_offset.normalized()
+	_locked_aim = aim_offset.normalized() if aim_offset.length_squared() > 0.0001 else locked_direction
 	_locked_range = maxf(aim_offset.length(), 3.2)
 	attack_phase = Attack.WINDUP
-	attack_left = (0.72 if move_kind == Move.VORTEX else (0.95 if move_kind == Move.ERUPTION else 1.05)) * boon_windup_scale
+	if move_kind == Move.VORTEX:
+		attack_left = VORTEX_WINDUP * boon_windup_scale
+	elif move_kind == Move.ERUPTION:
+		attack_left = 0.95 * boon_windup_scale
+	elif move_kind == Move.RAGE_BURST:
+		attack_left = RAGE_WINDUP * boon_windup_scale
+	else:
+		attack_left = 1.05 * boon_windup_scale
 	phase_elapsed = 0
 	_volley_round = 0
-	_dashes_left = 0
 	_wall_burst_ready = false
 	_clear_aim_tell()
 	if move_kind == Move.VOLLEY:
 		_face(locked_direction, 1.0)
 		if warnings_enabled:
 			_show_aim_tell()
+	elif move_kind == Move.VORTEX:
+		_face(locked_direction, 1.0)
+		if warnings_enabled:
+			_show_dash_tell()
 	elif move_kind == Move.ERUPTION:
 		_spawn_eruptions()
 
@@ -663,9 +718,107 @@ func _show_aim_tell() -> void:
 	_aim_tell.global_position = from
 	_aim_tell.look_at(from - dir, up)
 
+func _show_dash_tell() -> void:
+	var parent := get_parent()
+	if parent == null:
+		return
+	var dir := _horizontal_locked_direction()
+	var max_span := _vortex_dash_speed() * VORTEX_DASH_TIME
+	var span := max_span
+	var world := get_world_3d()
+	if world != null:
+		var ray_from := global_position + Vector3.UP * 1.1
+		var ray := PhysicsRayQueryParameters3D.create(
+			ray_from,
+			ray_from + dir * max_span,
+			CollisionLayers.WORLD | CollisionLayers.WRATH_BOSS_BOUNDARY,
+			[get_rid()]
+		)
+		var hit := world.direct_space_state.intersect_ray(ray)
+		if not hit.is_empty():
+			span = clampf(ray_from.distance_to(hit.position as Vector3) - 0.55, 2.5, max_span)
+	_dash_tell = Node3D.new()
+	_dash_tell.name = "VortexDashTelegraph"
+	parent.add_child(_dash_tell)
+	var floor_y := BoonVfxStyle.surface_y(parent, global_position, 0.08)
+	var origin := Vector3(global_position.x, floor_y, global_position.z)
+	_dash_tell.global_position = origin
+	_dash_tell.look_at(origin - dir, Vector3.UP)
+
+	var lane := MeshInstance3D.new()
+	lane.name = "DashLaneFloor"
+	lane.mesh = _build_dash_lane_mesh(VORTEX_TELEGRAPH_WIDTH, span)
+	lane.material_override = EnemyVfxStyle.make_trail_material(
+		2,
+		Color(1.0, 0.22, 0.03),
+		Color(1.0, 0.92, 0.48),
+		0.12
+	)
+	lane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_dash_tell.add_child(lane)
+
+	var half_w := VORTEX_TELEGRAPH_WIDTH * 0.5
+	var rail_mesh := EnemyVfxStyle.crossed_trail_mesh(0.24, span)
+	for side_sign: float in [-1.0, 1.0]:
+		var rail := MeshInstance3D.new()
+		rail.name = "DashRailLeft" if side_sign < 0.0 else "DashRailRight"
+		rail.mesh = rail_mesh
+		rail.material_override = EnemyVfxStyle.make_trail_material(
+			4,
+			Color(1.0, 0.28, 0.04),
+			Color(1.0, 0.94, 0.52),
+			0.31 if side_sign < 0.0 else 0.63
+		)
+		rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rail.position = Vector3(side_sign * half_w, 0.14, 0.0)
+		_dash_tell.add_child(rail)
+
+	var spine := MeshInstance3D.new()
+	spine.name = "DashCenterBeam"
+	spine.mesh = EnemyVfxStyle.crossed_trail_mesh(0.22, span)
+	spine.material_override = EnemyVfxStyle.make_trail_material(
+		4,
+		Color(1.0, 0.20, 0.03),
+		Color(1.0, 0.95, 0.56),
+		0.05
+	)
+	spine.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	spine.position = Vector3(0.0, 1.08, 0.0)
+	_dash_tell.add_child(spine)
+	_dash_tell.visible = warnings_enabled
+
+
+func _build_dash_lane_mesh(width: float, length: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw := width * 0.5
+	var segs := 8
+	for s in segs:
+		var t0 := float(s) / float(segs)
+		var t1 := float(s + 1) / float(segs)
+		var u0 := lerpf(0.08, 0.86, t0)
+		var u1 := lerpf(0.08, 0.86, t1)
+		var z0 := t0 * length
+		var z1 := t1 * length
+		var a := Vector3(-hw, 0.0, z0)
+		var b := Vector3(hw, 0.0, z0)
+		var c := Vector3(hw, 0.0, z1)
+		var d := Vector3(-hw, 0.0, z1)
+		st.set_uv(Vector2(u0, 0.0)); st.add_vertex(a)
+		st.set_uv(Vector2(u0, 1.0)); st.add_vertex(b)
+		st.set_uv(Vector2(u1, 1.0)); st.add_vertex(c)
+		st.set_uv(Vector2(u0, 0.0)); st.add_vertex(a)
+		st.set_uv(Vector2(u1, 1.0)); st.add_vertex(c)
+		st.set_uv(Vector2(u1, 0.0)); st.add_vertex(d)
+	st.generate_normals()
+	return st.commit()
+
+
 func _clear_aim_tell() -> void:
 	if is_instance_valid(_aim_tell): _aim_tell.queue_free()
 	_aim_tell = null
+	if is_instance_valid(_dash_tell): _dash_tell.queue_free()
+	_dash_tell = null
 	if is_instance_valid(_rage_tell): _rage_tell.queue_free()
 	_rage_tell = null
 
@@ -696,7 +849,7 @@ func _prime_rage_burst() -> void:
 		return
 	rage = 0.0
 	_rage_primed = true
-	begin_move(Move.VORTEX)
+	begin_move(Move.VORTEX if is_vortex_ready() else Move.RAGE_BURST)
 	attack_left = RAGE_WINDUP * boon_windup_scale
 	if warnings_enabled:
 		_show_rage_tell()
@@ -769,7 +922,8 @@ func _on_died(source: Node) -> void:
 	_audio.stop()
 	rage = 0.0
 	_rage_primed = false
-	_dashes_left = 0
+	vortex_cooldown_left = 0.0
+	_last_completed_move = -1
 	_wall_burst_ready = false
 	_fissure_aftershock_left = -1.0
 	if is_instance_valid(arena) and arena.has_method("set_deprivation"):
@@ -786,4 +940,4 @@ func _clear_bullets() -> void:
 
 func _exit_tree() -> void:
 	_clear_bullets()
-	_clear_summons()
+	_clear_summons(false)

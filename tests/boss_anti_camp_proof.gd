@@ -1,7 +1,7 @@
 extends Node3D
 ## Captures real Forward+ Windows Godot proof screenshots of:
 ## 01) Sloth Colossus: long-range Gravity Anchor Well + Predictive Heavy Cannon + Shield Pylons & Tethers
-## 02) Wrath Spire: zigzag flame dash + landing fan barrage + summoned Piercers
+## 02) Wrath Spire: straight-line locked flame dash + landing cinder fan + summoned Piercers
 
 const SLOTH_ARENA := preload("res://maps/realms/sloth_boss.tscn")
 const WRATH_ARENA := preload("res://maps/realms/wrath_boss.tscn")
@@ -84,11 +84,11 @@ func _capture_wrath() -> void:
 	boss.health.apply_damage(boss.health.max_health * 0.38, Hitbox.BodyPart.BODY, room.player, {"true_damage": true})
 	await _frames(4)
 
-	# Trigger VORTEX zigzag dash and shift player laterally so segment 2 pivots sharply!
+	# Trigger single straight-line VORTEX dash and shift player laterally so player cleanly evades the lane.
 	boss.begin_move(WrathSpire.Move.VORTEX)
 	var wait := 0
-	while boss.dash_fan_bursts < 1 and wait < 120:
-		if wait == 52:
+	while boss.dash_fan_bursts < 1 and wait < 140:
+		if wait == 24:
 			room.player.global_position = Vector3(-6.0, 0.05, 9.0)
 		await get_tree().physics_frame
 		wait += 1
