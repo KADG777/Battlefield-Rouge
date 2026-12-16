@@ -98,9 +98,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .godot
-          key: godot-import-${{ env.GODOT_VERSION }}-${{ github.sha }}
+          key: godot-import-v2-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot') }}-${{ hashFiles('**/*.import') }}-${{ github.sha }}
           restore-keys: |
-            godot-import-${{ env.GODOT_VERSION }}-
+            godot-import-v2-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot') }}-${{ hashFiles('**/*.import') }}-
+            godot-import-v2-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot') }}-
 
       - name: Install Godot
         env:
@@ -147,9 +148,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .godot
-          key: godot-import-${{ env.GODOT_VERSION }}-${{ github.sha }}
+          key: godot-import-v2-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot') }}-${{ hashFiles('**/*.import') }}-${{ github.sha }}
           restore-keys: |
-            godot-import-${{ env.GODOT_VERSION }}-
+            godot-import-v2-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot') }}-${{ hashFiles('**/*.import') }}-
+            godot-import-v2-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot') }}-
 
       - name: Install Godot
         env:
@@ -195,9 +197,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .godot
-          key: godot-import-${{ env.GODOT_VERSION }}-${{ github.sha }}
+          key: godot-import-v2-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot') }}-${{ hashFiles('**/*.import') }}-${{ github.sha }}
           restore-keys: |
-            godot-import-${{ env.GODOT_VERSION }}-
+            godot-import-v2-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot') }}-${{ hashFiles('**/*.import') }}-
+            godot-import-v2-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot') }}-
 
       - name: Install Godot
         env:

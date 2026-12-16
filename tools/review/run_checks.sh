@@ -231,14 +231,38 @@ check_godot_bin() {
 if want_step r2 && [ "$TIER" -ge 1 ]; then
 	echo "== R2 import"
 	if check_godot_bin; then
+		had_godot_cache=0
+		[ -d "$ROOT/.godot" ] && had_godot_cache=1
+		cold_retry=0
 		run_godot_isolated import 600 "$ROOT" --import --path .
 		rc=$?
 		errs="$(godot_errors "$LOG/import.log")"
+		if { [ "$rc" != 0 ] || [ -n "$errs" ]; } && [ "$had_godot_cache" = 1 ]; then
+			err_count=0
+			[ -n "$errs" ] && err_count="$(printf '%s\n' "$errs" | grep -c .)"
+			cp -f "$LOG/import.log" "$LOG/import_cached.log"
+			info "cached .godot/ import failed (exit $rc, $err_count error lines); clearing .godot/ and retrying cold import"
+			rm -rf "$ROOT/.godot"
+			cold_retry=1
+			run_godot_isolated import 600 "$ROOT" --import --path .
+			rc=$?
+			errs="$(godot_errors "$LOG/import.log")"
+		fi
 		if [ "$rc" != 0 ] || [ -n "$errs" ]; then
-			fail "import exit $rc, $(echo "$errs" | grep -c .) error lines"
-			echo "$errs" | sort | uniq -c | sort -rn | head -10 | sed 's/^/      /'
+			err_count=0
+			[ -n "$errs" ] && err_count="$(printf '%s\n' "$errs" | grep -c .)"
+			if [ "$cold_retry" = 1 ]; then
+				fail "cold import retry exit $rc, $err_count error lines (after clearing .godot/)"
+			else
+				fail "import exit $rc, $err_count error lines (cold)"
+			fi
+			[ -n "$errs" ] && printf '%s\n' "$errs" | sort | uniq -c | sort -rn | head -10 | sed 's/^/      /'
+		elif [ "$cold_retry" = 1 ]; then
+			ok "cold import retry succeeded after clearing stale .godot/ cache ($("$GODOT" --version 2>/dev/null | head -1))"
+		elif [ "$had_godot_cache" = 1 ]; then
+			ok "imports with no errors using cached .godot/ ($("$GODOT" --version 2>/dev/null | head -1))"
 		else
-			ok "imports with no errors ($("$GODOT" --version 2>/dev/null | head -1))"
+			ok "cold import succeeded with no errors ($("$GODOT" --version 2>/dev/null | head -1))"
 		fi
 	fi
 fi
@@ -300,7 +324,9 @@ if want_step r4 && [ "$TIER" -ge 3 ]; then
 			wt_root="$(mktemp -d)"
 			wt="$wt_root/base"
 			if git worktree add -q --detach "$wt" "$BASE" > /dev/null 2>&1; then
-				[ -d "$ROOT/.godot" ] && cp -a "$ROOT/.godot" "$wt/.godot"
+				if [ -d "$ROOT/.godot" ] && cmp -s "$ROOT/project.godot" "$wt/project.godot"; then
+					cp -a "$ROOT/.godot" "$wt/.godot"
+				fi
 				run_godot_isolated base_import 600 "$wt" --import --path . || true
 				run_godot_isolated fixture_base "$TEST_TIMEOUT" "$wt" --fixed-fps 60 --path . res://tests/fixture_test.tscn || true
 				git worktree remove --force "$wt" > /dev/null 2>&1 || rm -rf "$wt"
