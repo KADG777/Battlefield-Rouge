@@ -28,11 +28,18 @@ func _ready() -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_size(Vector2i(1280, 720))
 	get_viewport().size = Vector2i(1280, 720)
+	var prev_settings_path := GameSettings.settings_path
+	var tmp_settings := "user://crystal_modal_motion_proof_%d.cfg" % OS.get_process_id()
+	GameSettings.settings_path = tmp_settings
 	await _frames(3)
 
 	await _capture_weapon_armory()
 	await _capture_combat_modals()
 
+	GameSettings.settings_path = prev_settings_path
+	var abs_cfg := ProjectSettings.globalize_path(tmp_settings)
+	if FileAccess.file_exists(abs_cfg):
+		DirAccess.remove_absolute(abs_cfg)
 	print("CRYSTAL_MODAL_MOTION_PROOF %s" % ("ALL PASSED" if _failures == 0 else "FAIL (%d)" % _failures))
 	get_tree().quit(0 if _failures == 0 else 1)
 

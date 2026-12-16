@@ -833,7 +833,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func close(immediate := false) -> void:
-	if _closing or _closed_emitted:
+	if _closed_emitted or (_closing and not immediate):
 		return
 	_closing = true
 	if _motion != null:
@@ -860,6 +860,11 @@ func _finish_close() -> void:
 func _exit_tree() -> void:
 	if _motion != null:
 		_motion.cancel()
-	if not _closed_emitted and is_inside_tree():
-		get_tree().paused = _previous_pause
+	if not _closed_emitted:
+		if _store != null:
+			if _store.changed.is_connected(_refresh):
+				_store.changed.disconnect(_refresh)
+			_store.save()
+		if is_inside_tree() and get_tree() != null:
+			get_tree().paused = _previous_pause
 		Input.mouse_mode = _previous_mouse

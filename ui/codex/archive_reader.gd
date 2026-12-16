@@ -8,6 +8,7 @@ var archive: Dictionary = {}
 var diary: Control
 var _back: Button
 var _closing := false
+var _close_finished := false
 var _motion: CrystalModalMotion
 
 
@@ -52,13 +53,18 @@ func _ready() -> void:
 
 
 func close(immediate := false) -> void:
-	if _closing:
+	if _close_finished or (_closing and not immediate):
 		return
 	_closing = true
-	if _motion != null:
-		_motion.play_close(func(): closed.emit(), immediate)
-	else:
+	var finish := func() -> void:
+		if _close_finished:
+			return
+		_close_finished = true
 		closed.emit()
+	if _motion != null:
+		_motion.play_close(finish, immediate)
+	else:
+		finish.call()
 
 
 func _exit_tree() -> void:

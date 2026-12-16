@@ -40,6 +40,8 @@ static var sfx_enabled := true
 
 static var _open_chime: AudioStreamWAV
 static var _close_chime: AudioStreamWAV
+static var _cached_reduced_motion_path := ""
+static var _cached_reduced_motion := false
 
 var _host: Node
 var _backdrop: Control
@@ -373,30 +375,39 @@ static func animate_window_open(dialog: Window) -> void:
 		var prev = dialog.get_meta(&"_crystal_win_tween")
 		if prev is Tween and (prev as Tween).is_valid():
 			(prev as Tween).kill()
+	var items: Array[CanvasItem] = []
+	for child in dialog.get_children(true):
+		if child is CanvasItem and is_instance_valid(child):
+			items.append(child as CanvasItem)
 	if RunState.fixture != null or DisplayServer.get_name() == "headless":
-		for child in dialog.get_children():
-			if child is CanvasItem:
-				(child as CanvasItem).modulate.a = 1.0
+		for item in items:
+			item.modulate.a = 1.0
 		return
 	var reduced := is_reduced_motion()
+	var needs_slide := not reduced
+	if not needs_slide and items.is_empty():
+		return
 	var dur := REDUCED_OPEN_DURATION if reduced else OPEN_DURATION
 	var tw := dialog.create_tween()
 	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw.set_parallel(true)
 	dialog.set_meta(&"_crystal_win_tween", tw)
 
-	if not reduced:
+	if needs_slide:
 		var target_pos := dialog.position
 		dialog.position = Vector2i(target_pos.x, target_pos.y + WINDOW_SLIDE_PX)
 		tw.tween_property(dialog, "position", target_pos, dur) \
 			.set_trans(Tween.TRANS_QUINT).set_ease(Tween.EASE_OUT)
 
-	for child in dialog.get_children():
-		if child is CanvasItem:
-			var item := child as CanvasItem
-			item.modulate.a = 0.0
-			tw.tween_property(item, "modulate:a", 1.0, dur * 0.85) \
-				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	for item in items:
+		item.modulate.a = 0.0
+		tw.tween_property(item, "modulate:a", 1.0, dur * 0.85) \
+			.from(0.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+static func set_reduced_motion_cached(value: bool) -> void:
+	_cached_reduced_motion_path = GameSettings.settings_path
+	_cached_reduced_motion = value
 
 
 static func is_reduced_motion() -> bool:
@@ -404,9 +415,12 @@ static func is_reduced_motion() -> bool:
 		return bool(Engine.get_meta(&"crystal_reduced_motion_override"))
 	if DisplayServer.get_name() == "headless":
 		return false
-	var settings := GameSettings.new()
-	settings.load_from(GameSettings.settings_path)
-	return settings.reduced_motion
+	if _cached_reduced_motion_path != GameSettings.settings_path:
+		var settings := GameSettings.new()
+		settings.load_from(GameSettings.settings_path)
+		_cached_reduced_motion_path = GameSettings.settings_path
+		_cached_reduced_motion = settings.reduced_motion
+	return _cached_reduced_motion
 
 
 func _on_open_finished(gen: int) -> void:

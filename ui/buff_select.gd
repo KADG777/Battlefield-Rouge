@@ -256,3 +256,6 @@ func _choose(buff: Buff) -> void:
 func _exit_tree() -> void:
 	if _motion != null:
 		_motion.cancel()
+	if not _close_finished and get_tree() != null:
+		get_tree().paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

@@ -124,6 +124,9 @@ func choose_index(index: int) -> bool:
 
 
 func close(immediate := false, after_close: Callable = Callable()) -> void:
+	if _close_finished or (_resolved and not immediate and _motion != null and _motion.is_closing()):
+		return
+	_resolved = true
 	var finish := func() -> void:
 		if _close_finished:
 			return
@@ -142,6 +145,18 @@ func close(immediate := false, after_close: Callable = Callable()) -> void:
 		_motion.play_close(finish, immediate)
 	else:
 		finish.call()
+
+
+func dismiss_for_transition() -> void:
+	_resolved = true
+	_close_finished = true
+	if _motion != null:
+		_motion.cancel()
+	for tw in _tweens:
+		if tw.is_valid():
+			tw.kill()
+	_tweens.clear()
+	queue_free()
 
 
 func _exit_tree() -> void:

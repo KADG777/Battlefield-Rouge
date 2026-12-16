@@ -205,7 +205,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func close(immediate := false) -> void:
-	if _closed:
+	if _close_finished or (_closed and not immediate):
 		return
 	_closed = true
 	if _motion != null:

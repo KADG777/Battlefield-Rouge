@@ -172,6 +172,18 @@ func _restore_and_close(after_close: Callable = Callable(), immediate := false) 
 		finish.call()
 
 
+func dismiss_for_transition() -> void:
+	_resolved = true
+	_close_finished = true
+	if _motion != null:
+		_motion.cancel()
+	for tw in _tweens:
+		if tw.is_valid():
+			tw.kill()
+	_tweens.clear()
+	queue_free()
+
+
 func _exit_tree() -> void:
 	if _motion != null:
 		_motion.cancel()

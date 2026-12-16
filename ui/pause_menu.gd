@@ -60,6 +60,8 @@ func setup(settings: GameSettings, player: Player = null, director: ZoneDirector
 	_settings = settings
 	_player = player
 	_director = director
+	if _settings != null:
+		CrystalModalMotion.set_reduced_motion_cached(_settings.reduced_motion)
 	_refresh()
 	_refresh_exit_controls()
 
@@ -116,7 +118,7 @@ func _return_to_title() -> void:
 
 
 func _close(leaving_scene: bool, immediate := false) -> void:
-	if not _open or _closing:
+	if not _open or (_closing and not immediate):
 		return
 	_closing = true
 	if not _awaiting_action.is_empty():
@@ -128,6 +130,8 @@ func _close(leaving_scene: bool, immediate := false) -> void:
 
 
 func _finish_close(leaving_scene: bool) -> void:
+	if not _open:
+		return
 	_closing = false
 	_open = false
 	visible = false
@@ -149,18 +153,29 @@ func _finish_close(leaving_scene: bool) -> void:
 func _exit_tree() -> void:
 	if _motion != null:
 		_motion.cancel()
-	if _open and get_tree() != null:
+	if _open:
+		if _settings != null and (DisplayServer.get_name() != "headless" or allow_headless):
+			_settings.save_to(GameSettings.settings_path)
 		_open = false
 		_closing = false
-		get_tree().paused = _was_paused
+		if get_tree() != null:
+			get_tree().paused = _was_paused
 		Input.mouse_mode = _prev_mouse_mode
 
 
 func _can_open() -> bool:
 	if _settings == null or not is_node_ready():
 		return false
-	if get_tree().paused and (_director == null or _director.phase != ZoneDirector.Phase.BUFF_SELECT):
-		return false
+	if get_tree().paused:
+		if _director == null or _director.phase != ZoneDirector.Phase.BUFF_SELECT:
+			return false
+		var sel := _director.selection
+		if is_instance_valid(sel):
+			if sel.get("_selected") == true or sel.get("_resolved") == true:
+				return false
+			var sel_motion: Variant = sel.get("_motion")
+			if sel_motion is CrystalModalMotion and (sel_motion as CrystalModalMotion).is_closing():
+				return false
 	if RunState.fixture != null:
 		return false
 	if DisplayServer.get_name() == "headless" and not allow_headless:
@@ -537,6 +552,7 @@ func _slider(parent: VBoxContainer, key: String, text: String, min_value: float,
 
 func _after() -> void:
 	_settings.clamp_values()
+	CrystalModalMotion.set_reduced_motion_cached(_settings.reduced_motion)
 	_settings.changed.emit()
 	_update_preview()
 	_update_colors()

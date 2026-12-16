@@ -1046,7 +1046,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func close(immediate := false) -> void:
-	if _closed:
+	if _close_finished or (_closed and not immediate):
 		return
 	_closed = true
 	if _motion != null:
@@ -1073,6 +1073,9 @@ func _exit_tree() -> void:
 		_motion.cancel()
 	if is_instance_valid(store) and store.changed.is_connected(_refresh):
 		store.changed.disconnect(_refresh)
-	if not _close_finished and get_tree() != null:
-		get_tree().paused = _was_paused
+	if not _close_finished:
+		if is_instance_valid(store):
+			store.save()
+		if get_tree() != null:
+			get_tree().paused = _was_paused
 		Input.mouse_mode = _previous_mouse

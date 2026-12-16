@@ -175,7 +175,7 @@ func try_open() -> bool:
 
 
 func close(immediate := false) -> void:
-	if not opened or _closing:
+	if not opened or (_closing and not immediate):
 		return
 	_closing = true
 	if _motion != null:
@@ -185,6 +185,8 @@ func close(immediate := false) -> void:
 
 
 func _finish_close() -> void:
+	if not opened:
+		return
 	opened = false
 	_closing = false
 	hide()
