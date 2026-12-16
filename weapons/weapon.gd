@@ -14,6 +14,8 @@ signal ammo_refilled
 signal fan_hammer_started
 signal fan_hammer_finished
 signal hit_landed(headshot: bool, killed: bool)
+## An enemy crystal shield absorbed part or all of the hit (`broken` = shattered).
+signal shield_hit(broken: bool)
 ## A shield or barrier cancelled the hit; listeners answer with a block cue and
 ## the world gets deflect sparks instead of ordinary crystal shards.
 signal hit_blocked(point: Vector3, normal: Vector3)
@@ -21,6 +23,8 @@ signal hit_blocked(point: Vector3, normal: Vector3)
 signal hit_evaded(point: Vector3)
 ## Degrees of camera kick for this shot. `manual` is the fraction that stays.
 signal recoil(pitch: float, yaw: float, manual: float)
+## Directional camera roll kick (degrees, presentation only).
+signal roll_kick(degrees: float)
 ## Camera shake for this shot, already scaled for aiming: peak degrees,
 ## FOV punch as a fraction of the current FOV, and its length in seconds. Pure
 ## presentation; the owner applies it to the view, never to where bullets go.
@@ -33,17 +37,19 @@ const SHOOT_MASK := CollisionLayers.WORLD | CollisionLayers.HITBOXES
 ## Voices for gunshots. A shot rings on its own voice, so a burst cannot cut the
 ## tail of the one before it (assigning a new stream to a playing
 ## AudioStreamPlayer stops it).
-const SHOT_VOICES := 6
+const SHOT_VOICES := 8
+const WEAPON_DRY_BUS := &"WeaponDry"
+const WEAPON_TAIL_BUS := &"WeaponTail"
 ## Fixed seed for every random thing the player *sees or hears* from the gun
 ## (kick direction, pitch). Separate from the global generator, which belongs to
 ## the simulation (ADR 0005).
 const FEEL_SEED := 0x6B1CC
 ## Per-shot playback variation: pitch and level, from the private feel generator.
-const SHOT_PITCH_JITTER := 0.05
-const SHOT_VOLUME_JITTER_DB := 1.0
+const SHOT_PITCH_JITTER := 0.035
+const SHOT_VOLUME_JITTER_DB := 0.75
 ## A burst overlaps several voices; from this count on the incoming shot is
-## quieter, so rapid pistol fire does not grow louder and harsher.
-const SHOT_VOICE_DUCK_COUNT := 3
+## quieter, so rapid fire does not grow louder and harsher.
+const SHOT_VOICE_DUCK_COUNT := 4
 const SHOT_VOICE_DUCK_DB := -2.0
 const BEAM_COLOR_COLD := Color(0.32, 0.82, 1.0, 0.85)
 const BEAM_COLOR_HOT := Color(1.0, 0.24, 0.18, 0.95)
@@ -151,14 +157,32 @@ var _barrel_spin_speed := 0.0
 var _barrel_spin_angle := 0.0
 var _shot_voices: Array[AudioStreamPlayer] = []
 var _next_voice := 0
+var _gunshot_variants: Array[AudioStreamWAV] = []
+var _fan_variants: Array[AudioStreamWAV] = []
+var _variant_seq := 0
+var _fan_variant_seq := 0
 ## Reload and dry-fire clicks. Never shares a voice with a gunshot.
 var _handling_voice: AudioStreamPlayer
 ## Low-ammo crystal tick. Its own voice, so it layers over a gunshot tail.
 var _low_ammo_sound: AudioStreamWAV
 var _low_ammo_voice: AudioStreamPlayer
-## Continuous rotary motor loop for spin-up weapons. Never shares a gunshot voice.
+## Continuous rotary motor loop & stop-fire brake for spin-up weapons.
 var _spin_loop_sound: AudioStreamWAV
+var _spindown_sound: AudioStreamWAV
 var _spin_voice: AudioStreamPlayer
+var _spindown_voice: AudioStreamPlayer
+var _gatling_was_firing := false
+var _gatling_chatter_time := 0.0
+## Continuous 3-layer stereo laser audio (foundation on _shot_voices[0], plus
+## dedicated shimmer air & pitch-climbing harmonic chord + ignition snap).
+var _laser_ignite_sound: AudioStreamWAV
+var _beam_shimmer_sound: AudioStreamWAV
+var _beam_harm_sound: AudioStreamWAV
+var _beam_shimmer_voice: AudioStreamPlayer
+var _beam_harm_voice: AudioStreamPlayer
+var _beam_audio_active := false
+var _beam_lock_blend := 0.0
+var _roll_parity := 1.0
 var _spring := ViewSpring.new()
 var _view_base := Vector3.ZERO
 ## Impacts of the current shot that still get the full debris / droplet effect,
@@ -186,16 +210,31 @@ func _ready() -> void:
 	_dry_sound = ProceduralAudio.generate("dry")
 	_feel_rng.seed = FEEL_SEED
 	_crit_rng.seed = CRIT_SEED
+	var dry_bus: StringName = WEAPON_DRY_BUS if AudioServer.get_bus_index(WEAPON_DRY_BUS) >= 0 else &"Master"
+	var tail_bus: StringName = WEAPON_TAIL_BUS if AudioServer.get_bus_index(WEAPON_TAIL_BUS) >= 0 else dry_bus
 	_handling_voice = AudioStreamPlayer.new()
+	_handling_voice.bus = dry_bus
 	add_child(_handling_voice)
 	_low_ammo_sound = ProceduralAudio.generate("pistol_low_ammo")
 	_low_ammo_voice = AudioStreamPlayer.new()
+	_low_ammo_voice.bus = dry_bus
 	_low_ammo_voice.stream = _low_ammo_sound
 	add_child(_low_ammo_voice)
 	_spin_voice = AudioStreamPlayer.new()
+	_spin_voice.bus = dry_bus
 	add_child(_spin_voice)
+	_spindown_voice = AudioStreamPlayer.new()
+	_spindown_voice.bus = dry_bus
+	add_child(_spindown_voice)
+	_beam_shimmer_voice = AudioStreamPlayer.new()
+	_beam_shimmer_voice.bus = tail_bus
+	add_child(_beam_shimmer_voice)
+	_beam_harm_voice = AudioStreamPlayer.new()
+	_beam_harm_voice.bus = dry_bus
+	add_child(_beam_harm_voice)
 	for voice in SHOT_VOICES:
 		var player := AudioStreamPlayer.new()
+		player.bus = dry_bus
 		add_child(player)
 		_shot_voices.append(player)
 	if data == null:
@@ -206,15 +245,7 @@ func _ready() -> void:
 	add_child(initial_view)
 	ammo = magazine_capacity()
 	reserve = data.reserve_ammo
-	_gunshot = ProceduralAudio.generate(data.gunshot_sound)
-	if data.is_beam:
-		_overheat_vent_sound = ProceduralAudio.generate("laser_overheat_vent")
-	if data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER:
-		ProceduralAudio.generate("gun_pistol_fan")
-	if data.spin_up_time > 0.0:
-		_spin_loop_sound = ProceduralAudio.generate("gatling_spin_loop")
-	_spring.stiffness = data.view_spring_stiffness
-	_spring.damping = data.view_spring_damping
+	sync_audio_and_spring_for_data()
 	_view_base = data.hip_position
 	bind_view(initial_view)
 	_view.position = _view_base
@@ -247,6 +278,45 @@ func _exit_tree() -> void:
 	if _spin_voice != null:
 		_spin_voice.stop()
 		_spin_voice.stream = null
+	if _spindown_voice != null:
+		_spindown_voice.stop()
+		_spindown_voice.stream = null
+	if _beam_shimmer_voice != null:
+		_beam_shimmer_voice.stop()
+		_beam_shimmer_voice.stream = null
+	if _beam_harm_voice != null:
+		_beam_harm_voice.stop()
+		_beam_harm_voice.stream = null
+
+
+## Refreshes cached shot variants, beam/spin streams, and dual-spring parameters
+## whenever `data` is initialized or swapped by `Player.equip_weapon`.
+func sync_audio_and_spring_for_data() -> void:
+	if data == null:
+		return
+	_stop_beam_audio()
+	_gatling_was_firing = false
+	_variant_seq = 0
+	_fan_variant_seq = 0
+	_gunshot = ProceduralAudio.generate(data.gunshot_sound)
+	_gunshot_variants.clear()
+	if not data.is_beam:
+		_gunshot_variants.assign(ProceduralAudio.generate_variants(data.gunshot_sound, ProceduralAudio.SHOT_VARIANT_COUNT))
+	_fan_variants.clear()
+	if data.secondary_mode == WeaponData.SecondaryMode.FAN_HAMMER:
+		_fan_variants.assign(ProceduralAudio.generate_variants("gun_pistol_fan", ProceduralAudio.SHOT_VARIANT_COUNT))
+	if data.is_beam:
+		_overheat_vent_sound = ProceduralAudio.generate("laser_overheat_vent")
+		_laser_ignite_sound = ProceduralAudio.generate("laser_ignite")
+		_beam_shimmer_sound = ProceduralAudio.generate("laser_loop_shimmer")
+		_beam_harm_sound = ProceduralAudio.generate("laser_loop_harmonic")
+	if data.spin_up_time > 0.0:
+		_spin_loop_sound = ProceduralAudio.generate("gatling_spin_loop")
+		_spindown_sound = ProceduralAudio.generate("gatling_spindown")
+	_spring.stiffness = data.view_spring_stiffness
+	_spring.damping = data.view_spring_damping
+	_spring.rot_stiffness = data.view_rot_stiffness
+	_spring.rot_damping = data.view_rot_damping
 
 
 func can_ads() -> bool:
@@ -449,7 +519,10 @@ func bind_view(new_view: Node3D) -> void:
 	_barrel_spin_speed = 0.0
 	_barrel_spin_angle = 0.0
 	_secondary_spin_active = false
+	_gatling_was_firing = false
 	_stop_spin_audio()
+	_stop_spindown_audio()
+	_stop_beam_audio()
 	if data != null and data.spin_up_time > 0.0 and _spin_loop_sound == null:
 		_spin_loop_sound = ProceduralAudio.generate("gatling_spin_loop")
 	if not is_instance_valid(_view):
@@ -788,14 +861,32 @@ func _step_combat_process(delta: float) -> void:
 	_sync_view_thermal_state()
 
 
-## ADS / hip position, plus whatever the shot spring is still doing on top.
+## ADS / hip position, plus whatever the shot spring and high-RPM chatter are doing.
 func _apply_view_pose(delta: float) -> void:
 	_spring.step(delta)
 	if not is_instance_valid(_view):
 		return
-	_view.position = _view_base + _spring.position
-	_view.rotation = Vector3(deg_to_rad(_spring.rotation.x), deg_to_rad(_spring.rotation.y),
-		deg_to_rad(_spring.rotation.z))
+	var jitter_pos := Vector3.ZERO
+	var jitter_rot := Vector3.ZERO
+	if data != null and data.spin_up_time > 0.0 and spin_progress > 0.05:
+		_gatling_chatter_time += delta
+		var fire_amp := 1.0 if _gatling_was_firing else 0.30
+		var sp := clampf(spin_progress, 0.0, 1.0) * fire_amp
+		jitter_pos.z = sin(_gatling_chatter_time * 185.0) * 0.0028 * sp
+		jitter_pos.x = cos(_gatling_chatter_time * 142.0) * 0.0014 * sp
+		jitter_rot.z = sin(_gatling_chatter_time * 165.0) * 0.55 * sp
+	elif data != null and data.is_beam and is_beam_active():
+		_gatling_chatter_time += delta
+		var heat_j := 0.25 + 0.75 * beam_heat + 0.5 * beam_overheat_pressure
+		jitter_pos.x = sin(_gatling_chatter_time * 130.0) * 0.0010 * heat_j
+		jitter_pos.y = cos(_gatling_chatter_time * 157.0) * 0.0010 * heat_j
+		jitter_rot.z = sin(_gatling_chatter_time * 118.0) * 0.40 * heat_j
+	_view.position = _view_base + _spring.position + jitter_pos
+	_view.rotation = Vector3(
+		deg_to_rad(_spring.rotation.x + jitter_rot.x),
+		deg_to_rad(_spring.rotation.y + jitter_rot.y),
+		deg_to_rad(_spring.rotation.z + jitter_rot.z)
+	)
 
 
 func _step_barrel_spin(delta: float) -> void:
@@ -836,6 +927,79 @@ func _stop_spin_audio() -> void:
 		_spin_voice.stop()
 
 
+func _stop_spindown_audio() -> void:
+	if _spindown_voice != null and _spindown_voice.playing:
+		_spindown_voice.stop()
+
+
+func _play_gatling_spindown() -> void:
+	if _spindown_voice == null or not is_inside_tree():
+		return
+	if _spindown_sound == null:
+		_spindown_sound = ProceduralAudio.generate("gatling_spindown")
+	_spindown_voice.stream = _spindown_sound
+	_spindown_voice.pitch_scale = lerpf(0.86, 1.08, clampf(spin_progress, 0.0, 1.0))
+	_spindown_voice.volume_db = -4.5
+	_spindown_voice.play()
+
+
+func _update_beam_audio(delta: float, hitting_enemy: bool) -> void:
+	if not is_inside_tree() or _shot_voices.is_empty():
+		return
+	var lock_target := 1.0 if hitting_enemy else 0.0
+	_beam_lock_blend = move_toward(_beam_lock_blend, lock_target, delta * (6.0 if hitting_enemy else 3.5))
+	var base_voice := _shot_voices[0]
+	if not _beam_audio_active:
+		_beam_audio_active = true
+		if _laser_ignite_sound == null:
+			_laser_ignite_sound = ProceduralAudio.generate("laser_ignite")
+		_play_handling(_laser_ignite_sound, -3.5)
+		if base_voice.stream != _gunshot:
+			base_voice.stream = _gunshot
+		base_voice.play()
+		if _beam_shimmer_voice != null:
+			if _beam_shimmer_sound == null:
+				_beam_shimmer_sound = ProceduralAudio.generate("laser_loop_shimmer")
+			_beam_shimmer_voice.stream = _beam_shimmer_sound
+			_beam_shimmer_voice.play()
+		if _beam_harm_voice != null:
+			if _beam_harm_sound == null:
+				_beam_harm_sound = ProceduralAudio.generate("laser_loop_harmonic")
+			_beam_harm_voice.stream = _beam_harm_sound
+			_beam_harm_voice.play()
+	var ramp := clampf(beam_heat, 0.0, 1.0)
+	var stress := clampf(beam_overheat_pressure, 0.0, 1.0)
+	var intensity := clampf(ramp * 0.72 + _beam_lock_blend * 0.20 + stress * 0.25, 0.0, 1.15)
+	if not base_voice.playing:
+		base_voice.stream = _gunshot
+		base_voice.play()
+	base_voice.pitch_scale = lerpf(0.94, 1.14, ramp) + 0.05 * stress
+	base_voice.volume_db = lerpf(-9.5, -4.0, ramp)
+	if _beam_shimmer_voice != null:
+		if not _beam_shimmer_voice.playing:
+			_beam_shimmer_voice.play()
+		_beam_shimmer_voice.pitch_scale = lerpf(0.92, 1.32, ramp) + 0.12 * stress
+		_beam_shimmer_voice.volume_db = lerpf(-11.5, -4.0, ramp) + 2.0 * _beam_lock_blend
+	if _beam_harm_voice != null:
+		if not _beam_harm_voice.playing:
+			_beam_harm_voice.play()
+		# Strong Symmetra-inspired harmonic climb (+10 semitones across full ramp + lock).
+		_beam_harm_voice.pitch_scale = lerpf(0.85, 1.54, clampf(intensity, 0.0, 1.0))
+		_beam_harm_voice.volume_db = lerpf(-15.0, -3.5, clampf(intensity, 0.0, 1.0))
+
+
+func _stop_beam_audio() -> void:
+	_beam_audio_active = false
+	_beam_lock_blend = 0.0
+	if _beam_shimmer_voice != null and _beam_shimmer_voice.playing:
+		_beam_shimmer_voice.stop()
+	if _beam_harm_voice != null and _beam_harm_voice.playing:
+		_beam_harm_voice.stop()
+	if not _shot_voices.is_empty() and _shot_voices[0].playing and _shot_voices[0].stream == _gunshot \
+			and data != null and data.is_beam:
+		_shot_voices[0].stop()
+
+
 ## Quick blade attacks keep the pistol in hand and only make room to the right.
 func set_melee_active(active: bool) -> void:
 	_melee_active = active
@@ -850,7 +1014,10 @@ func deactivate() -> void:
 	_secondary_spin_held_override = false
 	_secondary_spin_blocked = false
 	_secondary_spin_active = false
+	_gatling_was_firing = false
 	_stop_spin_audio()
+	_stop_spindown_audio()
+	_stop_beam_audio()
 	if is_fan_hammering():
 		_end_fan_hammer()
 	if not active_hammers.is_empty():
@@ -957,9 +1124,11 @@ func try_fire() -> bool:
 	var spread_add_scale := float(_shot_context.get("spread_add_scale", 1.0))
 	_spread = minf(_spread + data.spread_per_shot * spread_add_scale, data.max_spread)
 
-	_play_shot(_gunshot)
-	if ammo <= 2:
-		_low_ammo_voice.play()
+	_play_shot_variant(_gunshot_variants, _gunshot)
+	_play_low_ammo_if_needed()
+	if data.spin_up_time > 0.0:
+		_gatling_was_firing = true
+		_stop_spindown_audio()
 	if _flash != null:
 		_flash.rotation.z = _feel_rng.randf() * TAU
 		_flash.visible = true
@@ -1051,9 +1220,8 @@ func _fire_fan_shot() -> void:
 		data.fan_max_spread * fan_spread_mul
 	)
 
-	_play_shot(ProceduralAudio.generate("gun_pistol_fan"))
-	if ammo <= 2:
-		_low_ammo_voice.play()
+	_play_fan_shot_variant()
+	_play_low_ammo_if_needed()
 	if _flash != null:
 		_flash.rotation.z = _feel_rng.randf() * TAU
 		_flash.visible = true
@@ -1160,6 +1328,11 @@ func _reload_duration(empty: bool) -> float:
 
 
 func _step_spin_down(delta: float) -> void:
+	if _gatling_was_firing and spin_progress > 0.30:
+		_gatling_was_firing = false
+		_play_gatling_spindown()
+	elif _gatling_was_firing:
+		_gatling_was_firing = false
 	if spin_progress <= 0.0 or data == null:
 		return
 	var down_time := data.spin_down_time if data.spin_down_time > 0.0 else data.spin_up_time
@@ -1270,9 +1443,9 @@ func _step_beam(delta: float) -> void:
 	var tick_interval := maxf(data.beam_tick_interval, 0.02)
 	_beam_fx_left = maxf(_beam_fx_left - delta, 0.0)
 	var fx_tick := _beam_fx_left <= COOLDOWN_EPSILON
+	_update_beam_audio(delta, _beam_hitting and _beam_hit_collider is Hitbox)
 	if fx_tick:
 		_beam_fx_left = tick_interval
-		_play_shot(_gunshot)
 		Events.gunshot.emit(global_position)
 		if heat_stress > 0.0 and data.beam_high_heat_shake_degrees > 0.0:
 			_kick_view(0.35 + 0.55 * heat_stress)
@@ -1321,7 +1494,9 @@ func _step_beam(delta: float) -> void:
 				_boon(&"hit_before", ctx)
 				_apply_fallback_crit(ctx)
 				var hp_before := hitbox.health.health if hitbox.health != null else 0.0
+				var shield_before := hitbox.health.shield_points if hitbox.health != null else 0.0
 				var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), shooter, hit.position, dir, false, ctx)
+				var shield_after := hitbox.health.shield_points if hitbox.health != null else 0.0
 				ctx.dealt = minf(dealt, hp_before)
 				ctx.killed = hitbox.health != null and hitbox.health.is_dead()
 				_boon(&"hit_after", ctx)
@@ -1334,6 +1509,8 @@ func _step_beam(delta: float) -> void:
 					else:
 						CRYSTAL_IMPACT.spawn(effects_parent, hit.position, hit.normal,
 							hitbox.body_part == Hitbox.BodyPart.HEAD)
+				if shield_before > 0.0 and shield_after < shield_before and (fx_tick or shield_after <= 0.0):
+					shield_hit.emit(shield_after <= 0.0)
 				if dealt > 0.0 and (fx_tick or ctx.killed):
 					hit_landed.emit(hitbox.body_part == Hitbox.BodyPart.HEAD, ctx.killed)
 		elif fx_tick:
@@ -1380,6 +1557,7 @@ func _step_beam(delta: float) -> void:
 		if spend > 0:
 			_beam_ammo_accum = maxf(_beam_ammo_accum - float(spend), 0.0)
 			ammo = maxi(ammo - spend, 0)
+			_play_low_ammo_if_needed()
 			ammo_changed.emit(ammo, reserve)
 			if ammo <= 0 and not will_overheat:
 				_stop_beam()
@@ -1391,6 +1569,7 @@ func _step_beam(delta: float) -> void:
 
 
 func _stop_beam() -> void:
+	_stop_beam_audio()
 	if _state == ActionState.BEAMING:
 		_state = ActionState.IDLE
 	_beam_hitting = false
@@ -1635,7 +1814,9 @@ func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 			_aspect(&"hit_before", ctx)
 			_apply_fallback_crit(ctx)
 			var hp_before := hitbox.health.health
+			var shield_before := hitbox.health.shield_points
 			var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), shooter, hit.position, direction, true, ctx)
+			var shield_after := hitbox.health.shield_points
 			ctx.dealt = minf(dealt, hp_before)
 			ctx.killed = hitbox.health.is_dead()
 			_boon(&"hit_after", ctx)
@@ -1650,6 +1831,8 @@ func _shoot_ray(origin: Vector3, direction: Vector3) -> void:
 				else:
 					CRYSTAL_IMPACT.spawn(effects_parent, hit.position, hit.normal,
 						hitbox.body_part == Hitbox.BodyPart.HEAD)
+			if shield_before > 0.0 and shield_after < shield_before:
+				shield_hit.emit(shield_after <= 0.0)
 			if dealt > 0.0:
 				hit_landed.emit(hitbox.body_part == Hitbox.BodyPart.HEAD, hitbox.health.is_dead())
 				if ctx.killed and _energy_hammers != null:
@@ -1792,6 +1975,41 @@ func equipped_gun_core() -> BoonData:
 	return null
 
 
+func _play_shot_variant(variants: Array[AudioStreamWAV], fallback: AudioStream) -> void:
+	if not variants.is_empty():
+		var idx := _variant_seq % variants.size()
+		_variant_seq += 1
+		_play_shot(variants[idx])
+	else:
+		_play_shot(fallback)
+
+
+func _play_fan_shot_variant() -> void:
+	if _fan_shots_fired == 0:
+		_fan_variant_seq = 0
+	if not _fan_variants.is_empty():
+		var idx := _fan_variant_seq % _fan_variants.size()
+		_fan_variant_seq += 1
+		_play_shot(_fan_variants[idx])
+	else:
+		_play_shot(ProceduralAudio.generate("gun_pistol_fan"))
+
+
+func _play_low_ammo_if_needed() -> void:
+	if _low_ammo_voice == null or data == null or data.magazine_size <= 0:
+		return
+	var cap := magazine_capacity()
+	if cap <= 0:
+		return
+	var threshold := clampi(ceili(float(cap) * 0.25), 2, 12)
+	if ammo > threshold:
+		return
+	var progress := clampf(1.0 - float(ammo) / float(threshold), 0.0, 1.0)
+	_low_ammo_voice.pitch_scale = lerpf(0.94, 1.38, progress)
+	_low_ammo_voice.volume_db = lerpf(-13.5, -4.5, progress)
+	_low_ammo_voice.play()
+
+
 func _play_shot(stream: AudioStream) -> void:
 	if stream == null or _shot_voices.is_empty():
 		return
@@ -1828,10 +2046,26 @@ func _play_handling(stream: AudioStream, volume_db := 0.0) -> void:
 ## aiming; both effects are presentation only.
 func _kick_view(scale := 1.0) -> void:
 	var feel := (data.aim_feel_scale if can_ads() and aiming else 1.0) * scale
-	_spring.kick(
-		Vector3(0.0, 0.0, data.view_kick_back) * feel,
-		Vector3(data.view_kick_pitch, _feel_rng.randf_range(-1.0, 1.0) * data.view_kick_yaw,
-			_feel_rng.randf_range(-1.0, 1.0) * data.view_kick_roll) * feel)
+	var pos_kick := Vector3(0.0, 0.0, data.view_kick_back) * feel
+	var yaw_kick := _feel_rng.randf_range(-1.0, 1.0) * data.view_kick_yaw * feel
+	var roll_sign := _roll_parity
+	_roll_parity = -_roll_parity
+	var roll_kick_val := (_feel_rng.randf_range(-1.0, 1.0) * data.view_kick_roll) * feel
+	if data.view_torque_delay > 0.0 or data.view_torque_pitch_vel > 0.0:
+		# Two-stage OW2 recoil: F0 straight-back Z shove + crisp small lift,
+		# then delayed wrist-torque pitch & inward roll whip on the heavier spring.
+		var immediate_rot := Vector3(data.view_kick_pitch * 0.30 * feel, yaw_kick, roll_kick_val * 0.35)
+		var delayed_rot_vel := Vector3(
+			data.view_torque_pitch_vel * feel,
+			yaw_kick * 6.0,
+			data.view_torque_roll_vel * feel * (1.0 if data.view_torque_roll_vel != 0.0 else roll_sign)
+		)
+		var pos_vel := Vector3(0.0, 0.0, data.view_z_vel_kick * feel)
+		_spring.kick_two_stage(pos_kick, immediate_rot, delayed_rot_vel, data.view_torque_delay, pos_vel)
+	else:
+		_spring.kick(pos_kick, Vector3(data.view_kick_pitch * feel, yaw_kick, roll_kick_val))
+	if not is_zero_approx(data.camera_roll_kick):
+		roll_kick.emit(data.camera_roll_kick * feel * roll_sign)
 	shake.emit(data.shake_degrees * feel, data.shake_fov_punch * feel, data.shake_duration)
 
 

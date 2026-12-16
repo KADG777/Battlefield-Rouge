@@ -1,5 +1,17 @@
 # 素材登记
 
+## 武器混合音效 CC0 干瞬态采样与零延迟命中音效（2026-12-16）
+
+用于 `weapons/procedural_audio.gd` 五把主武器立体声混合枪声与机械动作回弹层（全部剪裁为 0 ms 对齐、44.1 kHz 16-bit PCM 干瞬态，完整溯源与许可说明见 `docs/licenses/cc0-firearm-transients.txt`）：
+
+- **枪口干瞬态**（`assets/audio/transients/ballistic_*.wav`，共 4 条，来源 OpenGameArt *The Free Firearm Sound Library* `ak47.ogg`，作者 Ben Jaszczak / Brian Nelson / Kevin Heras / Matthew Nanney，`https://opengameart.org/content/the-free-firearm-sound-library`，许可 **CC0 1.0 Universal**）：
+  `ballistic_pistol.wav`、`ballistic_rifle.wav`、`ballistic_shotgun.wav`、`ballistic_gatling.wav`。
+- **枪机与机械动作瞬态**（`assets/audio/transients/mech_*.wav`，共 3 条，许可 **CC0 1.0 Universal**）：
+  - `mech_slide.wav`、`mech_bolt.wav`：来源 OpenGameArt *Gun Reload Sound Effects*（`clipload1.wav`、`singlebullet1.wav`），作者 BMacZero (Brian MacIntosh)，`https://opengameart.org/content/gun-reload-sound-effects`。
+  - `mech_pump.wav`：来源 OpenGameArt *Gun Reload Sounds*（`shotguncock_0.wav`），作者 SpringySpringo，`https://opengameart.org/content/gun-reload-sounds`。
+- **零延迟立体声命中反馈音效**（由本项目原创程序合成导出，沿用仓库许可）：
+  `assets/audio/hit_body.ogg`、`assets/audio/hit_head.ogg`。
+
 ## 心魔专属水晶天赋球、强化果实与商店水晶道具（2026-12-16）
 
 由本项目原创无头 Blender 5.2 确定性建模与 Cycles AgX 烘焙脚本 `tools/gen_crystal_orbs.py` 生成，采用硬切面低多面晶石 + 暗黑曜石 + 拉丝古金嵌骨 PBR 材质语言，全部为项目原创几何与材质，沿用仓库许可（零外部素材、零 AI 生图）：

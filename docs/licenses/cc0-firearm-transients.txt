@@ -1,0 +1,26 @@
+CC0 1.0 Universal (Public Domain Dedication) — Firearm Transient Samples
+========================================================================
+
+All files under `assets/audio/transients/` are trimmed, 0 ms-aligned dry
+transients (38–85 ms, 44.1 kHz 16-bit mono PCM) derived strictly from CC0 1.0
+Public Domain sources:
+
+1. `ballistic_pistol.wav`, `ballistic_rifle.wav`, `ballistic_shotgun.wav`,
+   `ballistic_gatling.wav`
+   - Source: "The Free Firearm Sound Library" (`ak47.ogg`, multiple isolated
+     live-fire shots)
+   - Authors: Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney
+   - URL: https://opengameart.org/content/the-free-firearm-sound-library
+   - License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+
+2. `mech_slide.wav`, `mech_bolt.wav`
+   - Source: "Gun Reload Sound Effects" (`clipload1.wav`, `singlebullet1.wav`)
+   - Author: BMacZero (Brian MacIntosh)
+   - URL: https://opengameart.org/content/gun-reload-sound-effects
+   - License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+
+3. `mech_pump.wav`
+   - Source: "Gun Reload Sounds" (`shotguncock_0.wav`)
+   - Author: SpringySpringo
+   - URL: https://opengameart.org/content/gun-reload-sounds
+   - License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)

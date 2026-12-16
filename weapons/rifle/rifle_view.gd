@@ -5,10 +5,10 @@ extends Node3D
 ## WeaponAspectVisuals skins the live split meshes.
 
 const MUZZLE_LIGHT_COLOR := Color(1.0, 0.72, 0.36)
-const MUZZLE_LIGHT_ENERGY := 2.6
-const MUZZLE_LIGHT_TIME := 0.045
-const FIRE_KICK_TIME := 0.08
-const FIRE_KICK_Z := 0.016
+const MUZZLE_LIGHT_ENERGY := 6.2
+const MUZZLE_LIGHT_TIME := 0.030
+const FIRE_KICK_TIME := 0.085
+const FIRE_KICK_Z := 0.028
 const DUST_CENTER := Vector3(0.010, 0.052, -0.155)
 const DUST_RADIUS := Vector3(0.044, 0.042, 0.095)
 const CORE_POS := Vector3(0.002, 0.058, -0.145)

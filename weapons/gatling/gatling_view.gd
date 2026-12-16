@@ -5,10 +5,10 @@ extends Node3D
 ## WeaponAspectVisuals.
 
 const MUZZLE_LIGHT_COLOR := Color(1.0, 0.68, 0.30)
-const MUZZLE_LIGHT_ENERGY := 2.8
-const MUZZLE_LIGHT_TIME := 0.04
-const FIRE_KICK_TIME := 0.06
-const BARREL_KICK_Z := 0.010
+const MUZZLE_LIGHT_ENERGY := 6.4
+const MUZZLE_LIGHT_TIME := 0.028
+const FIRE_KICK_TIME := 0.065
+const BARREL_KICK_Z := 0.018
 const BARREL_AXIS_XY := Vector2(0.0, 0.0)
 const DUST_CENTER := Vector3(0.0, -0.068, -0.46)
 const DUST_RADIUS := Vector3(0.082, 0.082, 0.22)

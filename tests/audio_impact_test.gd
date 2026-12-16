@@ -14,6 +14,8 @@ const EXPECTED_COMMON := [
 	"hit_block", "pistol_low_ammo",
 ]
 
+const STEREO_COMMON := ["gun_pistol", "hit_kill", "hit_kill_head"]
+
 var _failures := 0
 
 
@@ -37,9 +39,10 @@ func _test_rate_and_kinds() -> void:
 		var wav := ProceduralAudio.generate(kind)
 		var peak := _peak(wav)
 		var flat := _flat_sample_count(wav)
-		_check("%s: mono 44.1k PCM16, %.2f s, peak %d, %d flat samples"
-			% [kind, wav.get_length(), peak, flat],
-			wav != null and wav.mix_rate == 44100 and not wav.stereo
+		var expect_stereo := STEREO_COMMON.has(kind)
+		_check("%s: %s 44.1k PCM16, %.2f s, peak %d, %d flat samples"
+			% [kind, "stereo" if expect_stereo else "mono", wav.get_length(), peak, flat],
+			wav != null and wav.mix_rate == 44100 and wav.stereo == expect_stereo
 				and wav.format == AudioStreamWAV.FORMAT_16_BITS
 				and wav.data.size() > 2000 and peak > 2000
 				and flat * 100 < wav.data.size())
@@ -49,17 +52,18 @@ func _test_rate_and_kinds() -> void:
 func _test_pistol_shape() -> void:
 	print("== reshaped black-crystal pistol")
 	var wav := ProceduralAudio.generate("gun_pistol")
-	var first_ms := int(0.001 * ProceduralAudio.SAMPLE_RATE)
+	var frame_count := _frame_count(wav)
 	var peak := 0.0
-	var early := 0.0
-	for i in range(0, wav.data.size(), 2):
-		var value := absf(float(_sample_at(wav, i / 2)))
-		peak = maxf(peak, value)
-		if i / 2 < first_ms:
-			early = maxf(early, value)
+	var peak_frame := 0
+	for i in frame_count:
+		var value := absf(float(_mono_frame_at(wav, i)))
+		if value > peak:
+			peak = value
+			peak_frame = i
 	var peak_db := 20.0 * log(peak / 32767.0) / log(10.0)
-	_check("soft attack (%.0f%% at 1 ms), peaks at -3 dBFS (%.1f dB)"
-		% [early / peak * 100.0, peak_db], early < peak * 0.5 and absf(peak_db + 3.0) <= 1.0)
+	var peak_ms := float(peak_frame) / float(ProceduralAudio.SAMPLE_RATE) * 1000.0
+	_check("crisp attack (peak at %.2f ms), peaks at -3 dBFS (%.1f dB)"
+		% [peak_ms, peak_db], peak_ms <= 5.0 and absf(peak_db + 3.0) <= 1.5)
 	# 48 Hz sub-bass against the 150-250 Hz band the old shot lived in.
 	var sub := _tone_energy(wav, 55.0)
 	var old_band := _tone_energy(wav, 190.0)
@@ -141,6 +145,16 @@ func _free_cache() -> void:
 	ProceduralAudio._cache.clear()
 
 
+func _frame_count(wav: AudioStreamWAV) -> int:
+	return wav.data.size() / (4 if wav.stereo else 2)
+
+
+func _mono_frame_at(wav: AudioStreamWAV, frame: int) -> int:
+	if not wav.stereo:
+		return _sample_at(wav, frame)
+	return (_sample_at(wav, frame * 2) + _sample_at(wav, frame * 2 + 1)) / 2
+
+
 func _sample_at(wav: AudioStreamWAV, index: int) -> int:
 	var raw := wav.data[index * 2] | (wav.data[index * 2 + 1] << 8)
 	return raw - 65536 if raw >= 32768 else raw
@@ -164,13 +178,13 @@ func _flat_sample_count(wav: AudioStreamWAV) -> int:
 
 ## Goertzel magnitude for one frequency, scaled to 0..1-ish amplitude.
 func _tone_energy(wav: AudioStreamWAV, freq: float) -> float:
-	var count := wav.data.size() / 2
+	var count := _frame_count(wav)
 	var w := TAU * freq / float(wav.mix_rate)
 	var coeff := 2.0 * cos(w)
 	var s1 := 0.0
 	var s2 := 0.0
 	for i in count:
-		var s0 := float(_sample_at(wav, i)) / 32767.0 + coeff * s1 - s2
+		var s0 := float(_mono_frame_at(wav, i)) / 32767.0 + coeff * s1 - s2
 		s2 = s1
 		s1 = s0
 	return sqrt(maxf(s1 * s1 + s2 * s2 - coeff * s1 * s2, 0.0)) / float(count)

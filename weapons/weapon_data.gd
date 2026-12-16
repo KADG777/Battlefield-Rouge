@@ -58,6 +58,18 @@ enum SecondaryMode { ADS, FAN_HAMMER, NONE, SPIN_UP }
 ## 1 it rings once or twice, which is what gives a heavy gun its weight.
 @export var view_spring_stiffness := 260.0
 @export var view_spring_damping := 20.0
+## Independent rotational spring & two-stage delayed wrist-torque feel.
+## Zero keeps legacy single-spring behavior.
+@export var view_rot_stiffness := 0.0
+@export var view_rot_damping := 0.0
+@export var view_torque_delay := 0.0
+## Peak rotational torque impulse (deg/s) fired after `view_torque_delay` (x=pitch, z=inward roll).
+@export var view_torque_pitch_vel := 0.0
+@export var view_torque_roll_vel := 0.0
+## Extra rearward axial velocity punch (m/s) applied on frame 0 for snappy Z shove.
+@export var view_z_vel_kick := 0.0
+## Directional camera roll kick per shot (degrees, presentation only).
+@export var camera_roll_kick := 0.0
 ## Camera shake per shot: peak degrees, FOV punch as a fraction of the current
 ## FOV, and how long it takes to die away (seconds).
 @export var shake_degrees := 0.1

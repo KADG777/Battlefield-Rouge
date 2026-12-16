@@ -11,15 +11,15 @@ const OFFSETS := [Vector3(0, 0.07, -0.08), Vector3(0.08, 0.04, 0.02),
 	Vector3(0.025, -0.09, 0.025), Vector3(-0.055, 0.035, 0)]
 ## Firing presentation only: none of it feeds the reload clock or gameplay.
 const SLIDE_INDEX := 1
-const FIRE_KICK_BACK := 0.032
+const FIRE_KICK_BACK := 0.046
 const FIRE_KICK_TIME := 0.09
 const CORE_BASE_ENERGY := 1.5
-const CORE_PULSE_ENERGY := 5.5
+const CORE_PULSE_ENERGY := 8.2
 const CORE_PULSE_TIME := 0.10
 const STRIP_BASE_ENERGY := 2.4
-const STRIP_PULSE_ENERGY := 5.4
-const MUZZLE_LIGHT_ENERGY := 2.6
-const MUZZLE_LIGHT_TIME := 0.045
+const STRIP_PULSE_ENERGY := 7.2
+const MUZZLE_LIGHT_ENERGY := 6.8
+const MUZZLE_LIGHT_TIME := 0.032
 const MUZZLE_LIGHT_COLOR := Color(0.45, 0.72, 1.0)
 const OBSIDIAN_MATERIAL := preload("res://assets/materials/obsidian_weapon_material.tres")
 
