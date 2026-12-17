@@ -1,5 +1,9 @@
 # 素材登记
 
+## 扇幕广域弹迹（2026-12-17，#490）
+
+碎晶霰弹枪的扇形弹迹复用项目已有的三片交叉网格与弹道着色器。项目内生成的[逐帧对照与关卡截图](proof/shotgun-fan/README.md)沿用仓库许可，未引入外部素材。
+
 ## 武器混合音效 CC0 干瞬态采样与零延迟命中音效（2026-12-16）
 
 用于 `weapons/procedural_audio.gd` 五把主武器立体声混合枪声与机械动作回弹层（全部剪裁为 0 ms 对齐、44.1 kHz 16-bit PCM 干瞬态，完整溯源与许可说明见 `docs/licenses/cc0-firearm-transients.txt`）：

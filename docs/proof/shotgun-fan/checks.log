@@ -1,0 +1,44 @@
+Godot 4.7.2 / 67510f1 + #490 / Windows / headless excerpts
+[m3_ballistic_hammers-final]
+PASS Shotgun H2 Wide Fan: 14 pellets in 16°x2° horizontal curtain hit left, center, and right targets
+PASS Wrath shotgun ["shotgun_wide_fan"] emits 14 distinct crystal paths (got 14)
+PASS Wrath shotgun ["shotgun_wide_fan"] starts every replacement crystal at the same muzzle
+PASS Wrath shotgun ["shotgun_wide_fan"] spends ammo once, respects cooldown and has no instant hit
+PASS Wrath shotgun ["shotgun_wide_fan", "shotgun_double_barrel"] emits 28 distinct crystal paths (got 28)
+PASS Wrath shotgun ["shotgun_wide_fan", "shotgun_double_barrel"] starts every replacement crystal at the same muzzle
+PASS Wrath shotgun ["shotgun_wide_fan", "shotgun_double_barrel"] spends ammo once, respects cooldown and has no instant hit
+PASS Wide Fan x14: all tails start at the muzzle
+PASS Wide Fan x14: paths stay in world space when strafing
+PASS Wide Fan x14: tips stop on the wall and expire
+PASS Wide Fan x28: all tails start at the muzzle
+PASS Wide Fan x28: paths stay in world space when strafing
+PASS Wide Fan x28: tips stop on the wall and expire
+PASS Wide Fan: a hit behind the muzzle draws no backwards streak or fallback
+M3 BALLISTIC HAMMERS: ALL PASSED (51 checks, 0 failures)
+[m3_ballistic_hammers-fixed]
+M3 BALLISTIC HAMMERS: ALL PASSED (51 checks, 0 failures)
+[gun_feel-final]
+ALL PASSED (0 failed)
+[vfx_gunplay_exp-final]
+VFX_GUNPLAY_EXP_TEST: 16 checks, 0 failed
+[obsidian_pistol_feel-final]
+  [FAIL] even the last round ticks before the reload
+FAIL (1 failed)
+[obsidian_pistol_feel-retry]
+ALL PASSED (0 failed)
+[obsidian_pistol_feel-retry2]
+ALL PASSED (0 failed)
+[m3_hammer_core-final]
+M3 HAMMER CORE: ALL PASSED (36 checks, 0 failures)
+[weapons_arsenal-final]
+WEAPONS ARSENAL: 54 checks, 0 failures
+[weapons-final]
+ALL PASSED (0 failed)
+[weapon_left_grip-final]
+WEAPON LEFT GRIP: ALL PASSED (0 failed)
+[wrath_core-final]
+WRATH CORE: 21 checks, 0 failed, completed=true
+[meta_campaign-final]
+META CAMPAIGN: 27 checks, 0 failures
+[weapon_catalog_meta-final]
+ALL PASSED (40 checks)

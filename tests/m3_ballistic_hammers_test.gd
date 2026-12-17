@@ -162,6 +162,7 @@ func _ready() -> void:
 	# Mutual exclusions & 2-hammer combos
 	await _test_exclusions_and_combos()
 	await _test_wrath_scatter()
+	await _test_shotgun_fan_motion()
 
 	print("M3 BALLISTIC HAMMERS: %s (%d checks, %d failures)" % [
 		"ALL PASSED" if failures == 0 else "FAIL", checks, failures
@@ -659,6 +660,11 @@ func _check_wrath_shot(hammers: Array[String], secondary: bool, expected: int, b
 	var label := "Wrath shotgun %s" % str(hammers)
 	check(label + " emits %d distinct crystal paths (got %d)" % [expected, bullets.size()],
 		bullets.size() == expected and directions.size() == expected)
+	if "shotgun_wide_fan" in hammers:
+		# Wrath emits on shoot_fired, after the recoil signal adjusts the muzzle.
+		var muzzle := gun._muzzle.global_position
+		check(label + " starts every replacement crystal at the same muzzle",
+			bullets.size() == expected and bullets.all(func(b): return b.global_position.is_equal_approx(muzzle)))
 	check(label + " spends ammo once, respects cooldown and has no instant hit",
 		fired and before - gun.ammo == (2 if secondary else 1) and not gun.try_fire()
 		and shots.size() == 1 and target.health.health == 1000.0)
@@ -753,6 +759,66 @@ func _test_shotgun_h2_wide_fan() -> void:
 	check("Shotgun H2 Wide Fan: 14 pellets in 16°x2° horizontal curtain hit left, center, and right targets",
 		pellets == 14 and left_e.health.health < 1000.0 and mid_e.health.health < 1000.0 and right_e.health.health < 1000.0,
 		"pellets=%d L=%.1f M=%.1f R=%.1f" % [pellets, left_e.health.health, mid_e.health.health, right_e.health.health])
+	_cleanup_arena(arena)
+	await step_frames(2)
+
+
+func _test_shotgun_fan_motion() -> void:
+	# Let the previous combo release its share of the hammer effect budget.
+	await get_tree().create_timer(0.6).timeout
+	var arena := _make_arena()
+	var player := arena["player"] as Player
+	_spawn_wall(arena["root"], Vector3(0, 2, -15.3))
+	player.equip_weapon("shotgun", 1)
+	player.set_active_hammers(["shotgun_wide_fan", "shotgun_double_barrel"])
+	var w := player.weapon
+	var effects := w._effects_parent()
+	for count in [14, 28]:
+		player._visual_kick = Vector2.ZERO
+		player.aim_at(Vector3(0, 2, -15))
+		await step_frames(3)
+		var muzzle := w._muzzle.global_position
+		var first := effects.get_child_count()
+		w._cooldown = 0.0
+		if count == 14:
+			w.try_fire()
+		else:
+			w.ballistic_hammers.try_double_barrel()
+		var seen := 0
+		var aligned := true
+		var detached := true
+		var clipped := true
+		player.position.x += 0.25
+		for child in effects.get_children().slice(first):
+			if not child is Tracer:
+				continue
+			seen += 1
+			# Measure the actual visible mesh, including its local transform.
+			var streak := child.get_node("VolumetricStreak") as MeshInstance3D
+			var bounds := streak.mesh.get_aabb()
+			var tail := Vector3(0, 0, bounds.end.z)
+			var tip := Vector3(0, 0, bounds.position.z)
+			var axis := (streak.to_global(tip) - muzzle).normalized()
+			aligned = aligned and streak.to_global(tail).distance_to(muzzle) < 0.0001 and axis.z < -0.95
+			child._process(1.0 / 60.0)
+			var offset := streak.to_global(tail) - muzzle
+			detached = detached and offset.dot(axis) > 0.0 and offset.cross(axis).length() < 0.0001
+			# Advance until the tip would be 1 m past the wall without clipping.
+			child._process((child._distance + 1.0 - child._travelled) / Tracer.SPEED)
+			clipped = clipped and absf(streak.to_global(tip).z + 15.0) < 0.001
+			child._process(0.1)
+			clipped = clipped and child.is_queued_for_deletion()
+		check("Wide Fan x%d: all tails start at the muzzle" % count, seen == count and aligned, "seen=%d" % seen)
+		check("Wide Fan x%d: paths stay in world space when strafing" % count, seen == count and detached)
+		check("Wide Fan x%d: tips stop on the wall and expire" % count, seen == count and clipped)
+		await step_frames(2)
+
+	var start := w._muzzle.global_position
+	var backwards := {"style": &"wide_fan", "from": start, "to": start + w.camera.global_basis.z, "handled": false}
+	var before := effects.get_child_count()
+	w.ballistic_hammers.on_event(&"spawn_tracer", backwards)
+	check("Wide Fan: a hit behind the muzzle draws no backwards streak or fallback",
+		backwards.handled and effects.get_child_count() == before)
 	_cleanup_arena(arena)
 	await step_frames(2)
 
