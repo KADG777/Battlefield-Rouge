@@ -7,6 +7,7 @@ face. The editable file keeps the individual digits and prop references.
 
 import json
 import math
+import sys
 from pathlib import Path
 
 import bmesh
@@ -36,11 +37,11 @@ RIGHT_DIGITS = [
     [((36, 24, 35), 11, 10), ((30, 34, 15), 8, 9),
      ((25, 38, -8), 7, 8), ((24, 39, -35), 7, 6), ((22, 37, -48), 4, 4)],
     [((35, 12, 33), 10, 9), ((24, 15, 9), 9, 8),
-     ((24, 15, -20), 8, 8), ((14, 15, -37), 8, 8), ((-7, 14, -37), 5, 6)],
+     ((24, 15, -20), 8, 8), ((14, 15, -35), 8, 8), ((-7, 14, -34), 5, 6)],
     [((36, -5, 35), 10, 9), ((25, -4, 11), 8, 8),
-     ((24, -3, -19), 8, 8), ((12, -3, -36), 8, 7), ((-9, -4, -36), 5, 5)],
+     ((24, -3, -19), 8, 8), ((12, -3, -35), 8, 7), ((-9, -4, -34), 5, 5)],
     [((35, -21, 36), 9, 9), ((23, -21, 10), 7, 7),
-     ((22, -20, -18), 7, 7), ((10, -20, -32), 7, 6), ((-8, -21, -31), 4, 5)],
+     ((23, -20, -19), 7, 7), ((11, -20, -36), 7, 6), ((-8, -21, -34), 4, 5)],
 ]
 LEFT_PALM = [
     ((-32, -24, 85), 25, 26),
@@ -50,15 +51,15 @@ LEFT_PALM = [
 ]
 LEFT_DIGITS = [
     [((-36, -8, 43), 11, 10), ((-27, 3, 25), 10, 9),
-     ((-24, 13, 6), 9, 7), ((-23, 22, -12), 8, 6), ((-22, 24, -24), 4, 4)],
+     ((-26, 13, 6), 9, 7), ((-24, 22, -12), 8, 6), ((-22, 24, -24), 4, 4)],
     [((-31, -11, 26), 11, 8), ((-31, -8, 5), 10, 8),
      ((-27, -8, -25), 9, 8), ((-18, -9, -40), 9, 7), ((-3, -9, -43), 5, 5)],
     [((-30, -27, 24), 10, 9), ((-28, -26, 1), 9, 8),
      ((-24, -25, -23), 8, 8), ((-14, -24, -39), 8, 7), ((5, -24, -41), 5, 5)],
     [((-30, -42, 27), 10, 8), ((-27, -41, 6), 9, 7),
-     ((-20, -39, -22), 8, 7), ((-9, -39, -34), 7, 7), ((9, -38, -34), 5, 5)],
+     ((-21, -39, -24), 8, 7), ((-9, -39, -36), 7, 7), ((9, -38, -36), 5, 5)],
     [((-27, -55, 30), 8, 7), ((-21, -54, 9), 7, 6),
-     ((-14, -54, -12), 7, 6), ((-3, -53, -24), 6, 5), ((12, -48, -22), 4, 4)],
+     ((-14, -56, -16), 7, 6), ((-3, -54, -28), 6, 5), ((12, -50, -28), 4, 4)],
 ]
 BLADE_PALM = [
     ((0, -13, 48), 26, 26),
@@ -164,6 +165,140 @@ def build_hand(side):
     return points, triangles, blade_points
 
 
+# These shapes share the original topology. Coordinates are sampled in the
+# view model's frame, with the marker translation removed at export time.
+def support(z, width, base, wrist, thumb_height, side_clearance):
+    # An open palm below a flat surface. Fan fingertips along the length
+    # instead of interpolating towards the unrelated blade fist.
+    x = wrist[0]
+    palm = [
+        (wrist, 24, 21),
+        ((x * .68, base-22, z+21), 31, 18),
+        ((-32, base-17, z+5), 35, 16),
+        ((-12, base-14, z), 32, 14),
+    ]
+    thumb = [
+        ((x*.69, base-16, z+25), 13, 12),
+        ((-side_clearance-14, base+3, z+20), 11, 11),
+        ((-side_clearance-10, base+thumb_height*.61, z+12), 10, 9),
+        ((-side_clearance-9, base+thumb_height, z-5), 9, 8),
+        ((-side_clearance-7, base+thumb_height+2, z-17), 6, 6),
+    ]
+    fingers = []
+    for i, dz in enumerate([-26, -8, 10, 26]):
+        reach = (29, 36, 30, 19)[i]
+        r = (9, 9, 8.5, 7.5)[i]
+        a = z + dz
+        fingers.append([
+            ((-20, base-14, a), r+2, r),
+            ((5, base-10, a), r+1, r),
+            ((width+6, base-10, a), r, r-0.4),
+            ((side_clearance+10, base+6, a), r, r-1),
+            ((side_clearance+7, base+reach, a-2), r-2, r-2),
+        ])
+    return palm, [thumb] + fingers
+
+
+def carry():
+    palm = [
+        ((-81,116,-107), 24,21), ((-60,118,-125), 33,18),
+        ((-35,108,-132), 36,17), ((-11,104,-134), 33,13),
+    ]
+    thumb = [
+        ((-54,113,-105), 12,12), ((-47,96,-103), 11,10),
+        ((-45,76,-110), 10,9), ((-41,60,-122), 9,8), ((-34,56,-138), 6,6),
+    ]
+    digits = [thumb]
+    for i, dz in enumerate([-26,-8,10,26]):
+        z = -134 + dz
+        r = 9 - 0.5*i
+        digits.append([
+            ((-20,104,z), r+2, r), ((5,99,z), r+1, r),
+            ((8,80,z), r, r), ((5,58,z), r, r-1),
+            (((-17,-21,-16,-10)[i],58,z), r-2, r-2),
+        ])
+    return palm, digits
+
+
+def rear(width, top, back, front, slope, index_y, index_x, *, short=False):
+    # A curved palm with an opposing thumb and three rows of knuckles.
+    def pt(x, y, z, r, s):
+        return ((x,y,z-y*slope),r,s)
+    palm = [
+        pt(30,top-24,79,25,25), pt(29,top-20,back+28,25,29),
+        pt(width+18,top-15,back+9,18,31), pt(width+15,top-14,back-8,14,27),
+    ]
+    thumb = [
+        pt(26,top+3,back+16,13,11), pt(9,top+5,back+13,11,10),
+        pt(-width+1,top+5,back+13,10,9), pt(-width-10,top+2,back+3,9,8),
+        pt(-width-8,top-3,back-15,6,6),
+    ]
+    index = [
+        pt(width+14,top+13,back-3,11,10), pt(width+12,index_y-5,6,10,9),
+        pt(index_x,index_y,-10,9,8), pt(index_x,index_y,-36,8,7),
+        pt(index_x-1,index_y-2,-50,6,5),
+    ]
+    digits = [thumb,index]
+    for i in range(3):
+        y = (7,-16,-31)[i] if short else top-i*17
+        r = (7.5,8,7)[i] if short else (9,8.8,8)[i]
+        digits.append([
+            pt(width+13,y,back-6,r+2,r), pt(width+9,y,6,r+1,r),
+            pt(width+9,y,front+3,r,r), pt(width-1,y,front-12,r,r-1),
+            pt(-10,y,front-10,r-2,r-2),
+        ])
+    return palm, digits
+
+
+def marker_offset(name, side):
+    # The existing markers are translation-only. Gatling's rear shape is
+    # authored relative to the raised loop itself, which follows its marker.
+    scene = (ROOT / "weapons" / name.lower() / (name.lower()+"_view.tscn")).read_text()
+    marker = '[node name="'+side+'Grip"'
+    if marker not in scene:
+        return Vector((0, 0, 0))
+    node = scene.split(marker, 1)[1].split("[node", 1)[0]
+    value = node.split("position = Vector3(")[1].split(")")[0]
+    offset = Vector(tuple(map(float, value.split(","))))
+    if name == "Gatling" and side == "Right":
+        offset.z = 0
+    return offset
+
+
+def fit_poses(hand, side, rest):
+    right = side == "Right"
+    for name, left, rear_pose in [
+        ("Rifle", support(-215,17,18,(-78,-13,-171),31,27),
+         rear(13,7,37,-16,0.08,24,25,short=True)),
+        ("Shotgun", support(-200,28,28,(-102,-1,-160),34,37),
+         rear(18,-30,25,-25,0.29,6,29)),
+        ("Laser", support(-173,29,9,(-80,-26,-131),29,42),
+         rear(20,-31,27,-27,0.29,8,31)),
+        ("Gatling", carry(), rear(18,0,34,-14,0,24,32)),
+    ]:
+        origin = marker_offset(name, side)
+        local = transform(CALIBRATION[side]["weapon_from_hand"]).inverted()
+        palm, digits = rear_pose if right else left
+        points = []
+        for i, stations in enumerate([palm]+digits):
+            axis = (0,1,0) if right or i < 2 else (0,0,1)
+            if not right and i == 1:
+                axis = (1,0,0)
+            verts, _ = sweep(stations, Vector(axis), Vector, 8 if i == 0 else 6)
+            coords = [local @ (v*0.001-origin) for v in verts]
+            if i == 0:
+                # Match winding and ring phase at the unchanged wrist seam.
+                k = min(range(8), key=lambda j: sum(
+                    (coords[8 + (u+j)%8] - rest[u]).length_squared for u in range(8)))
+                coords = rest[:8]+[coords[t+(u+k)%8] for t in (8,16,24) for u in range(8)]
+            points.extend(coords)
+        if not hand.data.shape_keys:
+            hand.shape_key_add(name="Basis")
+        key = hand.shape_key_add(name="Fit"+name)
+        for vertex, p in zip(key.data, points):
+            vertex.co = game_to_blender(p)
+
+
 def add_hand_mesh(name, points, faces, blade_points):
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata([game_to_blender(v) for v in points], [], faces)
@@ -218,7 +353,18 @@ def replace_hand(arm, hand, side):
     arm.select_set(True)
     insert.select_set(True)
     bpy.context.view_layer.objects.active = arm
+    sleeve_count = len(arm.data.vertices)
     bpy.ops.object.join()
+    if side == "Right":
+        # Ease the sharp crystal cuff into the wrist. At steep pitch this
+        # edge rotates with the forearm even when the hand stays planted.
+        cuff = arm.data.shape_keys.key_blocks["FitRifle"]
+        for i in range(sleeve_count):
+            point = hand_from_mesh @ blender_to_game(cuff.data[i].co)
+            factor = 1.0 - .08 * max(0.0, min(1.0, (point.y + .065) / .06))
+            point.x *= factor
+            point.z *= factor
+            cuff.data[i].co = game_to_blender(mesh_from_hand @ point)
     # Godot supplies the protagonist crystal material for the whole forearm.
     arm.data.materials.clear()
     for face in arm.data.polygons:
@@ -271,6 +417,7 @@ def main():
     for side in ("Right", "Left"):
         points, faces, blade = build_hand(side)
         hand = add_hand_mesh(side + "Grip", points, faces, blade)
+        fit_poses(hand, side, points)
         hands.append(hand)
         arm = bpy.data.objects["GEO_m_forearm_" + side[0]]
         arms.append(replace_hand(arm, hand, side))
@@ -280,6 +427,8 @@ def main():
     bpy.context.view_layer.objects.active = hands[0]
     bpy.ops.export_scene.gltf(filepath=str(OUTPUT), use_selection=True,
                               export_animations=False, export_morph=True)
+    if "--glb-only" in sys.argv:
+        return
     show_authoring_poses(hands)
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(HERE / "protagonist_hands.blend"), compress=True)

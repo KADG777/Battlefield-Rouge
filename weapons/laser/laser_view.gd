@@ -30,7 +30,6 @@ const PIECE_TABLE := [
 	["Reservoir_Band", Vector3(0.008, 0.015, -0.025), Vector3(0.0, 0.0, 0.10), 0.0018],
 	["Left_Housing_Vein", Vector3(-0.024, 0.004, -0.004), Vector3(0.0, 0.04, 0.08), 0.0015],
 	["Right_Housing_Vein", Vector3(0.036, 0.006, -0.004), Vector3(0.0, -0.04, -0.08), 0.0015],
-	["Obsidian_Underframe", Vector3(0.006, -0.026, -0.012), Vector3(0.05, 0.0, 0.0), 0.0018],
 ]
 
 var reassembly_progress := 1.0

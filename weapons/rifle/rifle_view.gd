@@ -111,7 +111,6 @@ func _register_extra_accents(parent: Node) -> void:
 		["Top_Sight_Rail_Right", Vector3(0.022, 0.044, -0.012), Vector3(-0.06, -0.05, -0.12), 0.0018, 5.7],
 		["Receiver_Crystal_Vein_Left", Vector3(-0.028, 0.008, -0.018), Vector3(0.03, 0.06, 0.10), 0.0015, 6.1],
 		["Receiver_Crystal_Vein_Right", Vector3(0.036, 0.010, -0.018), Vector3(0.03, -0.06, -0.10), 0.0015, 6.6],
-		["Foregrip_Crystal_Ledge", Vector3(0.008, -0.032, -0.024), Vector3(0.08, 0.0, -0.06), 0.0016, 7.1],
 	]
 	for item in extras:
 		var node := parent.find_child(str(item[0]), true, false) as MeshInstance3D

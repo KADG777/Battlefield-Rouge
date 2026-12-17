@@ -76,42 +76,37 @@ WEAPONS = {
         f"{TOON_KIT}/AK.gltf", TOON_LICENSE,
         (-1, 0, 0), (-0.015, 0.0, 0.035), (-1.02739, 0.00233, 0.24548),
         0.56, (1.0, 0.40, 0.055),
-        left_grip_godot=(-0.010, 0.030, -0.145),
-        left_grip_euler_deg=(6.0, 10.0, 42.0),
-        left_grip_tightness=0.52,
+        left_grip_godot=(-0.044, 0.017, -0.266),
         left_grip_elbow_pole=(-0.55, -0.45, 0.05),
-        layout_version=2,
+        layout_version=3,
     ),
     "shotgun": Weapon(
         f"{TOON_KIT}/Shotgun.gltf", TOON_LICENSE,
         (-1, 0, 0), (-0.068, 0.0, -0.018), (-1.24991, 0.00048, 0.097),
         0.65, (1.0, 0.21, 0.065),
-        left_grip_godot=(-0.024, 0.054, -0.158),
-        left_grip_euler_deg=(6.0, 12.0, 44.0),
-        left_grip_tightness=0.54,
+        left_grip_godot=(-0.068, 0.029, -0.255),
         left_grip_elbow_pole=(-0.65, -0.45, 0.05),
+        right_grip_godot=(0.010, -0.022, 0.001),
+        layout_version=2,
     ),
     "gatling": Weapon(
         "Mini gun.blend", "https://opengameart.org/content/gatlingmini-gun",
         (0, -1, 0), (0.0, 3.48, -1.14), (0.0, -5.34708, 0.0),
         0.92, (1.0, 0.54, 0.10),
-        left_grip_godot=(-0.036, 0.072, -0.188),
-        left_grip_euler_deg=(14.0, -18.0, -134.0),
-        left_grip_tightness=0.88,
+        left_grip_godot=(-0.047, 0.146, -0.202),
         left_grip_elbow_pole=(-0.72, -0.35, 0.14),
-        right_grip_godot=(0.0, 0.0, 0.0),
-        right_grip_euler_deg=(-10.0, -4.0, 6.0),
-        right_grip_elbow_pole=(0.45, -0.68, 0.22),
+        right_grip_godot=(0.019, 0.0, 0.074),
+        right_grip_elbow_pole=(0.65, -0.32, 0.80),
         muzzle_flash_color=(1.0, 0.58, 0.14),
-        layout_version=2,
+        layout_version=3,
     ),
     "laser": Weapon(
         "ak-rifle_version_2_.blend", "https://opengameart.org/content/akira-laser-rifle-st-001",
         (0, -1, 0), (-1.19986, 1.84, -0.69), (-1.19986, -3.99837, 0.0),
         0.60, (0.055, 0.77, 1.0), mesh_name="rifle1",
-        left_grip_godot=(-0.016, 0.038, -0.174),
-        left_grip_euler_deg=(5.0, 10.0, 44.0),
-        left_grip_tightness=0.50,
+        left_grip_godot=(-0.046, 0.004, -0.226),
+        right_grip_godot=(0.007, -0.024, 0.001),
+        layout_version=2,
     ),
 }
 
@@ -188,7 +183,8 @@ def format_marker_block(name, origin_godot, rot3_godot, extras=None):
                 lines.append(f"metadata/{key} = Vector3({format_vec3(value)})")
             elif isinstance(value, str):
                 escaped = value.replace("\\", "\\\\").replace('"', '\\"')
-                lines.append(f'metadata/{key} = "{escaped}"')
+                prefix = "&" if key == "hand_shape" else ""
+                lines.append(f'metadata/{key} = {prefix}"{escaped}"')
     return "\n".join(lines)
 
 
@@ -1325,6 +1321,8 @@ def extract_left_grip_metadata(obj):
     extras = {}
     if obj is None:
         return extras
+    if "hand_shape" in obj:
+        extras["hand_shape"] = str(obj["hand_shape"])
     if "grip_tightness" in obj:
         val = max(0.0, min(1.0, float(obj["grip_tightness"])))
         if abs(val) > 1e-6 or "grip_pose" in obj:
@@ -1573,6 +1571,7 @@ def export_weapon(name, spec, source_root, output_root, *, save_blend=False, ble
         rot_b = blender_from_godot_rot(rot_g)
         left_grip_obj.rotation_euler = rot_b.to_euler("XYZ")
         left_grip_obj["grip_tightness"] = float(spec.left_grip_tightness)
+        left_grip_obj["hand_shape"] = "Fit" + name.title()
         if spec.left_grip_elbow_pole is not None:
             left_grip_obj["elbow_pole"] = [float(c) for c in spec.left_grip_elbow_pole]
 
@@ -1604,7 +1603,7 @@ def export_weapon(name, spec, source_root, output_root, *, save_blend=False, ble
 
 
 def validate_blend_layout(name, root, spec, blend_path):
-    """Refuse to overwrite modern weapon assets from stale pre-v2 .blend workfiles."""
+    """Refuse to overwrite current assets with older marker layouts."""
     if spec is None:
         return
     raw_version = root.get("layout_version", 1)
