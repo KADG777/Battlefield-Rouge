@@ -3,6 +3,12 @@ extends Control
 
 const HIT_BODY := preload("res://assets/audio/hit_body.ogg")
 const HIT_HEAD := preload("res://assets/audio/hit_head.ogg")
+const HIT_FEEDBACK_BUS := &"HitFeedback"
+const WEAPON_DRY_BUS := &"WeaponDry"
+const WEAPON_DUCK_HEAD_DB := -2.6
+const WEAPON_DUCK_KILL_DB := -3.8
+const WEAPON_DUCK_HEAD_TIME := 0.06
+const WEAPON_DUCK_KILL_TIME := 0.09
 const BODY_KILL_STOP := 0.05
 const HEAD_KILL_STOP := 0.075
 const PARRY_STOP := 0.05
@@ -33,6 +39,7 @@ var hit_audio: AudioStreamPlayer
 var kill_audio: AudioStreamPlayer
 var kill_head_audio: AudioStreamPlayer
 var tink_audio: AudioStreamPlayer
+var shield_audio: AudioStreamPlayer
 var blocked_audio: AudioStreamPlayer
 var evaded_audio: AudioStreamPlayer
 var hurt_audio: AudioStreamPlayer
@@ -64,6 +71,9 @@ var _pitch_left := 0.0
 var _hurt_pending := 0.0
 var _hurt_headshot := false
 var _hurt_merge_left := 0.0
+var _weapon_duck_left := 0.0
+var _weapon_duck_total := 0.08
+var _weapon_duck_db := 0.0
 var _low_hp_alert_armed := true
 var _low_hp_alert_cooldown := 0.0
 
@@ -89,18 +99,21 @@ func setup(player: Player, options := {}) -> void:
 	damage_numbers.setup(player, options.get("room", player.get_parent()))
 	hit_audio = options.get("hit_audio")
 	if hit_audio == null:
-		hit_audio = _voice("HitAudio", HIT_BODY)
-	kill_audio = _voice("KillAudio", ProceduralAudio.generate("hit_kill"), -2.0)
-	kill_head_audio = _voice("KillHeadAudio", ProceduralAudio.generate("hit_kill_head"), -2.0)
-	tink_audio = _voice("TinkAudio", ProceduralAudio.generate("hit_tink"), -7.0)
-	blocked_audio = _voice("BlockedAudio", ProceduralAudio.generate("hit_block"), -6.0)
-	evaded_audio = _voice("EvadedAudio", ProceduralAudio.generate("melee_swing"), -9.0)
+		hit_audio = _voice("HitAudio", HIT_BODY, 0.0, HIT_FEEDBACK_BUS)
+	kill_audio = _voice("KillAudio", ProceduralAudio.generate("hit_kill"), -1.5, HIT_FEEDBACK_BUS)
+	kill_head_audio = _voice("KillHeadAudio", ProceduralAudio.generate("hit_kill_head"), -1.0, HIT_FEEDBACK_BUS)
+	tink_audio = _voice("TinkAudio", ProceduralAudio.generate("hit_tink"), -6.5, HIT_FEEDBACK_BUS)
+	shield_audio = _voice("ShieldAudio", ProceduralAudio.generate("hit_shield_crack"), -2.5, HIT_FEEDBACK_BUS)
+	blocked_audio = _voice("BlockedAudio", ProceduralAudio.generate("hit_block"), -5.5, HIT_FEEDBACK_BUS)
+	evaded_audio = _voice("EvadedAudio", ProceduralAudio.generate("melee_swing"), -9.0, HIT_FEEDBACK_BUS)
 	evaded_audio.pitch_scale = 1.65
 	hurt_audio = _voice("HurtAudio", ProceduralAudio.generate("player_hurt"))
 	hurt_heavy_audio = _voice("HurtHeavyAudio", ProceduralAudio.generate("player_hurt_heavy"))
 	heartbeat = _voice("Heartbeat", ProceduralAudio.generate("heartbeat"), -14.0)
 	low_hp_alert_audio = _voice("LowHpAlertAudio", ProceduralAudio.generate("low_hp_alert"), -2.5)
 	player.weapon.hit_landed.connect(on_hit_landed)
+	if player.weapon.has_signal(&"shield_hit"):
+		player.weapon.connect(&"shield_hit", on_shield_hit)
 	player.melee.hit_landed.connect(on_hit_landed.bind(true))
 	for emitter: Node in [player.weapon, player.melee]:
 		for signal_info in emitter.get_signal_list():
@@ -135,11 +148,12 @@ func _centered_label(node_name: String, rect: Rect2, font_size: int) -> Label:
 	return label
 
 
-func _voice(node_name: String, stream: AudioStream, volume := 0.0) -> AudioStreamPlayer:
+func _voice(node_name: String, stream: AudioStream, volume := 0.0, bus_name: StringName = &"Master") -> AudioStreamPlayer:
 	var voice := AudioStreamPlayer.new()
 	voice.name = node_name
 	voice.stream = stream
 	voice.volume_db = volume
+	voice.bus = bus_name if AudioServer.get_bus_index(bus_name) >= 0 else &"Master"
 	add_child(voice)
 	return voice
 
@@ -183,14 +197,60 @@ func on_hit_landed(headshot: bool, killed: bool, melee := false) -> void:
 	if headshot:
 		tink_audio.pitch_scale = pitch
 		tink_audio.play()
+		_duck_weapon_bus(WEAPON_DUCK_HEAD_DB, WEAPON_DUCK_HEAD_TIME)
 	if killed:
 		var confirm := kill_head_audio if headshot else kill_audio
 		confirm.pitch_scale = pitch
 		confirm.play()
+		_duck_weapon_bus(WEAPON_DUCK_KILL_DB, WEAPON_DUCK_KILL_TIME)
+		if not reduced_motion and is_instance_valid(_player) and _player.has_method("add_view_shake"):
+			_player.add_view_shake(0.24 if headshot else 0.14, 0.015 if headshot else 0.009, 0.08)
 		_show_kill_text(headshot)
 		_request_hitstop(HEAD_KILL_STOP if headshot else BODY_KILL_STOP)
 	elif melee:
 		_request_hitstop(MELEE_HIT_STOP)
+
+
+func on_shield_hit(broken := false) -> void:
+	if not _can_react() or not is_instance_valid(shield_audio):
+		return
+	shield_audio.pitch_scale = 1.18 if broken else (1.0 + _pitch_boost * 0.5)
+	shield_audio.volume_db = -1.0 if broken else -3.0
+	shield_audio.play()
+	if broken:
+		_duck_weapon_bus(WEAPON_DUCK_HEAD_DB, WEAPON_DUCK_HEAD_TIME)
+
+
+func _duck_weapon_bus(target_db: float, duration: float) -> void:
+	var idx := AudioServer.get_bus_index(WEAPON_DRY_BUS)
+	if idx < 0:
+		return
+	if target_db <= _weapon_duck_db or _weapon_duck_left <= 0.0:
+		_weapon_duck_db = target_db
+		_weapon_duck_total = maxf(duration, 0.02)
+		_weapon_duck_left = _weapon_duck_total
+		AudioServer.set_bus_volume_db(idx, _weapon_duck_db)
+
+
+func _step_weapon_duck(delta: float) -> void:
+	if _weapon_duck_left <= 0.0:
+		return
+	_weapon_duck_left = maxf(_weapon_duck_left - delta, 0.0)
+	var idx := AudioServer.get_bus_index(WEAPON_DRY_BUS)
+	if idx < 0:
+		return
+	var ratio := _weapon_duck_left / maxf(_weapon_duck_total, 0.001)
+	AudioServer.set_bus_volume_db(idx, _weapon_duck_db * ratio)
+	if _weapon_duck_left <= 0.0:
+		_weapon_duck_db = 0.0
+
+
+func _reset_weapon_duck() -> void:
+	_weapon_duck_left = 0.0
+	_weapon_duck_db = 0.0
+	var idx := AudioServer.get_bus_index(WEAPON_DRY_BUS)
+	if idx >= 0:
+		AudioServer.set_bus_volume_db(idx, 0.0)
 
 
 func on_hit_blocked() -> void:
@@ -258,6 +318,7 @@ func _process(delta: float) -> void:
 			_play_hurt_sound(_hurt_pending, _hurt_headshot)
 			_hurt_pending = 0.0
 			_hurt_headshot = false
+	_step_weapon_duck(delta)
 	_update_low_health(delta)
 
 
@@ -364,9 +425,10 @@ func _on_player_died(_source: Node) -> void:
 
 
 func _clear_feedback(keep_numbers := false) -> void:
+	_reset_weapon_duck()
 	_clear_heartbeat()
 	for voice: AudioStreamPlayer in [hit_audio, kill_audio, kill_head_audio, tink_audio,
-			blocked_audio, evaded_audio, hurt_audio, hurt_heavy_audio, low_hp_alert_audio]:
+			shield_audio, blocked_audio, evaded_audio, hurt_audio, hurt_heavy_audio, low_hp_alert_audio]:
 		if is_instance_valid(voice):
 			voice.stop()
 	if _marker_tween != null:

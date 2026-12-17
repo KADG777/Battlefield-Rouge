@@ -4,10 +4,10 @@ extends Node3D
 ## obsidian crystal drum shotgun. Preserves body materials for WeaponAspectVisuals.
 
 const MUZZLE_LIGHT_COLOR := Color(1.0, 0.66, 0.28)
-const MUZZLE_LIGHT_ENERGY := 3.2
-const MUZZLE_LIGHT_TIME := 0.06
-const FIRE_KICK_TIME := 0.11
-const CHARGING_KICK_Z := 0.022
+const MUZZLE_LIGHT_ENERGY := 8.2
+const MUZZLE_LIGHT_TIME := 0.038
+const FIRE_KICK_TIME := 0.13
+const CHARGING_KICK_Z := 0.038
 const DUST_CENTER := Vector3(0.02, 0.055, -0.18)
 const DUST_RADIUS := Vector3(0.056, 0.060, 0.12)
 

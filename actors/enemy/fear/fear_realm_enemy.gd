@@ -50,6 +50,9 @@ func _ready() -> void:
 	visual = $Model as FearRealmVisual
 	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
+	terrain_boundary_enabled = not is_boss and not is_flying
+	if terrain_boundary_enabled:
+		collision_mask |= CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	Events.enemy_registered.emit(self)
 	health.max_health = [65.0, 85.0, 115.0][variant]
 	health.health = health.max_health
@@ -210,6 +213,7 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(target) or (target.get_node_or_null("Health") != null and (target.get_node("Health") as Health).is_dead()):
 		attack_elapsed = -1.0
 		_release_watcher_lock()
+		_release_attack_token()
 		_line.hide()
 		_boon_move_and_slide()
 		return
@@ -223,6 +227,23 @@ func _physics_process(delta: float) -> void:
 		_reset_nav_stuck_tracker()
 		if variant == Variant.FALLER and attack_elapsed >= 0.0:
 			_finish_attack(0.6)
+	elif variant == Variant.TREMBLER and attack_elapsed < 0.0:
+		var flat_dist := _flat_distance_to_target()
+		var has_sight := has_line_of_sight()
+		if flat_dist > engage_range * 0.94 or not has_sight:
+			_move_with_tactical_query(
+				delta,
+				run_speed,
+				11.0,
+				4.5,
+				engage_range * 0.94,
+				eye_height,
+				TacticalQuery3D.DEFAULT_MUZZLE_FORWARD,
+				AIM_HEIGHT
+			)
+		else:
+			_clear_tactical_goal()
+			_reset_nav_stuck_tracker()
 	elif variant != Variant.WATCHER and attack_elapsed < 0.0:
 		var flat_dist := _flat_distance_to_target()
 		var vertical_gap := _vertical_gap_to_target()
@@ -260,11 +281,13 @@ func is_being_watched() -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 func start_attack() -> bool:
-	if attack_elapsed >= 0.0 or not is_instance_valid(target) or health.is_dead() or state == State.FLEE:
+	if is_traversing_nav_link() or attack_elapsed >= 0.0 or not is_instance_valid(target) or health.is_dead() or state == State.FLEE:
 		return false
 	if not _is_target_in_attack_range(engage_range):
 		return false
 	if variant == Variant.FALLER and not _can_pounce_target():
+		return false
+	if variant == Variant.FALLER and not _try_acquire_attack_token(&"fear_pounce", 2.4):
 		return false
 	if variant == Variant.WATCHER and not _try_acquire_watcher_lock():
 		return false
@@ -296,7 +319,7 @@ func _can_pounce_target() -> bool:
 		var body_ray := PhysicsRayQueryParameters3D.create(
 			global_position + Vector3.UP * 0.45,
 			target.global_position + Vector3.UP * 0.45,
-			CollisionLayers.WORLD
+			_nav_obstacle_mask()
 		)
 		if not space.intersect_ray(body_ray).is_empty():
 			return false
@@ -326,7 +349,7 @@ func _abort_pounce_on_wall_impact() -> void:
 	for i in get_slide_collision_count():
 		var col := get_slide_collision(i)
 		var obj := col.get_collider() as CollisionObject3D
-		if obj == null or not (obj.collision_layer & CollisionLayers.WORLD):
+		if obj == null or not (obj.collision_layer & _nav_obstacle_mask()):
 			continue
 		var n := col.get_normal()
 		if absf(n.y) >= 0.45:
@@ -389,6 +412,7 @@ func _finish_attack(cooldown: float) -> void:
 	attack_elapsed = -1.0
 	attack_cooldown = cooldown
 	_release_watcher_lock()
+	_release_attack_token()
 	_reset_lock_line_visual()
 	_line.hide()
 	visual.set_cast(0.0)
@@ -493,14 +517,14 @@ func on_sorrow_chain_counter(_source: Node) -> void:
 
 
 func try_blink() -> bool:
-	if stealth_suppressed_left > 0.0 or not is_instance_valid(target):
+	if is_traversing_nav_link() or stealth_suppressed_left > 0.0 or not is_instance_valid(target):
 		return false
 	var toward := target.global_position - global_position
 	toward.y = 0.0
 	if toward.length() < 2.8:
 		return false
 	var point := global_position + toward.normalized() * minf(4.0, toward.length() - 2.2)
-	var wall := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP, point + Vector3.UP, CollisionLayers.WORLD)
+	var wall := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP, point + Vector3.UP, _nav_obstacle_mask())
 	if not get_world_3d().direct_space_state.intersect_ray(wall).is_empty():
 		return false
 	var ground := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 2, point - Vector3.UP * 2, CollisionLayers.WORLD)
@@ -517,7 +541,7 @@ func try_blink() -> bool:
 	capsule.height = 1.9
 	clearance.shape = capsule
 	clearance.transform = Transform3D(Basis.IDENTITY, point + Vector3.UP)
-	clearance.collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS | CollisionLayers.ENEMIES
+	clearance.collision_mask = _nav_obstacle_mask() | CollisionLayers.ACTORS | CollisionLayers.ENEMIES
 	clearance.exclude = _hitbox_rids
 	if not get_world_3d().direct_space_state.intersect_shape(clearance, 1).is_empty():
 		return false
@@ -553,6 +577,12 @@ func _on_died(_source: Node) -> void:
 	_set_hitboxes_layer(CollisionLayers.NONE)
 	visual.die(_impact_point, _impact_direction)
 	Events.enemy_killed.emit(self)
+
+func _preferred_navigation_layers() -> int:
+	if variant == Variant.FALLER:
+		return GroundLocomotion3D.NAV_MASK_MELEE
+	return GroundLocomotion3D.NAV_MASK_RANGED
+
 
 func set_boon_animation_scale(_value: float) -> void:
 	pass

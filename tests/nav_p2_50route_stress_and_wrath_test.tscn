@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tests/nav_p2_50route_stress_and_wrath_test.gd" id="1"]
+
+[node name="NavP250RouteStressAndWrathTest" type="Node"]
+script = ExtResource("1")

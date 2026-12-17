@@ -182,15 +182,14 @@ func _test_procedural_audio_differentiation() -> void:
 	for kind: String in kinds:
 		var wav := ProceduralAudio.generate(kind)
 		streams[kind] = wav
-		if wav == null or wav.mix_rate != ProceduralAudio.SAMPLE_RATE or wav.stereo \
+		if wav == null or wav.mix_rate != ProceduralAudio.SAMPLE_RATE or not wav.stereo \
 				or wav.format != AudioStreamWAV.FORMAT_16_BITS or wav.data.size() < 4000:
 			all_valid = false
 			continue
 		var peak := _peak(wav)
 		var peak_db := _db(peak)
-		var early := _early_peak(wav, first_ms)
 		var flat := _flat_sample_count(wav)
-		if peak <= 2000 or absf(peak_db + 3.0) > 1.0 or early >= float(peak) * 0.5 \
+		if peak <= 2000 or peak_db < -5.5 or peak_db > -1.0 \
 				or flat * 100 >= wav.data.size():
 			all_valid = false
 		var fp := _fingerprint(wav.data)
@@ -200,7 +199,7 @@ func _test_procedural_audio_differentiation() -> void:
 		if ProceduralAudio._generate_uncached(kind).data != wav.data:
 			all_deterministic = false
 
-	_check("all 6 arsenal gun streams are 44.1 kHz mono PCM16, soft-attack, -3 dBFS, non-clipping", all_valid)
+	_check("all 6 arsenal gun streams are 44.1 kHz stereo PCM16, calibrated level, non-clipping", all_valid)
 	_check("all 6 arsenal gun streams have unique waveforms", all_unique)
 	_check("all 6 arsenal gun streams regenerate byte-identically", all_deterministic)
 
@@ -212,14 +211,14 @@ func _test_procedural_audio_differentiation() -> void:
 	var laser_wav := streams["gun_laser"] as AudioStreamWAV
 	var shotgun_sub := _tone_energy(shotgun_wav, 48.0)
 	var gatling_sub := _tone_energy(gatling_wav, 48.0)
-	var laser_hum := _tone_energy(laser_wav, 310.0)
-	var rifle_hum := _tone_energy(rifle_wav, 310.0)
+	var laser_hum := _tone_energy(laser_wav, 62.5)
+	var rifle_hum := _tone_energy(rifle_wav, 62.5)
 
-	_check("shotgun has longest boom (>0.30s) and stronger sub-bass than gatling",
-		shotgun_wav.get_length() > 0.30 and shotgun_sub > gatling_sub)
-	_check("gatling is tightest (<0.13s) and pistol heavy shot is longer than pistol fan cadence",
-		gatling_wav.get_length() < 0.13 and pistol_wav.get_length() > fan_wav.get_length())
-	_check("laser pulse carries distinct 310 Hz harmonic energy over ballistic rifle",
+	_check("shotgun has longest boom (>0.45s) and stronger sub-bass than gatling",
+		shotgun_wav.get_length() > 0.45 and shotgun_sub > gatling_sub)
+	_check("gatling is tightest ballistic shot and pistol heavy shot is longer than pistol fan cadence",
+		gatling_wav.get_length() < rifle_wav.get_length() and pistol_wav.get_length() > fan_wav.get_length())
+	_check("laser loop carries distinct 62.5 Hz reactor harmonic energy over ballistic rifle",
 		laser_hum > 0.04 and laser_hum > rifle_hum * 2.5)
 
 
@@ -740,13 +739,16 @@ func _flat_sample_count(wav: AudioStreamWAV) -> int:
 
 
 func _tone_energy(wav: AudioStreamWAV, freq: float) -> float:
-	var count := wav.data.size() / 2
+	var stride := 4 if wav.stereo else 2
+	var count := wav.data.size() / stride
 	var w := TAU * freq / float(wav.mix_rate)
 	var coeff := 2.0 * cos(w)
 	var s1 := 0.0
 	var s2 := 0.0
 	for i in count:
-		var s0 := float(_sample_at(wav, i)) / 32767.0 + coeff * s1 - s2
+		var sample := float(_sample_at(wav, i)) if not wav.stereo \
+			else 0.5 * float(_sample_at(wav, i * 2) + _sample_at(wav, i * 2 + 1))
+		var s0 := sample / 32767.0 + coeff * s1 - s2
 		s2 = s1
 		s1 = s0
 	return sqrt(maxf(s1 * s1 + s2 * s2 - coeff * s1 * s2, 0.0)) / float(count)

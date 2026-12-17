@@ -110,6 +110,7 @@ func _build_floor() -> void:
 		Vector2(9.0,0.002),Vector2(-0.5,2.45),Vector2(-17,2.45),Vector2(-26,0.002)])
 	_deck("AnnealingTerrace",-27.2,6.5,[
 		Vector2(-22.2,0.002),Vector2(-31,1.85),Vector2(-40,1.85),Vector2(-47,0.002)])
+	_build_elevation_nav_links()
 
 	for side: float in [-1.0,1.0]:
 		_block("CeramicBank",Vector3(side*(half_width-0.35),2.15,0),Vector3(0.7,4.3,LENGTH),_ash)
@@ -131,13 +132,15 @@ func _build_floor() -> void:
 func _guard_channel(slot: Vector2) -> void:
 	var center := Vector3((slot.x + slot.y) * 0.5, 1.1, (NEAR_BANK + FAR_BANK) * 0.5)
 	var span := Vector3(slot.y - slot.x - 0.08, 4.0, NEAR_BANK - FAR_BANK - 0.08)
+	# Affect NavMesh without zero-margin carve so Recast erodes by agent_radius,
+	# and clamp top to y = 1.20m (TRENCH_FLOOR + 1.85m) so WestTransferBridge at y = 2.1m stays intact.
 	var carver := NavigationObstacle3D.new()
 	carver.name = "SlagNavCarver"
 	carver.position = Vector3(center.x, TRENCH_FLOOR, center.z)
 	carver.affect_navigation_mesh = true
-	carver.carve_navigation_mesh = true
+	carver.carve_navigation_mesh = false
 	carver.avoidance_enabled = false
-	carver.height = 3.0
+	carver.height = 1.85
 	var hx := (slot.y - slot.x) * 0.5 + 0.12
 	var hz := (NEAR_BANK - FAR_BANK) * 0.5 + 0.12
 	carver.vertices = PackedVector3Array([
@@ -159,6 +162,52 @@ func _guard_channel(slot: Vector2) -> void:
 	shape.size = span
 	_collision(barrier, shape)
 	add_child(barrier, true)
+
+
+func _build_elevation_nav_links() -> void:
+	# Dry-bank vertical links only (strictly clear of the slag trenches at z in [-11.0, -6.0]).
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"WestTransferSouth",
+		Vector3(-12.1, 2.1, -1.5),
+		Vector3(-9.5, 0.0, -1.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"WestTransferNorth",
+		Vector3(-12.1, 2.1, -13.5),
+		Vector3(-9.5, 0.0, -13.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"EastLoadingTerraceEdge",
+		Vector3(15.5, 1.45, 20.5),
+		Vector3(12.8, 0.0, 20.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"FurnaceThroatWest",
+		Vector3(2.8, 2.2, -33.5),
+		Vector3(0.0, 0.0, -33.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"FurnaceThroatEast",
+		Vector3(11.2, 2.2, -33.5),
+		Vector3(14.0, 0.0, -33.5),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"AnnealingTerraceEdge",
+		Vector3(-25.0, 1.85, -35.5),
+		Vector3(-22.2, 0.0, -35.5),
+		true
+	)
 
 
 func _build_courts() -> void:
@@ -469,7 +518,7 @@ func _carve_deck_underside(body: StaticBody3D, left: float, right: float, profil
 			continue
 		var obs := NavigationObstacle3D.new()
 		obs.affect_navigation_mesh = true
-		obs.carve_navigation_mesh = true
+		obs.carve_navigation_mesh = false
 		obs.position = Vector3(0.0, -0.2, 0.0)
 		obs.height = carve_top + 0.2
 		var z_min := minf(z0, z1)
@@ -581,10 +630,13 @@ func _make_world_body(label: String, bake: bool, point := Vector3.ZERO, yaw := 0
 	return body
 
 
-func _attach_box_nav_carve(body: StaticBody3D, size: Vector3) -> void:
+func _attach_box_nav_obstacle(body: StaticBody3D, size: Vector3) -> void:
+	# Mark tall solid box interiors non-walkable without zero-margin carving so Recast
+	# eliminates hollow-box interior polygons while still applying full agent_radius erosion.
 	var obs := NavigationObstacle3D.new()
 	obs.affect_navigation_mesh = true
-	obs.carve_navigation_mesh = true
+	obs.carve_navigation_mesh = false
+	obs.avoidance_enabled = false
 	obs.position = Vector3(0.0, -size.y * 0.5 - 0.5, 0.0)
 	obs.height = size.y + 1.0
 	var hx := size.x * 0.5
@@ -608,7 +660,7 @@ func _block(label: String, point: Vector3, size: Vector3, material: Material, ba
 	model.material_override = material
 	body.add_child(model)
 	if bake and point.y + size.y * 0.5 > 0.3:
-		_attach_box_nav_carve(body, size)
+		_attach_box_nav_obstacle(body, size)
 	add_child(body, true)
 	return body
 
@@ -618,7 +670,7 @@ func _solid_collider(label: String, point: Vector3, size: Vector3, yaw := 0.0) -
 	var box := BoxShape3D.new()
 	box.size = size
 	_collision(body, box)
-	_attach_box_nav_carve(body, size)
+	_attach_box_nav_obstacle(body, size)
 	add_child(body, true)
 	return body
 

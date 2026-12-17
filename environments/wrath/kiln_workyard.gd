@@ -48,6 +48,20 @@ func _ready() -> void:
 
 	_platform("TransferRamp", WEST_X, WEST_WIDTH, WEST_PROFILE)
 	_platform("SlagLoadingDeck", EAST_X, EAST_WIDTH, EAST_PROFILE)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"TransferRampEdge",
+		Vector3(-11.7, 1.35, 7.0),
+		Vector3(-9.2, 0.0, 7.0),
+		true
+	)
+	GroundLocomotion3D.add_elevation_link_pair(
+		self,
+		"SlagLoadingDeckEdge",
+		Vector3(12.2, 0.65, 13.0),
+		Vector3(9.8, 0.0, 13.0),
+		true
+	)
 	_cover("TransferGuard", Vector3(-14.78, 1.35, 6.7), Vector3(0.52, 0.88, 2.95), _porcelain)
 	_build_tipped_skip()
 	_build_floor_details()

@@ -279,8 +279,24 @@ var saved_boons: Array = []
 var saved_boon_levels: Dictionary = {}
 var _offer_rng := RandomNumberGenerator.new()
 const NAV_REBAKE_COOLDOWN := 0.35
+const GROUND_BOSS_CAPSULE_RADII := {
+	"sloth_colossus": 1.6,
+	"wrath_spire": 1.3,
+	"sorrow_monolith": 1.18,
+}
 var _region: NavigationRegion3D
+var _nav_regions: Array[NavigationRegion3D] = []
+var _dirty_nav_regions: Array[NavigationRegion3D] = []
+var _standard_nav_map: RID = RID()
+var _standard_nav_links: Array[NavigationLink3D] = []
+var _boss_region: NavigationRegion3D
+var _boss_nav_map: RID = RID()
+var _steering_serial := 0
 var _firing_board := FiringPositionBoard.new()
+var _tactical_queries := TacticalQuery3D.new(2, 16)
+var _attack_tokens := AttackTokenPool.new(2)
+var _cover_points: Array[CoverPoint] = []
+var _vantage_points: Array[Node3D] = []
 var _nav_rebake_dirty := false
 var _nav_rebake_cooldown := 0.0
 var _sealed_portal: ObsidianAstrolabePortal
@@ -430,7 +446,6 @@ func _ready() -> void:
 		geometry.name = "Geometry"
 		geometry.set("boss_arena",boss_room)
 		add_child(geometry)
-	_bake_navigation()
 	player = get_node_or_null("Player") as Player
 	if player == null:
 		player = PLAYER.instantiate()
@@ -450,13 +465,26 @@ func _ready() -> void:
 		player.health.damaged.connect(_on_player_damaged)
 	if not player.boons.rift_changed.is_connected(_sync_warnings):
 		player.boons.rift_changed.connect(_sync_warnings)
+	# Place static stage props (gate, shop pedestals, rift altar) before baking NavMesh
+	# so Jolt colliders and transforms are registered before Recast voxelization.
+	_build_gate()
+	if shop_room:
+		if geometry != null and geometry.has_method("set_shop_mode"):
+			geometry.call("set_shop_mode", true)
+		_build_shop_pedestals()
+	elif rift_room:
+		if geometry != null and geometry.has_method("set_rift_mode"):
+			geometry.call("set_rift_mode", true)
+		_build_rift_altar()
+	_bake_navigation()
+	_collect_tactical_points()
+	_tactical_queries.on_enqueued = Callable(self, "_wake_for_tactical_query")
 	var boss_already_cleared := boss_room and saved_shards.has(realm)
 	var use_entry_orb := _should_use_entry_orb()
 	if use_entry_orb:
 		awaiting_entry_boon = true
 	elif not rest_room and not shop_room and not rift_room and not boss_already_cleared:
 		_spawn_encounter()
-	_build_gate()
 	if boss_already_cleared:
 		boss_defeated = true
 		cleared = true
@@ -470,9 +498,6 @@ func _ready() -> void:
 		# Crown Supply Shop: quiet sanctuary with 3 black-gold supply pedestals
 		# and immediately unlocked exits to the next room.
 		cleared = true
-		if geometry != null and geometry.has_method("set_shop_mode"):
-			geometry.call("set_shop_mode", true)
-		_build_shop_pedestals()
 		set_physics_process(true)
 		special_reward_requested.emit(self, int(DoorRewardMarker.Reward.SHOP), {
 			"realm": realm,
@@ -487,9 +512,6 @@ func _ready() -> void:
 		# Quiet shattered-mirror Rift transition room: zero enemies, never ticks curses,
 		# unlocks single return exit door once the 3-pick-1 Rift contract is selected.
 		cleared = true
-		if geometry != null and geometry.has_method("set_rift_mode"):
-			geometry.call("set_rift_mode", true)
-		_build_rift_altar()
 		set_physics_process(true)
 		if rift_reward_claimed:
 			_unlock_gate("归返主线门扉\n靠近后按 %s 返回" % KeyHint.of("interact"))
@@ -996,7 +1018,17 @@ func _register_actor(actor: Enemy) -> void:
 	if not is_equal_approx(edict_haste, 1.0) and actor.has_method("apply_edict_haste"):
 		actor.apply_edict_haste(edict_haste)
 	_apply_actor_deprivation(actor)
-	actor.setup(player, [], _firing_board)
+	if actor.has_method("set_steering_serial"):
+		actor.set_steering_serial(_steering_serial)
+		_steering_serial += 1
+	if actor.has_method("bind_navigation_map"):
+		var bound_map := get_navigation_map_for_actor(actor)
+		actor.bind_navigation_map(bound_map)
+		if bound_map.is_valid():
+			NavigationServer3D.map_force_update(bound_map)
+	if actor.has_method("set_tactical_context"):
+		actor.set_tactical_context(_tactical_queries, _attack_tokens, _vantage_points)
+	actor.setup(player, _cover_points, _firing_board)
 	player.boons.register_enemy(actor)
 	enemies.append(actor)
 	actor.health.died.connect(_on_enemy_died.bind(actor))
@@ -1055,12 +1087,29 @@ func _physics_process(delta: float) -> void:
 	if fallen or transitioning:
 		set_physics_process(false)
 		return
+	_tactical_queries.step_physics_frame(Engine.get_physics_frames())
+	_attack_tokens.prune()
 	if _nav_rebake_cooldown > 0.0:
 		_nav_rebake_cooldown = maxf(0.0, _nav_rebake_cooldown - delta)
-	if _nav_rebake_dirty and _nav_rebake_cooldown <= 0.0 and is_instance_valid(_region) and not _region.is_baking():
-		_nav_rebake_dirty = false
-		_nav_rebake_cooldown = NAV_REBAKE_COOLDOWN
-		_region.bake_navigation_mesh(true)
+	if _nav_rebake_dirty and _nav_rebake_cooldown <= 0.0 and is_instance_valid(_region):
+		var targets: Array[NavigationRegion3D] = _dirty_nav_regions if not _dirty_nav_regions.is_empty() else _nav_regions
+		var any_baking := false
+		for reg in targets:
+			if is_instance_valid(reg) and reg.is_baking():
+				any_baking = true
+				break
+		if not any_baking:
+			_nav_rebake_dirty = false
+			var to_bake: Array[NavigationRegion3D] = []
+			for reg in targets:
+				if is_instance_valid(reg):
+					to_bake.append(reg)
+			_dirty_nav_regions.clear()
+			_nav_rebake_cooldown = NAV_REBAKE_COOLDOWN
+			for reg in to_bake:
+				reg.bake_navigation_mesh(true)
+			if is_instance_valid(_boss_region) and not _boss_region.is_baking():
+				_boss_region.bake_navigation_mesh(true)
 	if _rift_portal_ground_pending and is_instance_valid(rift_portal):
 		var nav_ready := not is_instance_valid(_region) \
 			or NavigationServer3D.map_get_iteration_id(_region.get_navigation_map()) > 0
@@ -1081,6 +1130,7 @@ func _physics_process(delta: float) -> void:
 		_spawn_wave(_waves_spawned)
 		if not has_pending_waves() and not shop_room and not exit_ready and not is_instance_valid(rift_portal) and not is_instance_valid(keepsake_box) \
 				and not _nav_rebake_dirty and _nav_rebake_cooldown <= 0.0 \
+				and not _tactical_queries.has_pending() \
 				and (floor_timer == null or not floor_timer.enabled):
 			set_physics_process(false)
 
@@ -2264,6 +2314,34 @@ func _exit_tree() -> void:
 	if is_instance_valid(_prepared_picker) and not _prepared_picker.is_inside_tree():
 		_prepared_picker.queue_free()
 	_prepared_picker = null
+	_tactical_queries.clear()
+	_attack_tokens.clear()
+	_cleanup_standard_nav_links()
+	_cleanup_boss_nav_map()
+
+
+func get_tactical_query_queue() -> TacticalQuery3D:
+	return _tactical_queries
+
+
+func get_attack_token_pool() -> AttackTokenPool:
+	return _attack_tokens
+
+
+func _wake_for_tactical_query() -> void:
+	if fallen or transitioning:
+		return
+	set_physics_process(true)
+
+
+func _collect_tactical_points() -> void:
+	_cover_points.clear()
+	_vantage_points.clear()
+	for node in find_children("*", "", true, false):
+		if node is CoverPoint:
+			_cover_points.append(node as CoverPoint)
+		elif node is Node3D and node.is_in_group("vantage_point"):
+			_vantage_points.append(node as Node3D)
 
 
 func _build_picker(custom_title := "") -> void:
@@ -3325,52 +3403,229 @@ func _build_world() -> void:
 		cool_rim.shadow_enabled = false
 		add_child(cool_rim)
 
+func get_standard_navigation_map() -> RID:
+	if _standard_nav_map.is_valid():
+		return _standard_nav_map
+	if is_instance_valid(_region):
+		return _region.get_navigation_map()
+	return RID()
+
+
+func get_boss_navigation_map() -> RID:
+	return _boss_nav_map if _boss_nav_map.is_valid() else RID()
+
+
+func get_navigation_map_for_actor(actor: Enemy) -> RID:
+	if actor == null or actor.is_flying:
+		return RID()
+	if actor.is_boss:
+		if boss_room and not _needs_ground_boss_nav_map():
+			return RID()
+		if _boss_nav_map.is_valid() and is_instance_valid(_boss_region) \
+				and _boss_region.navigation_mesh != null \
+				and _boss_region.navigation_mesh.get_polygon_count() > 0:
+			return _boss_nav_map
+	return get_standard_navigation_map()
+
+
+func _cleanup_boss_nav_map() -> void:
+	if is_instance_valid(_boss_region):
+		_boss_region.set_navigation_map(RID())
+	if _boss_nav_map.is_valid():
+		NavigationServer3D.free_rid(_boss_nav_map)
+		_boss_nav_map = RID()
+
+
+func _cleanup_standard_nav_links() -> void:
+	for link in _standard_nav_links:
+		if is_instance_valid(link):
+			link.set_navigation_map(RID())
+	_standard_nav_links.clear()
+
+
+func _wire_standard_nav_links() -> void:
+	_cleanup_standard_nav_links()
+	if not _standard_nav_map.is_valid():
+		return
+	var search_root: Node = geometry if is_instance_valid(geometry) else self
+	for node in search_root.find_children("*", "NavigationLink3D", true, false):
+		var link := node as NavigationLink3D
+		if link == null:
+			continue
+		link.force_update_transform()
+		link.set_navigation_map(_standard_nav_map)
+		_standard_nav_links.append(link)
+
+
+func get_navigation_links() -> Array[NavigationLink3D]:
+	return _standard_nav_links
+
+
+func _mark_static_nav_props() -> void:
+	var static_roots: Array[Node] = []
+	if is_instance_valid(gate):
+		static_roots.append(gate)
+	for ped in shop_pedestals:
+		if is_instance_valid(ped):
+			static_roots.append(ped)
+	if is_instance_valid(keepsake_box):
+		static_roots.append(keepsake_box)
+	for root in static_roots:
+		if root is Node3D:
+			(root as Node3D).force_update_transform()
+		if root is StaticBody3D and not root.is_in_group("navigation_geometry"):
+			root.add_to_group("navigation_geometry")
+		for child in root.find_children("*", "StaticBody3D", true, false):
+			if not child.is_in_group("navigation_geometry"):
+				child.add_to_group("navigation_geometry")
+
+
+func _needs_ground_boss_nav_map() -> bool:
+	if not boss_room or realm < 0 or realm >= BOSSES.size():
+		return false
+	return GROUND_BOSS_CAPSULE_RADII.has(BOSSES[realm])
+
+
+func get_navigation_regions() -> Array[NavigationRegion3D]:
+	return _nav_regions
+
+
 func _bake_navigation() -> void:
-	_region = NavigationRegion3D.new()
-	_region.name = "NavigationRegion"
+	_cleanup_standard_nav_links()
+	_cleanup_boss_nav_map()
+	_nav_regions.clear()
+	_dirty_nav_regions.clear()
+	_mark_static_nav_props()
+	if is_instance_valid(geometry):
+		geometry.force_update_transform()
+
+	var region_aabbs: Array[AABB] = []
+	if is_instance_valid(geometry) and geometry.has_method("navigation_region_aabbs"):
+		var raw_aabbs = geometry.call("navigation_region_aabbs")
+		if raw_aabbs is Array:
+			for box in raw_aabbs:
+				if box is AABB:
+					region_aabbs.append(box as AABB)
+
+	var geo_offset := geometry.position if is_instance_valid(geometry) else Vector3.ZERO
+	if region_aabbs.is_empty():
+		_region = _create_standard_nav_region("NavigationRegion", AABB())
+		_nav_regions.append(_region)
+	else:
+		for i in region_aabbs.size():
+			var box := region_aabbs[i]
+			box.position += geo_offset
+			var reg_name := "NavigationRegion" if i == 0 else "NavigationRegion_%d" % i
+			var reg := _create_standard_nav_region(reg_name, box)
+			if i == 0:
+				_region = reg
+			_nav_regions.append(reg)
+
+	_standard_nav_map = _region.get_navigation_map()
+	if _standard_nav_map.is_valid():
+		NavigationServer3D.map_set_cell_size(_standard_nav_map, GroundLocomotion3D.STANDARD_CELL_SIZE)
+		NavigationServer3D.map_set_cell_height(_standard_nav_map, GroundLocomotion3D.STANDARD_CELL_HEIGHT)
+	for reg in _nav_regions:
+		reg.force_update_transform()
+		reg.bake_navigation_mesh(false)
+	_wire_standard_nav_links()
+	if _standard_nav_map.is_valid():
+		NavigationServer3D.map_force_update(_standard_nav_map)
+
+	if _needs_ground_boss_nav_map():
+		var boss_key: String = BOSSES[realm]
+		var boss_radius := float(GROUND_BOSS_CAPSULE_RADII.get(boss_key, -1.0))
+		_boss_nav_map = NavigationServer3D.map_create()
+		NavigationServer3D.map_set_up(_boss_nav_map, Vector3.UP)
+		NavigationServer3D.map_set_cell_size(_boss_nav_map, GroundLocomotion3D.BOSS_CELL_SIZE)
+		NavigationServer3D.map_set_cell_height(_boss_nav_map, GroundLocomotion3D.BOSS_CELL_HEIGHT)
+		NavigationServer3D.map_set_active(_boss_nav_map, true)
+
+		_boss_region = NavigationRegion3D.new()
+		_boss_region.name = "BossNavigationRegion"
+		var boss_nav := NavigationMesh.new()
+		boss_nav.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+		boss_nav.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_GROUPS_WITH_CHILDREN
+		boss_nav.geometry_source_group_name = "navigation_geometry"
+		boss_nav.geometry_collision_mask = CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY
+		GroundLocomotion3D.apply_boss_nav_mesh_params(boss_nav, boss_radius)
+		_boss_region.navigation_mesh = boss_nav
+		_boss_region.set_navigation_map(_boss_nav_map)
+		add_child(_boss_region)
+		_boss_region.set_navigation_map(_boss_nav_map)
+		_boss_region.force_update_transform()
+		_boss_region.bake_navigation_mesh(false)
+		if _standard_nav_map.is_valid():
+			NavigationServer3D.map_force_update(_standard_nav_map)
+		NavigationServer3D.map_force_update(_boss_nav_map)
+
+	_wire_dynamic_navigation_sources()
+
+
+func _create_standard_nav_region(reg_name: String, bake_aabb: AABB) -> NavigationRegion3D:
+	var reg := NavigationRegion3D.new()
+	reg.name = reg_name
 	var nav := NavigationMesh.new()
 	nav.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
 	nav.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_GROUPS_WITH_CHILDREN
 	nav.geometry_source_group_name = "navigation_geometry"
 	nav.geometry_collision_mask = CollisionLayers.WORLD | CollisionLayers.ENEMY_TERRAIN_BOUNDARY
-	nav.agent_radius = 0.5
-	nav.agent_height = 2.0
-	nav.agent_max_climb = 0.50
-	nav.agent_max_slope = 46.0
-	nav.cell_size = 0.25
-	nav.cell_height = 0.25
-	nav.region_min_size = 2.0
-	nav.edge_max_error = 1.0
-	nav.detail_sample_distance = 4.0
-	nav.detail_sample_max_error = 0.5
-	_region.navigation_mesh = nav
-	add_child(_region)
-	if is_instance_valid(geometry):
-		geometry.force_update_transform()
-	_region.force_update_transform()
-	_region.bake_navigation_mesh(false)
-	_wire_dynamic_navigation_sources()
+	GroundLocomotion3D.apply_standard_nav_mesh_params(nav)
+	if bake_aabb.size != Vector3.ZERO:
+		# Recast insets each tile's baked polygons by ceil(border_size / cell_size) * cell_size
+		# around filter_baking_aabb. Pad X/Z by that exact quantized border so adjacent
+		# NavigationRegion3D tiles meet flush on the split planes and stitch seamlessly.
+		var border_pad := ceilf(nav.border_size / nav.cell_size) * nav.cell_size
+		var padded := AABB(
+			Vector3(bake_aabb.position.x - border_pad, bake_aabb.position.y, bake_aabb.position.z - border_pad),
+			Vector3(bake_aabb.size.x + border_pad * 2.0, bake_aabb.size.y, bake_aabb.size.z + border_pad * 2.0)
+		)
+		nav.filter_baking_aabb = padded
+	reg.navigation_mesh = nav
+	add_child(reg)
+	return reg
 
 
 func _wire_dynamic_navigation_sources() -> void:
 	if not is_instance_valid(geometry):
 		return
 	for node in geometry.find_children("*", "", true, false):
+		if node is FearFlipTile and _standard_nav_map.is_valid():
+			(node as FearFlipTile).set_navigation_map(_standard_nav_map)
 		if not node.is_in_group("navigation_geometry"):
 			continue
 		if node.has_signal("flipped"):
-			var on_flip := Callable(self, "request_navigation_rebake")
+			var on_flip := Callable(self, "request_navigation_rebake").bind(node)
 			if not node.is_connected("flipped", on_flip):
 				node.connect("flipped", on_flip)
 		if node.has_signal("restored"):
-			var on_restore := Callable(self, "request_navigation_rebake")
+			var on_restore := Callable(self, "request_navigation_rebake").bind(node)
 			if not node.is_connected("restored", on_restore):
 				node.connect("restored", on_restore)
 
 
-func request_navigation_rebake() -> void:
+func request_navigation_rebake(source: Node = null) -> void:
 	if fallen or transitioning or not is_instance_valid(_region):
 		return
+	if source is Node3D and _nav_regions.size() > 1:
+		var local_pos := to_local((source as Node3D).global_position)
+		var matched := false
+		for reg in _nav_regions:
+			if not is_instance_valid(reg) or reg.navigation_mesh == null:
+				continue
+			var aabb := reg.navigation_mesh.filter_baking_aabb
+			if aabb.size == Vector3.ZERO or aabb.grow(3.5).has_point(local_pos):
+				if reg not in _dirty_nav_regions:
+					_dirty_nav_regions.append(reg)
+				matched = true
+		if not matched:
+			for reg in _nav_regions:
+				if is_instance_valid(reg) and reg not in _dirty_nav_regions:
+					_dirty_nav_regions.append(reg)
+	else:
+		for reg in _nav_regions:
+			if is_instance_valid(reg) and reg not in _dirty_nav_regions:
+				_dirty_nav_regions.append(reg)
 	_nav_rebake_dirty = true
 	set_physics_process(true)
 

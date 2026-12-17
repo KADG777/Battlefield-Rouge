@@ -306,8 +306,8 @@ func _build_volley() -> void:
 		# Keep all four tells ahead of the chest instead of burying the inner pair
 		# in the crystal/cloth. The WORLD ray still keeps them behind nearby cover.
 		var from := _origin + locked_direction * LINGER_FORMATION_FORWARD + side * lateral_offset
-		# Do not place a suspended projectile on the far side of a thin wall.
-		if not _clear_path(_origin, from):
+		# Do not place a suspended projectile behind a wall or occluded from target.
+		if not _clear_path(_origin, from) or not _clear_path(from, locked_point):
 			from = _origin
 		_volley.append(from)
 		var direction := (locked_point - from).normalized()

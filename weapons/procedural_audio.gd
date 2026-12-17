@@ -9,19 +9,22 @@ const SAMPLE_RATE := 44100
 ## current rate, so their cutoff frequencies stay where the ear expects them
 ## instead of doubling along with the sample rate.
 const LEGACY_SAMPLE_RATE := 22050
-## Gunshots: the crack gets a short attack and a low-pass so it snaps instead of
-## clicking, and a few early reflections give it a room instead of a dry pop.
-const CRACK_ATTACK := 0.0025
-const CRACK_LOWPASS := 0.65
-## Black-crystal mineral transient: a 3.2-6.8 kHz noise band plus a few short
-## inharmonic partials that give the pistol its glassy edge on top of the punch.
-const MINERAL_LOW := 3200.0
-const MINERAL_HIGH := 6800.0
-const MINERAL_ATTACK := 0.0004
+## Gunshots: hyper-crisp sub-millisecond transient attack preserves real ballistic
+## snap while preventing DC step clicks.
+const CRACK_ATTACK := 0.00025
+const CRACK_LOWPASS := 0.82
+## Black-crystal mineral transient: a 3.0-7.4 kHz noise band plus short
+## inharmonic obsidian-facet partials on top of the physical punch.
+const MINERAL_LOW := 3000.0
+const MINERAL_HIGH := 7400.0
+const MINERAL_ATTACK := 0.0002
 const MINERAL_PARTIALS := [3320.0, 4150.0, 5300.0, 6620.0]
-const MINERAL_PARTIAL_GAINS := [0.44, 0.32, 0.24, 0.18]
-const GUN_TAPS := [[0.023, 0.18], [0.037, 0.11], [0.061, 0.07]]
-const GUN_MASTER_ATTACK := 0.003
+const MINERAL_PARTIAL_GAINS := [0.42, 0.36, 0.28, 0.32]
+## Asymmetric stereo early reflections (seconds, gain) for natural chamber width.
+const GUN_TAPS_L := [[0.013, 0.28], [0.029, 0.21], [0.053, 0.16], [0.087, 0.12], [0.131, 0.09], [0.172, 0.07]]
+const GUN_TAPS_R := [[0.017, 0.27], [0.035, 0.20], [0.062, 0.15], [0.097, 0.12], [0.146, 0.09], [0.189, 0.07]]
+const GUN_MASTER_ATTACK := 0.00025
+const SHOT_VARIANT_COUNT := 4
 ## Every generated impact peaks here, so swapping sounds does not jump in level.
 const PEAK_TARGET_DB := -3.0
 const COMMON_KINDS := [
@@ -36,58 +39,82 @@ const FEEDBACK_KINDS := [
 ]
 const ARSENAL_KINDS := [
 	"gun_pistol", "gun_pistol_fan", "gun_rifle", "gun_shotgun",
-	"gun_gatling", "gatling_spin_loop", "gun_laser", "laser_overheat_vent",
+	"gun_gatling", "gatling_spin_loop", "gatling_spindown",
+	"gun_laser", "laser_ignite", "laser_loop_sub", "laser_loop_shimmer",
+	"laser_loop_harmonic", "laser_overheat_vent",
+	"hit_body_crisp", "hit_shield_crack", "hit_head_dink",
 ]
+const TRANSIENT_PATHS := {
+	"ballistic_pistol": "res://assets/audio/transients/ballistic_pistol.wav",
+	"ballistic_rifle": "res://assets/audio/transients/ballistic_rifle.wav",
+	"ballistic_shotgun": "res://assets/audio/transients/ballistic_shotgun.wav",
+	"ballistic_gatling": "res://assets/audio/transients/ballistic_gatling.wav",
+	"mech_slide": "res://assets/audio/transients/mech_slide.wav",
+	"mech_bolt": "res://assets/audio/transients/mech_bolt.wav",
+	"mech_pump": "res://assets/audio/transients/mech_pump.wav",
+}
 const GUNSHOT_PROFILES := {
 	"enemy_shot": {
-		"duration": 0.34, "seed": 11,
+		"duration": 0.34, "seed": 11, "stereo": false,
 		"thump_from": 150.0, "thump_to": 58.0, "thump_decay": 30.0, "thump_amp": 0.72,
 		"crack_decay": 110.0, "crack_amp": 0.38,
 		"body_decay": 22.0, "body_amp": 0.82, "body_lp": 0.24,
 		"tail_decay": 9.0, "tail_amp": 0.16, "tail_lp": 0.07,
 	},
 	"gun_pistol": {
-		"duration": 0.23, "seed": 14,
-		"thump_from": 152.0, "thump_to": 45.0, "thump_decay": 21.0, "thump_amp": 0.86,
-		"crack_decay": 122.0, "crack_amp": 0.45,
-		"body_decay": 23.0, "body_amp": 0.68, "body_lp": 0.23,
-		"tail_decay": 11.5, "tail_amp": 0.14, "tail_lp": 0.07,
-		"mineral_amp": 0.65, "mineral_decay": 95.0,
+		"duration": 0.46, "seed": 14, "stereo": true,
+		"transient": "ballistic_pistol", "transient_amp": 0.96,
+		"mech": "mech_slide", "mech_delay": 0.032, "mech_amp": 0.38, "mech_pan": 0.22,
+		"thump_from": 142.0, "thump_to": 48.0, "thump_decay": 19.0, "thump_amp": 0.80,
+		"crack_decay": 100.0, "crack_amp": 0.82,
+		"body_decay": 18.0, "body_amp": 0.66, "body_lp": 0.29,
+		"tail_decay": 4.2, "tail_amp": 0.60, "tail_lp": 0.11, "tail_stereo": 0.66,
+		"mineral_amp": 0.84, "mineral_decay": 82.0, "drive": 1.18,
 	},
 	"gun_pistol_fan": {
-		"duration": 0.14, "seed": 15,
-		"thump_from": 178.0, "thump_to": 54.0, "thump_decay": 34.0, "thump_amp": 0.72,
-		"crack_decay": 155.0, "crack_amp": 0.56,
-		"body_decay": 38.0, "body_amp": 0.58, "body_lp": 0.28,
-		"tail_decay": 20.0, "tail_amp": 0.08, "tail_lp": 0.09,
-		"mineral_amp": 0.52, "mineral_decay": 135.0,
+		"duration": 0.30, "seed": 15, "stereo": true,
+		"transient": "ballistic_pistol", "transient_amp": 0.98,
+		"mech": "mech_bolt", "mech_delay": 0.022, "mech_amp": 0.36, "mech_pan": -0.20,
+		"thump_from": 162.0, "thump_to": 54.0, "thump_decay": 28.0, "thump_amp": 0.74,
+		"crack_decay": 130.0, "crack_amp": 0.86,
+		"body_decay": 28.0, "body_amp": 0.56, "body_lp": 0.34,
+		"tail_decay": 7.8, "tail_amp": 0.38, "tail_lp": 0.11, "tail_stereo": 0.58,
+		"mineral_amp": 0.72, "mineral_decay": 110.0, "drive": 1.15,
 	},
 	"gun_rifle": {
-		"duration": 0.17, "seed": 16,
-		"thump_from": 195.0, "thump_to": 68.0, "thump_decay": 32.0, "thump_amp": 0.66,
-		"crack_decay": 145.0, "crack_amp": 0.64,
-		"body_decay": 32.0, "body_amp": 0.74, "body_lp": 0.34,
-		"tail_decay": 16.0, "tail_amp": 0.10, "tail_lp": 0.09,
-		"mineral_amp": 0.34, "mineral_decay": 125.0,
+		"duration": 0.42, "seed": 16, "stereo": true,
+		"transient": "ballistic_rifle", "transient_amp": 1.12,
+		"mech": "mech_slide", "mech_delay": 0.020, "mech_amp": 0.42, "mech_pan": 0.24,
+		"thump_from": 168.0, "thump_to": 58.0, "thump_decay": 26.0, "thump_amp": 0.64,
+		"crack_decay": 122.0, "crack_amp": 1.42,
+		"body_decay": 24.0, "body_amp": 0.52, "body_lp": 0.33, "mud_cut": 0.50,
+		"tail_decay": 4.9, "tail_amp": 0.56, "tail_lp": 0.12, "tail_stereo": 0.58,
+		"mineral_amp": 0.88, "mineral_decay": 102.0, "drive": 1.12,
 	},
 	"gun_shotgun": {
-		"duration": 0.36, "seed": 17,
-		"thump_from": 135.0, "thump_to": 36.0, "thump_decay": 13.0, "thump_amp": 1.05,
-		"crack_decay": 75.0, "crack_amp": 0.58,
-		"body_decay": 14.0, "body_amp": 1.05, "body_lp": 0.21,
-		"tail_decay": 7.5, "tail_amp": 0.28, "tail_lp": 0.06,
-		"mineral_amp": 0.42, "mineral_decay": 65.0,
+		"duration": 0.56, "seed": 17, "stereo": true,
+		"transient": "ballistic_shotgun", "transient_amp": 1.18,
+		"mech": "mech_pump", "mech_delay": 0.052, "mech_amp": 0.48, "mech_pan": -0.25,
+		"thump_from": 124.0, "thump_to": 36.0, "thump_decay": 11.5, "thump_amp": 1.05,
+		"crack_decay": 60.0, "crack_amp": 1.10,
+		"body_decay": 12.0, "body_amp": 0.90, "body_lp": 0.24,
+		"tail_decay": 3.4, "tail_amp": 0.70, "tail_lp": 0.10, "tail_stereo": 0.68,
+		"mineral_amp": 0.78, "mineral_decay": 55.0, "drive": 1.22,
 	},
 	"gun_gatling": {
-		"duration": 0.11, "seed": 18,
-		"thump_from": 225.0, "thump_to": 82.0, "thump_decay": 48.0, "thump_amp": 0.68,
-		"crack_decay": 190.0, "crack_amp": 0.72,
-		"body_decay": 46.0, "body_amp": 0.76, "body_lp": 0.38,
-		"tail_decay": 26.0, "tail_amp": 0.07, "tail_lp": 0.11,
-		"mineral_amp": 0.22, "mineral_decay": 170.0,
+		"duration": 0.31, "seed": 18, "stereo": true,
+		"transient": "ballistic_gatling", "transient_amp": 1.05,
+		"mech": "mech_bolt", "mech_delay": 0.015, "mech_amp": 0.42, "mech_pan": 0.20,
+		"thump_from": 132.0, "thump_to": 50.0, "thump_decay": 28.0, "thump_amp": 0.96,
+		"crack_decay": 145.0, "crack_amp": 1.25,
+		"body_decay": 32.0, "body_amp": 0.42, "body_lp": 0.28, "mud_cut": 0.74,
+		"tail_decay": 7.5, "tail_amp": 0.42, "tail_lp": 0.11, "tail_stereo": 0.56,
+		"mineral_amp": 0.64, "mineral_decay": 130.0, "drive": 1.16,
 	},
 }
 static var _cache: Dictionary = {}
+static var _variant_cache: Dictionary = {}
+static var _transient_cache: Dictionary = {}
 
 
 static func prepare_common() -> void:
@@ -100,6 +127,8 @@ static func prepare_common() -> void:
 static func prepare_arsenal() -> void:
 	for kind in ARSENAL_KINDS:
 		generate(kind)
+		if GUNSHOT_PROFILES.has(kind) and bool(GUNSHOT_PROFILES[kind].get("stereo", false)):
+			generate_variants(kind, SHOT_VARIANT_COUNT)
 
 
 static func generate(kind: String) -> AudioStreamWAV:
@@ -110,16 +139,75 @@ static func generate(kind: String) -> AudioStreamWAV:
 	return stream
 
 
+static func generate_variants(kind: String, count := SHOT_VARIANT_COUNT) -> Array[AudioStreamWAV]:
+	var safe_count := maxi(count, 1)
+	var key := "%s#%d" % [kind, safe_count]
+	if _variant_cache.has(key):
+		return _variant_cache[key] as Array[AudioStreamWAV]
+	var out: Array[AudioStreamWAV] = []
+	for i in safe_count:
+		if i == 0:
+			out.append(generate(kind))
+		elif GUNSHOT_PROFILES.has(kind):
+			out.append(_layered_gunshot(GUNSHOT_PROFILES[kind], i))
+		else:
+			out.append(generate(kind))
+	_variant_cache[key] = out
+	return out
+
+
+static func _load_transient_pcm(name: String) -> PackedFloat32Array:
+	if name.is_empty():
+		return PackedFloat32Array()
+	if _transient_cache.has(name):
+		return _transient_cache[name] as PackedFloat32Array
+	var path: String = str(TRANSIENT_PATHS.get(name, ""))
+	var samples := PackedFloat32Array()
+	if not path.is_empty() and ResourceLoader.exists(path):
+		var wav := ResourceLoader.load(path) as AudioStreamWAV
+		if wav != null and wav.format == AudioStreamWAV.FORMAT_16_BITS and wav.data.size() >= 2:
+			var raw := wav.data
+			var stride := 4 if wav.stereo else 2
+			var count := raw.size() / stride
+			samples.resize(count)
+			for i in count:
+				var off := i * stride
+				var lo := int(raw[off])
+				var hi := int(raw[off + 1])
+				var v := lo | (hi << 8)
+				if v >= 32768:
+					v -= 65536
+				samples[i] = float(v) / 32768.0
+	_transient_cache[name] = samples
+	return samples
+
+
 static func _generate_uncached(kind: String) -> AudioStreamWAV:
 	if GUNSHOT_PROFILES.has(kind):
-		return _layered_gunshot(GUNSHOT_PROFILES[kind])
+		return _layered_gunshot(GUNSHOT_PROFILES[kind], 0)
 	match kind:
 		"gun_laser":
 			return _laser_beam_pulse()
+		"laser_ignite":
+			return _laser_ignite()
+		"laser_loop_sub":
+			return _laser_loop_sub()
+		"laser_loop_shimmer":
+			return _laser_loop_shimmer()
+		"laser_loop_harmonic":
+			return _laser_loop_harmonic()
 		"gatling_spin_loop":
 			return _gatling_spin_loop()
+		"gatling_spindown":
+			return _gatling_spindown()
 		"laser_overheat_vent":
 			return _laser_overheat_vent()
+		"hit_body_crisp":
+			return _hit_body_crisp()
+		"hit_shield_crack":
+			return _hit_shield_crack()
+		"hit_head_dink":
+			return _hit_head_dink()
 		"hit_kill":
 			return _kill_confirm(false)
 		"hit_kill_head":
@@ -201,142 +289,441 @@ static func _noise_burst(duration: float, decay: float, amp: float, lp_factor: f
 ## and normalised to PEAK_TARGET_DB:
 ##  - thump: a sine falling from `thump_from` to `thump_to` Hz (the chest punch),
 ##  - crack: high-passed noise run through a low-pass with a short attack, so it
-##    is a snap rather than a click,
-##  - body: low-passed noise (the blast itself),
-##  - tail: very dark noise that rings on (the room),
-##  - mineral: optional 3.2-6.8 kHz noise band (the black-crystal edge),
-##  - early taps at GUN_TAPS, fed back through the dry signal, so the shot is
-##    not bone dry.
+## Hybrid ballistic + obsidian-crystal gunshot:
+##  - CC0 live-firearm dry transient (0-85 ms) for chaotic supersonic snap,
+##  - tight sub-bass chest punch with optional 180-450 Hz mud carve,
+##  - obsidian-crystal inharmonic modal sparkle (3.0-7.4 kHz),
+##  - delayed CC0 mechanical slide/bolt/pump action (15-55 ms),
+##  - asymmetric stereo early reflections + diffuse chamber tail (300-540 ms).
 ## Uses its own seeded generator, never the global one.
-static func _layered_gunshot(p: Dictionary) -> AudioStreamWAV:
-	var sample_count := int(p.duration * SAMPLE_RATE)
-	var samples := PackedFloat32Array()
-	samples.resize(sample_count)
+static func _layered_gunshot(p: Dictionary, variant_idx := 0) -> AudioStreamWAV:
+	var sample_count := int(float(p.duration) * SAMPLE_RATE)
+	var is_stereo := bool(p.get("stereo", false))
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 20240712 + int(p.seed)
-	var body_alpha := _legacy_alpha(p.body_lp)
-	var tail_alpha := _legacy_alpha(p.tail_lp)
+	rng.seed = 20240712 + int(p.seed) + variant_idx * 97
+	var v_pitch: float = [1.0, 1.038, 0.964, 1.018][variant_idx % 4]
+	var v_modal: float = [1.0, 1.046, 0.958, 1.026][variant_idx % 4]
+	var v_tail_gain: float = [1.0, 1.09, 0.91, 1.04][variant_idx % 4]
+	var v_lp_tilt: float = [1.0, 1.14, 0.88, 1.06][variant_idx % 4]
+
+	var trans_pcm := _load_transient_pcm(str(p.get("transient", "")))
+	var trans_amp := float(p.get("transient_amp", 0.0))
+	var mech_pcm := _load_transient_pcm(str(p.get("mech", "")))
+	var mech_delay := int(float(p.get("mech_delay", 0.025)) * SAMPLE_RATE)
+	var mech_amp := float(p.get("mech_amp", 0.0))
+	var mech_pan := float(p.get("mech_pan", 0.0))
+
+	var body_alpha := _legacy_alpha(clampf(float(p.body_lp) * v_lp_tilt, 0.05, 0.85))
+	var tail_alpha := _legacy_alpha(clampf(float(p.tail_lp) * v_lp_tilt, 0.03, 0.45))
 	var crack_hp_alpha := _legacy_alpha(0.45)
 	var crack_lp_alpha := _legacy_alpha(CRACK_LOWPASS)
 	var mineral_low_alpha := _alpha(MINERAL_LOW)
 	var mineral_high_alpha := _alpha(MINERAL_HIGH)
+	var mud_lo_alpha := _alpha(175.0)
+	var mud_hi_alpha := _alpha(470.0)
+	var mud_cut := float(p.get("mud_cut", 0.0))
 	var mineral_amp := float(p.get("mineral_amp", 0.0))
 	var mineral_decay := float(p.get("mineral_decay", 140.0))
+	var drive := float(p.get("drive", 1.25))
+	var tail_stereo := float(p.get("tail_stereo", 0.55))
+
+	var dry := PackedFloat32Array()
+	var tail_l := PackedFloat32Array()
+	var tail_r := PackedFloat32Array()
+	dry.resize(sample_count)
+	tail_l.resize(sample_count)
+	tail_r.resize(sample_count)
+
 	var body_lp := 0.0
-	var tail_lp := 0.0
+	var tail_lp_l := 0.0
+	var tail_lp_r := 0.0
 	var crack_lp := 0.0
 	var crack_soft := 0.0
 	var mineral_low_lp := 0.0
 	var mineral_high_lp := 0.0
+	var mud_lo_lp := 0.0
+	var mud_hi_lp := 0.0
 	var phase := 0.0
+	var sub_phase := 0.0
+	var thump_from := float(p.thump_from) * v_pitch
+	var thump_to := float(p.thump_to) * (0.985 + 0.015 * v_pitch)
+
 	for i in sample_count:
 		var t := float(i) / SAMPLE_RATE
-		var white := rng.randf_range(-1.0, 1.0)
-		var freq := lerpf(p.thump_from, p.thump_to, 1.0 - exp(-t * 40.0))
+		var white_c := rng.randf_range(-1.0, 1.0)
+		var white_s := rng.randf_range(-1.0, 1.0)
+
+		# 1. Real CC0 ballistic transient core (linearly resampled by v_pitch).
+		var transient := 0.0
+		if trans_amp > 0.0 and not trans_pcm.is_empty():
+			var fi := float(i) * v_pitch
+			var idx0 := int(fi)
+			if idx0 < trans_pcm.size() - 1:
+				transient = lerpf(trans_pcm[idx0], trans_pcm[idx0 + 1], fi - float(idx0)) * trans_amp
+
+		# 2. Fast-attack chest-punch sub sweep + harmonic weight.
+		var freq := lerpf(thump_from, thump_to, 1.0 - exp(-t * 58.0))
 		phase += TAU * freq / SAMPLE_RATE
-		var thump: float = sin(phase) * exp(-t * p.thump_decay) * p.thump_amp
-		crack_lp += (white - crack_lp) * crack_hp_alpha
-		crack_soft += ((white - crack_lp) - crack_soft) * crack_lp_alpha
-		var crack: float = crack_soft * minf(t / CRACK_ATTACK, 1.0) * exp(-t * p.crack_decay) * p.crack_amp
-		body_lp += (white - body_lp) * body_alpha
-		var body: float = body_lp * exp(-t * p.body_decay) * p.body_amp * 2.2
-		tail_lp += (white - tail_lp) * tail_alpha
-		var tail: float = tail_lp * exp(-t * p.tail_decay) * p.tail_amp * 3.5
-		mineral_low_lp += (white - mineral_low_lp) * mineral_low_alpha
-		mineral_high_lp += (white - mineral_high_lp) * mineral_high_alpha
+		sub_phase += TAU * (freq * 0.5) / SAMPLE_RATE
+		var thump_env := minf(t / 0.0004, 1.0) * exp(-t * float(p.thump_decay))
+		var thump := (sin(phase) * 0.86 + sin(sub_phase) * 0.24) * thump_env * float(p.thump_amp)
+
+		# 3. Broadband supersonic crack (0.25 ms snap).
+		crack_lp += (white_c - crack_lp) * crack_hp_alpha
+		crack_soft += ((white_c - crack_lp) - crack_soft) * crack_lp_alpha
+		var crack := crack_soft * minf(t / CRACK_ATTACK, 1.0) * exp(-t * float(p.crack_decay)) * float(p.crack_amp)
+
+		# 4. Mid-blast body with optional cardboard-mud carve (175-470 Hz).
+		body_lp += (white_c - body_lp) * body_alpha
+		var body_raw := body_lp
+		if mud_cut > 0.0:
+			mud_lo_lp += (body_raw - mud_lo_lp) * mud_lo_alpha
+			mud_hi_lp += (body_raw - mud_hi_lp) * mud_hi_alpha
+			var mud_band := mud_hi_lp - mud_lo_lp
+			body_raw -= mud_band * mud_cut
+		var body := body_raw * minf(t / 0.0005, 1.0) * exp(-t * float(p.body_decay)) * float(p.body_amp) * 1.9
+
+		# 5. Obsidian-crystal non-harmonic modal sparkle.
+		mineral_low_lp += (white_c - mineral_low_lp) * mineral_low_alpha
+		mineral_high_lp += (white_c - mineral_high_lp) * mineral_high_alpha
 		var mineral := 0.0
 		if mineral_amp > 0.0:
 			var band := mineral_low_lp - mineral_high_lp
-			var crystal := band * 0.5
+			var crystal := band * 0.65
 			for k in MINERAL_PARTIALS.size():
-				crystal += sin(TAU * float(MINERAL_PARTIALS[k]) * t) * float(MINERAL_PARTIAL_GAINS[k])
+				crystal += sin(TAU * float(MINERAL_PARTIALS[k]) * v_modal * t) * float(MINERAL_PARTIAL_GAINS[k])
 			mineral = crystal * minf(t / MINERAL_ATTACK, 1.0) * exp(-t * mineral_decay) * mineral_amp
-		# Soft clip, then a few ms of fade-in so the thump does not click on.
-		samples[i] = tanh((thump + crack + body + tail + mineral) * 1.4) * minf(t / GUN_MASTER_ATTACK, 1.0)
-	# Early reflections: a handful of taps off the dry signal, decaying.
-	for tap in GUN_TAPS:
-		var delay := int(float(tap[0]) * SAMPLE_RATE)
-		var gain := float(tap[1])
-		for i in range(delay, sample_count):
-			samples[i] += samples[i - delay] * gain
-	return _make_normalised_wav(samples, PEAK_TARGET_DB)
+
+		# Preserve high crest factor on the 0-15 ms transient, saturate body gently.
+		var core := transient * 0.72 + crack * 0.68 + mineral * 0.58 + tanh((thump + body) * drive) * 0.85
+		dry[i] = core * minf(t / GUN_MASTER_ATTACK, 1.0)
+
+		# 6. Independent L/R diffuse chamber tail bed.
+		tail_lp_l += (white_c - tail_lp_l) * tail_alpha
+		tail_lp_r += (white_s - tail_lp_r) * tail_alpha
+		var tail_env := minf(t / 0.012, 1.0) * exp(-t * float(p.tail_decay)) * float(p.tail_amp) * v_tail_gain * 2.8
+		tail_l[i] = tail_lp_l * tail_env
+		tail_r[i] = tail_lp_r * tail_env
+
+	if not is_stereo:
+		var mono := PackedFloat32Array()
+		mono.resize(sample_count)
+		for i in sample_count:
+			mono[i] = dry[i] + tail_l[i]
+		for tap in [[0.023, 0.18], [0.037, 0.11], [0.061, 0.07]]:
+			var delay := int(float(tap[0]) * SAMPLE_RATE)
+			var gain := float(tap[1])
+			for i in range(delay, sample_count):
+				mono[i] += dry[i - delay] * gain
+		return _make_normalised_wav(mono, PEAK_TARGET_DB)
+
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	left.resize(sample_count)
+	right.resize(sample_count)
+	var mech_l := 1.0 - maxf(mech_pan, 0.0)
+	var mech_r := 1.0 + minf(mech_pan, 0.0)
+	for i in sample_count:
+		var m := 0.0
+		if mech_amp > 0.0 and i >= mech_delay and not mech_pcm.is_empty():
+			var mi := i - mech_delay
+			if mi < mech_pcm.size():
+				m = mech_pcm[mi] * mech_amp
+		var side_l := tail_l[i] * (0.5 + 0.5 * tail_stereo) + tail_r[i] * (0.5 - 0.5 * tail_stereo)
+		var side_r := tail_r[i] * (0.5 + 0.5 * tail_stereo) + tail_l[i] * (0.5 - 0.5 * tail_stereo)
+		left[i] = dry[i] + m * mech_l + side_l
+		right[i] = dry[i] + m * mech_r + side_r
+
+	# Asymmetric stereo early reflections + cross-feed chamber bloom.
+	var tap_jitter := 1.0 + float(variant_idx - 1) * 0.035
+	for tap_idx in GUN_TAPS_L.size():
+		var d_l := int(float(GUN_TAPS_L[tap_idx][0]) * tap_jitter * SAMPLE_RATE)
+		var g_l := float(GUN_TAPS_L[tap_idx][1]) * v_tail_gain
+		var d_r := int(float(GUN_TAPS_R[tap_idx][0]) * tap_jitter * SAMPLE_RATE)
+		var g_r := float(GUN_TAPS_R[tap_idx][1]) * v_tail_gain
+		for i in range(d_l, sample_count):
+			left[i] += dry[i - d_l] * g_l
+			right[i] += dry[i - d_l] * (g_l * 0.25)
+		for i in range(d_r, sample_count):
+			right[i] += dry[i - d_r] * g_r
+			left[i] += dry[i - d_r] * (g_r * 0.25)
+
+	# Smooth 12 ms tail fade-out so the end of the WAV never clicks.
+	var fade_n := mini(int(0.012 * SAMPLE_RATE), sample_count / 6)
+	for k in fade_n:
+		var w := 0.5 * (1.0 + cos(PI * float(k) / float(fade_n)))
+		var idx := sample_count - fade_n + k
+		left[idx] *= w
+		right[idx] *= w
+	return _make_normalised_stereo_wav(left, right, PEAK_TARGET_DB)
 
 
-## Continuous prism laser tick: smooth attack/release window overlapping the
-## 0.10 s beam tick interval, built from harmonic crystal partials and airy
-## band-passed plasma shimmer instead of a ballistic explosion.
+## Seamless stereo continuous beam foundation (0.80 s loop): 62.5/125 Hz
+## particle-reactor sub-bass + resonant prism core + upper air shimmer.
+## Played continuously by Weapon while beaming (zero 10 Hz re-trigger buzz).
 static func _laser_beam_pulse() -> AudioStreamWAV:
-	var duration := 0.15
+	var duration := 0.80
 	var sample_count := int(duration * SAMPLE_RATE)
-	var samples := PackedFloat32Array()
-	samples.resize(sample_count)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	left.resize(sample_count)
+	right.resize(sample_count)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20240712 + 19
-	var shimmer_low_alpha := _alpha(2800.0)
-	var shimmer_high_alpha := _alpha(6400.0)
-	var shimmer_low_lp := 0.0
-	var shimmer_high_lp := 0.0
-	var attack_time := 0.012
-	var release_start := duration - 0.045
-	var phase := 0.0
+	var air_hp := _alpha(3000.0)
+	var raw_l := PackedFloat32Array()
+	var raw_r := PackedFloat32Array()
+	raw_l.resize(sample_count)
+	raw_r.resize(sample_count)
+	var hp_l := 0.0
+	var hp_r := 0.0
+	for i in sample_count:
+		var wl := rng.randf_range(-1.0, 1.0)
+		var wr := rng.randf_range(-1.0, 1.0)
+		hp_l += (wl - hp_l) * air_hp
+		hp_r += (wr - hp_r) * air_hp
+		raw_l[i] = wl - hp_l
+		raw_r[i] = wr - hp_r
+	var xfade := mini(int(0.05 * SAMPLE_RATE), sample_count / 4)
 	for i in sample_count:
 		var t := float(i) / SAMPLE_RATE
-		var white := rng.randf_range(-1.0, 1.0)
-		var env := 1.0
-		if t < attack_time:
-			env = 0.5 - 0.5 * cos(PI * t / attack_time)
-		elif t > release_start:
-			var rel := clampf((t - release_start) / (duration - release_start), 0.0, 1.0)
-			env = 0.5 + 0.5 * cos(PI * rel)
-		var vibrato := 1.0 + 0.014 * sin(TAU * 18.0 * t)
-		phase += TAU * 310.0 * vibrato / SAMPLE_RATE
-		var hum := sin(phase) * 0.48
-		var harmonics := sin(phase * 2.0) * 0.30 \
-			+ sin(phase * 4.0) * 0.18 \
-			+ sin(TAU * 2480.0 * t) * 0.12 \
-			+ sin(TAU * 3720.0 * t) * 0.07
-		shimmer_low_lp += (white - shimmer_low_lp) * shimmer_low_alpha
-		shimmer_high_lp += (white - shimmer_high_lp) * shimmer_high_alpha
-		var shimmer := (shimmer_low_lp - shimmer_high_lp) * 0.28
-		samples[i] = tanh((hum + harmonics + shimmer) * 1.25) * env
-	return _make_normalised_wav(samples, PEAK_TARGET_DB)
-
-
-## Seamless rotary crystal motor hum for the gatling barrel spin-up loop.
-## Every periodic component fits an exact integer number of cycles inside 0.40s.
-static func _gatling_spin_loop() -> AudioStreamWAV:
-	var duration := 0.40
-	var sample_count := int(duration * SAMPLE_RATE)
-	var raw_noise := PackedFloat32Array()
-	raw_noise.resize(sample_count)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 20240712 + 39
-	var lp := 0.0
-	var lp_alpha := _alpha(780.0)
-	for i in sample_count:
-		var white := rng.randf_range(-1.0, 1.0)
-		lp += (white - lp) * lp_alpha
-		raw_noise[i] = lp
-	var xfade := mini(int(0.04 * SAMPLE_RATE), sample_count / 4)
-	var samples := PackedFloat32Array()
-	samples.resize(sample_count)
-	for i in sample_count:
-		var t := float(i) / SAMPLE_RATE
-		var bearing := raw_noise[i]
+		var throb_l := 0.88 + 0.12 * sin(TAU * 7.5 * t)
+		var throb_r := 0.88 + 0.12 * sin(TAU * 7.5 * t + 1.2)
+		var sub := sin(TAU * 62.5 * t) * 0.64 + sin(TAU * 125.0 * t) * 0.26 + sin(TAU * 93.75 * t) * 0.14
+		var core := sin(TAU * 250.0 * t) * 0.18 + sin(TAU * 500.0 * t) * 0.12
+		var al := raw_l[i]
+		var ar := raw_r[i]
 		if i < xfade:
-			var blend := float(i) / float(xfade)
-			bearing = lerpf(raw_noise[sample_count - xfade + i], bearing, blend)
-		var rotor_pulse := 0.84 + 0.16 * sin(TAU * 15.0 * t)
-		var motor_fund := sin(TAU * 75.0 * t) * 0.46 + sin(TAU * 150.0 * t) * 0.30
-		var stator_hum := sin(TAU * 225.0 * t) * 0.18 + sin(TAU * 300.0 * t) * 0.09
-		var crystal_whine := sin(TAU * 450.0 * t) * 0.09 + sin(TAU * 675.0 * t) * 0.05
-		var mechanical := bearing * 0.28 * rotor_pulse
-		samples[i] = tanh((motor_fund + stator_hum + crystal_whine + mechanical) * rotor_pulse * 1.15)
-	var stream := _make_normalised_wav(samples, -6.0)
+			var b := float(i) / float(xfade)
+			al = lerpf(raw_l[sample_count - xfade + i], al, b)
+			ar = lerpf(raw_r[sample_count - xfade + i], ar, b)
+		left[i] = tanh((sub + core + al * 0.28) * throb_l * 1.15)
+		right[i] = tanh((sub + core + ar * 0.28) * throb_r * 1.15)
+	var stream := _make_normalised_stereo_wav(left, right, -4.0)
 	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	stream.loop_begin = 0
 	stream.loop_end = sample_count
 	return stream
+
+
+## Crisp stereo prism-focus ignition snap played when the laser starts firing.
+static func _laser_ignite() -> AudioStreamWAV:
+	var duration := 0.12
+	var sample_count := int(duration * SAMPLE_RATE)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	left.resize(sample_count)
+	right.resize(sample_count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20240712 + 119
+	var phase := 0.0
+	var hp_a := _alpha(2800.0)
+	var lp_l := 0.0
+	var lp_r := 0.0
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		var p := clampf(t / duration, 0.0, 1.0)
+		var freq := lerpf(240.0, 1120.0, pow(p, 0.55))
+		phase += TAU * freq / SAMPLE_RATE
+		var snap_env := minf(t / 0.0005, 1.0) * exp(-t * 28.0)
+		var sub := sin(TAU * 78.0 * t) * exp(-t * 22.0) * 0.72
+		var chirp := (sin(phase) * 0.45 + sin(phase * 2.0) * 0.25) * snap_env
+		var wl := rng.randf_range(-1.0, 1.0)
+		var wr := rng.randf_range(-1.0, 1.0)
+		lp_l += (wl - lp_l) * hp_a
+		lp_r += (wr - lp_r) * hp_a
+		var air_l := (wl - lp_l) * exp(-t * 36.0) * 0.55
+		var air_r := (wr - lp_r) * exp(-t * 36.0) * 0.55
+		left[i] = tanh((sub + chirp + air_l) * 1.2)
+		right[i] = tanh((sub + chirp + air_r) * 1.2)
+	return _make_normalised_stereo_wav(left, right, -2.5)
+
+
+## Laser Layer 1 (0.80 s seamless stereo loop): 62/124 Hz particle-reactor sub-bass bed.
+static func _laser_loop_sub() -> AudioStreamWAV:
+	var duration := 0.80
+	var sample_count := int(duration * SAMPLE_RATE)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	left.resize(sample_count)
+	right.resize(sample_count)
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		# Exact integer cycles in 0.80 s (62.5 Hz = 50 cycles, 125 Hz = 100, 7.5 Hz = 6).
+		var throb_l := 0.86 + 0.14 * sin(TAU * 7.5 * t)
+		var throb_r := 0.86 + 0.14 * sin(TAU * 7.5 * t + 1.15)
+		var fund := sin(TAU * 62.5 * t) * 0.68 + sin(TAU * 125.0 * t) * 0.28 + sin(TAU * 93.75 * t) * 0.16
+		var grit := sin(TAU * 187.5 * t) * 0.08
+		left[i] = tanh((fund + grit) * throb_l * 1.15)
+		right[i] = tanh((fund - grit) * throb_r * 1.15)
+	var stream := _make_normalised_stereo_wav(left, right, -4.5)
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = sample_count
+	return stream
+
+
+## Laser Layer 2 (0.80 s seamless stereo loop): wide 2.6-13 kHz crystal plasma refraction air.
+static func _laser_loop_shimmer() -> AudioStreamWAV:
+	var duration := 0.80
+	var sample_count := int(duration * SAMPLE_RATE)
+	var raw_l := PackedFloat32Array()
+	var raw_r := PackedFloat32Array()
+	raw_l.resize(sample_count)
+	raw_r.resize(sample_count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20240712 + 121
+	var hp_a := _alpha(2600.0)
+	var lp_a := _alpha(12800.0)
+	var h_l := 0.0
+	var l_l := 0.0
+	var h_r := 0.0
+	var l_r := 0.0
+	for i in sample_count:
+		var wl := rng.randf_range(-1.0, 1.0)
+		var wr := rng.randf_range(-1.0, 1.0)
+		h_l += (wl - h_l) * hp_a
+		l_l += ((wl - h_l) - l_l) * lp_a
+		h_r += (wr - h_r) * hp_a
+		l_r += ((wr - h_r) - l_r) * lp_a
+		raw_l[i] = l_l
+		raw_r[i] = l_r
+	var xfade := mini(int(0.06 * SAMPLE_RATE), sample_count / 4)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	left.resize(sample_count)
+	right.resize(sample_count)
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		var sl := raw_l[i]
+		var sr := raw_r[i]
+		if i < xfade:
+			var b := float(i) / float(xfade)
+			sl = lerpf(raw_l[sample_count - xfade + i], sl, b)
+			sr = lerpf(raw_r[sample_count - xfade + i], sr, b)
+		var mod_l := 0.80 + 0.20 * sin(TAU * 12.5 * t)
+		var mod_r := 0.80 + 0.20 * sin(TAU * 12.5 * t + 1.8)
+		var glint := sin(TAU * 4150.0 * t) * 0.09 + sin(TAU * 6625.0 * t) * 0.06
+		left[i] = tanh((sl * 1.45 + glint) * mod_l)
+		right[i] = tanh((sr * 1.45 - glint) * mod_r)
+	var stream := _make_normalised_stereo_wav(left, right, -6.0)
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = sample_count
+	return stream
+
+
+## Laser Layer 3 (0.80 s seamless stereo loop): pitched resonant prism chord whose
+## pitch_scale and gain climb strongly as beam_ramp and target-lock build up.
+static func _laser_loop_harmonic() -> AudioStreamWAV:
+	var duration := 0.80
+	var sample_count := int(duration * SAMPLE_RATE)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	left.resize(sample_count)
+	right.resize(sample_count)
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		# Exact integer cycles in 0.80 s for zero-click seamless loop.
+		var c1 := sin(TAU * 250.0 * t) * 0.40 + sin(TAU * 500.0 * t) * 0.28
+		var c2 := sin(TAU * 750.0 * t) * 0.16 + sin(TAU * 1500.0 * t) * 0.12
+		var prism_l := sin(TAU * 2250.0 * t) * 0.10 + sin(TAU * 3375.0 * t) * 0.07
+		var prism_r := sin(TAU * 2252.5 * t) * 0.10 + sin(TAU * 3377.5 * t) * 0.07
+		var pulse := 0.90 + 0.10 * sin(TAU * 15.0 * t)
+		left[i] = tanh((c1 + c2 + prism_l) * pulse * 1.1)
+		right[i] = tanh((c1 + c2 + prism_r) * pulse * 1.1)
+	var stream := _make_normalised_stereo_wav(left, right, -5.0)
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = sample_count
+	return stream
+
+
+## Seamless stereo rotary crystal motor + metallic gear whine (0.40 s).
+static func _gatling_spin_loop() -> AudioStreamWAV:
+	var duration := 0.40
+	var sample_count := int(duration * SAMPLE_RATE)
+	var raw_l := PackedFloat32Array()
+	var raw_r := PackedFloat32Array()
+	raw_l.resize(sample_count)
+	raw_r.resize(sample_count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20240712 + 39
+	var lp_a := _alpha(1400.0)
+	var hp_a := _alpha(2200.0)
+	var lp_l := 0.0
+	var lp_r := 0.0
+	var hp_l := 0.0
+	var hp_r := 0.0
+	for i in sample_count:
+		var wl := rng.randf_range(-1.0, 1.0)
+		var wr := rng.randf_range(-1.0, 1.0)
+		lp_l += (wl - lp_l) * lp_a
+		lp_r += (wr - lp_r) * lp_a
+		hp_l += (wl - hp_l) * hp_a
+		hp_r += (wr - hp_r) * hp_a
+		raw_l[i] = lp_l * 0.55 + (wl - hp_l) * 0.45
+		raw_r[i] = lp_r * 0.55 + (wr - hp_r) * 0.45
+	var xfade := mini(int(0.04 * SAMPLE_RATE), sample_count / 4)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	left.resize(sample_count)
+	right.resize(sample_count)
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		var bear_l := raw_l[i]
+		var bear_r := raw_r[i]
+		if i < xfade:
+			var blend := float(i) / float(xfade)
+			bear_l = lerpf(raw_l[sample_count - xfade + i], bear_l, blend)
+			bear_r = lerpf(raw_r[sample_count - xfade + i], bear_r, blend)
+		var rotor_pulse := 0.78 + 0.22 * sin(TAU * 15.0 * t)
+		var pawl := pow(maxf(sin(TAU * 30.0 * t), 0.0), 12.0) * 0.34
+		var motor_fund := sin(TAU * 75.0 * t) * 0.44 + sin(TAU * 150.0 * t) * 0.24
+		var gear_whine_l := sin(TAU * 1950.0 * t) * 0.18 + sin(TAU * 3450.0 * t) * 0.12 + sin(TAU * 5100.0 * t) * 0.07
+		var gear_whine_r := sin(TAU * 1955.0 * t) * 0.18 + sin(TAU * 3455.0 * t) * 0.12 + sin(TAU * 5105.0 * t) * 0.07
+		left[i] = tanh((motor_fund + gear_whine_l + bear_l * 0.36 + pawl) * rotor_pulse * 1.15)
+		right[i] = tanh((motor_fund + gear_whine_r + bear_r * 0.36 - pawl * 0.6) * rotor_pulse * 1.15)
+	var stream := _make_normalised_stereo_wav(left, right, -5.5)
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = sample_count
+	return stream
+
+
+## Gatling stop-fire inertia brake + thermal crystal vent hiss (0.38 s stereo).
+static func _gatling_spindown() -> AudioStreamWAV:
+	var duration := 0.38
+	var sample_count := int(duration * SAMPLE_RATE)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	left.resize(sample_count)
+	right.resize(sample_count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20240712 + 139
+	var mech := _load_transient_pcm("mech_bolt")
+	var hp_a := _alpha(2200.0)
+	var hp_l := 0.0
+	var hp_r := 0.0
+	var ph_lo := 0.0
+	var ph_hi := 0.0
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		var p := clampf(t / duration, 0.0, 1.0)
+		var env := minf(t / 0.005, 1.0) * pow(1.0 - p, 1.35)
+		ph_lo += TAU * lerpf(165.0, 42.0, pow(p, 0.7)) / SAMPLE_RATE
+		ph_hi += TAU * lerpf(3200.0, 640.0, pow(p, 0.65)) / SAMPLE_RATE
+		var motor := sin(ph_lo) * 0.42 + (sin(ph_hi) * 0.24 + sin(ph_hi * 1.5) * 0.12)
+		var wl := rng.randf_range(-1.0, 1.0)
+		var wr := rng.randf_range(-1.0, 1.0)
+		hp_l += (wl - hp_l) * hp_a
+		hp_r += (wr - hp_r) * hp_a
+		var hiss_l := (wl - hp_l) * 0.38
+		var hiss_r := (wr - hp_r) * 0.38
+		var click := mech[i] * 0.42 if i < mech.size() else 0.0
+		left[i] = tanh((motor + hiss_l + click) * env * 1.2)
+		right[i] = tanh((motor + hiss_r + click * 0.7) * env * 1.2)
+	return _make_normalised_stereo_wav(left, right, -4.5)
 
 
 ## Prism laser thermal vent: high-pressure filtered steam hiss paired with a
@@ -375,36 +762,149 @@ static func _laser_overheat_vent() -> AudioStreamWAV:
 	return _make_normalised_wav(samples, PEAK_TARGET_DB)
 
 
-## Kill confirm: a low punch plus a short bright transient. The headshot version
-## sits higher and rings a little longer, so a headshot kill never sounds like a
-## body kill.
-static func _kill_confirm(head: bool) -> AudioStreamWAV:
-	var duration := 0.32 if head else 0.26
+## Layer 1 Hit Feedback (Body): zero-latency (<0.8 ms peak) tactile tick +
+## tight 130 Hz micro-punch + subtle 4.1 kHz crystal touch. Replaces the 30.5 ms
+## lagged legacy hit_body.ogg.
+static func _hit_body_crisp() -> AudioStreamWAV:
+	var duration := 0.11
 	var sample_count := int(duration * SAMPLE_RATE)
-	var data := PackedByteArray()
-	data.resize(sample_count * 2)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	left.resize(sample_count)
+	right.resize(sample_count)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 20240712 + (22 if head else 21)
-	var punch_from := 240.0 if head else 210.0
-	var punch_to := 78.0 if head else 62.0
-	var confirm := 1560.0 if head else 1180.0
-	var overtone := 2340.0 if head else 1760.0
+	rng.seed = 20240712 + 201
+	var hp_a := _alpha(1500.0)
+	var lp_a := _alpha(5200.0)
+	var hp_l := 0.0
+	var lp_l := 0.0
+	var hp_r := 0.0
+	var lp_r := 0.0
 	var phase := 0.0
-	var snap_alpha := _legacy_alpha(0.3)
-	var lp := 0.0
 	for i in sample_count:
 		var t := float(i) / SAMPLE_RATE
-		phase += TAU * lerpf(punch_from, punch_to, 1.0 - exp(-t * 16.0)) / SAMPLE_RATE
-		var punch := sin(phase) * exp(-t * 13.0) * 1.0
-		lp += (rng.randf_range(-1.0, 1.0) - lp) * snap_alpha
-		var snap := lp * exp(-t * 80.0) * 0.35
-		var ring := (sin(TAU * confirm * t) * 0.55 + sin(TAU * overtone * t) * 0.25) \
-			* exp(-t * (15.0 if head else 18.0)) * minf(t / 0.003, 1.0)
-		var mixed := tanh((punch + snap + ring) * 1.3) * minf(t / 0.002, 1.0)
-		var value := int(clampf(mixed, -1.0, 1.0) * 32767.0) & 0xFFFF
-		data[i * 2] = value & 0xFF
-		data[i * 2 + 1] = (value >> 8) & 0xFF
-	return _make_wav(data)
+		var att := minf(t / 0.00025, 1.0)
+		phase += TAU * lerpf(155.0, 62.0, 1.0 - exp(-t * 55.0)) / SAMPLE_RATE
+		var thud := sin(phase) * exp(-t * 42.0) * 0.62
+		var wl := rng.randf_range(-1.0, 1.0)
+		var wr := rng.randf_range(-1.0, 1.0)
+		hp_l += (wl - hp_l) * hp_a
+		lp_l += ((wl - hp_l) - lp_l) * lp_a
+		hp_r += (wr - hp_r) * hp_a
+		lp_r += ((wr - hp_r) - lp_r) * lp_a
+		var tick_l := lp_l * exp(-t * 105.0) * 1.35
+		var tick_r := lp_r * exp(-t * 105.0) * 1.35
+		var edge := (sin(TAU * 1880.0 * t) * 0.42 + sin(TAU * 4120.0 * t) * 0.24) * exp(-t * 90.0)
+		left[i] = tanh((thud + tick_l + edge) * 1.25) * att
+		right[i] = tanh((thud + tick_r + edge * 0.92) * 1.25) * att
+	return _make_normalised_stereo_wav(left, right, -2.0)
+
+
+## Layer 2 Hit Feedback (Shield/Armor): instant crystalline carapace scrape +
+## high-Q glass fracture chime (3.4 / 5.2 / 7.4 kHz).
+static func _hit_shield_crack() -> AudioStreamWAV:
+	var duration := 0.18
+	var sample_count := int(duration * SAMPLE_RATE)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	left.resize(sample_count)
+	right.resize(sample_count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20240712 + 202
+	var hp_a := _alpha(2800.0)
+	var hp_l := 0.0
+	var hp_r := 0.0
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		var att := minf(t / 0.00025, 1.0)
+		var wl := rng.randf_range(-1.0, 1.0)
+		var wr := rng.randf_range(-1.0, 1.0)
+		hp_l += (wl - hp_l) * hp_a
+		hp_r += (wr - hp_r) * hp_a
+		var grit_l := (wl - hp_l) * exp(-t * 70.0) * 0.72
+		var grit_r := (wr - hp_r) * exp(-t * 70.0) * 0.72
+		var chime_l := (sin(TAU * 3420.0 * t) * 0.46 + sin(TAU * 5180.0 * t) * 0.34 + sin(TAU * 7420.0 * t) * 0.22) * exp(-t * 28.0)
+		var chime_r := (sin(TAU * 3435.0 * t) * 0.46 + sin(TAU * 5165.0 * t) * 0.34 + sin(TAU * 7440.0 * t) * 0.22) * exp(-t * 28.0)
+		left[i] = tanh((grit_l + chime_l) * 1.25) * att
+		right[i] = tanh((grit_r + chime_r) * 1.25) * att
+	return _make_normalised_stereo_wav(left, right, -2.0)
+
+
+## Layer 3 Hit Feedback (Headshot Dink): instant OW-inspired obsidian-glass
+## bottle-cap "dink" (2.84 / 4.26 / 5.82 / 8.45 kHz) over a tight 185 Hz pop.
+static func _hit_head_dink() -> AudioStreamWAV:
+	var duration := 0.22
+	var sample_count := int(duration * SAMPLE_RATE)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	left.resize(sample_count)
+	right.resize(sample_count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20240712 + 203
+	var hp_a := _alpha(3000.0)
+	var hp_l := 0.0
+	var hp_r := 0.0
+	var pop_ph := 0.0
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		var att := minf(t / 0.0002, 1.0)
+		pop_ph += TAU * lerpf(260.0, 110.0, 1.0 - exp(-t * 75.0)) / SAMPLE_RATE
+		var pop := sin(pop_ph) * exp(-t * 55.0) * 0.56
+		var wl := rng.randf_range(-1.0, 1.0)
+		var wr := rng.randf_range(-1.0, 1.0)
+		hp_l += (wl - hp_l) * hp_a
+		hp_r += (wr - hp_r) * hp_a
+		var crack_l := (wl - hp_l) * exp(-t * 140.0) * 0.85
+		var crack_r := (wr - hp_r) * exp(-t * 140.0) * 0.85
+		var dink_l := (sin(TAU * 2840.0 * t) * 0.58 + sin(TAU * 4260.0 * t) * 0.34 \
+			+ sin(TAU * 5820.0 * t) * 0.26 + sin(TAU * 8450.0 * t) * 0.16) * exp(-t * 21.0)
+		var dink_r := (sin(TAU * 2852.0 * t) * 0.58 + sin(TAU * 4248.0 * t) * 0.34 \
+			+ sin(TAU * 5834.0 * t) * 0.26 + sin(TAU * 8430.0 * t) * 0.16) * exp(-t * 21.0)
+		left[i] = tanh((pop + crack_l + dink_l) * 1.2) * att
+		right[i] = tanh((pop + crack_r + dink_r) * 1.2) * att
+	return _make_normalised_stereo_wav(left, right, -1.2)
+
+
+## Layer 4 Hit Feedback (Kill Confirm): deep 80 Hz chest drop + radiant stereo
+## crystal chime (up to 8.4 kHz air) that slices cleanly over gunfire.
+static func _kill_confirm(head: bool) -> AudioStreamWAV:
+	var duration := 0.36 if head else 0.28
+	var sample_count := int(duration * SAMPLE_RATE)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	left.resize(sample_count)
+	right.resize(sample_count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20240712 + (22 if head else 21)
+	var punch_from := 230.0 if head else 195.0
+	var punch_to := 68.0 if head else 56.0
+	var f1 := 2140.0 if head else 1560.0
+	var f2 := 3210.0 if head else 2340.0
+	var f3 := 5480.0 if head else 4160.0
+	var f4 := 8320.0 if head else 6240.0
+	var phase := 0.0
+	var hp_a := _alpha(2400.0)
+	var hp_l := 0.0
+	var hp_r := 0.0
+	for i in sample_count:
+		var t := float(i) / SAMPLE_RATE
+		var att := minf(t / 0.0003, 1.0)
+		phase += TAU * lerpf(punch_from, punch_to, 1.0 - exp(-t * 22.0)) / SAMPLE_RATE
+		var punch := sin(phase) * exp(-t * 12.5) * 0.92
+		var wl := rng.randf_range(-1.0, 1.0)
+		var wr := rng.randf_range(-1.0, 1.0)
+		hp_l += (wl - hp_l) * hp_a
+		hp_r += (wr - hp_r) * hp_a
+		var snap_l := (wl - hp_l) * exp(-t * 85.0) * 0.58
+		var snap_r := (wr - hp_r) * exp(-t * 85.0) * 0.58
+		var decay_r := 11.5 if head else 15.0
+		var ring_l := (sin(TAU * f1 * t) * 0.44 + sin(TAU * f2 * t) * 0.32 \
+			+ sin(TAU * f3 * t) * 0.24 + sin(TAU * f4 * t) * 0.16) * exp(-t * decay_r)
+		var ring_r := (sin(TAU * (f1 + 9.0) * t) * 0.44 + sin(TAU * (f2 - 11.0) * t) * 0.32 \
+			+ sin(TAU * (f3 + 14.0) * t) * 0.24 + sin(TAU * (f4 - 18.0) * t) * 0.16) * exp(-t * decay_r)
+		left[i] = tanh((punch + snap_l + ring_l) * 1.2) * att
+		right[i] = tanh((punch + snap_r + ring_r) * 1.2) * att
+	return _make_normalised_stereo_wav(left, right, -1.0 if head else -1.5)
 
 
 ## Player hurt: chest impact thud + sharp obsidian-crystal armor crackle so
@@ -650,24 +1150,29 @@ static func _shield_block() -> AudioStreamWAV:
 
 
 ## Low-ammo cue: a tiny high crystal tick meant to layer over the last shots.
+## Low-ammo cue: metallic hollow-chamber crystal ping layered with a real CC0
+## bolt click; weapon.gd pitches it progressively higher over the last 25% of
+## every magazine.
 static func _low_ammo_cue() -> AudioStreamWAV:
-	var duration := 0.055
+	var duration := 0.065
 	var sample_count := int(duration * SAMPLE_RATE)
 	var samples := PackedFloat32Array()
 	samples.resize(sample_count)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20240712 + 57
+	var mech := _load_transient_pcm("mech_bolt")
 	var tick_alpha := _legacy_alpha(0.5)
 	var click_lp := 0.0
 	for i in sample_count:
 		var t := float(i) / SAMPLE_RATE
 		var white := rng.randf_range(-1.0, 1.0)
 		click_lp += (white - click_lp) * tick_alpha
-		var tick := (white - click_lp) * exp(-t * 320.0) * 0.5
-		var chime := (sin(TAU * 4260.0 * t) * 0.55 + sin(TAU * 6320.0 * t) * 0.35) \
-			* exp(-t * 95.0) * minf(t / 0.0005, 1.0)
-		samples[i] = tanh((tick + chime) * 1.2) * minf(t / 0.001, 1.0)
-	return _make_normalised_wav(samples, -6.0)
+		var tick := (white - click_lp) * exp(-t * 300.0) * 0.45
+		var bolt := mech[i] * 0.55 if i < mech.size() else 0.0
+		var chime := (sin(TAU * 3920.0 * t) * 0.52 + sin(TAU * 6320.0 * t) * 0.38 \
+			+ sin(TAU * 8420.0 * t) * 0.18) * exp(-t * 78.0) * minf(t / 0.0003, 1.0)
+		samples[i] = tanh((tick + bolt + chime) * 1.15) * minf(t / 0.0004, 1.0)
+	return _make_normalised_wav(samples, -5.0)
 
 
 ## Struck-metal ring: a few decaying sine partials over a short noise click.
@@ -765,6 +1270,30 @@ static func _make_normalised_wav(samples: PackedFloat32Array, target_db: float) 
 		data[i * 2] = value & 0xFF
 		data[i * 2 + 1] = (value >> 8) & 0xFF
 	return _make_wav(data)
+
+
+static func _make_normalised_stereo_wav(left: PackedFloat32Array, right: PackedFloat32Array, target_db: float) -> AudioStreamWAV:
+	var count := mini(left.size(), right.size())
+	var peak := 0.0
+	for i in count:
+		peak = maxf(peak, maxf(absf(left[i]), absf(right[i])))
+	var gain := pow(10.0, target_db / 20.0) / maxf(peak, 0.0001)
+	var data := PackedByteArray()
+	data.resize(count * 4)
+	for i in count:
+		var lv := int(clampf(left[i] * gain, -1.0, 1.0) * 32767.0) & 0xFFFF
+		var rv := int(clampf(right[i] * gain, -1.0, 1.0) * 32767.0) & 0xFFFF
+		var off := i * 4
+		data[off] = lv & 0xFF
+		data[off + 1] = (lv >> 8) & 0xFF
+		data[off + 2] = rv & 0xFF
+		data[off + 3] = (rv >> 8) & 0xFF
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	stream.stereo = true
+	stream.data = data
+	return stream
 
 
 static func _make_wav(data: PackedByteArray) -> AudioStreamWAV:

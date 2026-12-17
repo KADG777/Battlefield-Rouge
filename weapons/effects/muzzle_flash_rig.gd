@@ -5,9 +5,9 @@ extends Node3D
 ## Pre-allocates all meshes and ShaderMaterials once (zero per-shot allocations,
 ## zero global RNG consumption — ADR 0005 safe).
 
-const FLASH_TIME := 0.058
-const SMOKE_TIME := 0.19
-const SPARK_TIME := 0.14
+const FLASH_TIME := 0.032
+const SMOKE_TIME := 0.21
+const SPARK_TIME := 0.15
 const MAX_SPARKS := 10
 
 var _weapon_id := "obsidian_pistol"
@@ -81,19 +81,20 @@ func trigger_shot(weapon_id: String = "", heat: float = 0.0, tint_override := Co
 		_plume_mat.set_shader_parameter("outer_color", cool_outer)
 		_plume_mat.set_shader_parameter("mid_color", cool_mid)
 
-	_flash_left = FLASH_TIME * (1.25 if _weapon_id == "shotgun" else 1.0)
+	_flash_left = FLASH_TIME * (1.20 if _weapon_id == "shotgun" else 1.0)
 	_smoke_left = SMOKE_TIME
 	_spark_left = SPARK_TIME
 
-	var spark_count := mini(int(prof["sparks"]), MAX_SPARKS)
+	var spark_count := mini(10 if _weapon_id == "gatling" else int(prof["sparks"]), MAX_SPARKS)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 0x51A7 + _shot_seq * 97
-	var cone_spread := 0.58 if _weapon_id == "shotgun" else (0.34 if _weapon_id == "gatling" else 0.28)
+	var cone_spread := 0.58 if _weapon_id == "shotgun" else (0.42 if _weapon_id == "gatling" else 0.28)
 	for i in MAX_SPARKS:
 		var sp := _sparks[i]
 		if i < spark_count:
+			var lateral_bias := -0.45 if (_weapon_id == "gatling" and i < 3) else 0.0
 			var d := Vector3(
-				rng.randf_range(-cone_spread, cone_spread),
+				rng.randf_range(-cone_spread, cone_spread) + lateral_bias,
 				rng.randf_range(-cone_spread * 0.7, cone_spread * 0.9),
 				-1.0
 			).normalized()

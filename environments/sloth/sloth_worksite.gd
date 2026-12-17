@@ -93,11 +93,13 @@ func _build_clockhouse() -> void:
 	var house := _body("ClockhouseDivider", Vector3(0, 0, -11.35))
 	var hall := Vector3(4.65, 5.30, 3.05)
 	_add_box_collision(house, Vector3.UP * hall.y * 0.5, hall)
+	GroundLocomotion3D.attach_solid_pillar_nav_blocker(house, hall, false, Vector3.UP * hall.y * 0.5)
 	_plate(house, Vector3.UP * hall.y * 0.5, hall, _stone)
 	for side: float in [-1.0, 1.0]:
 		var wing_size := Vector3(1.80, 3.32, 3.50)
 		var wing := Vector3(side * 3.14, wing_size.y * 0.5, side * 0.36)
 		_add_box_collision(house, wing, wing_size)
+		GroundLocomotion3D.attach_solid_pillar_nav_blocker(house, wing_size, false, wing)
 		_plate(house, wing, wing_size, _stone)
 		_plate(house, wing + Vector3.UP * 1.60, Vector3(1.91, 0.25, 3.63), _blackened_iron)
 		_plate(house, wing + Vector3.UP * 1.74, Vector3(2.00, 0.12, 3.66), _brass)

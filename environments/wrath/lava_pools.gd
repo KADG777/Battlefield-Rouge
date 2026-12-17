@@ -139,13 +139,14 @@ func _trigger_enemy_lava_trap(enemy: Enemy) -> void:
 func _add_nav_blocker(basin: Node3D, radii: Vector2) -> void:
 	var rx := radii.x + NAV_BLOCKER_MARGIN
 	var rz := radii.y + NAV_BLOCKER_MARGIN
-	# 1. Exact Recast ground carving via NavigationObstacle3D (no hollow dome, no floating roof).
+	# 1. Recast non-carving NavMesh exclusion so agent_radius erosion adds concentric
+	# capsule clearance around the physical rim barrier without shrinking knockback traps.
 	var carver := NavigationObstacle3D.new()
 	carver.name = "LavaNavCarver"
 	carver.affect_navigation_mesh = true
-	carver.carve_navigation_mesh = true
+	carver.carve_navigation_mesh = false
 	carver.avoidance_enabled = false
-	carver.height = 2.4
+	carver.height = 1.6
 	var outline := PackedVector3Array()
 	for side in NAV_BLOCKER_SIDES:
 		var angle := TAU * float(side) / float(NAV_BLOCKER_SIDES)

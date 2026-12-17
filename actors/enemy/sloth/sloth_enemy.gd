@@ -186,6 +186,9 @@ func _physics_process(delta: float) -> void:
 func _can_fight_here() -> bool:
 	if not realm_encounter and kind == Kind.LINGERER and _distance_to_target() < min_engage_distance:
 		return false
+	if kind == Kind.LINGERER and is_instance_valid(target) \
+			and not _has_clear_los_to(target.global_position, 1.42, [AIM_HEIGHT]):
+		return false
 	return _firing_board == null or not _firing_board.is_taken(global_position, seek_spacing, self)
 
 
@@ -385,6 +388,12 @@ func try_cloak_evade() -> bool:
 	if state == State.IDLE:
 		_alert(global_position - contact.surface_direction * 6.0)
 	return true
+
+
+func _preferred_navigation_layers() -> int:
+	if kind == Kind.ANCHOR:
+		return GroundLocomotion3D.NAV_MASK_MELEE
+	return GroundLocomotion3D.NAV_MASK_RANGED
 
 
 func set_boon_animation_scale(value: float) -> void:

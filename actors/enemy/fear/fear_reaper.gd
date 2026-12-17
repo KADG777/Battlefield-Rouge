@@ -31,6 +31,9 @@ func _ready() -> void:
 		attack_cooldown = opening_delay
 	collision_layer = CollisionLayers.ENEMIES
 	collision_mask = CollisionLayers.WORLD | CollisionLayers.ACTORS
+	terrain_boundary_enabled = not is_boss and not is_flying
+	if terrain_boundary_enabled:
+		collision_mask |= CollisionLayers.ENEMY_TERRAIN_BOUNDARY
 	for box in find_children("*","Hitbox",true,false): _hitbox_rids.append((box as Hitbox).get_rid())
 	_hitbox_rids.append(get_rid())
 	health.died.connect(_on_died)
@@ -121,7 +124,7 @@ func _physics_process(delta: float) -> void:
 	_boon_move_and_slide()
 
 func start_attack() -> bool:
-	if attack_elapsed >= 0 or health.is_dead() or state == State.FLEE or not _target_alive(): return false
+	if is_traversing_nav_link() or attack_elapsed >= 0 or health.is_dead() or state == State.FLEE or not _target_alive(): return false
 	melee = _distance_to_target() <= SCYTHE_RANGE
 	if not melee and living_wisps().size() >= MAX_WISPS: return false
 	attack_elapsed = 0.0
@@ -183,6 +186,10 @@ func _on_died(_source: Node) -> void:
 	velocity = Vector3.ZERO
 	visual.die()
 	Events.enemy_killed.emit(self)
+
+func _preferred_navigation_layers() -> int:
+	return GroundLocomotion3D.NAV_MASK_MELEE
+
 
 func _exit_tree() -> void:
 	_dismiss_wisps()

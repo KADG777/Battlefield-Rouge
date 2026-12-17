@@ -4,10 +4,13 @@ extends Node3D
 ## for the resonant laser weapon. Preserves body materials for WeaponAspectVisuals.
 
 const MUZZLE_LIGHT_COLOR := Color(0.32, 0.84, 1.0)
-const MUZZLE_LIGHT_ENERGY := 2.4
-const MUZZLE_LIGHT_TIME := 0.05
-const FIRE_KICK_TIME := 0.07
-const FIRE_KICK_Z := 0.008
+const MUZZLE_LIGHT_ENERGY := 5.2
+const MUZZLE_LIGHT_TIME := 0.035
+const FIRE_KICK_TIME := 0.075
+const FIRE_KICK_Z := 0.014
+const PRISM_SPIN_IDLE_RAD_S := 1.6
+const PRISM_SPIN_MAX_RAD_S := 24.0
+const TIP_SQUEEZE_X := 0.009
 const DUST_CENTER := Vector3(0.01, 0.078, -0.31)
 const DUST_RADIUS := Vector3(0.055, 0.052, 0.12)
 const THERMAL_LIGHT_POS := Vector3(0.0, 0.083, -0.31)
@@ -46,6 +49,9 @@ var _thermal_heat := 0.0
 var _thermal_pressure := 0.0
 var _thermal_overheated := false
 var _thermal_pulse_time := 0.0
+var _prism_spin_angle := 0.0
+var _prism_node: Node3D
+var _prism_rest_basis := Basis.IDENTITY
 
 
 func _ready() -> void:
@@ -64,6 +70,9 @@ func _ready() -> void:
 				float(i) * 0.72
 			)
 			_pieces.append(spec)
+			if row[0] == "Suspended_Prism":
+				_prism_node = node
+				_prism_rest_basis = node.transform.basis
 	_muzzle_light = CrystalReassemblyUtil.create_muzzle_light(self, MUZZLE_LIGHT_COLOR, 1.9)
 	_dust = CrystalReassemblyUtil.create_dust_ring(
 		self,
@@ -134,6 +143,11 @@ func _process(delta: float) -> void:
 	if _thermal_overheated or _thermal_pressure > 0.25 or _thermal_heat > 0.02:
 		_thermal_pulse_time += delta
 		_apply_thermal_visuals()
+		pieces_dirty = true
+	if _prism_node != null and reassembly_progress >= 0.999 and (_thermal_heat > 0.01 or _thermal_overheated):
+		var spin_rate := lerpf(PRISM_SPIN_IDLE_RAD_S, PRISM_SPIN_MAX_RAD_S, _thermal_heat) * (1.35 if _thermal_overheated else 1.0)
+		_prism_spin_angle = wrapf(_prism_spin_angle + spin_rate * delta, 0.0, TAU)
+		pieces_dirty = true
 	if pieces_dirty:
 		_apply_pieces()
 
@@ -178,6 +192,8 @@ func _apply_muzzle_light() -> void:
 
 func _apply_pieces() -> void:
 	CrystalReassemblyUtil.apply_pieces(_pieces, reassembly_progress, _extra_piece_offset)
+	if _prism_node != null and reassembly_progress >= 0.999 and (_thermal_heat > 0.01 or _thermal_overheated):
+		_prism_node.transform.basis = _prism_rest_basis * Basis(Vector3.FORWARD, _prism_spin_angle)
 
 
 func _extra_piece_offset(spec: CrystalReassemblyUtil.PieceSpec, _bloom: float) -> Vector3:
@@ -188,6 +204,14 @@ func _extra_piece_offset(spec: CrystalReassemblyUtil.PieceSpec, _bloom: float) -
 	if _fire_kick_left > 0.0 and n == "Focusing_Lens":
 		var t := _fire_kick_left / FIRE_KICK_TIME
 		off.z += FIRE_KICK_Z * t * t
+	if _thermal_heat > 0.02:
+		var sq := TIP_SQUEEZE_X * _thermal_heat
+		if n == "Left_Focusing_Tip":
+			off.x += sq
+		elif n == "Right_Focusing_Tip":
+			off.x -= sq
+		elif n == "Suspended_Prism":
+			off.y += sin(_thermal_pulse_time * 38.0) * 0.0025 * _thermal_heat
 	var vent_t := _radiator_vent_amount()
 	if vent_t > 0.0:
 		if n == "Left_Prism_Brace" or n == "Left_Conduit":

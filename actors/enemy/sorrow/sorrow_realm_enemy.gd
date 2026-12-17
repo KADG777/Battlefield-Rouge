@@ -120,7 +120,7 @@ func _physics_process(delta: float) -> void:
 				_cast_halo.scale = Vector3(pulse_s, 1.0 + 0.35 * windup_prog, pulse_s)
 		else:
 			visual.set_cast(1.0 if warnings_enabled and action == 1 else 0.0)
-		_corroding(distance,flat)
+		_corroding(delta, distance, flat)
 	elif variant == 1:
 		_sunken_step(delta, distance, flat)
 	else:
@@ -156,7 +156,8 @@ func _sunken_step(delta: float, distance: float, flat: Vector3) -> void:
 	else:
 		tidal_cooldown = maxf(0.0, tidal_cooldown - delta * effective_attack_scale())
 		_chase(flat, 3.0)
-		if distance < 9.5 and tidal_cooldown <= 0.0 and _line_clear(target.global_position + Vector3.UP):
+		if not is_traversing_nav_link() and distance < 9.5 and tidal_cooldown <= 0.0 and _line_clear(target.global_position + Vector3.UP) \
+				and _try_acquire_attack_token(&"sorrow_tidal", 2.4):
 			action = 1
 			_channel_total = TIDAL_CHARGE * effective_windup_scale()
 			action_left = _channel_total
@@ -179,8 +180,22 @@ func _mourner_step(delta: float, distance: float, flat: Vector3) -> void:
 			action = 3
 			action_left = 3.4
 	else:
-		_chase(flat, 13.0)
-		if action_left <= 0.0 and _is_target_in_attack_range(engage_range) and _line_clear(target.global_position + Vector3.UP):
+		var has_sight := _line_clear(target.global_position + Vector3.UP)
+		if not _is_target_in_attack_range(engage_range) or not has_sight:
+			_move_with_tactical_query(
+				delta,
+				run_speed,
+				12.0,
+				5.0,
+				engage_range * 0.94,
+				1.35,
+				TacticalQuery3D.DEFAULT_MUZZLE_FORWARD,
+				1.0
+			)
+		else:
+			_clear_tactical_goal()
+			_chase(flat, 13.0)
+		if not is_traversing_nav_link() and action_left <= 0.0 and _is_target_in_attack_range(engage_range) and has_sight:
 			action = 1
 			lamp_broken = false
 			_channel_total = 1.05 * effective_windup_scale()
@@ -219,6 +234,7 @@ func _clear_cast_vfx() -> void:
 
 func release_tidal_burst() -> void:
 	_clear_cast_vfx()
+	_release_attack_token()
 	tidal_bursts += 1
 	if get_parent() != null:
 		RealmCounterVfx.spawn_tidal_eruption(get_parent(), global_position, TIDAL_RADIUS)
@@ -255,6 +271,7 @@ func interrupt_cast_by_fear(_ctx: Dictionary) -> bool:
 	if not is_casting_channel():
 		return false
 	_clear_cast_vfx()
+	_release_attack_token()
 	lamp_broken = false
 	visual.set_cast(0.0)
 	visual.quiet = false
@@ -273,10 +290,25 @@ func _chase(flat: Vector3, stop_distance: float) -> void:
 			return
 	_move_or_direct(target.global_position, run_speed)
 
-func _corroding(_distance: float, flat: Vector3) -> void:
+func _corroding(delta: float, _distance: float, flat: Vector3) -> void:
 	if action == 0 or action == 3:
-		_chase(flat,6)
+		var has_sight := _line_clear(target.global_position + Vector3.UP)
+		if not _is_target_in_attack_range(engage_range) or not has_sight:
+			_move_with_tactical_query(
+				delta,
+				run_speed,
+				10.0,
+				4.5,
+				engage_range * 0.92,
+				1.25,
+				TacticalQuery3D.DEFAULT_MUZZLE_FORWARD,
+				1.0
+			)
+		else:
+			_clear_tactical_goal()
+			_chase(flat, 6.0)
 		if _is_target_in_attack_range(engage_range) and action_left <= 0:
+			_clear_tactical_goal()
 			start_dive()
 	elif action == 1:
 		_stop()
@@ -293,7 +325,7 @@ func _corroding(_distance: float, flat: Vector3) -> void:
 			action_left = 3.1
 
 func start_dive() -> void:
-	if state == State.DEAD:
+	if is_traversing_nav_link() or state == State.DEAD:
 		return
 	_clear_ambush_warning()
 	_clear_cast_vfx()
@@ -607,3 +639,9 @@ func _align_hitboxes() -> void:
 		bell.shape = dome
 		bell.position = Vector3(0, 1.623, 0.31) - $TorsoHitbox.position
 		$TorsoHitbox.add_child(bell)
+
+
+func _preferred_navigation_layers() -> int:
+	if variant == 1:
+		return GroundLocomotion3D.NAV_MASK_MELEE
+	return GroundLocomotion3D.NAV_MASK_RANGED

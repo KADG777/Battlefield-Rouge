@@ -123,6 +123,11 @@ func _build_terraces() -> void:
 				box(cover, Vector3(0, 0.31, face * 0.783), Vector3(1.75, 0.046, 0.025), trim, false)
 				box(cover, Vector3(0, 0.07, face * 0.786), Vector3(0.26, 0.34, 0.035), trim, false)
 		box(self,Vector3(x - side * 3.37,TERRACE_HEIGHT * 0.76,z),Vector3(0.075,0.12,7.6),trim,false)
+		var link_z := z + (1.2 if (side < 0.0 and chamber_style == 0) else 0.0)
+		var high_pt := Vector3(x - side * 2.1, TERRACE_HEIGHT, link_z)
+		var low_pt := Vector3(x - side * 4.5, 0.0, link_z)
+		var link_tag := "WestTerrace" if side < 0.0 else "EastTerrace"
+		GroundLocomotion3D.add_elevation_link_pair(self, link_tag, high_pt, low_pt, true)
 	for index in 3:
 		var side := -1.0 if (index + chamber_style) % 2 == 0 else 1.0
 		var z := 6.0 - index * 9.25
@@ -300,6 +305,7 @@ static func box(parent: Node3D,pos: Vector3,size: Vector3,mat: Material,solid: b
 		collision_shape.size = size
 		collision.shape = collision_shape
 		holder.add_child(collision)
+		GroundLocomotion3D.attach_solid_pillar_nav_blocker(holder, size, size.y <= 2.35)
 	return holder
 
 static func torus(parent: Node3D,pos: Vector3,radius: float,width: float,mat: Material) -> MeshInstance3D:
