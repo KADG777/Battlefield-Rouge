@@ -441,6 +441,11 @@ func _test_all_eight_blessings() -> void:
 	p.health.apply_damage(80.0, Hitbox.BodyPart.BODY, null, {})
 	_check("Blessing 8: intercepts lethal hit, revives to 40% max HP, consumes charge (1 -> 0)",
 		not p.health.is_dead() and is_equal_approx(p.health.health, p.health.max_health * 0.4) and rm.extra_defiance_charges == 0)
+	# The revival plays the death-shatter -> reassembly cinematic and keeps
+	# invulnerability through it plus a 1s grace; once that window ends the next
+	# lethal hit kills normally.
+	p.health.revival_invulnerable = false
+	p.health._revival_invulnerable_left = 0.0
 	p.health.apply_damage(999.0, Hitbox.BodyPart.BODY, null, {})
 	_check("Blessing 8: second lethal hit kills normally once charge is spent", p.health.is_dead())
 
