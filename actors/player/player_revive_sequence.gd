@@ -26,6 +26,8 @@ var reassembly: HubBodyReassembly
 var _player: Player
 var _cause: StringName = &"combat"
 var _abyss_boundary: RealmVoid
+var _body_rest_xf := Transform3D.IDENTITY
+var _has_body_rest := false
 var _completed := false
 
 
@@ -50,6 +52,14 @@ func begin(target_player: Player, cause: StringName = &"combat", abyss_boundary:
 	_player = target_player
 	_cause = cause
 	_abyss_boundary = abyss_boundary
+	_has_body_rest = false
+	if _cause == &"abyss":
+		# The abyss plunge tumbles the shadow body; remember its upright rest
+		# transform so the reassembly samples an upright pose, not a fallen one.
+		var body := _player.get_node_or_null("ShadowBody") as ProtagonistBody
+		if is_instance_valid(body):
+			_body_rest_xf = body.transform
+			_has_body_rest = true
 	shatter = PlayerDeathShatter.new()
 	add_child(shatter)
 	shatter.completed.connect(_on_shatter_completed, CONNECT_ONE_SHOT)
@@ -106,8 +116,12 @@ func _on_shatter_completed() -> void:
 		_finish()
 		return
 	if _cause == &"abyss":
-		# The abyss plunge shatter played in the void; hand the player back to
+		# The abyss plunge shatter played in the void; restore the body's rest
+		# transform (clearing the plunge tumble) and hand the player back to
 		# solid ground before the reassembly takes over the camera there.
+		var body := _player.get_node_or_null("ShadowBody") as ProtagonistBody
+		if is_instance_valid(body) and _has_body_rest:
+			body.transform = _body_rest_xf
 		if is_instance_valid(_abyss_boundary):
 			_abyss_boundary.return_revived_player(_player)
 		_abyss_boundary = null

@@ -44,6 +44,8 @@ func _test_abyss_fall_revive() -> void:
 	await _physics(4)
 	var player := stage.player
 	store.apply_to_player(player)
+	var body := player.get_node("ShadowBody") as ProtagonistBody
+	var body_rest_xf := body.transform
 	var realm := stage.geometry
 	var void_fall := realm.get("void_fall") as RealmVoid
 	var counts := {"recovered": 0, "fatal": 0}
@@ -90,6 +92,8 @@ func _test_abyss_fall_revive() -> void:
 		and is_instance_valid(sequence.reassembly.camera)
 		and player.get_viewport().get_camera_3d() == sequence.reassembly.camera
 		and player.global_position.y > -1.5 and counts.recovered == 1)
+	_check("the plunge tumble is cleared so the body reassembles upright (not lying down)",
+		reached_reassembly and body.transform.is_equal_approx(body_rest_xf))
 
 	var restored := await _wait_until(func() -> bool:
 		return not stage.is_reviving(), 300)
@@ -100,6 +104,7 @@ func _test_abyss_fall_revive() -> void:
 		and stage.hud.visible and not stage.hud.pause_menu.input_blocked
 		and player.global_position.y > -1.5
 		and not player.health.is_dead() and is_equal_approx(player.health.health, expected_hp)
+		and body.transform.is_equal_approx(body_rest_xf)
 		and player.health.revival_invulnerable
 		and player.health.revival_invulnerable_remaining() > 0.8)
 
