@@ -12,5 +12,8 @@ script = ExtResource("0")
 position = Vector3(0.000000, 0.082000, -0.497000)
 
 [node name="LeftGrip" type="Marker3D" parent="."]
-transform = Transform3D(0.718925, -0.673218, 0.172987, 0.692015, 0.716602, -0.087156, -0.065288, 0.182368, 0.981060, -0.016000, 0.038000, -0.174000)
-metadata/grip_tightness = 0.500000
+position = Vector3(-0.046, 0.004, -0.226)
+metadata/hand_shape = &"FitLaser"
+
+[node name="RightGrip" type="Marker3D" parent="."]
+position = Vector3(0.007, -0.024, 0.001)

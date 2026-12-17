@@ -18,8 +18,9 @@ const UPPER_PIVOT := Vector3(0.0, 0.090, -0.090)
 const DRUM_OFFSET := Vector3(0.026, -0.078, -0.020)
 const DRUM_ROT := Vector3(0.06, 0.05, -0.35)
 const DRUM_CORE_OFFSET := Vector3(0.032, -0.090, -0.024)
-const FOREND_OFFSET := Vector3(0.008, 0.008, -0.050)
-const FOREND_ROT := Vector3(0.0, 0.0, 0.06)
+# Let the upper shell slide along the supporting hand without rolling through it.
+const FOREND_OFFSET := Vector3(0.0, 0.008, -0.050)
+const FOREND_ROT := Vector3.ZERO
 const UPPER_OFFSET := Vector3(0.016, 0.036, -0.010)
 const UPPER_ROT := Vector3(-0.06, 0.0, -0.08)
 

@@ -271,6 +271,13 @@ func pose_arms() -> void:
 			_rotate_bone(clavicle, arm_direction, arm_direction + Vector3(0.0, upward * 0.18, 0.0))
 	var grip := _weapon.grip_transform()
 	var inverse := _skeleton.global_transform.affine_inverse()
+	var left_grip := _find_left_grip()
+	if _blade_grip_weight <= 0.0 and (_melee == null or not _melee.is_swinging()):
+		var anchor := (left_grip.global_transform if left_grip else grip).orthonormalized()
+		var target := inverse * (anchor * LEFT_PISTOL_WRIST)
+		_protract_left_clavicle(target)
+		_fit_arm_reach(target, inverse)
+		grip = _weapon.grip_transform()
 	var right_grip := _find_right_grip()
 	var right_anchor := Transform3D(
 		right_grip.global_basis.orthonormalized(), right_grip.global_position
@@ -279,7 +286,23 @@ func pose_arms() -> void:
 	var right_pole := _grip_elbow_pole(right_grip, RIGHT_ELBOW_POLE)
 	_solve_arm("Right", inverse * (right_anchor * RIGHT_PISTOL_WRIST),
 		right_basis * _right_pistol_basis * (_hand_basis["Right"] as Basis), right_pole)
-	_pose_left_arm(grip, inverse)
+	_pose_left_arm(grip, inverse, left_grip)
+
+
+func _fit_arm_reach(target: Vector3, inverse: Transform3D) -> void:
+	# Solve the intersection of the local view Z axis with the reach sphere.
+	# Move the whole prop before posing either arm. This never scales the rig.
+	var upper := _skeleton.get_bone_global_pose(_skeleton.find_bone("LeftArm")).origin
+	var elbow := _skeleton.get_bone_global_pose(_skeleton.find_bone("LeftForeArm")).origin
+	var wrist := _skeleton.get_bone_global_pose(_skeleton.find_bone("LeftHand")).origin
+	var reach := upper.distance_to(elbow) + elbow.distance_to(wrist) - 0.002
+	var delta := target - upper
+	if delta.length_squared() <= reach * reach:
+		return
+	var axis := inverse.basis * _weapon.get_parent_node_3d().global_basis.z
+	var along := -delta.dot(axis.normalized())
+	var chord := sqrt(maxf(0.0, reach * reach - delta.length_squared() + along * along))
+	_weapon.position.z += clampf((along - chord) / axis.length(), 0.0, 0.09)
 
 func active_left_grip() -> Node3D:
 	return _find_left_grip()
@@ -407,9 +430,8 @@ func _protract_left_clavicle(target_in_skeleton: Vector3, weight := 1.0) -> void
 	var rotated := arm_vec.rotated(axis.normalized(), rot_angle)
 	_rotate_bone(clavicle, arm_vec, rotated)
 
-func _pose_left_arm(grip: Transform3D, skeleton_from_world: Transform3D) -> void:
+func _pose_left_arm(grip: Transform3D, skeleton_from_world: Transform3D, left_grip: Node3D) -> void:
 	var camera := _weapon.camera
-	var left_grip := _find_left_grip()
 	var left_anchor := Transform3D(
 		left_grip.global_basis.orthonormalized(), left_grip.global_position
 	) if left_grip != null else Transform3D(grip.basis.orthonormalized(), grip.origin)
@@ -428,7 +450,7 @@ func _pose_left_arm(grip: Transform3D, skeleton_from_world: Transform3D) -> void
 		wrist = wrist.interpolate_with(last_blade_wrist, smoothstep(0.0, 1.0, _blade_grip_weight))
 	wrist = (skeleton_from_world * wrist).orthonormalized()
 	var blend := smoothstep(0.0, 1.0, _blade_grip_weight)
-	if left_grip != null and blend < 1.0:
+	if left_grip != null and blend > 0.0 and blend < 1.0:
 		_protract_left_clavicle(wrist.origin, 1.0 - blend)
 	var resolved_pole := elbow_pole.lerp(LEFT_ELBOW_POLE, blend)
 	if resolved_pole.length_squared() <= 0.0001:
@@ -436,7 +458,8 @@ func _pose_left_arm(grip: Transform3D, skeleton_from_world: Transform3D) -> void
 	_solve_arm("Left", wrist.origin, wrist.basis * (_hand_basis["Left"] as Basis),
 		resolved_pole)
 	if fracture != null:
-		fracture.set_blade_grip(lerpf(base_grip_weight, 1.0, blend))
+		var pose: StringName = left_grip.get_meta(&"hand_shape", &"") if left_grip else &""
+		fracture.set_blade_grip(lerpf(base_grip_weight, 1.0, blend), pose)
 
 func _solve_arm(side: String, target: Vector3, hand_basis: Basis, pole: Vector3) -> void:
 	var upper := _skeleton.find_bone(side + "Arm")

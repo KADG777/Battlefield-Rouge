@@ -40,7 +40,8 @@ static func hand_mesh(side: String) -> ArrayMesh:
 	return _hands[side]
 
 
-static func set_blade_weight(mesh: MeshInstance3D, weight: float) -> void:
-	var shape := mesh.find_blend_shape_by_name(&"BladeGrip")
-	if shape >= 0:
-		mesh.set_blend_shape_value(shape, weight)
+static func set_pose(mesh: MeshInstance3D, pose: StringName, blade: float) -> void:
+	for index in mesh.get_blend_shape_count():
+		var key := (mesh.mesh as ArrayMesh).get_blend_shape_name(index)
+		var weight := blade if key == &"BladeGrip" else (1.0 - blade if key == pose else 0.0)
+		mesh.set_blend_shape_value(index, weight)
