@@ -50,6 +50,9 @@ var _head_restored := false
 var _camera_override := false
 var _camera_override_start := Vector3.ZERO
 var _camera_override_converge := Vector3.ZERO
+var _camera_start_basis := Basis.IDENTITY
+var _camera_has_start_basis := false
+var _cam_start_fov := CAMERA_FOV
 var _grounded := false
 var _ground_y := 0.0
 var _ground_rest_transforms: Array[Transform3D] = []
@@ -64,13 +67,26 @@ func is_active() -> bool:
 	return phase != Phase.IDLE and phase != Phase.COMPLETE
 
 
-## Continue an existing shot: in-combat revival hands over the death shatter's
-## final camera position so the reassembly opens from the same viewing angle
-## instead of cutting to the hub's default rear-right framing.
+## Continue an existing shot with a full camera handoff: in-combat revival passes
+## the death shatter's final camera transform and fov, so the first reassembly
+## frame is pixel-identical (same position, aim and fov) and the aim then eases
+## onto the body during CONVERGE instead of snapping at the cut.
+func set_camera_handoff(start_xf: Transform3D, converge_pos: Vector3, fov: float) -> void:
+	_camera_override = true
+	_camera_override_start = start_xf.origin
+	_camera_override_converge = converge_pos
+	_camera_start_basis = start_xf.basis.orthonormalized()
+	_camera_has_start_basis = true
+	_cam_start_fov = fov if fov > 1.0 else CAMERA_FOV
+
+
+## Position-only variant kept for callers that only have the shot position.
 func set_camera_framing(start_pos: Vector3, converge_pos: Vector3) -> void:
 	_camera_override = true
 	_camera_override_start = start_pos
 	_camera_override_converge = converge_pos
+	_camera_has_start_basis = false
+	_cam_start_fov = CAMERA_FOV
 
 
 ## Grounded assembly (combat revival): shards rest scattered on the floor around
@@ -124,11 +140,12 @@ func begin(target_player: Player) -> bool:
 	_body.hide()
 
 	_focus = _player.global_position + Vector3(0.0, 1.02, 0.0)
-	_cam_fps_xf = _player.view_camera.global_transform
+	_cam_fps_xf = _fps_view_target_xf()
 	_cam_fps_fov = _player.base_fov
-
 	if _camera_override:
-		_cam_start_pos = _clip_camera_ray(_focus, _camera_override_start)
+		# Capture the handoff position verbatim: the shatter camera was already
+		# validated against world geometry, and re-clipping could nudge it.
+		_cam_start_pos = _camera_override_start
 		_cam_converge_pos = _clip_camera_ray(_focus, _camera_override_converge)
 	else:
 		var forward := -_player.global_basis.z
@@ -152,8 +169,11 @@ func begin(target_player: Player) -> bool:
 	camera.name = "HubReassemblyCamera"
 	camera.near = 0.03
 	camera.far = 18000.0
-	camera.fov = CAMERA_FOV
-	camera.transform = _safe_look_at(_cam_start_pos, _focus)
+	camera.fov = _cam_start_fov
+	if _camera_has_start_basis:
+		camera.transform = Transform3D(_camera_start_basis, _cam_start_pos)
+	else:
+		camera.transform = _safe_look_at(_cam_start_pos, _focus)
 	add_child(camera)
 	camera.make_current()
 
@@ -196,7 +216,10 @@ func _physics_process(delta: float) -> void:
 		Phase.SCATTERED:
 			var t := clampf(elapsed / SCATTERED_DURATION, 0.0, 1.0)
 			_update_scattered_float(t)
-			camera.global_transform = _safe_look_at(_cam_start_pos, _focus)
+			if _camera_has_start_basis:
+				camera.global_transform = Transform3D(_camera_start_basis, _cam_start_pos)
+			else:
+				camera.global_transform = _safe_look_at(_cam_start_pos, _focus)
 			if elapsed >= SCATTERED_DURATION:
 				_set_phase(Phase.CONVERGE)
 		Phase.CONVERGE:
@@ -204,7 +227,14 @@ func _physics_process(delta: float) -> void:
 			_update_converge(t)
 			var cam_ease := smoothstep(0.0, 1.0, t)
 			var cam_pos := _cam_start_pos.lerp(_cam_converge_pos, cam_ease)
-			camera.global_transform = _safe_look_at(cam_pos, _focus)
+			if _camera_has_start_basis:
+				# Hold the death shatter's exact aim through the cut, then ease
+				# the look direction onto the body as the camera glides closer.
+				var aim_pos := _safe_look_at(cam_pos, _focus)
+				var cam_basis := _camera_start_basis.slerp(aim_pos.basis, cam_ease)
+				camera.global_transform = Transform3D(cam_basis, cam_pos)
+			else:
+				camera.global_transform = _safe_look_at(cam_pos, _focus)
 			if elapsed >= CONVERGE_DURATION:
 				_enter_solidify()
 		Phase.SOLIDIFY:
@@ -216,16 +246,20 @@ func _physics_process(delta: float) -> void:
 				if is_instance_valid(light):
 					light.light_energy = lerpf(1.35, 0.0, t)
 			if elapsed >= SOLIDIFY_DURATION:
-				_cam_fps_xf = _player.view_camera.global_transform
+				_cam_fps_xf = _fps_view_target_xf()
 				_set_phase(Phase.CAMERA_RETURN)
 		Phase.CAMERA_RETURN:
+			# Track the live eye target each frame: the head keeps its idle
+			# micro-motion, so a target frozen at solidify end would leave a
+			# sub-degree/sub-centimetre snap when first-person control returns.
+			_cam_fps_xf = _fps_view_target_xf()
 			var t := clampf(elapsed / CAMERA_RETURN_DURATION, 0.0, 1.0)
 			var ease_t := smoothstep(0.0, 1.0, t)
 			var cam_xf := _cam_solid_xf.interpolate_with(_cam_fps_xf, ease_t)
 			# Small upward arc so the camera glides cleanly over the shoulder into eye level.
 			cam_xf.origin.y += sin(ease_t * PI) * 0.14
 			camera.global_transform = cam_xf
-			camera.fov = lerpf(CAMERA_FOV, _cam_fps_fov, ease_t)
+			camera.fov = lerpf(_cam_start_fov, _cam_fps_fov, ease_t)
 			if t >= 0.78 and not _head_restored:
 				_head_restored = true
 				if is_instance_valid(_body):
@@ -580,6 +614,19 @@ func _exit_tree() -> void:
 	if phase != Phase.IDLE and phase != Phase.COMPLETE:
 		_restore_player_state()
 	_cleanup_visuals()
+
+
+## Where the first-person view will actually be once _restore_player_state resets
+## view_camera to an identity local transform (world = head/parent transform).
+## Using this as the camera-return target makes the final handoff frame-identical
+## even if the live view camera still carried a tiny residual local offset.
+func _fps_view_target_xf() -> Transform3D:
+	if is_instance_valid(_player) and is_instance_valid(_player.view_camera):
+		var cam_parent := _player.view_camera.get_parent() as Node3D
+		if cam_parent != null:
+			return cam_parent.global_transform
+		return _player.view_camera.global_transform
+	return Transform3D.IDENTITY
 
 
 func _resolve_ground_y() -> float:

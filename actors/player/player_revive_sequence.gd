@@ -103,12 +103,14 @@ func _exit_tree() -> void:
 func _on_shatter_completed() -> void:
 	if _completed:
 		return
-	var framing_start := Vector3.ZERO
+	var framing_xf := Transform3D.IDENTITY
+	var framing_fov := 0.0
 	var has_framing := false
 	var ground_rest: Array[Transform3D] = []
 	if _cause != &"abyss" and is_instance_valid(shatter):
 		if is_instance_valid(shatter.camera) and shatter.camera.is_inside_tree():
-			framing_start = shatter.camera.global_transform.origin
+			framing_xf = shatter.camera.global_transform
+			framing_fov = shatter.camera.fov
 			has_framing = true
 		# Capture where each fragment's rigid body came to rest so the grounded
 		# reassembly starts from the exact debris field the player just saw.
@@ -143,15 +145,16 @@ func _on_shatter_completed() -> void:
 		if not ground_rest.is_empty():
 			reassembly.set_ground_rest_transforms(ground_rest)
 	if has_framing:
-		# Keep the death shatter's final framing and glide in closer from the
-		# same side so the cut reads as one continuous shot.
+		# Hand over the shatter's exact final camera pose and fov (position and
+		# aim) so the cut is frame-identical and the aim eases onto the body
+		# during convergence.
 		var focus := _player.global_position + Vector3(0.0, 1.02, 0.0)
-		var to_cam := framing_start - focus
-		var converge := framing_start
+		var to_cam := framing_xf.origin - focus
+		var converge := framing_xf.origin
 		if to_cam.length() > 2.2:
 			converge = focus + to_cam.normalized() * maxf(to_cam.length() - 0.70, 1.9)
 		converge.y = maxf(converge.y, focus.y + 0.45)
-		reassembly.set_camera_framing(framing_start, converge)
+		reassembly.set_camera_handoff(framing_xf, converge, framing_fov)
 	if not reassembly.begin(_player):
 		reassembly.queue_free()
 		reassembly = null

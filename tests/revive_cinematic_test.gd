@@ -94,6 +94,8 @@ func _test_talent_revive_cinematic() -> void:
 
 	# Shatter must finish, then the reassembly ritual starts immediately.
 	var last_shatter_cam := Vector3.INF
+	var last_shatter_basis := Basis.IDENTITY
+	var last_shatter_fov := 0.0
 	var last_shatter_pieces: Array[Transform3D] = []
 	var reached_reassembly := false
 	for _i in 240:
@@ -103,6 +105,8 @@ func _test_talent_revive_cinematic() -> void:
 		if is_instance_valid(sequence) and is_instance_valid(sequence.shatter):
 			if is_instance_valid(sequence.shatter.camera):
 				last_shatter_cam = sequence.shatter.camera.global_transform.origin
+				last_shatter_basis = sequence.shatter.camera.global_transform.basis
+				last_shatter_fov = sequence.shatter.camera.fov
 			if sequence.shatter.pieces.size() == 56:
 				last_shatter_pieces.clear()
 				for piece in sequence.shatter.pieces:
@@ -118,10 +122,17 @@ func _test_talent_revive_cinematic() -> void:
 		and player.cinematic_locked and not stage.hud.visible
 		and stage.hud.pause_menu.input_blocked
 		and is_zero_approx(body._run_blend))
-	_check("reassembly camera continues the death shatter's final framing (same viewing side)",
+	var handoff_angle := 180.0
+	if reached_reassembly:
+		handoff_angle = rad_to_deg(sequence.reassembly._camera_start_basis.get_rotation_quaternion().angle_to(
+			last_shatter_basis.get_rotation_quaternion()))
+	_check("reassembly camera continues the death shatter's final framing (position, aim and fov)",
 		reached_reassembly and sequence.reassembly._camera_override
+		and sequence.reassembly._camera_has_start_basis
 		and last_shatter_cam.is_finite()
-		and sequence.reassembly._cam_start_pos.distance_to(last_shatter_cam) < 0.15)
+		and sequence.reassembly._cam_start_pos.distance_to(last_shatter_cam) < 0.05
+		and handoff_angle < 0.5
+		and is_equal_approx(sequence.reassembly._cam_start_fov, last_shatter_fov))
 	var scatter_max_y := -INF
 	var scatter_max_r := 0.0
 	var floor_continuity := 0.0
