@@ -152,6 +152,22 @@ func _head_shadow_mode() -> GeometryInstance3D.ShadowCastingSetting:
 	return GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 
+## Snap the speed-driven leg blend back to the resting stance and resume normal
+## animation processing. Death shatter pauses `_process` while the body is
+## hidden; without this a death-while-running leaves the run cycle stuck.
+func settle_to_idle() -> void:
+	_run_blend = 0.0
+	_blade_grip_weight = 0.0
+	if _tree != null:
+		_tree.set("parameters/fire/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+		_tree.set("parameters/legs/blend_amount", 0.0)
+		_tree.set("parameters/upper/blend_amount", 1.0 if armed else 0.0)
+		_tree.advance(0.0)
+	set_process(true)
+	if _skeleton != null:
+		_skeleton.force_update_all_bone_transforms()
+
+
 func set_third_person_visible(enabled: bool) -> void:
 	if third_person_visible == enabled:
 		return

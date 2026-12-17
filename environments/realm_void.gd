@@ -28,6 +28,7 @@ var _safe_position := Vector3.INF
 var _safe_check_left := 0.0
 var _recover_pending := false
 var _recover_cooldown := 0.0
+var _revive_hold := false
 var abyss: Area3D
 
 
@@ -74,7 +75,7 @@ func _on_body_entered(body: Node3D) -> void:
 
 func _physics_process(delta: float) -> void:
 	_recover_cooldown = maxf(0.0, _recover_cooldown - delta)
-	if not is_instance_valid(player) or player.health.is_dead():
+	if not is_instance_valid(player) or player.health.is_dead() or player.cinematic_locked:
 		return
 	_safe_check_left -= delta
 	# 高度线兜底：Area 只报一次进入，快速穿过或从侧面掉出去都还能被抓到。
@@ -86,11 +87,33 @@ func _physics_process(delta: float) -> void:
 
 
 func _queue_recovery(value: Player) -> void:
-	if _recover_pending or _recover_cooldown > 0.0 or value.health.is_dead():
+	if _recover_pending or _recover_cooldown > 0.0 or value.health.is_dead() or value.cinematic_locked:
 		return
 	_recover_pending = true
 	_recover_cooldown = 0.3
 	_recover_player.call_deferred(weakref(value))
+
+
+## Called when a revival guard intercepted this fall's lethal penalty: the
+## revive cinematic plays the abyss plunge from the falling position and
+## returns the player to solid ground at the shatter -> reassembly handoff.
+func begin_revive_hold() -> void:
+	_revive_hold = true
+
+
+func cancel_revive_hold() -> void:
+	_revive_hold = false
+
+
+## Hands a revived player back to solid ground (same landing as a survived fall).
+func return_revived_player(value: Player) -> void:
+	_revive_hold = false
+	if not is_instance_valid(value) or value.health.is_dead():
+		return
+	if value.has_meta(&"abyss_fall_velocity"):
+		value.remove_meta(&"abyss_fall_velocity")
+	value.recover_from_fall(_resolve_landing())
+	recovered.emit()
 
 
 func _recover_player(reference: WeakRef) -> void:
@@ -105,6 +128,10 @@ func _recover_player(reference: WeakRef) -> void:
 			return
 		if value.health.is_dead():
 			fatal_fall.emit(value)
+		elif _revive_hold:
+			# The revive cinematic owns the abyss plunge death presentation from
+			# here and calls return_revived_player() after the shatter handoff.
+			pass
 		else:
 			if value.has_meta(&"abyss_fall_velocity"):
 				value.remove_meta(&"abyss_fall_velocity")

@@ -10,6 +10,9 @@ signal closed
 static var allow_headless := false
 
 var capture_requests := 0
+## Set by in-combat cinematics (e.g. talent revival) so Esc cannot open the menu
+## while the HUD is hidden and player control is locked.
+var input_blocked := false
 var _settings: GameSettings
 var _player: Player
 var _director: ZoneDirector
@@ -88,7 +91,13 @@ func is_open() -> bool:
 	return _open
 
 
+func set_input_blocked(blocked: bool) -> void:
+	input_blocked = blocked
+
+
 func try_open() -> bool:
+	if input_blocked:
+		return false
 	if _open or _closing or not _can_open():
 		return false
 	_open = true
@@ -188,7 +197,7 @@ func _can_open() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_echo():
+	if input_blocked or event.is_echo():
 		return
 	if _open:
 		if event.is_action_pressed("pause"):

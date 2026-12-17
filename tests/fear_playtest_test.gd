@@ -213,6 +213,9 @@ func _ready() -> void:
 	await frames(45)
 	check("one fall cannot charge repeated HP penalties",is_equal_approx(falling.player.health.health,before_fall-30))
 	await capture("fall-recovered")
+	# Revival talents answer a lethal fall now; drop the test guard so the next
+	# fall is a genuine abyss death with no revival charge left.
+	falling.player.health.lethal_guard = Callable()
 	falling.player.health.health = 25
 	falling.player.position = Vector3(130,3,0)
 	for tick in 180:

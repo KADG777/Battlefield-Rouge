@@ -243,6 +243,13 @@ func _run() -> void:
 	_check("lethal damage consumes the single defiance revival",
 		MetaProgression.defiance_consumed and not stage.fallen
 		and is_equal_approx(stage.player.health.health, stage.player.health.max_health * 0.5))
+	# The revival replays the death-shatter -> reassembly cinematic before
+	# handing control back; wait for it so Esc can open the pause menu.
+	if not await _wait_until(func() -> bool: return not stage.is_reviving(), 600):
+		_check("the revival cinematic returns control to the room", false)
+		_finish()
+		return
+	await _frames(3)
 	_check("the spent revival is latched into the checkpoint",
 		bool(MetaProgression.active_run.get("defiance_consumed", false)))
 	var safe_will := RunDirector.earned_will

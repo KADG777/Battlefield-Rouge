@@ -47,6 +47,9 @@ var _lights: Array[OmniLight3D] = []
 var _flow_audio: AudioStreamPlayer
 var _chime_audio: AudioStreamPlayer
 var _head_restored := false
+var _camera_override := false
+var _camera_override_start := Vector3.ZERO
+var _camera_override_converge := Vector3.ZERO
 
 
 func _init() -> void:
@@ -58,6 +61,15 @@ func is_active() -> bool:
 	return phase != Phase.IDLE and phase != Phase.COMPLETE
 
 
+## Continue an existing shot: in-combat revival hands over the death shatter's
+## final camera position so the reassembly opens from the same viewing angle
+## instead of cutting to the hub's default rear-right framing.
+func set_camera_framing(start_pos: Vector3, converge_pos: Vector3) -> void:
+	_camera_override = true
+	_camera_override_start = start_pos
+	_camera_override_converge = converge_pos
+
+
 func begin(target_player: Player) -> bool:
 	if phase != Phase.IDLE or not is_instance_valid(target_player) or not target_player.is_inside_tree():
 		return false
@@ -67,6 +79,9 @@ func begin(target_player: Player) -> bool:
 		return false
 
 	_head_restored = false
+	# Sample an upright resting stance: a death shatter pauses the body's
+	# speed-driven leg blend, which would otherwise reassemble a mid-run pose.
+	_body.settle_to_idle()
 	_player.set_cinematic_locked(true)
 	if is_instance_valid(_player.weapon):
 		_player.weapon.hide()
@@ -89,22 +104,26 @@ func begin(target_player: Player) -> bool:
 	_cam_fps_xf = _player.view_camera.global_transform
 	_cam_fps_fov = _player.base_fov
 
-	var forward := -_player.global_basis.z
-	forward.y = 0.0
-	forward = forward.normalized() if forward.length_squared() > 0.0001 else Vector3.FORWARD
-	var right := _player.global_basis.x
-	right.y = 0.0
-	right = right.normalized() if right.length_squared() > 0.0001 else Vector3.RIGHT
+	if _camera_override:
+		_cam_start_pos = _clip_camera_ray(_focus, _camera_override_start)
+		_cam_converge_pos = _clip_camera_ray(_focus, _camera_override_converge)
+	else:
+		var forward := -_player.global_basis.z
+		forward.y = 0.0
+		forward = forward.normalized() if forward.length_squared() > 0.0001 else Vector3.FORWARD
+		var right := _player.global_basis.x
+		right.y = 0.0
+		right = right.normalized() if right.length_squared() > 0.0001 else Vector3.RIGHT
 
-	# Frame the protagonist and surrounding StasisHub colonnade/altars from rear-right 3/4 view.
-	_cam_start_pos = _clip_camera_ray(
-		_focus,
-		_focus - forward * 3.05 + right * 1.45 + Vector3(0.0, 0.62, 0.0)
-	)
-	_cam_converge_pos = _clip_camera_ray(
-		_focus,
-		_focus - forward * 2.35 + right * 0.98 + Vector3(0.0, 0.48, 0.0)
-	)
+		# Frame the protagonist and surrounding StasisHub colonnade/altars from rear-right 3/4 view.
+		_cam_start_pos = _clip_camera_ray(
+			_focus,
+			_focus - forward * 3.05 + right * 1.45 + Vector3(0.0, 0.62, 0.0)
+		)
+		_cam_converge_pos = _clip_camera_ray(
+			_focus,
+			_focus - forward * 2.35 + right * 0.98 + Vector3(0.0, 0.48, 0.0)
+		)
 
 	camera = Camera3D.new()
 	camera.name = "HubReassemblyCamera"
