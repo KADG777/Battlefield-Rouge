@@ -83,7 +83,9 @@ func _ready() -> void:
 			banks.append(_block("Boundary", Vector3(0,2,side*size.y*0.5), Vector3(size.x,4,0.5)))
 	if boss_arena or ordinary_layout != 2:
 		var plat_idx := 0
-		for pos in [Vector3(-7,0.3,6),Vector3(7,0.3,-5),Vector3(-7,0.6,-13),Vector3(8,0.6,14)]:
+		# Leave a straight walk to the Vigil's left exit without moving the whale refuges.
+		var rear_x := -8.15 if ordinary_layout == 1 and not boss_arena else -7.0
+		for pos in [Vector3(-7,0.3,6),Vector3(7,0.3,-5),Vector3(rear_x,0.6,-13),Vector3(8,0.6,14)]:
 			platforms.append(_block("DrowningPlatform",pos,Vector3(4, pos.y*2,4)))
 			if not boss_arena:
 				var top_y: float = pos.y * 2.0

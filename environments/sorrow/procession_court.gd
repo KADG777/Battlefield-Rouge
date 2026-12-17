@@ -176,12 +176,13 @@ func _build_vigil(st: SurfaceTool) -> void:
 	for side: float in [-1.0,1.0]:
 		_pew(st,Vector3(side*5.45,0,10.6 if side<0 else 6.8),side*0.20)
 		_pew(st,Vector3(side*9.6,0,-6.0 if side<0 else -2.6),-side*0.32)
-		var pier := Vector3(side*4.9,0,-10.0 if side<0 else -12.1)
+		# Keep the rear cover outside the side doors (x = ±5.6, half-width 2.24).
+		var pier := Vector3(-9.3,0,-9.0) if side < 0 else Vector3(8.6,0,-12.1)
 		_pier(st,pier,3.2 if side<0 else 4.3,0.78)
 		_solid(pier+Vector3.UP*1.62,Vector3(1.67,3.24,1.67))
 		_pier(st,Vector3(side*14.2,0,-4.1+side*1.1),5.2-side*0.55,0.89)
 		_solid(Vector3(side*14.2,2.1,-4.1+side*1.1),Vector3(1.76,4.2,1.76))
-		_stele(st,Vector3(side*6.25,0,-17.8),side*0.13,2.15)
+		_stele(st,Vector3(side*8.75,0,-17.8),side*0.13,2.15)
 		# A submerged row of worn paving only appears at the crooked edges.
 		for i in 6:
 			_box(st,Vector3(side*2.45,0.037,13.5-i*4.52+0.25*side),Vector3(1.38,0.16,1.9),INDIGO,
@@ -240,7 +241,7 @@ func _grand_aisles(st: SurfaceTool) -> void:
 			_pew(st, Vector3(side*x,0,37.8 - i*4.6 + side*1.3), -side*0.32)
 			_stele(st, Vector3(side*(x + 2.5),0,-43 + i*5.5 + side*1.1), side*0.27, 1.8 + i*0.53)
 		_vigil_statue(st,Vector3(side*12.8,0,19.6),-side*0.44,side<0)
-		_vigil_statue(st,Vector3(side*5.2,0,-42.4),-side*0.25,side>0)
+		_vigil_statue(st,Vector3(side*10.1,0,-47.3),-side*0.25,side>0)
 		for i in 6:
 			var at := Vector3(side*(29.7 + sin(i*2.6)),0,40.0 - i*16.0)
 			var height := 4.6 if (i + int(side)) % 3 == 0 else 10.7

@@ -1,0 +1,52 @@
+Godot 4.7.2 • Windows • 2026-12-17
+
+Baseline with added checks (c7c7265)
+FAIL SorrowRealm1 2-door layout keeps door 0 clear across its full width
+FAIL SorrowRealm1 2-door layout has a straight approach to door 0
+FAIL SorrowRealm1 2-door layout keeps door 1 clear across its full width
+FAIL SorrowRealm1 2-door layout has a straight approach to door 1
+FAIL SorrowRealm1 3-door layout keeps door 0 clear across its full width
+FAIL SorrowRealm1 3-door layout has a straight approach to door 0
+FAIL SorrowRealm1 3-door layout keeps door 2 clear across its full width
+FAIL SorrowRealm1 3-door layout has a straight approach to door 2
+FAIL SorrowRealm2 2-door layout has a straight approach to door 0
+FAIL SorrowRealm2 2-door layout has a straight approach to door 1
+FAIL SorrowRealm2 3-door layout has a straight approach to door 0
+FAIL SorrowRealm2 3-door layout has a straight approach to door 2
+M2 MULTI-DOOR FLOW: FAIL (83 checks, 12 failures)
+
+After • Forward+ • automated movement and F input
+WALK <room> <door count> <zero-based index> <player position> <focus> <cumulative signals per room> <result>
+WALK 1 1 0 (0.0, 0.000962, -17.58249) focus=0 signals=1 ok=true
+WALK 1 2 0 (-4.2, 0.000625, -17.58004) focus=0 signals=2 ok=true
+WALK 1 2 1 (4.2, 0.000625, -17.58004) focus=1 signals=3 ok=true
+WALK 1 3 0 (-5.6, 0.000625, -17.58004) focus=0 signals=4 ok=true
+WALK 1 3 1 (0.0, 0.000625, -17.58004) focus=1 signals=5 ok=true
+WALK 1 3 2 (5.6, 0.000625, -17.58004) focus=2 signals=6 ok=true
+WALK 2 1 0 (0.0, 0.000962, -47.08249) focus=0 signals=1 ok=true
+WALK 2 2 0 (-4.2, 0.000625, -47.08005) focus=0 signals=2 ok=true
+WALK 2 2 1 (4.2, 0.000625, -47.08005) focus=1 signals=3 ok=true
+WALK 2 3 0 (-5.6, 0.000625, -47.08005) focus=0 signals=4 ok=true
+WALK 2 3 1 (0.0, 0.000625, -47.08005) focus=1 signals=5 ok=true
+WALK 2 3 2 (5.6, 0.000625, -47.08005) focus=2 signals=6 ok=true
+
+After • --headless --fixed-fps 60 • test summaries
+M2 MULTI-DOOR FLOW: ALL PASSED (83 checks, 0 failures)
+REALM WAVE ENCOUNTER: 126 checks, 0 failed
+PASS 50-route stress stuck rate == 0.0% [stuck=0 failed=[]]
+NAV P2 50-ROUTE STRESS & WRATH GATE: 10 checks, 0 failed
+AUDIT SUMMARY: 12 maps, 15283 polygons, 25571 samples, 0 violations, 60 links
+NAV P2 12-MAP CLEARANCE AUDIT: 20 checks, 0 failed
+SORROW COURT: 114 checks, 0 failed
+OBSIDIAN ASTROLABE PORTAL TEST: ALL PASSED (16 checks, 0 failures)
+RIFT PORTAL LOCK & GROUNDING SUMMARY: 71 passed, 0 failed
+WHALE BASIN: 13 checks, 0 failed
+DIFFICULTY CURVE PHASE B: ALL PASSED (161 checks, 0 failed)
+WAVE0 SAFETY & WATCHER CAP: ALL PASSED (82 checks, 0 failures)
+
+Warnings observed during the runs (unique lines)
+WARNING: 2 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+WARNING: 7 RIDs of type "Texture" were leaked.
+WARNING: Property agent_max_climb is floored to cell_height voxel units and loses precision.
+WARNING: Property agent_radius is ceiled to cell_size voxel units and loses precision.
+WARNING: Property border_size is ceiled to cell_size voxel units and loses precision.

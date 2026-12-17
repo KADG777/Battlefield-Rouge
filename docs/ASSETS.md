@@ -47,6 +47,8 @@
 
 `environments/sorrow/procession_court.gd` 和 `memorial_details.gd` 生成花窗拱门、灯串、错层石廊、坡道、柱列和碑屏。雨滴与水面着色器共用 `rain_layout.gdshaderinc` 的落点网格。均为项目原创，沿用仓库许可。[实机与路线验证](proof/sorrow-grand-archive/README.md)
 
+悲伤两间普通房的[传送门通道对照图](proof/sorrow-exit-clearance/README.md)由本项目 Godot 4.7.2 原生渲染，沿用仓库许可。
+
 ## 怠惰配重长庭（2026-12-13）
 
 `environments/sloth/long_court.gd` 与 `meridian.gd` 的新增几何包含错层高廊、掩体、分段石拱、悬坠及地面刻线。沿用项目原创白石、黄铜与珐琅材质，许可同仓库。[正式场景和验证](proof/sloth-escapement/README.md)

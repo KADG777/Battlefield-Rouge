@@ -29,6 +29,7 @@ func _ready() -> void:
 
 	await _test_enum_and_markers()
 	await _test_multi_door_layout_and_exclusion()
+	await _test_sorrow_exit_approaches()
 	await _test_promised_reward_fulfillment()
 	await _test_run_director_graph_and_guarantees()
 	await _test_snapshot_branch_persistence()
@@ -145,6 +146,51 @@ func _test_multi_door_layout_and_exclusion() -> void:
 		not stage3.request_exit() and not stage3.request_exit_door(0) and not stage3.request_exit_door(2) and received.size() == 1)
 	stage3.queue_free()
 	await frames(2)
+
+
+func _test_sorrow_exit_approaches() -> void:
+	for scene in [preload("res://maps/realms/sorrow_1.tscn"), preload("res://maps/realms/sorrow_2.tscn")]:
+		var stage := scene.instantiate() as RealmStage
+		stage.campaign = true
+		stage.skip_entry_reward = true
+		stage.configure_run(stage.realm, [], [], 100.0, [])
+		add_child(stage)
+		var player := stage.player
+		player.set_physics_process(false)
+		stage._waves_spawned = stage.total_waves()
+		for enemy in stage.enemies:
+			enemy.queue_free()
+		stage.enemies.clear()
+		await frames(3)
+		stage._unlock_gate()
+		var space := stage.get_world_3d().direct_space_state
+		var front := BoxShape3D.new()
+		front.size = Vector3(2.0 * ObsidianAstrolabePortal.COMBAT_FOOTPRINT_RADIUS, 2.0, RealmStage.EXIT_INTERACT_RANGE)
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = front
+		query.collision_mask = CollisionLayers.WORLD | CollisionLayers.BOUNDARY
+		var options: Array[Dictionary] = []
+		for count in [1, 2, 3]:
+			options.append({"room_index": stage.room_index + 1, "reward_type": count - 1})
+			stage.configure_exit_doors(options)
+			await frames(2)
+			var label := "%s %d-door layout" % [stage.name, count]
+			check(label + " opens all exits", stage.exit_door_nodes.size() == count)
+			for i in stage.exit_door_nodes.size():
+				var door := stage.get_exit_door_position(i)
+				query.transform.origin = door + Vector3(0, 1.05, front.size.z * 0.5)
+				check(label + " keeps door %d clear across its full width" % i,
+					space.intersect_shape(query, 1).is_empty())
+				# Sweep the actual player capsule down each lane, including the rear pillars.
+				player.global_position = door + Vector3(0, 0.06, 11)
+				check(label + " has a straight approach to door %d" % i,
+					not player.test_move(player.global_transform, Vector3.FORWARD * 11.0))
+				player.global_position = door + Vector3(0, 0.06, 2.8)
+				player.aim_at(door + Vector3.UP)
+				check(label + " can focus door %d from inside interaction range" % i,
+					stage.find_nearest_exit_door() == i)
+		stage.queue_free()
+		await frames(2)
 
 
 func _test_promised_reward_fulfillment() -> void:
