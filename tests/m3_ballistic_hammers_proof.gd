@@ -5,6 +5,7 @@ extends Node
 ## 2) m3_2_rifle_crystal_grenade.png — Rifle H5 Crystal Grenade 3.5m faceted shard detonation
 ## 3) m3_2_shotgun_wide_fan.png — Shotgun H2+H3 Wide Fan 28-pellet 16°x2° horizontal crystal curtain
 ## 4) m3_2_shotgun_slug_detonate.png — Shotgun H1+H6 Rail Slug piercing beam + heavy delayed core blast
+## Pass -- --wrath-scatter to capture the stock shotgun with the Wrath gun boon instead.
 
 const VFX := preload("res://weapons/hammers/ballistic_hammer_vfx.gd")
 const ENEMY_SCENE := preload("res://actors/enemy/sloth/sloth_realm_enemy.tscn")
@@ -33,7 +34,8 @@ func _ready() -> void:
 
 	RunDirector.reset_run()
 	print("M3-2 PROOF SAVED %d PNGs to %s" % [_saved, _out_dir])
-	get_tree().quit(0 if _saved == 4 else 1)
+	var expected := 1 if OS.get_cmdline_user_args().has("--wrath-scatter") else 4
+	get_tree().quit(0 if _saved == expected else 1)
 
 
 func _build_caption_overlay() -> void:
@@ -148,6 +150,11 @@ func _capture_all_showcases() -> void:
 
 	var base_pos := Vector3(0.0, 0.25, 11.0)
 	stage.player.global_position = base_pos
+	if OS.get_cmdline_user_args().has("--wrath-scatter"):
+		await _capture_wrath_scatter(stage, base_pos)
+		stage.queue_free()
+		await _frames(2)
+		return
 
 	# ------------------------------------------------------------------
 	# Shot 1: Pistol H3 Rail Hammer — piercing diamond spike + shield shatter
@@ -257,3 +264,22 @@ func _capture_all_showcases() -> void:
 
 	stage.queue_free()
 	await _frames(2)
+
+
+func _capture_wrath_scatter(stage: RealmStage, base_pos: Vector3) -> void:
+	var player := stage.player
+	player.equip_weapon("shotgun", 1)
+	player.boons.equip(preload("res://buffs/resources/wrath/wrath_gun_cannon.tres"))
+	await _frames(6)
+	player.aim_at(base_pos + Vector3(0.0, 2.0, -20.0))
+	seed(488)
+	var ammo_before := player.weapon.ammo
+	player.weapon.try_fire()
+	var crystals := stage.get_children().filter(func(node): return node is WrathProjectile)
+	_set_caption("碎晶霰弹枪 · 冲击重炮", "单次开火    晶弹 %d 颗    弹匣 %d → %d" % [
+		crystals.size(), ammo_before, player.weapon.ammo])
+	for _i in 7:
+		await get_tree().physics_frame
+	get_tree().paused = true
+	await _save_shot("wrath_scatter.png")
+	get_tree().paused = false

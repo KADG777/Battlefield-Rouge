@@ -1112,16 +1112,22 @@ func try_fire() -> bool:
 	_detail_left = 3
 	var tracers_override := int(_shot_context.get("tracers_override", -1))
 	_tracers_left = tracers_override if tracers_override >= 0 else data.max_tracers
-	if not _shot_context.get("cancel_primary", false):
-		if not (_energy_hammers != null and _energy_hammers.handle_gatling_primary_override(_shot_context, spread)):
-			var explicit_dirs: Array = _shot_context.get("pellet_directions", [])
-			if not explicit_dirs.is_empty():
-				for dir in explicit_dirs:
-					_shoot_ray(_shot_context.origin, (dir as Vector3).normalized())
-			else:
-				var pellet_count := int(_shot_context.get("pellets_override", maxi(data.pellets, 1)))
-				for pellet in maxi(pellet_count, 1):
-					_shoot_ray(_shot_context.origin, _spread_direction(_shot_context.direction, spread))
+	var explicit_dirs: Array = _shot_context.get("pellet_directions", [])
+	var pellet_count := maxi(int(_shot_context.get("pellets_override", data.pellets)), 1)
+	if _shot_context.get("cancel_primary", false):
+		# Projectile replacements resolve on shoot_fired, after spread and recoil advance.
+		# Preserve hammer patterns and sample stock scatter at the original aim.
+		if explicit_dirs.is_empty() and pellet_count > 1:
+			for pellet in pellet_count:
+				explicit_dirs.append(_spread_direction(_shot_context.direction, spread))
+			_shot_context["pellet_directions"] = explicit_dirs
+	elif not (_energy_hammers != null and _energy_hammers.handle_gatling_primary_override(_shot_context, spread)):
+		if not explicit_dirs.is_empty():
+			for dir in explicit_dirs:
+				_shoot_ray(_shot_context.origin, (dir as Vector3).normalized())
+		else:
+			for pellet in pellet_count:
+				_shoot_ray(_shot_context.origin, _spread_direction(_shot_context.direction, spread))
 	var spread_add_scale := float(_shot_context.get("spread_add_scale", 1.0))
 	_spread = minf(_spread + data.spread_per_shot * spread_add_scale, data.max_spread)
 

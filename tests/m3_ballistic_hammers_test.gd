@@ -161,6 +161,7 @@ func _ready() -> void:
 
 	# Mutual exclusions & 2-hammer combos
 	await _test_exclusions_and_combos()
+	await _test_wrath_scatter()
 
 	print("M3 BALLISTIC HAMMERS: %s (%d checks, %d failures)" % [
 		"ALL PASSED" if failures == 0 else "FAIL", checks, failures
@@ -605,6 +606,101 @@ func _test_rifle_h6_shatter_overpen() -> void:
 # ==============================================================================
 # SHOTGUN H1 - H6
 # ==============================================================================
+func _test_wrath_scatter() -> void:
+	var arena := _make_arena()
+	var player := arena["player"] as Player
+	player.equip_weapon("shotgun", 1)
+	player.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
+	var target := _spawn_dummy(arena["root"], Vector3(0, 0, -4))
+	await step_frames(3)
+	player.aim_at(target.body_hitbox.global_position)
+	var baseline: Array[Vector3] = []
+	player.boons.event_dispatched.connect(func(event: StringName, ctx: Dictionary):
+		if event == &"hit_before":
+			baseline.append(ctx.direction))
+	seed(488)
+	player.weapon.try_fire()
+	check("Stock shotgun hits on eight paths", baseline.size() == 8, str(baseline))
+	_cleanup_arena(arena)
+	await step_frames(2)
+
+	await _check_wrath_shot([], false, 8, baseline)
+	await _check_wrath_shot(["shotgun_double_barrel"], true, 16)
+	await _check_wrath_shot(["shotgun_wide_fan"], false, 14)
+	await _check_wrath_shot(["shotgun_wide_fan", "shotgun_double_barrel"], true, 28)
+	await _check_wrath_shot(["shotgun_rail_slug"], false, 1)
+	await _check_wrath_shot(["shotgun_rail_slug", "shotgun_double_barrel"], true, 2)
+	await _test_wrath_ricochets()
+
+
+func _check_wrath_shot(hammers: Array[String], secondary: bool, expected: int, baseline: Array[Vector3] = []) -> void:
+	var arena := _make_arena()
+	var player := arena["player"] as Player
+	var root := arena["root"] as Node3D
+	player.equip_weapon("shotgun", 1)
+	player.set_active_hammers(hammers)
+	player.stats.set_modifier(&"test_no_crit", {Stats.CRIT_CHANCE: {"add": -1.0}})
+	player.boons.equip(preload("res://buffs/resources/wrath/wrath_gun_cannon.tres"))
+	var target := _spawn_dummy(root, Vector3(0, 0, -4))
+	await step_frames(3)
+	player.aim_at(target.body_hitbox.global_position)
+	var gun := player.weapon
+	var before := gun.ammo
+	var shots: Array[Dictionary] = []
+	player.boons.event_dispatched.connect(func(event: StringName, ctx: Dictionary):
+		if event == &"shoot_fired":
+			shots.append(ctx))
+	seed(488)
+	var fired := gun.ballistic_hammers.try_double_barrel() if secondary else gun.try_fire()
+	var bullets := root.get_children().filter(func(node): return node is WrathProjectile)
+	var directions := {}
+	for bullet: WrathProjectile in bullets:
+		directions[bullet.global_basis.z] = true
+	var label := "Wrath shotgun %s" % str(hammers)
+	check(label + " emits %d distinct crystal paths (got %d)" % [expected, bullets.size()],
+		bullets.size() == expected and directions.size() == expected)
+	check(label + " spends ammo once, respects cooldown and has no instant hit",
+		fired and before - gun.ammo == (2 if secondary else 1) and not gun.try_fire()
+		and shots.size() == 1 and target.health.health == 1000.0)
+	if hammers.is_empty():
+		# A crystal starts at the muzzle but must aim at the stock ray's endpoint.
+		var matched := 0
+		if shots.size() == 1:
+			for i in mini(baseline.size(), bullets.size()):
+				var crystal := bullets[i] as WrathProjectile
+				var aim_point: Vector3 = shots[0].origin + baseline[i] * crystal.max_distance
+				if (-crystal.global_basis.z).is_equal_approx(crystal.global_position.direction_to(aim_point)):
+					matched += 1
+		check("Wrath preserves all eight stock scatter directions for the same seed", matched == 8, str(matched))
+		check("Wrath keeps the stock firing interval", is_equal_approx(gun._cooldown, gun.data.fire_interval))
+		await step_frames(6)
+		check("Wrath lands eight hits with 20 damage each and 2.5x knockback",
+			target.impact_count == 8 and is_equal_approx(target.health.health, 840.0)
+			and is_equal_approx(target.last_impact_force, WrathBoons.BASE_FORCE * 2.5),
+			"hits=%d hp=%.1f force=%.1f" % [target.impact_count, target.health.health, target.last_impact_force])
+	_cleanup_arena(arena)
+	await step_frames(2)
+
+
+func _test_wrath_ricochets() -> void:
+	var arena := _make_arena()
+	var player := arena["player"] as Player
+	var root := arena["root"] as Node3D
+	player.equip_weapon("shotgun", 1)
+	player.boons.equip(preload("res://buffs/resources/wrath/wrath_gun_cannon.tres"))
+	_spawn_wall(root, Vector3(0, 1, -6))
+	await step_frames(3)
+	player.aim_at(Vector3(0, 1.5, -6))
+	seed(488)
+	player.weapon.try_fire()
+	await step_frames(5)
+	var bounced := root.get_children().filter(func(node):
+		return node is WrathProjectile and node.ricochets_left == 0 and is_equal_approx(node.damage, 32.0))
+	check("All eight Wrath pellets ricochet once and gain 1.6x damage", bounced.size() == 8, str(bounced.size()))
+	_cleanup_arena(arena)
+	await step_frames(2)
+
+
 func _test_shotgun_h1_rail_slug() -> void:
 	var arena := _make_arena()
 	var player := arena["player"] as Player

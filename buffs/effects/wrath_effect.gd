@@ -31,7 +31,15 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 				ctx.cancel_primary = true
 		&"shoot_fired":
 			if manager.has(GUN):
-				WrathProjectile.launch(manager, ctx)
+				var directions: Array = ctx.get("pellet_directions", [])
+				if directions.is_empty():
+					WrathProjectile.launch(manager, ctx)
+				else:
+					# Keep the original shot direction intact for subsequent effects.
+					var pellet := ctx.duplicate()
+					for direction in directions:
+						pellet.direction = direction
+						WrathProjectile.launch(manager, pellet)
 		&"hit_after":
 			if float(ctx.get("dealt", 0.0)) <= 0.0 or int(ctx.get("proc_depth", 0)) != 0:
 				return
