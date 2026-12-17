@@ -2191,15 +2191,15 @@ func _hammer_chosen(spec: WeaponHammerCatalog.HammerSpec) -> void:
 
 func _offer_reward(entry := false, sin_filter: int = -1, custom_title := "", context := "", min_rarity: int = BoonData.Rarity.COMMON, epic_weight_mult: int = 1) -> void:
 	_reward_context = context if not context.is_empty() else ("enter" if entry else "clear")
-	_reward_sin_filter = -1 if entry else sin_filter
+	# 初始天赋球的颜色就是本领域（realm），它和清场天赋球一样带着确定的心魔：
+	# 三选一与后续重抽都只能出这一系的核心卡。
+	_reward_sin_filter = int(realm) if entry else sin_filter
 	_reward_min_rarity = BoonData.Rarity.COMMON if entry else min_rarity
 	_reward_epic_weight_mult = 1 if entry else maxi(epic_weight_mult, 1)
 	var extra_rare_epic := _keepsake_bonus_for_filter(_reward_sin_filter)
 	var offer_n := edict_offer_count()
 	_reward_offer = BoonOffers.pick(player.boons,_offer_rng,offer_n,_reward_sin_filter,[],entry,_reward_min_rarity,_reward_epic_weight_mult,extra_rare_epic)
-	if _reward_offer.is_empty() and _reward_sin_filter >= 0:
-		_reward_sin_filter = -1
-		_reward_offer = BoonOffers.pick(player.boons,_offer_rng,offer_n,-1,[],entry,_reward_min_rarity,_reward_epic_weight_mult,0.0)
+	# 不再在没牌时退回 -1 全池混合发牌：球色已经锁定心魔，宁可空池显示"当前没有可选赐福"。
 	if _reward_offer.is_empty() and _reward_min_rarity > BoonData.Rarity.COMMON:
 		# Preserve the miniboss RARE+ contract: when no eligible RARE+ boon exists
 		# yet for the player's current build, convert cleanly into Miniboss Double
@@ -2375,8 +2375,7 @@ func _reroll_reward() -> void:
 	var extra_rare_epic := _keepsake_bonus_for_filter(_reward_sin_filter)
 	var offer_n := edict_offer_count()
 	var next_offer := BoonOffers.pick(player.boons,_offer_rng,offer_n,_reward_sin_filter,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult,extra_rare_epic)
-	if next_offer.is_empty() and _reward_sin_filter >= 0:
-		next_offer = BoonOffers.pick(player.boons,_offer_rng,offer_n,-1,_reward_offer,entry,_reward_min_rarity,_reward_epic_weight_mult,0.0)
+	# 重抽同样只在当前心魔内进行：不退回 -1 全池，抽不出新卡就保留原三张。
 	if not next_offer.is_empty():
 		_reward_offer = next_offer
 	selection.update_offer(_reward_offer,rerolls_remaining)

@@ -148,6 +148,10 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 	if manager != null and manager.has_method("mirror_rarity_bonuses"):
 		rare_epic_bonus += maxf(0.0, float(manager.mirror_rarity_bonuses().get("rare_epic", 0.0)))
 	if starter:
+		# 带颜色的天赋球（sin_filter >= 0）由球色决定心魔：初始三选一和重抽都
+		# 只出该心魔的核心卡，绝不换系。
+		if sin_filter >= 0:
+			return _pick_starter_for_sin(candidates, rng, count, sin_filter, previous, rare_epic_bonus)
 		# The opening gift is one realm's three core cards, not three cards from
 		# three realms. That way the mechanic card explains a single noun and the
 		# player starts the run understanding one system instead of half of four.
@@ -195,6 +199,12 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 			if result.size() >= count:
 				break
 		return _apply_rolled_rarities(result, rng, rare_epic_bonus)
+	# 天赋球/门扉颜色已确定心魔：只发这一系的卡（含重抽），不跨系补位、不因
+	# 满槽或神池锁定放宽筛选。只有 sin_filter < 0（无颜色来源的随机发牌）才走
+	# 下面的全池 Hades 规则。
+	if sin_filter >= 0:
+		return _pick_strict_sin(candidates, manager, rng, count, sin_filter, previous,
+			min_rarity, epic_weight_multiplier, extra_rare_epic_bonus, rare_epic_bonus)
 	var owned_sins := owned_core_sins(manager)
 	var slots_full := all_core_slots_filled(manager)
 	var pool_locked := owned_sins.size() >= MAX_GOD_POOL
@@ -273,6 +283,95 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 				topup_pool.append(card)
 		result.append_array(_draw(topup_pool, rng, count - result.size(), manager, epic_mult, extra_rare_epic_bonus, maxi(0, 1 - existing_swaps)))
 	return _apply_rolled_rarities(result, rng, rare_epic_bonus)
+
+
+## 同色初始球：只取该心魔（球色）的核心卡，三个不同槽位各一张。
+## 重抽时优先补进上一轮没展示过的槽位，保证同色重抽能换出新的核心卡。
+static func _pick_starter_for_sin(candidates: Array[BoonData], rng: RandomNumberGenerator, count: int,
+		sin_filter: int, previous: Array[BoonData], rare_epic_bonus: float) -> Array[BoonData]:
+	var result: Array[BoonData] = []
+	if count <= 0:
+		return result
+	var prev_ids := _id_set(previous)
+	var cards_by_slot: Dictionary = {}
+	var fresh_slots: Array[int] = []
+	var repeat_slots: Array[int] = []
+	for slot in BoonData.CORE_SLOTS:
+		var matching: Array[BoonData] = []
+		for card in candidates:
+			if card.core and card.sin == sin_filter and card.slot == slot:
+				matching.append(card)
+		if matching.is_empty():
+			continue
+		cards_by_slot[slot] = matching
+		var has_fresh := false
+		for card in matching:
+			if not prev_ids.has(card.id):
+				has_fresh = true
+				break
+		if has_fresh:
+			fresh_slots.append(slot)
+		else:
+			repeat_slots.append(slot)
+	_shuffle_slots(fresh_slots, rng)
+	_shuffle_slots(repeat_slots, rng)
+	var opening_slots: Array[int] = []
+	opening_slots.append_array(fresh_slots)
+	opening_slots.append_array(repeat_slots)
+	for slot in opening_slots:
+		var matching: Array[BoonData] = cards_by_slot[slot]
+		var fresh: Array[BoonData] = []
+		for card in matching:
+			if not prev_ids.has(card.id):
+				fresh.append(card)
+		if not fresh.is_empty():
+			matching = fresh
+		result.append(matching[rng.randi_range(0, matching.size() - 1)])
+		if result.size() >= count:
+			break
+	return _apply_rolled_rarities(result, rng, rare_epic_bonus)
+
+
+static func _shuffle_slots(slots: Array[int], rng: RandomNumberGenerator) -> void:
+	for i in range(slots.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := slots[i]
+		slots[i] = slots[j]
+		slots[j] = tmp
+
+
+## 严格同色发牌：候选已由调用方按 sin_filter 过滤，这里只做稀有度下限、去重、
+## 加权抽取，以及同系「共振强化」补位。满槽时仍会给出同系核心替换卡，由选卡
+## 界面的确认弹窗处理替换；永远不会混入别的心魔。
+static func _pick_strict_sin(candidates: Array[BoonData], manager: BoonManager, rng: RandomNumberGenerator,
+		count: int, sin_filter: int, previous: Array[BoonData], min_rarity: int,
+		epic_weight_multiplier: int, extra_rare_epic_bonus: float, rare_epic_bonus: float) -> Array[BoonData]:
+	var result: Array[BoonData] = []
+	if count <= 0:
+		return result
+	var pool: Array[BoonData] = candidates.duplicate()
+	if min_rarity > BoonData.Rarity.COMMON:
+		var elevated: Array[BoonData] = []
+		for card in pool:
+			if card.rarity >= min_rarity:
+				elevated.append(card)
+		if elevated.is_empty():
+			return result
+		pool = elevated
+	var prev_ids := _id_set(previous)
+	var fresh: Array[BoonData] = []
+	for card in pool:
+		if not prev_ids.has(card.id):
+			fresh.append(card)
+	if fresh.size() >= count:
+		pool = fresh
+	var epic_mult := maxi(epic_weight_multiplier, 1)
+	result.append_array(_draw(pool, rng, count, manager, epic_mult, extra_rare_epic_bonus, 1))
+	result = _apply_rolled_rarities(result, rng, rare_epic_bonus)
+	if result.size() < count and min_rarity == BoonData.Rarity.COMMON and manager != null:
+		var only_sin: Array[int] = [sin_filter]
+		result.append_array(_resonance_fallback(manager, rng, count - result.size(), only_sin, result, previous))
+	return result
 
 
 static func _resonance_fallback(manager: BoonManager, rng: RandomNumberGenerator, needed: int,

@@ -98,6 +98,18 @@ func _check_opening_choice() -> void:
 				first_sin = card.sin
 			same_sin = same_sin and card.sin == first_sin
 		_check(all_core and same_sin, "opening offer is one realm's three cores")
+		_check(first_sin == int(stage.realm), "opening offer matches the orb's realm color")
+		var first_offer: Array = stage.selection._offered.duplicate()
+		stage._reroll_reward()
+		await _frames(2)
+		var reroll_ok := is_instance_valid(stage.selection) and stage.selection._offered.size() == 3
+		var reroll_new := false
+		for card: BoonData in stage.selection._offered:
+			reroll_ok = reroll_ok and card.core and card.sin == int(stage.realm)
+			if not first_offer.has(card):
+				reroll_new = true
+		_check(reroll_ok and reroll_new,
+			"opening reroll stays in the orb's realm color and shows a fresh core")
 		stage.selection._choose(stage.selection._offered[0])
 		await _frames(3)
 		_check(not get_tree().paused, "choosing resumes combat")

@@ -336,7 +336,8 @@ func _test_4a_hades_boon_pool() -> void:
 		and BoonOffers.owned_core_sins(mgr).size() == 3
 	)
 	var fourth_sin_leaks := 0
-	var fourth_sin_filter_leaks := 0
+	var fourth_sin_filter_mismatch := 0
+	var fourth_sin_filter_full := 0
 	var rng_cap := RandomNumberGenerator.new()
 	rng_cap.seed = 777123
 	for i in 100:
@@ -345,13 +346,16 @@ func _test_4a_hades_boon_pool() -> void:
 			if card.sin == BoonData.Sin.SORROW or (card.rarity == BoonData.Rarity.DUAL and card.required_sins.has(BoonData.Sin.SORROW)):
 				fourth_sin_leaks += 1
 		var filtered_offer := BoonOffers.pick(mgr, rng_cap, 3, BoonData.Sin.SORROW, [], false)
+		if filtered_offer.size() == 3:
+			fourth_sin_filter_full += 1
 		for card in filtered_offer:
-			if card.sin == BoonData.Sin.SORROW or (card.rarity == BoonData.Rarity.DUAL and card.required_sins.has(BoonData.Sin.SORROW)):
-				fourth_sin_filter_leaks += 1
+			# 球色锁定心魔：带 SORROW 筛选的球只出悲伤系，即使神池已锁定。
+			if not (card.sin == BoonData.Sin.SORROW or (card.rarity == BoonData.Rarity.DUAL and card.required_sins.has(BoonData.Sin.SORROW))):
+				fourth_sin_filter_mismatch += 1
 	_check(
-		"4A 100 draws with 3-god pool locked produce 0 cards from the 4th unowned sin (unfiltered & filtered)",
-		fourth_sin_leaks == 0 and fourth_sin_filter_leaks == 0,
-		"unfiltered_leaks=%d filtered_leaks=%d" % [fourth_sin_leaks, fourth_sin_filter_leaks]
+		"4A 3-god pool locked: unfiltered draws stay in owned sins; SORROW-colored offers stay strictly SORROW",
+		fourth_sin_leaks == 0 and fourth_sin_filter_mismatch == 0 and fourth_sin_filter_full == 100,
+		"unfiltered_leaks=%d filtered_mismatch=%d filtered_full=%d" % [fourth_sin_leaks, fourth_sin_filter_mismatch, fourth_sin_filter_full]
 	)
 
 	# 5. 4 Core Slots Filled -> 100 random draws produce ZERO core swaps & ZERO unowned-sin cards
@@ -360,12 +364,13 @@ func _test_4a_hades_boon_pool() -> void:
 	var full_swap_leaks := 0
 	var full_unowned_leaks := 0
 	var full_underfilled := 0
+	var full_colored_mismatch := 0
+	var full_colored_underfilled := 0
 	var rng_full := RandomNumberGenerator.new()
 	rng_full.seed = 999888
 	var owned_set := {BoonData.Sin.SLOTH: true, BoonData.Sin.FEAR: true, BoonData.Sin.WRATH: true}
 	for i in 100:
-		var filter_arg := -1 if (i % 4 != 3) else BoonData.Sin.SORROW
-		var offer := BoonOffers.pick(mgr, rng_full, 3, filter_arg, [], false)
+		var offer := BoonOffers.pick(mgr, rng_full, 3, -1, [], false)
 		if offer.size() != 3:
 			full_underfilled += 1
 		for card in offer:
@@ -377,10 +382,21 @@ func _test_4a_hades_boon_pool() -> void:
 						full_unowned_leaks += 1
 			elif not owned_set.has(card.sin):
 				full_unowned_leaks += 1
+		var colored_offer := BoonOffers.pick(mgr, rng_full, 3, BoonData.Sin.SORROW, [], false)
+		if colored_offer.size() != 3:
+			full_colored_underfilled += 1
+		for card in colored_offer:
+			if not (card.sin == BoonData.Sin.SORROW or (card.rarity == BoonData.Rarity.DUAL and card.required_sins.has(BoonData.Sin.SORROW))):
+				full_colored_mismatch += 1
 	_check(
-		"4A 4 slots full -> 100 random draws yield 3 cards each, 0 core swaps, 0 unowned-sin cards",
+		"4A 4 slots full -> 100 unfiltered draws yield 3 cards each, 0 core swaps, 0 unowned-sin cards",
 		full_swap_leaks == 0 and full_unowned_leaks == 0 and full_underfilled == 0,
 		"swaps=%d unowned=%d underfilled=%d" % [full_swap_leaks, full_unowned_leaks, full_underfilled]
+	)
+	_check(
+		"4A 4 slots full -> SORROW-colored offer still yields 3 SORROW cards (orb color dictates realm)",
+		full_colored_mismatch == 0 and full_colored_underfilled == 0,
+		"mismatch=%d underfilled=%d" % [full_colored_mismatch, full_colored_underfilled]
 	)
 
 	# 6. Exhaust ALL owned-sin traits/duals -> Resonance Empowerment fallback fills 3 cards, 0 swaps, works in BoonPicker

@@ -54,6 +54,26 @@ func _ready() -> void:
 		_check("door %d gives matching, eligible and unique cards" % sin_type,
 			offered.size() == 3 and offered.all(func(card): return card.sin == sin_type and manager.can_equip(card))
 			and offered[0] != offered[1] and offered[0] != offered[2] and offered[1] != offered[2])
+	# 天赋球颜色锁定心魔：同色初始三选一与重抽都只能出该系核心卡，重抽还要换出新卡。
+	for sin_type in 4:
+		var starter_rng := RandomNumberGenerator.new()
+		starter_rng.seed = 500 + sin_type
+		var starter := BoonOffers.pick(manager, starter_rng, 3, sin_type, [], true)
+		var starter_slots: Array[int] = []
+		var starter_ok := starter.size() == 3
+		for card in starter:
+			starter_ok = starter_ok and card.core and card.sin == sin_type and not starter_slots.has(card.slot)
+			starter_slots.append(card.slot)
+		var rerolled := BoonOffers.pick(manager, starter_rng, 3, sin_type, starter, true)
+		var reroll_ok := rerolled.size() == 3
+		var reroll_new := false
+		for card in rerolled:
+			reroll_ok = reroll_ok and card.core and card.sin == sin_type
+			if not starter.has(card):
+				reroll_new = true
+		_check("colored starter %d offers three cores of that sin" % sin_type, starter_ok)
+		_check("colored starter %d reroll stays in the same sin and shows the omitted core" % sin_type,
+			reroll_ok and reroll_new)
 	manager.equip(opening[0])
 	for i in 20:
 		_check("owned cards and missing prerequisites excluded", BoonOffers.pick(manager, rng).all(func(card): return manager.can_equip(card) and card.id != opening[0].id))
