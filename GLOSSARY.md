@@ -234,7 +234,8 @@
 
 | 术语 | 代码 | 含义 |
 | --- | --- | --- |
-| 核心动作槽 | `BoonSlot` / `BoonData.Slot` | 枪、刀、冲刺、其他各一张核心；冲突须显式确认。 |
+| 核心动作槽（主槽） | `BoonSlot` / `BoonData.CORE_SLOTS` | 枪械、战刃、冲刺、脉冲各装备一张核心。替换已有核心须确认。 |
+| 同系主槽保底 | `BoonOffers._pick_strict_sin` | 已装备该心魔的核心且仍有可填的空槽时，每次领取或重抽该系祝福至少出现一张能填空槽的核心。重抽优先展示上轮没出现的空槽，精英奖励保持稀有及以上。 |
 | 次级特质 | `BoonData.core = false` | 不占核心槽，按稳定 id 去重，受共同前置规则约束。 |
 | 数值来源 | `Stats.set_modifier(source, modifiers)` | 独立可撤销的 add/mul 集合，换卡不清除旧 Buff。 |
 | 动作上下文 | `BoonManager.dispatch` | 同步 Dictionary 拦截，before 改写，after 提供实际伤害。 |

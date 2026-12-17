@@ -193,7 +193,9 @@ func _test_shop_offer_realms_and_minimal_signage() -> void:
 
 func _test_shop_boon_realm_respects_god_pool_lock_and_depletion() -> void:
 	# Repro A: 3-god pool locked (Sloth GUN + Fear DASH + Wrath BLADE) -> shop never offers Sorrow (3)
-	var locked_mgr := BoonManager.new()
+	var player := preload("res://actors/player/player.tscn").instantiate() as Player
+	add_child(player)
+	var locked_mgr := player.boons
 	locked_mgr.equip(load("res://buffs/resources/sloth/sloth_gun_pulse.tres") as BoonData)
 	locked_mgr.equip(load("res://buffs/resources/fear/tremor_decoy.tres") as BoonData)
 	locked_mgr.equip(load("res://buffs/resources/wrath/wrath_blade_sweep.tres") as BoonData)
@@ -207,7 +209,8 @@ func _test_shop_boon_realm_respects_god_pool_lock_and_depletion() -> void:
 		BoonOffers.is_god_pool_locked(locked_mgr) and not excluded_seen)
 
 	# Repro B: 4 core slots filled (Sloth GUN + Fear BLADE/DASH/PULSE) and all Sloth traits + Sloth/Fear duals depleted -> shop avoids Sloth (0)
-	var depleted_mgr := BoonManager.new()
+	player.boons.clear()
+	var depleted_mgr := player.boons
 	depleted_mgr.equip(load("res://buffs/resources/sloth/sloth_gun_pulse.tres") as BoonData)
 	depleted_mgr.equip(load("res://buffs/resources/fear/flash_backstab.tres") as BoonData)
 	depleted_mgr.equip(load("res://buffs/resources/fear/tremor_decoy.tres") as BoonData)
@@ -235,8 +238,7 @@ func _test_shop_boon_realm_respects_god_pool_lock_and_depletion() -> void:
 			reroll_changed = false
 			break
 	_check("Shop reroll cycles BOON pedestal to a different sin crystal orb", reroll_changed)
-	locked_mgr.free()
-	depleted_mgr.free()
+	player.queue_free()
 
 
 func _test_shop_targeted_boon_purchase_and_hud_prompt() -> void:
@@ -256,7 +258,8 @@ func _test_shop_targeted_boon_purchase_and_hud_prompt() -> void:
 			{"item_kind": ShopPedestal.ItemKind.BOON, "boon_realm": 2}, # Wrath crystal orb
 		],
 	}
-	stage.configure_run(0, [], [], 100.0, [])
+	var fear_gun := preload("res://buffs/resources/fear/gaze_pierce.tres")
+	stage.configure_run(0, [], [], 100.0, [fear_gun])
 	add_child(stage)
 	await _frames(4)
 
@@ -295,9 +298,14 @@ func _test_shop_targeted_boon_purchase_and_hud_prompt() -> void:
 	_check("Buying Fear crystal orb pedestal opens targeted Fear (sin=1) BoonPicker",
 		bought and is_instance_valid(stage.selection) and all_fear,
 		"offered_count=%d" % offered.size())
+	var core_index := offered.find_custom(func(card): return card.core and card.slot != fear_gun.slot)
+	_check("Fear shop gift offers another core after the gun", core_index >= 0)
 	if is_instance_valid(stage.selection) and not offered.is_empty():
-		stage.selection._choose(offered[0])
+		var chosen: BoonData = offered[maxi(0, core_index)]
+		stage.selection._choose(chosen)
 		await _frames(2)
+		_check("shop purchase keeps the original gun and equips the second core",
+			stage.player.boons.has(fear_gun.id) and stage.player.boons.has(chosen.id))
 
 	# Purchase Wrath pedestal -> BoonPicker must offer Wrath (sin == 2) cards!
 	var bought_wrath := stage.purchase_shop_pedestal(2)
