@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/vfx_p0_optical_base_test.gd" id="1"]
+
+[node name="VfxP0OpticalBaseTest" type="Node"]
+script = ExtResource("1")

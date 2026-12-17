@@ -5,6 +5,11 @@ extends RefCounted
 ## all scenes reuse baked 512px mineral maps without leaking resources at exit.
 
 const STONE_SHADER := preload("res://assets/materials/mind_monument_stone.gdshader")
+const GLOW_LEVELS_1A := [0.0, 0.35, 0.75, 0.55, 0.28, 0.12, 0.0]
+const GLOW_DEFAULT_INTENSITY := 0.50
+const GLOW_DEFAULT_STRENGTH := 0.85
+const GLOW_DEFAULT_BLOOM := 0.12
+const GLOW_DEFAULT_HDR_THRESHOLD := 1.05
 const SKY_SHADER := preload("res://assets/materials/mind_realm_sky.gdshader")
 const SORROW_STONE_SHADER := preload("res://assets/shaders/sorrow_monument_stone.gdshader")
 const SORROW_PRISM_SHADER := preload("res://assets/shaders/sorrow_prism_crystal.gdshader")
@@ -262,11 +267,7 @@ static func configure_environment(env: Environment, cfg: Dictionary) -> void:
 	env.ssr_fade_in = cfg.get("ssr_fade_in", 0.15)
 	env.ssr_fade_out = cfg.get("ssr_fade_out", 2.0)
 	env.ssr_depth_tolerance = 0.25
-	env.glow_enabled = true
-	env.glow_normalized = true
-	env.glow_intensity = cfg.get("glow_intensity", 0.24)
-	env.glow_bloom = cfg.get("glow_bloom", 0.08)
-	env.glow_hdr_threshold = cfg.get("glow_hdr_threshold", 1.12)
+	apply_glow_optics(env, cfg)
 	env.fog_enabled = true
 	env.fog_light_color = cfg.get("fog_light_color", Color("99a8b8"))
 	env.fog_density = cfg.get("fog_density", 0.0050)
@@ -286,6 +287,18 @@ static func configure_environment(env: Environment, cfg: Dictionary) -> void:
 	env.adjustment_enabled = true
 	env.adjustment_contrast = cfg.get("adjustment_contrast", 1.10)
 	env.adjustment_saturation = cfg.get("adjustment_saturation", 1.04)
+
+static func apply_glow_optics(env: Environment, cfg: Dictionary = {}) -> void:
+	env.glow_enabled = true
+	env.glow_normalized = bool(cfg.get("glow_normalized", false))
+	env.glow_blend_mode = int(cfg.get("glow_blend_mode", Environment.GLOW_BLEND_MODE_SCREEN))
+	env.glow_intensity = float(cfg.get("glow_intensity", GLOW_DEFAULT_INTENSITY))
+	env.glow_strength = float(cfg.get("glow_strength", GLOW_DEFAULT_STRENGTH))
+	env.glow_bloom = float(cfg.get("glow_bloom", GLOW_DEFAULT_BLOOM))
+	env.glow_hdr_threshold = float(cfg.get("glow_hdr_threshold", GLOW_DEFAULT_HDR_THRESHOLD))
+	var levels: Array = cfg.get("glow_levels", GLOW_LEVELS_1A)
+	for i in mini(levels.size(), 7):
+		env.set_glow_level(i, float(levels[i]))
 
 static func configure_sun(sun: DirectionalLight3D, rot_deg: Vector3, color: Color, energy: float, max_dist := 120.0) -> void:
 	sun.rotation_degrees = rot_deg
@@ -414,7 +427,8 @@ static func realm_preset(realm_id: String) -> Dictionary:
 					"ground_color": Color("2c3645"), "sun_color": Color("ffd091"),
 					"sun_dir": Vector3(-0.62, 0.27, -0.74), "sky_energy": 0.94,
 					"sun_halo_strength": 0.54, "sun_disk_strength": 3.0,
-					"ambient_light_energy": 0.70, "tonemap_exposure": 0.96, "glow_intensity": 0.24,
+					"ambient_light_energy": 0.70, "tonemap_exposure": 0.96,
+					"glow_intensity": 0.46, "glow_bloom": 0.10, "glow_hdr_threshold": 1.07,
 					"fog_light_color": Color("99a8b8"), "fog_density": 0.0050,
 					"fog_aerial_perspective": 0.56, "fog_sky_affect": 0.24,
 					"volumetric_fog_density": 0.0082, "volumetric_fog_albedo": Color("d9c9b6"),
@@ -442,7 +456,8 @@ static func realm_preset(realm_id: String) -> Dictionary:
 					"ground_color": Color("231c38"), "sun_color": Color("d8d0ff"),
 					"sun_dir": Vector3(0.42, 0.48, -0.76), "sky_energy": 1.15,
 					"sun_halo_strength": 0.36, "sun_disk_strength": 2.0,
-					"ambient_light_energy": 0.98, "tonemap_exposure": 1.06, "glow_intensity": 0.30,
+					"ambient_light_energy": 0.98, "tonemap_exposure": 1.06,
+					"glow_intensity": 0.50, "glow_bloom": 0.12, "glow_hdr_threshold": 1.05,
 					"fog_light_color": Color("3a3057"), "fog_density": 0.0055,
 					"fog_aerial_perspective": 0.30, "fog_sky_affect": 0.20,
 					"fog_height": -6.0, "fog_height_density": 0.12,
@@ -472,7 +487,8 @@ static func realm_preset(realm_id: String) -> Dictionary:
 					"ground_color": Color("4a2d25"), "sun_color": Color("ffc48c"),
 					"sun_dir": Vector3(-0.46, 0.42, -0.78), "sky_energy": 1.08,
 					"sun_halo_strength": 0.52, "sun_disk_strength": 2.8,
-					"ambient_light_energy": 1.05, "tonemap_exposure": 1.02, "glow_intensity": 0.28,
+					"ambient_light_energy": 1.05, "tonemap_exposure": 1.02,
+					"glow_intensity": 0.50, "glow_bloom": 0.12, "glow_hdr_threshold": 1.05,
 					"fog_light_color": Color("8a5c4f"), "fog_density": 0.0048,
 					"fog_aerial_perspective": 0.44, "fog_sky_affect": 0.24,
 					"volumetric_fog_density": 0.0078, "volumetric_fog_albedo": Color("cf987e"),
@@ -504,7 +520,8 @@ static func realm_preset(realm_id: String) -> Dictionary:
 					"ground_color": Color("364250"), "sun_color": Color("ffdba6"),
 					"sun_dir": Vector3(-0.56, 0.34, -0.75), "sky_energy": 0.98,
 					"sun_halo_strength": 0.44, "sun_disk_strength": 2.4,
-					"ambient_light_energy": 0.76, "tonemap_exposure": 0.96, "glow_intensity": 0.22,
+					"ambient_light_energy": 0.76, "tonemap_exposure": 0.96,
+					"glow_intensity": 0.44, "glow_bloom": 0.09, "glow_hdr_threshold": 1.09,
 					"fog_light_color": Color("a9b7c4"), "fog_density": 0.0038,
 					"fog_aerial_perspective": 0.46, "fog_sky_affect": 0.20,
 					"volumetric_fog_density": 0.0052, "volumetric_fog_albedo": Color("d8d3c9"),
@@ -584,7 +601,7 @@ static func sorrow_style_preset(style_id: String = "", boss_arena: bool = false)
 					"sun_halo_strength": 0.32, "sun_disk_strength": 0.45,
 					"ambient_light_energy": 0.92 if boss_arena else 0.88,
 					"tonemap_exposure": 1.05 if boss_arena else 1.00,
-					"glow_intensity": 0.22, "glow_bloom": 0.04, "glow_hdr_threshold": 1.24,
+					"glow_intensity": 0.46, "glow_bloom": 0.09, "glow_hdr_threshold": 1.08,
 					"ssr_enabled": true, "ssr_max_steps": 128, "ssr_fade_in": 0.1, "ssr_fade_out": 4.2,
 					"fog_light_color": Color("38547d"), "fog_density": 0.0046 if boss_arena else 0.0050,
 					"fog_aerial_perspective": 0.42, "fog_sky_affect": 0.22,
@@ -667,7 +684,7 @@ static func sorrow_style_preset(style_id: String = "", boss_arena: bool = false)
 					"sun_halo_strength": 0.30, "sun_disk_strength": 0.42,
 					"ambient_light_energy": 0.88 if boss_arena else 0.84,
 					"tonemap_exposure": 1.05 if boss_arena else 1.00,
-					"glow_intensity": 0.22, "glow_bloom": 0.04, "glow_hdr_threshold": 1.24,
+					"glow_intensity": 0.46, "glow_bloom": 0.09, "glow_hdr_threshold": 1.08,
 					"ssr_enabled": true, "ssr_max_steps": 128, "ssr_fade_in": 0.1, "ssr_fade_out": 4.2,
 					"fog_light_color": Color("3f5261"), "fog_density": 0.0046 if boss_arena else 0.0050,
 					"fog_aerial_perspective": 0.44, "fog_sky_affect": 0.20,
@@ -750,7 +767,7 @@ static func sorrow_style_preset(style_id: String = "", boss_arena: bool = false)
 					"sun_halo_strength": 0.32, "sun_disk_strength": 0.45,
 					"ambient_light_energy": 0.92 if boss_arena else 0.88,
 					"tonemap_exposure": 1.05 if boss_arena else 1.00,
-					"glow_intensity": 0.21, "glow_bloom": 0.04, "glow_hdr_threshold": 1.24,
+					"glow_intensity": 0.46, "glow_bloom": 0.09, "glow_hdr_threshold": 1.08,
 					"ssr_enabled": true, "ssr_max_steps": 128, "ssr_fade_in": 0.1, "ssr_fade_out": 4.2,
 					"fog_light_color": Color("4a6678"), "fog_density": 0.0046 if boss_arena else 0.0050,
 					"fog_aerial_perspective": 0.44, "fog_sky_affect": 0.22,

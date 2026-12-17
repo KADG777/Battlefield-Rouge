@@ -20,6 +20,7 @@ uniform vec4 foam_color : source_color = vec4(0.84, 0.96, 1.0, 1.0);
 uniform float refraction_strength : hint_range(0.0, 0.08) = 0.024;
 uniform float intensity : hint_range(0.0, 3.0) = 1.0;
 uniform float alpha_scale : hint_range(0.0, 1.5) = 1.0;
+uniform float soft_distance : hint_range(0.0, 1.5) = 0.045;
 
 void fragment() {
 	float t = TIME * 1.25 + time_offset;
@@ -81,13 +82,8 @@ void fragment() {
 		* refraction_strength * mix(1.0, 1.35, style_mode) * life_fade * edge_kill;
 	vec3 refracted_bg = vfx_refract_screen(screen_tex, SCREEN_UV, refract_vec, mix(0.06, 0.38, style_mode));
 
-	// Depth-buffer soft edge fade.
-	float scene_depth_raw = texture(depth_tex, SCREEN_UV).r;
-	vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, scene_depth_raw);
-	vec4 view_scene = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
-	float scene_z = -view_scene.z / max(view_scene.w, 1e-5);
-	float frag_z = -VERTEX.z;
-	float depth_soft = clamp((scene_z - frag_z) * 2.2 + 0.38, 0.0, 1.0);
+	// Standard Reverse-Z depth-buffer soft edge fade (zero hard floor).
+	float depth_soft = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, soft_distance);
 
 	float fres = vfx_fresnel(NORMAL, VIEW, 2.5);
 

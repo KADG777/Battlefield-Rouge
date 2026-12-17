@@ -41,9 +41,12 @@ func _ready()->void:
 	settings.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	settings.ambient_light_color=Color.WHITE
 	settings.ambient_light_energy=0.48
-	settings.tonemap_mode=Environment.TONE_MAPPER_FILMIC
-	settings.glow_intensity=0.28
-	settings.glow_enabled=true
+	settings.tonemap_mode = Environment.TONE_MAPPER_AGX
+	MonumentOptics.apply_glow_optics(settings, {
+		"glow_intensity": 0.42,
+		"glow_bloom": 0.08,
+		"glow_hdr_threshold": 1.10,
+	})
 	world.environment=settings
 	add_child(world)
 	var light:=DirectionalLight3D.new()

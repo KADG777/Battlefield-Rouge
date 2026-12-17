@@ -17,6 +17,7 @@ const SHADER_TRAIL := preload("res://assets/shaders/vfx_enemy_trail.gdshader")
 const SHADER_SHOCKWAVE := preload("res://assets/shaders/vfx_enemy_shockwave.gdshader")
 const SHADER_SHATTER := preload("res://assets/shaders/vfx_enemy_shatter.gdshader")
 const SHADER_STATUS := preload("res://assets/shaders/vfx_enemy_status.gdshader")
+const SHADER_BASTION_HALO := preload("res://assets/shaders/vfx_enemy_bastion_halo.gdshader")
 
 static var active_preset: Preset = _initial_preset()
 static var _mesh_cache: Dictionary = {}
@@ -125,6 +126,28 @@ static func make_status_material(status_mode: int, primary_color: Color, rim_col
 	mat.set_shader_parameter("primary_color", primary_color)
 	mat.set_shader_parameter("rim_color", rim_color)
 	mat.set_shader_parameter("intensity", intensity)
+	return mat
+
+
+static func make_bastion_halo_material(
+		accent_color := Color(0.95, 0.72, 0.22, 1.0),
+		rim_highlight := Color(1.0, 0.94, 0.68, 1.0),
+		realm_id := 0,
+		hdr_peak := 5.4) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = SHADER_BASTION_HALO
+	mat.set_shader_parameter("active_amount", 0.92)
+	mat.set_shader_parameter("charged_amount", 0.72)
+	mat.set_shader_parameter("raised_amount", 0.85)
+	mat.set_shader_parameter("impact_amount", 0.0)
+	mat.set_shader_parameter("age", 0.0)
+	mat.set_shader_parameter("realm_id", realm_id)
+	mat.set_shader_parameter("obsidian_color", Color(0.038, 0.028, 0.022, 1.0))
+	mat.set_shader_parameter("accent_color", accent_color)
+	mat.set_shader_parameter("rim_highlight", rim_highlight)
+	mat.set_shader_parameter("hdr_peak", hdr_peak)
+	mat.set_shader_parameter("soft_distance", 0.16)
+	mat.set_shader_parameter("intersection_width", 0.14)
 	return mat
 
 

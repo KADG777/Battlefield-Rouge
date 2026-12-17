@@ -24,6 +24,8 @@ const SH_IMPACT := preload("res://assets/shaders/vfx_weapon_impact_burst.gdshade
 const SH_CRYSTAL := preload("res://assets/shaders/vfx_weapon_crystal_shard.gdshader")
 const SH_SLASH := preload("res://assets/shaders/vfx_weapon_slash.gdshader")
 const SH_SCORCH := preload("res://assets/shaders/vfx_weapon_scorch.gdshader")
+const SH_SOOT_SMOKE := preload("res://assets/shaders/vfx_soot_smoke.gdshader")
+const MAX_SOOT_SMOKE_ALPHA := 0.48
 
 static var active_preset: Preset = _initial_preset()
 static var _preset_version: int = 1
@@ -192,7 +194,7 @@ static func muzzle_profile(weapon_id: String) -> Dictionary:
 				"side_jets": 4,
 				"hdr": 8.8 * float(p["hdr_scale"]),
 				"arc": 0.82 * arc,
-				"smoke_alpha": 0.52,
+				"smoke_alpha": 0.46,
 				"sparks": int(round(10 * float(p["spark_count_mul"]))),
 				"light_color": Color(1.0, 0.56, 0.18),
 				"light_energy": 4.0 * float(p["hdr_scale"]),
@@ -507,6 +509,33 @@ static func make_impact_burst_material(
 	mat.set_shader_parameter("seed_phase", seed_phase)
 	mat.set_shader_parameter("opacity", 1.0)
 	mat.set_shader_parameter("soft_distance", 0.30)
+	mat.set_shader_parameter("billboard", billboard_on)
+	return mat
+
+
+static func make_soot_smoke_material(
+	soot_col: Color = Color(0.024, 0.026, 0.034, 1.0),
+	ash_col: Color = Color(0.11, 0.115, 0.135, 1.0),
+	rim_col: Color = Color(0.92, 0.62, 0.34, 1.0),
+	ember_col: Color = Color(1.0, 0.66, 0.24, 1.0),
+	smoke_opacity: float = 0.42,
+	billboard_on: bool = true,
+	seed_phase: float = 0.0,
+	soft_dist: float = 0.32
+) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = SH_SOOT_SMOKE
+	mat.set_shader_parameter("soot_color", soot_col)
+	mat.set_shader_parameter("ash_color", ash_col)
+	mat.set_shader_parameter("rim_color", rim_col)
+	mat.set_shader_parameter("ember_color", ember_col)
+	mat.set_shader_parameter("opacity", clampf(smoke_opacity, 0.0, MAX_SOOT_SMOKE_ALPHA))
+	mat.set_shader_parameter("progress", 0.08)
+	mat.set_shader_parameter("seed_phase", seed_phase)
+	mat.set_shader_parameter("noise_scale", 3.2)
+	mat.set_shader_parameter("rim_transmit", 1.35)
+	mat.set_shader_parameter("ember_strength", 0.24 if not is_deadzone_arc() else 0.36)
+	mat.set_shader_parameter("soft_distance", soft_dist)
 	mat.set_shader_parameter("billboard", billboard_on)
 	return mat
 

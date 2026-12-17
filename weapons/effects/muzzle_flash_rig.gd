@@ -258,11 +258,12 @@ func _build_rig() -> void:
 	_plume_mat.shader = WeaponVFXStyle.SH_MUZZLE
 	_plume_mat.set_shader_parameter("mode", 1.0)
 
-	_smoke_mat = WeaponVFXStyle.make_impact_burst_material(
-		Color(0.28, 0.32, 0.40),
-		Color(0.55, 0.52, 0.48),
-		Color(0.82, 0.78, 0.72),
-		2.0, 1.15, true, 1.3
+	_smoke_mat = WeaponVFXStyle.make_soot_smoke_material(
+		Color(0.022, 0.024, 0.032, 1.0),
+		Color(0.105, 0.11, 0.13, 1.0),
+		Color(0.92, 0.64, 0.34, 1.0),
+		Color(1.0, 0.66, 0.24, 1.0),
+		0.40, true, 1.3, 0.28
 	)
 
 	_spark_mat = WeaponVFXStyle.make_ballistic_material(
@@ -364,9 +365,11 @@ func _apply_profile(heat: float, tint_override := Color(-1, 0, 0, 0)) -> void:
 	_plume_mat.set_shader_parameter("hdr_peak", float(prof["hdr"]) * 0.92)
 	_plume_mat.set_shader_parameter("arc_amount", float(prof["arc"]) * 1.15)
 
-	var smoke_a := float(prof["smoke_alpha"])
+	var smoke_a := minf(float(prof["smoke_alpha"]), WeaponVFXStyle.MAX_SOOT_SMOKE_ALPHA)
 	_smoke_mat.set_shader_parameter("opacity", smoke_a)
-	_smoke_mat.set_shader_parameter("hdr_peak", 0.95 if not WeaponVFXStyle.is_deadzone_arc() else 1.25)
+	_smoke_mat.set_shader_parameter("rim_color", mid)
+	_smoke_mat.set_shader_parameter("ember_color", outer.lerp(mid, 0.6))
+	_smoke_mat.set_shader_parameter("ember_strength", 0.24 if not WeaponVFXStyle.is_deadzone_arc() else 0.36)
 
 	if _preset_ver != ver:
 		_preset_ver = ver

@@ -11,7 +11,7 @@ uniform vec4 outer_color : source_color = vec4(0.32, 0.54, 1.0, 1.0);
 uniform vec4 mid_color : source_color = vec4(0.42, 0.88, 1.0, 1.0);
 uniform vec4 core_color : source_color = vec4(1.0, 0.99, 0.96, 1.0);
 uniform vec4 dispersion_color : source_color = vec4(0.84, 0.42, 1.0, 1.0);
-uniform float hdr_peak : hint_range(1.0, 20.0) = 9.2;
+uniform float hdr_peak : hint_range(1.0, 20.0) = 8.2;
 uniform float fade_alpha : hint_range(0.0, 1.0) = 1.0;
 uniform float erode_amount : hint_range(0.0, 1.0) = 0.68;
 uniform float arc_amount : hint_range(0.0, 2.5) = 0.72;
@@ -44,12 +44,12 @@ void fragment() {
 	float core_heat = clamp(razor_edge * 1.15 + body * 0.55 + slash_streaks * arc_amount * 0.35, 0.0, 1.0);
 
 	vec3 rgb = vfx_hdr_ramp(core_heat, outer_color.rgb, mid_color.rgb, core_color.rgb, hdr_peak);
-	rgb += dispersion_color.rgb * prism_rim * hdr_peak * 0.68;
-	rgb += core_color.rgb * slash_streaks * arc_amount * tail_env * 2.4;
+	rgb += dispersion_color.rgb * prism_rim * hdr_peak * 0.52;
+	rgb += core_color.rgb * slash_streaks * arc_amount * tail_env * 1.8;
 
 	float depth_fade = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, soft_distance);
-	float alpha = clamp((body + razor_edge * 0.85 + prism_rim * 0.55) * fade_alpha * depth_fade * COLOR.a, 0.0, 1.0);
+	float final_alpha = clamp((body + razor_edge * 0.85 + prism_rim * 0.55) * fade_alpha * depth_fade * COLOR.a, 0.0, 1.0);
 
-	ALBEDO = rgb * alpha * COLOR.rgb;
-	ALPHA = alpha;
+	ALBEDO = rgb * COLOR.rgb;
+	ALPHA = final_alpha;
 }

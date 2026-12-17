@@ -10,7 +10,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
 uniform vec4 outer_color : source_color = vec4(0.45, 0.32, 0.95, 1.0);
 uniform vec4 mid_color : source_color = vec4(1.0, 0.70, 0.25, 1.0);
 uniform vec4 core_color : source_color = vec4(1.0, 0.98, 0.92, 1.0);
-uniform float hdr_peak : hint_range(1.0, 22.0) = 7.4;
+uniform float hdr_peak : hint_range(1.0, 22.0) = 6.8;
 uniform float petal_count : hint_range(2.0, 10.0) = 4.0;
 uniform float petal_sharpness : hint_range(0.5, 10.0) = 3.8;
 uniform float mode : hint_range(0.0, 2.0) = 0.0;
@@ -82,10 +82,10 @@ void fragment() {
 	}
 
 	vec3 rgb = vfx_hdr_ramp(core_heat, outer_color.rgb, mid_color.rgb, core_color.rgb, hdr_peak);
-	rgb += outer_color.rgb * arc * 3.2 + core_color.rgb * arc * 0.95;
+	rgb += outer_color.rgb * arc * 2.7 + core_color.rgb * arc * 0.85;
 
 	float depth_fade = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, soft_distance);
-	float alpha = clamp((shape + arc * 0.42) * intensity * depth_fade * COLOR.a, 0.0, 1.0);
-	ALBEDO = rgb * alpha * COLOR.rgb;
-	ALPHA = alpha;
+	float final_alpha = clamp((shape + arc * 0.42) * intensity * depth_fade * COLOR.a, 0.0, 1.0);
+	ALBEDO = rgb * COLOR.rgb;
+	ALPHA = final_alpha;
 }

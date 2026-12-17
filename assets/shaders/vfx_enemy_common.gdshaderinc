@@ -125,3 +125,72 @@ float vfx_studio_glint(vec3 dir) {
 	float horizon = smoothstep(0.02, 0.07, dir.y) * (1.0 - smoothstep(0.10, 0.16, dir.y)) * 0.9;
 	return top_key + warm_key + cool_rim + horizon;
 }
+
+// 4-stop blackbody / elemental thermal hue-shift ramp (18-40 deg warm-cool shift across heat decay).
+vec3 vfx_thermal_shift_ramp(float heat, vec3 char_col, vec3 outer_col, vec3 mid_col, vec3 core_col, float hdr_peak) {
+	float h = clamp(heat, 0.0, 1.0);
+	vec3 c01 = mix(char_col, outer_col, smoothstep(0.0, 0.32, h));
+	vec3 c12 = mix(c01, mid_col, smoothstep(0.28, 0.68, h));
+	vec3 col = mix(c12, core_col, smoothstep(0.64, 0.98, h));
+	float energy = mix(0.28, hdr_peak, pow(h, 2.05));
+	return col * energy;
+}
+
+// Four-realm elemental thermal ramp (0=Sloth, 1=Wrath, 2=Fear, 3=Sorrow).
+vec3 vfx_realm_thermal_ramp(float heat, int realm_id, float hdr_peak) {
+	if (realm_id == 1) {
+		return vfx_thermal_shift_ramp(heat,
+			vec3(0.14, 0.02, 0.015), vec3(0.95, 0.22, 0.04),
+			vec3(1.0, 0.72, 0.14), vec3(1.0, 0.99, 0.93), hdr_peak);
+	} else if (realm_id == 2) {
+		return vfx_thermal_shift_ramp(heat,
+			vec3(0.04, 0.02, 0.11), vec3(0.32, 0.14, 0.78),
+			vec3(0.76, 0.54, 1.0), vec3(0.97, 0.95, 1.0), hdr_peak);
+	} else if (realm_id == 3) {
+		return vfx_thermal_shift_ramp(heat,
+			vec3(0.015, 0.05, 0.09), vec3(0.06, 0.28, 0.82),
+			vec3(0.34, 0.88, 1.0), vec3(0.94, 0.99, 1.0), hdr_peak);
+	}
+	return vfx_thermal_shift_ramp(heat,
+		vec3(0.09, 0.055, 0.025), vec3(0.68, 0.36, 0.06),
+		vec3(1.0, 0.74, 0.22), vec3(1.0, 0.98, 0.90), hdr_peak);
+}
+
+// Reverse-Z linear view-space depth delta (scene_z - frag_z, meters).
+float vfx_depth_delta(sampler2D depth_tex, vec2 screen_uv, float frag_z, mat4 inv_proj) {
+	float raw_depth = texture(depth_tex, clamp(screen_uv, vec2(0.001), vec2(0.999))).r;
+	if (raw_depth <= 0.00001) {
+		return 10000.0;
+	}
+	vec2 ndc_xy = screen_uv * 2.0 - 1.0;
+	vec4 scene_view = inv_proj * vec4(ndc_xy, raw_depth, 1.0);
+	vec4 frag_view = inv_proj * vec4(ndc_xy, frag_z, 1.0);
+	float scene_w = abs(scene_view.w);
+	float frag_w = abs(frag_view.w);
+	if (scene_w <= 0.00001 || frag_w <= 0.00001) {
+		return 10000.0;
+	}
+	float scene_z = -scene_view.z / scene_w;
+	float cur_z = -frag_view.z / frag_w;
+	return scene_z - cur_z;
+}
+
+// Standard Reverse-Z soft intersection against scene depth buffer (zero hard floor).
+float vfx_depth_soft(sampler2D depth_tex, vec2 screen_uv, float frag_z, mat4 inv_proj, float soft_dist) {
+	if (soft_dist <= 0.001) {
+		return 1.0;
+	}
+	float diff = vfx_depth_delta(depth_tex, screen_uv, frag_z, inv_proj);
+	return smoothstep(0.0, soft_dist, diff);
+}
+
+// Sharp glowing contact rim where enemy shields/shockwaves intersect floor or pillars.
+float vfx_intersection_rim(sampler2D depth_tex, vec2 screen_uv, float frag_z, mat4 inv_proj, float rim_width, float sharpness) {
+	if (rim_width <= 0.001) {
+		return 0.0;
+	}
+	float diff = vfx_depth_delta(depth_tex, screen_uv, frag_z, inv_proj);
+	float band = 1.0 - smoothstep(0.0, rim_width, max(diff, 0.0));
+	float front_mask = smoothstep(-0.02, 0.0, diff);
+	return pow(clamp(band * front_mask, 0.0, 1.0), max(sharpness, 0.5));
+}

@@ -8,7 +8,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
 uniform vec4 outer_color : source_color = vec4(0.28, 0.62, 1.0, 1.0);
 uniform vec4 mid_color : source_color = vec4(1.0, 0.72, 0.28, 1.0);
 uniform vec4 core_color : source_color = vec4(1.0, 0.97, 0.90, 1.0);
-uniform float hdr_peak : hint_range(1.0, 20.0) = 7.5;
+uniform float hdr_peak : hint_range(1.0, 20.0) = 6.8;
 uniform float scroll_speed : hint_range(0.0, 30.0) = 9.5;
 uniform float noise_scale : hint_range(0.5, 20.0) = 5.0;
 uniform float tail_dissolve : hint_range(0.0, 1.0) = 0.72;
@@ -55,12 +55,12 @@ void fragment() {
 	// Slight prism edge refraction glint on outer graze
 	float graze = pow(clamp(1.0 - view_dot, 0.0, 1.0), 2.5) * radial_mode * (1.0 - along) * 0.45;
 	vec3 rgb = vfx_hdr_ramp(core_heat, outer_color.rgb, mid_color.rgb, core_color.rgb, hdr_peak);
-	rgb += outer_color.rgb * (graze * 2.2 + electric * 2.8);
-	rgb += core_color.rgb * (head_hot * shape_core * hdr_peak * 0.55);
+	rgb += outer_color.rgb * (graze * 1.85 + electric * 2.4);
+	rgb += core_color.rgb * (head_hot * shape_core * hdr_peak * 0.48);
 
 	float depth_fade = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, soft_distance);
 	float final_alpha = clamp((intensity + graze * 0.35) * alpha_boost * depth_fade * COLOR.a, 0.0, 1.0);
 
-	ALBEDO = rgb * final_alpha * COLOR.rgb;
+	ALBEDO = rgb * COLOR.rgb;
 	ALPHA = final_alpha;
 }

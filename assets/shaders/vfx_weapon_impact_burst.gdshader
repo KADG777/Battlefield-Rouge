@@ -12,7 +12,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
 uniform vec4 outer_color : source_color = vec4(0.32, 0.72, 1.0, 1.0);
 uniform vec4 mid_color : source_color = vec4(1.0, 0.78, 0.34, 1.0);
 uniform vec4 core_color : source_color = vec4(1.0, 0.98, 0.94, 1.0);
-uniform float hdr_peak : hint_range(0.5, 22.0) = 9.0;
+uniform float hdr_peak : hint_range(0.5, 22.0) = 8.2;
 uniform float burst_mode : hint_range(0.0, 3.0) = 0.0;
 uniform float progress : hint_range(0.0, 1.0) = 0.25;
 uniform float ring_thickness : hint_range(0.02, 0.5) = 0.14;
@@ -65,7 +65,7 @@ void fragment() {
 		float star = smoothstep(0.95, 0.05, r / max(0.32 + rays * 0.68 + n * 0.16, 0.1));
 		float hot_core = exp(-r * r * 22.0);
 		float fade = pow(clamp(1.0 - progress, 0.0, 1.0), 1.35);
-		alpha = (hot_core * 1.15 + star * 0.72) * fade;
+		alpha = (hot_core * 1.08 + star * 0.60) * fade;
 		heat = clamp(hot_core * 1.2 + star * (1.0 - r) * 0.75, 0.0, 1.0);
 		rgb = vfx_hdr_ramp(heat, outer_color.rgb, mid_color.rgb, core_color.rgb, hdr_peak);
 	} else if (burst_mode < 1.5) {
@@ -89,7 +89,7 @@ void fragment() {
 
 		vec3 base_rgb = vfx_hdr_ramp(heat, outer_color.rgb, mid_color.rgb, core_color.rgb, hdr_peak);
 		vec3 prism_split = vec3(ring_r, ring_g, ring_b) * mix(outer_color.rgb, core_color.rgb, 0.5) * (hdr_peak * 0.45);
-		rgb = base_rgb + prism_split * 0.55;
+		rgb = base_rgb + prism_split * 0.42;
 	} else if (burst_mode < 2.5) {
 		// Mode 2: Soft turbulent dust/smoke wisp (subdued glow for gunpowder / stone dust)
 		float n = vfx_fbm(p * 2.8 + vec2(seed_phase, -progress * 1.4));
@@ -115,6 +115,6 @@ void fragment() {
 	float depth_fade = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, soft_distance);
 	float final_alpha = clamp(alpha * opacity * depth_fade * COLOR.a, 0.0, 1.0);
 
-	ALBEDO = rgb * final_alpha * COLOR.rgb;
+	ALBEDO = rgb * COLOR.rgb;
 	ALPHA = final_alpha;
 }

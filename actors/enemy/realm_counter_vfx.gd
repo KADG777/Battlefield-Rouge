@@ -60,15 +60,12 @@ static func build_bastion_halo() -> MeshInstance3D:
 	var halo := MeshInstance3D.new()
 	halo.name = "BastionHalo"
 	halo.mesh = EnemyVfxStyle.carved_halo_mesh(0.42, 0.62, 0.11, 16)
-	halo.material_override = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_SHIELD_CRYSTAL, {
-		"active_amount": 0.92,
-		"charged_amount": 0.72,
-		"raised_amount": 0.85,
-		"impact_amount": 0.0,
-		"age": 0.0,
-		"accent_color": Color(0.95, 0.72, 0.22, 1.0),
-		"rim_highlight": Color(1.0, 0.94, 0.68, 1.0),
-	})
+	halo.material_override = EnemyVfxStyle.make_bastion_halo_material(
+		Color(0.95, 0.72, 0.22, 1.0),
+		Color(1.0, 0.94, 0.68, 1.0),
+		0,
+		5.4
+	)
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	halo.position = Vector3(0.0, 1.05, 0.0)
 	return halo

@@ -12,7 +12,7 @@ uniform vec4 hot_mid : source_color = vec4(1.0, 0.74, 0.20, 1.0);
 uniform vec4 core_color : source_color = vec4(1.0, 0.99, 0.96, 1.0);
 uniform float heat : hint_range(0.0, 1.0) = 0.0;
 uniform float layer_mode : hint_range(0.0, 2.0) = 0.0; // 0 = incandescent core, 1 = helical prism sheath, 2 = outer arc veil
-uniform float hdr_peak : hint_range(1.0, 24.0) = 12.0;
+uniform float hdr_peak : hint_range(1.0, 24.0) = 10.5;
 uniform float beam_length : hint_range(0.1, 120.0) = 16.0;
 uniform float arc_intensity : hint_range(0.0, 3.0) = 1.05;
 uniform float opacity : hint_range(0.0, 2.0) = 1.0;
@@ -59,7 +59,7 @@ void fragment() {
 			sin(theta + dist_m * 1.3 - TIME * 4.5 + 2.1) * 0.5 + 0.5,
 			sin(theta + dist_m * 1.3 - TIME * 4.5 + 4.2) * 0.5 + 0.5
 		);
-		extra_prism = mix(outer_c, disp, 0.38) * fres * 2.4;
+		extra_prism = mix(outer_c, disp, 0.38) * fres * 1.65;
 	} else {
 		// Layer 2: Razor-thin crackling outer electric arcs (sharp filaments, never a hazy white cloud)
 		float distort = vfx_fbm(vec2(UV.x * 3.2, dist_m * 0.85 - TIME * flow_speed * 1.15));
@@ -69,15 +69,15 @@ void fragment() {
 		float rim_only = smoothstep(0.12, 0.72, 1.0 - view_dot * 0.65);
 		energy_val = (arc1 + arc2 * 0.85) * pulse * rim_only * arc_intensity;
 		core_val = clamp(energy_val * 0.72, 0.0, 1.0);
-		extra_prism = mix(vec3(0.28, 0.86, 1.0), vec3(1.0, 0.62, 0.16), h) * energy_val * 2.2;
+		extra_prism = mix(vec3(0.28, 0.86, 1.0), vec3(1.0, 0.62, 0.16), h) * energy_val * 1.55;
 	}
 
 	vec3 rgb = vfx_hdr_ramp(core_val, outer_c, mid_c, core_color.rgb, hdr_peak);
 	rgb += extra_prism;
 
 	float depth_fade = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, soft_distance);
-	float alpha = clamp(energy_val * end_fade * opacity * depth_fade * COLOR.a, 0.0, 1.0);
+	float final_alpha = clamp(energy_val * end_fade * opacity * depth_fade * COLOR.a, 0.0, 1.0);
 
-	ALBEDO = rgb * alpha * COLOR.rgb;
-	ALPHA = alpha;
+	ALBEDO = rgb * COLOR.rgb;
+	ALPHA = final_alpha;
 }

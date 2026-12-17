@@ -144,15 +144,28 @@ func _add_bit(normal: Vector3, cone_degrees: float, speed_min: float, speed_max:
 
 	if dust:
 		node.mesh = WeaponVFXStyle.unit_quad_mesh()
-		bit_mat = WeaponVFXStyle.make_impact_burst_material(
-			color.darkened(0.35), color, color.lightened(0.15), 2.0,
-			0.75 if not WeaponVFXStyle.is_deadzone_arc() else 0.95, true,
-			fmod(float(_bit_counter) * 3.7, 48.0)
+		var soot_col := Color(
+			minf(color.r * 0.10, 0.055),
+			minf(color.g * 0.10, 0.055),
+			minf(color.b * 0.12, 0.065),
+			1.0
 		)
-		bit_mat.set_shader_parameter("opacity", clampf(color.a, 0.18, 0.52))
+		var ash_col := Color(
+			minf(color.r * 0.24, 0.16),
+			minf(color.g * 0.24, 0.16),
+			minf(color.b * 0.26, 0.17),
+			1.0
+		)
+		var rim_col := color.lightened(0.22)
+		var ember_col := Color(0.95, 0.58, 0.22) if color.s < 0.35 else color.lightened(0.35)
+		bit_mat = WeaponVFXStyle.make_soot_smoke_material(
+			soot_col, ash_col, rim_col, ember_col,
+			clampf(color.a, 0.20, 0.46), true,
+			fmod(float(_bit_counter) * 3.7, 48.0), 0.30
+		)
 		bit_mat.set_shader_parameter("progress", 0.08)
 		node.material_override = bit_mat
-		base_scale = size * 1.6
+		base_scale = size * 1.65
 		node.scale = Vector3.ONE * base_scale
 	elif is_spark:
 		node.mesh = WeaponVFXStyle.cross_streak_mesh()
