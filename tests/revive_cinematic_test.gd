@@ -80,7 +80,8 @@ func _test_talent_revive_cinematic() -> void:
 	_check("death presentation owns the camera with third-person body visible",
 		is_instance_valid(sequence.shatter.camera)
 		and player.get_viewport().get_camera_3d() == sequence.shatter.camera
-		and (player.get_node("ShadowBody") as ProtagonistBody).visible)
+		and (player.get_node("ShadowBody") as ProtagonistBody).visible
+		and not player.melee.visible)
 	_check("HUD hidden and pause blocked during revive cinematic",
 		not stage.hud.visible and stage.hud.pause_menu.input_blocked)
 	_check("revival shatter suppresses the fade-to-black cut",
@@ -93,13 +94,20 @@ func _test_talent_revive_cinematic() -> void:
 
 	# Shatter must finish, then the reassembly ritual starts immediately.
 	var last_shatter_cam := Vector3.INF
+	var last_shatter_pieces: Array[Transform3D] = []
 	var reached_reassembly := false
 	for _i in 240:
 		if is_instance_valid(sequence) and is_instance_valid(sequence.reassembly):
 			reached_reassembly = true
 			break
-		if is_instance_valid(sequence) and is_instance_valid(sequence.shatter) and is_instance_valid(sequence.shatter.camera):
-			last_shatter_cam = sequence.shatter.camera.global_transform.origin
+		if is_instance_valid(sequence) and is_instance_valid(sequence.shatter):
+			if is_instance_valid(sequence.shatter.camera):
+				last_shatter_cam = sequence.shatter.camera.global_transform.origin
+			if sequence.shatter.pieces.size() == 56:
+				last_shatter_pieces.clear()
+				for piece in sequence.shatter.pieces:
+					if is_instance_valid(piece):
+						last_shatter_pieces.append(piece.global_transform)
 		await get_tree().physics_frame
 	_check("death shatter completes and transitions straight into reassembly",
 		reached_reassembly and is_instance_valid(sequence)
@@ -114,6 +122,25 @@ func _test_talent_revive_cinematic() -> void:
 		reached_reassembly and sequence.reassembly._camera_override
 		and last_shatter_cam.is_finite()
 		and sequence.reassembly._cam_start_pos.distance_to(last_shatter_cam) < 0.15)
+	var scatter_max_y := -INF
+	var scatter_max_r := 0.0
+	var floor_continuity := 0.0
+	if reached_reassembly:
+		for piece in sequence.reassembly.pieces:
+			scatter_max_y = maxf(scatter_max_y, piece.global_position.y)
+		for idx in sequence.reassembly.pieces.size():
+			var gpos: Vector3 = sequence.reassembly._origins[idx].origin
+			scatter_max_r = maxf(scatter_max_r, Vector2(gpos.x - player.global_position.x, gpos.z - player.global_position.z).length())
+			if idx < last_shatter_pieces.size():
+				floor_continuity = maxf(floor_continuity, gpos.distance_to(last_shatter_pieces[idx].origin))
+	_check("ground revival gathers the shards up from the floor (not floating mid-air)",
+		reached_reassembly and sequence.reassembly._grounded
+		and sequence.reassembly.pieces.size() == 56
+		and not sequence.reassembly._ground_rest_transforms.is_empty()
+		and scatter_max_y < player.global_position.y + 0.75)
+	_check("reassembly starts from the death shatter's actual debris field (no repositioned shards)",
+		reached_reassembly and sequence.reassembly._ground_rest_transforms.size() == 56
+		and floor_continuity < 0.25 and scatter_max_r > 1.2)
 
 	var restored := await _wait_until(func() -> bool:
 		return not stage.is_reviving(), 300)
@@ -122,6 +149,7 @@ func _test_talent_revive_cinematic() -> void:
 		restored and not player.cinematic_locked
 		and player.get_viewport().get_camera_3d() == player.view_camera
 		and player.weapon.visible == player.is_weapon_held()
+		and player.melee.visible and player.melee.is_processing()
 		and stage.hud.visible and not stage.hud.pause_menu.input_blocked
 		and not get_tree().paused
 		and not stage.fallen and not is_instance_valid(stage.death_shatter))

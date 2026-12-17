@@ -94,6 +94,13 @@ func _test_abyss_fall_revive() -> void:
 		and player.global_position.y > -1.5 and counts.recovered == 1)
 	_check("the plunge tumble is cleared so the body reassembles upright (not lying down)",
 		reached_reassembly and body.transform.is_equal_approx(body_rest_xf))
+	var abyss_scatter_max_y := -INF
+	if reached_reassembly:
+		for piece in sequence.reassembly.pieces:
+			abyss_scatter_max_y = maxf(abyss_scatter_max_y, piece.global_position.y)
+	_check("abyss revive keeps shards materialising in mid-air rather than off the floor",
+		reached_reassembly and not sequence.reassembly._grounded
+		and abyss_scatter_max_y > player.global_position.y + 0.6)
 
 	var restored := await _wait_until(func() -> bool:
 		return not stage.is_reviving(), 300)
@@ -102,6 +109,7 @@ func _test_abyss_fall_revive() -> void:
 		restored and not player.cinematic_locked and not stage.fallen
 		and player.get_viewport().get_camera_3d() == player.view_camera
 		and stage.hud.visible and not stage.hud.pause_menu.input_blocked
+		and player.melee.visible and player.melee.is_processing()
 		and player.global_position.y > -1.5
 		and not player.health.is_dead() and is_equal_approx(player.health.health, expected_hp)
 		and body.transform.is_equal_approx(body_rest_xf)
