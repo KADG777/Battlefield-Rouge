@@ -4,8 +4,9 @@ extends Node3D
 ## for the resonant laser weapon. Preserves body materials for WeaponAspectVisuals.
 
 const MUZZLE_LIGHT_COLOR := Color(0.32, 0.84, 1.0)
-const MUZZLE_LIGHT_ENERGY := 5.2
-const MUZZLE_LIGHT_TIME := 0.035
+const MUZZLE_LIGHT_ENERGY := 7.6
+const MUZZLE_LIGHT_RANGE := 4.6
+const MUZZLE_LIGHT_TIME := CrystalReassemblyUtil.MUZZLE_LIGHT_TOTAL_TIME
 const FIRE_KICK_TIME := 0.075
 const FIRE_KICK_Z := 0.014
 const PRISM_SPIN_IDLE_RAD_S := 1.6
@@ -73,7 +74,7 @@ func _ready() -> void:
 			if row[0] == "Suspended_Prism":
 				_prism_node = node
 				_prism_rest_basis = node.transform.basis
-	_muzzle_light = CrystalReassemblyUtil.create_muzzle_light(self, MUZZLE_LIGHT_COLOR, 1.9)
+	_muzzle_light = CrystalReassemblyUtil.create_muzzle_light(self, MUZZLE_LIGHT_COLOR, MUZZLE_LIGHT_RANGE)
 	_dust = CrystalReassemblyUtil.create_dust_ring(
 		self,
 		8,
@@ -186,8 +187,14 @@ func set_thermal_state(heat: float, pressure: float, overheated: bool) -> void:
 func _apply_muzzle_light() -> void:
 	if _muzzle_light == null:
 		return
-	_muzzle_light.light_energy = MUZZLE_LIGHT_ENERGY * (_muzzle_light_left / MUZZLE_LIGHT_TIME)
-	_muzzle_light.visible = _muzzle_light_left > 0.0
+	if _muzzle_light_left <= 0.0:
+		_muzzle_light.light_energy = 0.0
+		_muzzle_light.visible = false
+		return
+	var elapsed := MUZZLE_LIGHT_TIME - _muzzle_light_left
+	var env := CrystalReassemblyUtil.muzzle_light_envelope(elapsed)
+	_muzzle_light.light_energy = MUZZLE_LIGHT_ENERGY * env
+	_muzzle_light.visible = env > 0.0001
 
 
 func _apply_pieces() -> void:

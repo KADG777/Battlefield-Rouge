@@ -62,12 +62,19 @@ class _CrystalBurstOverlay extends Node3D:
 	var _is_deflect := false
 	var _flash: MeshInstance3D
 	var _flash_mat: ShaderMaterial
+	var _soot: MeshInstance3D
+	var _soot_mat: ShaderMaterial
 	var _ring: MeshInstance3D
 	var _ring_mat: ShaderMaterial
 	var _crit_ring: MeshInstance3D
 	var _crit_ring_mat: ShaderMaterial
 	var _sparks: Array[MeshInstance3D] = []
 	var _vels: Array[Vector3] = []
+	var _spark_mat: ShaderMaterial
+	var _dust_sparks: Array[MeshInstance3D] = []
+	var _dust_origins: Array[Vector3] = []
+	var _dust_vels: Array[Vector3] = []
+	var _dust_spark_mat: ShaderMaterial
 	var _scale_used := 1.0
 
 	func setup(
@@ -82,7 +89,7 @@ class _CrystalBurstOverlay extends Node3D:
 		_is_headshot = headshot
 		_is_deflect = deflect
 		_scale_used = HEADSHOT_SCALE if headshot else 1.0
-		_life = 0.28 if deflect else (0.38 if headshot else 0.30)
+		_life = 0.28 if deflect else (0.46 if headshot else 0.42)
 
 		var p := WeaponVFXStyle.params()
 		var is_arc := WeaponVFXStyle.is_deadzone_arc()
@@ -91,81 +98,111 @@ class _CrystalBurstOverlay extends Node3D:
 		var ring_basis := Basis.looking_at(outward, up_ref)
 		var phase := fmod(float(seed_val) * 3.71, 48.0)
 
+		var char_c: Color
 		var outer_c: Color
 		var mid_c: Color
 		var core_c := Color(1.0, 0.99, 0.96)
 		var hdr := float(p["impact_hdr"])
 		if deflect:
-			outer_c = Color(1.0, 0.54, 0.12)
+			char_c = Color(0.18, 0.025, 0.012)
+			outer_c = Color(0.98, 0.24, 0.04)
 			mid_c = DEFLECT_COLOR
-			hdr *= 1.1
+			hdr *= 1.12
 		elif headshot:
-			outer_c = Color(1.0, 0.28, 0.06) if is_arc else Color(1.0, 0.56, 0.12)
-			mid_c = Color(1.0, 0.86, 0.34)
-			hdr *= float(p["crit_hdr_mul"]) * 1.15
+			char_c = Color(0.22, 0.016, 0.012)
+			outer_c = Color(0.98, 0.14, 0.02)
+			mid_c = Color(1.0, 0.82, 0.18)
+			hdr *= float(p["crit_hdr_mul"]) * 1.18
 		else:
-			outer_c = Color(0.18, 0.64, 1.0)
-			mid_c = Color(0.50, 0.94, 1.0)
+			char_c = Color(0.02, 0.05, 0.18)
+			outer_c = Color(0.10, 0.36, 1.0)
+			mid_c = Color(0.42, 0.94, 1.0)
 
-		# 1. Instant AgX white-hot star flash
+		# 1. Crisp 2-frame anisotropic star spike (compact & razor-sharp — zero harsh solid white disc!)
 		_flash_mat = WeaponVFXStyle.make_impact_burst_material(
-			outer_c, mid_c, core_c, 0.0, hdr * 1.25, true, phase
+			outer_c, mid_c, core_c, 0.0, hdr * 1.38, true, phase
 		)
+		_flash_mat.set_shader_parameter("char_color", char_c)
 		_flash_mat.set_shader_parameter("progress", 0.06)
 		_flash = MeshInstance3D.new()
+		_flash.name = "CrystalStarSpike"
 		_flash.mesh = WeaponVFXStyle.unit_quad_mesh()
 		_flash.material_override = _flash_mat
-		var base_f := 0.92 if headshot else (0.48 if deflect else 0.56)
-		_flash.scale = Vector3.ONE * base_f * (1.22 if is_arc else 1.0)
+		var base_f := 0.54 if headshot else (0.34 if deflect else 0.38)
+		_flash.scale = Vector3.ONE * base_f * (1.16 if is_arc else 1.0)
 		_flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_flash)
 
-		# 2. Primary refracting prism shockwave ring
-		_ring_mat = WeaponVFXStyle.make_impact_burst_material(
-			outer_c, mid_c, core_c, 1.0, hdr * 0.96, false, phase + 2.3
+		# 1b. Dark crystalline ash / obsidian soot anchor behind shards (opacity <= 0.42)
+		_soot_mat = WeaponVFXStyle.make_soot_smoke_material(
+			Color(0.020, 0.022, 0.030, 1.0),
+			Color(0.10, 0.11, 0.13, 1.0),
+			mid_c, outer_c, 0.40, true, phase + 6.4, 0.28
 		)
-		_ring_mat.set_shader_parameter("progress", 0.14)
-		_ring_mat.set_shader_parameter("ring_thickness", 0.15 if headshot else 0.13)
+		_soot_mat.set_shader_parameter("progress", 0.06)
+		_soot = MeshInstance3D.new()
+		_soot.name = "CrystalAshWisp"
+		_soot.mesh = WeaponVFXStyle.unit_quad_mesh()
+		_soot.material_override = _soot_mat
+		_soot.scale = Vector3.ONE * (0.48 if headshot else 0.34)
+		_soot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_soot)
+
+		# 2. Razor-thin eroded refracting fracture ring (replaces thick solid white circle)
+		_ring_mat = WeaponVFXStyle.make_impact_burst_material(
+			outer_c, mid_c, core_c, 1.0, hdr * 0.78, false, phase + 2.3
+		)
+		_ring_mat.set_shader_parameter("char_color", char_c)
+		_ring_mat.set_shader_parameter("progress", 0.20)
+		_ring_mat.set_shader_parameter("ring_thickness", 0.068 if headshot else 0.058)
+		_ring_mat.set_shader_parameter("noise_strength", 1.35)
 		_ring = MeshInstance3D.new()
+		_ring.name = "CrystalFractureRing"
 		_ring.mesh = WeaponVFXStyle.unit_quad_mesh()
 		_ring.material_override = _ring_mat
 		_ring.basis = ring_basis
-		var base_r := 1.18 if headshot else (0.64 if deflect else 0.72)
-		_ring.scale = Vector3.ONE * base_r * (1.18 if is_arc else 1.0)
+		var base_r := 0.92 if headshot else (0.52 if deflect else 0.58)
+		_ring.scale = Vector3.ONE * base_r * (1.14 if is_arc else 1.0)
 		_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_ring)
 
-		# 3. Secondary counter-tilted dispersion ring on weakpoint crit
+		# 3. Secondary narrow chromatic prism fissure ring on weakpoint crit
 		if headshot:
 			_crit_ring_mat = WeaponVFXStyle.make_impact_burst_material(
-				Color(0.24, 0.86, 1.0) if is_arc else Color(0.64, 0.36, 1.0),
-				Color(1.0, 0.88, 0.42), core_c, 1.0, hdr * 0.92, false, phase + 7.9
+				Color(0.14, 0.44, 1.0) if is_arc else Color(0.95, 0.16, 0.04),
+				Color(1.0, 0.84, 0.24), core_c, 1.0, hdr * 0.72, false, phase + 7.9
 			)
-			_crit_ring_mat.set_shader_parameter("progress", 0.22)
+			_crit_ring_mat.set_shader_parameter("char_color", char_c)
+			_crit_ring_mat.set_shader_parameter("progress", 0.26)
+			_crit_ring_mat.set_shader_parameter("ring_thickness", 0.052)
+			_crit_ring_mat.set_shader_parameter("noise_strength", 1.45)
 			_crit_ring_mat.set_shader_parameter("dispersion", float(p["dispersion"]) * 1.8)
 			_crit_ring = MeshInstance3D.new()
+			_crit_ring.name = "CrystalCritRing"
 			_crit_ring.mesh = WeaponVFXStyle.unit_quad_mesh()
 			_crit_ring.material_override = _crit_ring_mat
 			_crit_ring.basis = ring_basis.rotated(ring_basis.x, 0.42)
-			_crit_ring.scale = Vector3.ONE * (1.42 if is_arc else 1.24)
+			_crit_ring.scale = Vector3.ONE * (1.18 if is_arc else 1.02)
 			_crit_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(_crit_ring)
 
-		# 4. Velocity-stretched HDR spark needles (especially dramatic on weakpoint crits)
+		# 4. Velocity-stretched HDR spark needles + late-life crystal-dust sparks during shard etch
 		if not deflect:
 			var rng := RandomNumberGenerator.new()
 			rng.seed = seed_val + 0x7711
 			var spark_n := (12 if headshot else 6)
 			if is_arc:
 				spark_n = int(round(float(spark_n) * 1.45))
-			var sp_mat := WeaponVFXStyle.make_ballistic_material(
-				mid_c, hdr * 1.15, 0.0, 1.45 if headshot else 0.85, 0.62,
-				"cimp_overlay_sparks_" + ("crit" if headshot else "body")
+			_spark_mat = WeaponVFXStyle.make_ballistic_material(
+				mid_c, hdr * 1.18, 0.0, 1.45 if headshot else 0.85, 0.58
 			)
+			_spark_mat.set_shader_parameter("char_color", char_c)
+			_spark_mat.set_shader_parameter("outer_color", outer_c)
+			_spark_mat.set_shader_parameter("mid_color", mid_c)
 			for j in spark_n:
 				var sp := MeshInstance3D.new()
 				sp.mesh = WeaponVFXStyle.cross_streak_mesh()
-				sp.material_override = sp_mat
+				sp.material_override = _spark_mat
 				sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				var sc := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 1.1), rng.randf_range(-1, 1))
 				var dir := (outward * 1.35 + sc).normalized()
@@ -173,10 +210,38 @@ class _CrystalBurstOverlay extends Node3D:
 				sp.basis = Basis.looking_at(dir, u)
 				var slen := rng.randf_range(0.24, 0.56) * (1.35 if headshot else 0.95)
 				sp.position = dir * rng.randf_range(0.06, 0.22)
-				sp.scale = Vector3(0.030 if headshot else 0.022, 0.030 if headshot else 0.022, slen)
+				sp.scale = Vector3(0.024 if headshot else 0.018, 0.024 if headshot else 0.018, slen)
 				add_child(sp)
 				_sparks.append(sp)
 				_vels.append(dir * rng.randf_range(3.6, 8.2) * _scale_used)
+
+			# Late-life crystal powder sparks emitted as shards dissolve (t >= 0.34)
+			var dust_n := 10 if headshot else 6
+			_dust_spark_mat = WeaponVFXStyle.make_ballistic_material(
+				outer_c.lerp(mid_c, 0.5), hdr * 0.95, 0.0, 0.65, 0.50
+			)
+			_dust_spark_mat.set_shader_parameter("char_color", char_c)
+			_dust_spark_mat.set_shader_parameter("outer_color", outer_c)
+			_dust_spark_mat.set_shader_parameter("mid_color", mid_c)
+			for k in dust_n:
+				var ds := MeshInstance3D.new()
+				ds.name = "CrystalDustSpark_%d" % k
+				ds.mesh = WeaponVFXStyle.cross_streak_mesh()
+				ds.material_override = _dust_spark_mat
+				ds.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				ds.visible = false
+				var d_sc := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.0, 1.2), rng.randf_range(-1, 1))
+				var d_dir := (outward * 1.15 + d_sc).normalized()
+				var d_orig := d_dir * rng.randf_range(0.32, 0.85) * _scale_used
+				var d_vel := (d_dir * rng.randf_range(1.2, 3.0) + Vector3(0.0, rng.randf_range(0.3, 1.1), 0.0)) * _scale_used
+				var d_u := Vector3.UP if absf(d_vel.normalized().dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
+				ds.basis = Basis.looking_at(d_vel.normalized(), d_u)
+				ds.position = d_orig
+				ds.scale = Vector3(0.012, 0.012, 0.14)
+				add_child(ds)
+				_dust_sparks.append(ds)
+				_dust_origins.append(d_orig)
+				_dust_vels.append(d_vel)
 
 	func _process(delta: float) -> void:
 		if get_tree().paused:
@@ -186,35 +251,60 @@ class _CrystalBurstOverlay extends Node3D:
 			queue_free()
 			return
 		var t := clampf(_age / _life, 0.0, 1.0)
-		var ft := clampf(_age / 0.16, 0.0, 1.0)
+		var ft := clampf(_age / 0.048, 0.0, 1.0)
 		_flash.visible = ft < 1.0
 		if _flash.visible:
 			_flash_mat.set_shader_parameter("progress", ft)
-		var rt := clampf(_age / 0.30, 0.0, 1.0)
+		if _soot != null and _soot_mat != null:
+			var sm_t := clampf(_age / 0.34, 0.0, 1.0)
+			_soot.visible = sm_t < 1.0
+			if _soot.visible:
+				_soot_mat.set_shader_parameter("progress", clampf(0.06 + sm_t * 0.94, 0.0, 1.0))
+				var base_s := 0.44 if _is_headshot else 0.32
+				_soot.scale = Vector3.ONE * (base_s * lerpf(0.85, 1.95, pow(sm_t, 0.72)))
+		var rt := clampf(_age / 0.22, 0.0, 1.0)
 		_ring.visible = rt < 1.0
 		if _ring.visible:
-			_ring_mat.set_shader_parameter("progress", clampf(0.12 + rt * 0.88, 0.0, 1.0))
-			var base_r := 1.18 if _is_headshot else (0.64 if _is_deflect else 0.72)
-			_ring.scale = Vector3.ONE * (base_r * lerpf(0.75, 1.42, pow(rt, 0.65)))
+			_ring_mat.set_shader_parameter("progress", clampf(0.20 + rt * 0.80, 0.0, 1.0))
+			var base_r := 0.92 if _is_headshot else (0.52 if _is_deflect else 0.58)
+			_ring.scale = Vector3.ONE * (base_r * lerpf(0.72, 1.38, pow(rt, 0.65)))
 		if _crit_ring != null:
-			var ct := clampf(_age / 0.34, 0.0, 1.0)
+			var ct := clampf(_age / 0.24, 0.0, 1.0)
 			_crit_ring.visible = ct < 1.0
 			if _crit_ring.visible:
-				_crit_ring_mat.set_shader_parameter("progress", clampf(0.18 + ct * 0.82, 0.0, 1.0))
-				_crit_ring.scale = Vector3.ONE * (1.32 * lerpf(0.7, 1.55, pow(ct, 0.6)))
+				_crit_ring_mat.set_shader_parameter("progress", clampf(0.26 + ct * 0.74, 0.0, 1.0))
+				_crit_ring.scale = Vector3.ONE * (1.06 * lerpf(0.72, 1.48, pow(ct, 0.6)))
+		if _spark_mat != null:
+			_spark_mat.set_shader_parameter("thermal_cool", clampf(t * 0.95, 0.0, 1.0))
 		for j in _sparks.size():
 			_vels[j].y -= 8.5 * delta
 			_sparks[j].position += _vels[j] * delta
-			var st := maxf(1.0 - t * 1.35, 0.0)
+			var st := maxf(1.0 - t * 1.45, 0.0)
 			_sparks[j].visible = st > 0.02
 			if _sparks[j].visible:
-				_sparks[j].scale = Vector3(0.028 * st, 0.028 * st, 0.40 * st * _scale_used)
+				_sparks[j].scale = Vector3(0.022 * st, 0.022 * st, 0.38 * st * _scale_used)
+		if not _dust_sparks.is_empty():
+			var dt := clampf((t - 0.34) / 0.66, 0.0, 1.0)
+			if _dust_spark_mat != null:
+				_dust_spark_mat.set_shader_parameter("thermal_cool", clampf(0.20 + dt * 0.78, 0.0, 1.0))
+			var active := t >= 0.34 and dt < 0.98
+			for k in _dust_sparks.size():
+				var ds := _dust_sparks[k]
+				ds.visible = active
+				if active:
+					var local_t := dt
+					var drift := _dust_vels[k] * (local_t * 0.28) + Vector3(0.0, -2.6 * local_t * local_t * 0.28, 0.0)
+					ds.position = _dust_origins[k] + drift
+					var env := sin(local_t * PI)
+					ds.scale = Vector3(0.013 * env, 0.013 * env, (0.08 + 0.14 * env) * _scale_used)
 
 
 var _age := 0.0
 var _pieces: Array[MeshInstance3D] = []
 var _velocities: Array[Vector3] = []
 var _spin: Array[Vector3] = []
+var _dark_shard_mat: ShaderMaterial
+var _bright_shard_mat: ShaderMaterial
 ## For tests: the private seed this burst used and the size multiplier it got.
 var seed_used := 0
 var scale_used := 1.0
@@ -283,27 +373,34 @@ func _build(normal: Vector3) -> void:
 	rng.seed = seed_used
 	var outward := normal.normalized() if normal.length_squared() > 0.001 else Vector3.UP
 
-	# Physical mirror-faceted obsidian crystal shards with glowing cleaved fracture seams
-	var dark_shard_mat := WeaponVFXStyle.make_crystal_shard_material(
+	# Per-burst obsidian crystal shard materials so noise-etched dissolve never mutates shared cache
+	_dark_shard_mat = WeaponVFXStyle.make_crystal_shard_material(
 		Color(0.28, 0.78, 1.0) if not is_headshot else Color(1.0, 0.74, 0.24),
 		Color(0.46, 0.92, 1.0) if not is_headshot else Color(1.0, 0.88, 0.42),
 		Color(0.022, 0.030, 0.048, 1.0),
-		1.55 if is_headshot else 1.05,
-		"cimp_dark_" + ("crit" if is_headshot else "body")
+		1.55 if is_headshot else 1.05
 	)
-	var bright_shard_mat := WeaponVFXStyle.make_crystal_shard_material(
+	_bright_shard_mat = WeaponVFXStyle.make_crystal_shard_material(
 		Color(0.48, 0.94, 1.0) if not is_headshot else Color(1.0, 0.46, 0.14),
 		Color(0.86, 0.96, 1.0) if not is_headshot else Color(1.0, 0.94, 0.62),
 		Color(0.045, 0.065, 0.098, 1.0),
-		1.95 if is_headshot else 1.30,
-		"cimp_glint_" + ("crit" if is_headshot else "body")
+		1.95 if is_headshot else 1.30
 	)
+	var dis_char := Color(0.20, 0.015, 0.010) if is_headshot else Color(0.015, 0.045, 0.16)
+	var dis_ember := Color(1.0, 0.78, 0.20) if is_headshot else Color(0.38, 0.92, 1.0)
+	for smat: ShaderMaterial in [_dark_shard_mat, _bright_shard_mat]:
+		smat.set_shader_parameter("dissolve", 0.0)
+		smat.set_shader_parameter("dissolve_scale", 8.5)
+		smat.set_shader_parameter("dissolve_edge_width", 0.18)
+		smat.set_shader_parameter("dissolve_char_color", dis_char)
+		smat.set_shader_parameter("dissolve_ember_color", dis_ember)
 
 	# Exactly SHARDS (8) direct PrismMesh children — preserves obsidian_pistol_test verbatim
 	for i in SHARDS:
 		var piece := MeshInstance3D.new()
 		piece.mesh = _shard_prism_a if i % 2 == 0 else _shard_prism_b
-		piece.material_override = dark_shard_mat if i % 2 == 0 else bright_shard_mat
+		piece.material_override = _dark_shard_mat if i % 2 == 0 else _bright_shard_mat
+		piece.scale = Vector3.ONE * scale_used
 		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		piece.rotation = Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU
 		add_child(piece)
@@ -370,20 +467,27 @@ func _process(delta: float) -> void:
 		queue_free()
 		return
 	var t := clampf(_age / _lifetime, 0.0, 1.0)
-	var shrink := (1.0 - t * t) * scale_used
+	var etch := clampf((t - 0.34) / 0.66, 0.0, 1.0)
+	if not is_deflect:
+		if _dark_shard_mat != null:
+			_dark_shard_mat.set_shader_parameter("dissolve", etch)
+		if _bright_shard_mat != null:
+			_bright_shard_mat.set_shader_parameter("dissolve", etch)
+	var keep_size := lerpf(1.0, 0.82, t) * scale_used
+	var deflect_shrink := (1.0 - t * t) * scale_used
 	for i in _pieces.size():
 		_velocities[i].y -= 6.0 * delta
 		_pieces[i].position += _velocities[i] * delta
 		if not is_deflect:
 			_pieces[i].rotation += _spin[i] * delta
-			_pieces[i].scale = Vector3.ONE * shrink
+			_pieces[i].scale = Vector3.ONE * keep_size
 		else:
 			var vel := _velocities[i]
 			if vel.length_squared() > 0.01:
 				var d := vel.normalized()
 				var u := Vector3.UP if absf(d.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
 				_pieces[i].basis = Basis.looking_at(d, u)
-			_pieces[i].scale = Vector3(0.032 * shrink, 0.032 * shrink, 0.38 * shrink)
+			_pieces[i].scale = Vector3(0.032 * deflect_shrink, 0.032 * deflect_shrink, 0.38 * deflect_shrink)
 
 
 func _exit_tree() -> void:

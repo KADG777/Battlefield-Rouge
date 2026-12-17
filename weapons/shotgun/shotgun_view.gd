@@ -3,9 +3,10 @@ extends Node3D
 ## First-person crystal reassembly reload and firing feedback for the
 ## obsidian crystal drum shotgun. Preserves body materials for WeaponAspectVisuals.
 
-const MUZZLE_LIGHT_COLOR := Color(1.0, 0.66, 0.28)
-const MUZZLE_LIGHT_ENERGY := 8.2
-const MUZZLE_LIGHT_TIME := 0.038
+const MUZZLE_LIGHT_COLOR := Color(1.0, 0.84, 0.58)
+const MUZZLE_LIGHT_ENERGY := 10.5
+const MUZZLE_LIGHT_RANGE := 5.5
+const MUZZLE_LIGHT_TIME := CrystalReassemblyUtil.MUZZLE_LIGHT_TOTAL_TIME
 const FIRE_KICK_TIME := 0.13
 const CHARGING_KICK_Z := 0.038
 const DUST_CENTER := Vector3(0.02, 0.055, -0.18)
@@ -101,7 +102,7 @@ func _ready() -> void:
 			UPPER_PIVOT
 		)
 
-	_muzzle_light = CrystalReassemblyUtil.create_muzzle_light(self, MUZZLE_LIGHT_COLOR, 2.1)
+	_muzzle_light = CrystalReassemblyUtil.create_muzzle_light(self, MUZZLE_LIGHT_COLOR, MUZZLE_LIGHT_RANGE)
 	_dust = CrystalReassemblyUtil.create_dust_ring(
 		self,
 		8,
@@ -176,8 +177,14 @@ func set_reassembly_progress(progress: float) -> void:
 func _apply_muzzle_light() -> void:
 	if _muzzle_light == null:
 		return
-	_muzzle_light.light_energy = MUZZLE_LIGHT_ENERGY * (_muzzle_light_left / MUZZLE_LIGHT_TIME)
-	_muzzle_light.visible = _muzzle_light_left > 0.0
+	if _muzzle_light_left <= 0.0:
+		_muzzle_light.light_energy = 0.0
+		_muzzle_light.visible = false
+		return
+	var elapsed := MUZZLE_LIGHT_TIME - _muzzle_light_left
+	var env := CrystalReassemblyUtil.muzzle_light_envelope(elapsed)
+	_muzzle_light.light_energy = MUZZLE_LIGHT_ENERGY * env
+	_muzzle_light.visible = env > 0.0001
 
 
 func _apply_pieces() -> void:

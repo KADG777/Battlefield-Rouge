@@ -5,8 +5,9 @@ extends Node3D
 ## WeaponAspectVisuals skins the live split meshes.
 
 const MUZZLE_LIGHT_COLOR := Color(1.0, 0.72, 0.36)
-const MUZZLE_LIGHT_ENERGY := 6.2
-const MUZZLE_LIGHT_TIME := 0.030
+const MUZZLE_LIGHT_ENERGY := 8.8
+const MUZZLE_LIGHT_RANGE := 5.0
+const MUZZLE_LIGHT_TIME := CrystalReassemblyUtil.MUZZLE_LIGHT_TOTAL_TIME
 const FIRE_KICK_TIME := 0.085
 const FIRE_KICK_Z := 0.028
 const DUST_CENTER := Vector3(0.010, 0.052, -0.155)
@@ -51,7 +52,7 @@ var _muzzle_light_left := 0.0
 
 func _ready() -> void:
 	_split_ak_mesh()
-	_muzzle_light = CrystalReassemblyUtil.create_muzzle_light(self, MUZZLE_LIGHT_COLOR, 1.9)
+	_muzzle_light = CrystalReassemblyUtil.create_muzzle_light(self, MUZZLE_LIGHT_COLOR, MUZZLE_LIGHT_RANGE)
 	_dust = CrystalReassemblyUtil.create_dust_ring(
 		self,
 		8,
@@ -205,8 +206,14 @@ func set_reassembly_progress(progress: float) -> void:
 func _apply_muzzle_light() -> void:
 	if _muzzle_light == null:
 		return
-	_muzzle_light.light_energy = MUZZLE_LIGHT_ENERGY * (_muzzle_light_left / MUZZLE_LIGHT_TIME)
-	_muzzle_light.visible = _muzzle_light_left > 0.0
+	if _muzzle_light_left <= 0.0:
+		_muzzle_light.light_energy = 0.0
+		_muzzle_light.visible = false
+		return
+	var elapsed := MUZZLE_LIGHT_TIME - _muzzle_light_left
+	var env := CrystalReassemblyUtil.muzzle_light_envelope(elapsed)
+	_muzzle_light.light_energy = MUZZLE_LIGHT_ENERGY * env
+	_muzzle_light.visible = env > 0.0001
 
 
 func _apply_pieces() -> void:

@@ -9,6 +9,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, blend_add;
 //   1 = Refracting crystal/energy shockwave ring (plane/disc)
 //   2 = Soft volumetric smoke/dust puff (use with darker outer/mid colors)
 //   3 = Fresnel crystalline energy dome / wave shell (3D sphere/octahedron without plastic fill!)
+uniform vec4 char_color : source_color = vec4(0.18, 0.02, 0.012, 1.0);
 uniform vec4 outer_color : source_color = vec4(0.32, 0.72, 1.0, 1.0);
 uniform vec4 mid_color : source_color = vec4(1.0, 0.78, 0.34, 1.0);
 uniform vec4 core_color : source_color = vec4(1.0, 0.98, 0.94, 1.0);
@@ -58,38 +59,39 @@ void fragment() {
 	vec3 rgb = vec3(0.0);
 
 	if (burst_mode < 0.5) {
-		// Mode 0: Crisp anisotropic star-flash + radial micro-rays (instant AgX overexposed white core)
-		float n = vfx_fbm(vec2(cos(ang) * 2.4 + seed_phase, sin(ang) * 2.4 + r * 3.0));
-		float rays = pow(abs(cos(ang * 4.0 + seed_phase)), 6.0) * 0.65
-			+ pow(abs(sin(ang * 6.0 - seed_phase * 0.7)), 8.0) * 0.45;
-		float star = smoothstep(0.95, 0.05, r / max(0.32 + rays * 0.68 + n * 0.16, 0.1));
-		float hot_core = exp(-r * r * 22.0);
-		float fade = pow(clamp(1.0 - progress, 0.0, 1.0), 1.35);
-		alpha = (hot_core * 1.08 + star * 0.60) * fade;
-		heat = clamp(hot_core * 1.2 + star * (1.0 - r) * 0.75, 0.0, 1.0);
-		rgb = vfx_hdr_ramp(heat, outer_color.rgb, mid_color.rgb, core_color.rgb, hdr_peak);
+		// Mode 0: Crisp 2-frame anisotropic star-flash + sharp radial spikes (no flat white blob!)
+		float n = vfx_fbm(vec2(cos(ang) * 2.6 + seed_phase, sin(ang) * 2.6 + r * 3.4));
+		float rays = pow(abs(cos(ang * 4.0 + seed_phase)), 8.5) * 0.78
+			+ pow(abs(sin(ang * 6.0 - seed_phase * 0.7)), 11.0) * 0.52;
+		float star = smoothstep(0.92, 0.06, r / max(0.22 + rays * 0.74 + n * 0.14, 0.08));
+		float hot_core = exp(-r * r * 34.0);
+		float fade = pow(clamp(1.0 - progress, 0.0, 1.0), 1.45);
+		alpha = (hot_core * 1.12 + star * 0.62) * fade;
+		float cool_mul = mix(1.0, 0.34, clamp(progress, 0.0, 1.0));
+		heat = clamp((hot_core * 1.22 + star * pow(clamp(1.0 - r, 0.0, 1.0), 1.35) * 0.74) * cool_mul, 0.0, 1.0);
+		rgb = vfx_thermal_shift_ramp(heat, char_color.rgb, outer_color.rgb, mid_color.rgb, core_color.rgb, hdr_peak);
 	} else if (burst_mode < 1.5) {
 		// Mode 1: Refracting shockwave ring with RGB chromatic prism edge & wispy noise breakup
 		float n_rad = vfx_fbm(vec2(cos(ang) * 3.2 + seed_phase, sin(ang) * 3.2 - progress * 2.5));
 		float n_fine = vfx_ridged(vec2(ang * 4.0 + seed_phase, r * 6.0 - progress * 4.0));
 		float target_r = mix(0.16, 0.86, pow(progress, 0.65));
 		float perturbed_r = r + (n_rad - 0.5) * 0.14 * noise_strength;
-		float w = ring_thickness * mix(1.25, 0.48, progress);
+		float w = ring_thickness * mix(1.15, 0.42, progress);
 
 		// Subtle prismatic RGB offset along radial ring edge
 		float ring_r = exp(-pow((perturbed_r - (target_r + dispersion)) / max(w, 0.02), 2.0));
 		float ring_g = exp(-pow((perturbed_r - target_r) / max(w, 0.02), 2.0));
 		float ring_b = exp(-pow((perturbed_r - (target_r - dispersion)) / max(w, 0.02), 2.0));
 
-		float erode = smoothstep(progress * 0.72 - 0.25, progress * 0.72 + 0.35, n_rad * 0.7 + n_fine * 0.45);
+		float erode = smoothstep(progress * 0.76 - 0.22, progress * 0.76 + 0.34, n_rad * 0.68 + n_fine * 0.48);
 		float ring_avg = (ring_r + ring_g + ring_b) * 0.3333;
 		float fade = smoothstep(1.0, 0.15, progress) * smoothstep(1.0, 0.86, r);
-		alpha = ring_avg * (0.45 + 0.55 * erode) * fade;
-		heat = clamp(ring_g * (0.75 + 0.35 * n_fine) * (1.0 - progress * 0.5), 0.0, 1.0);
+		alpha = ring_avg * (0.42 + 0.58 * erode) * fade;
+		heat = clamp(ring_g * (0.72 + 0.35 * n_fine) * (1.0 - progress * 0.62), 0.0, 1.0);
 
-		vec3 base_rgb = vfx_hdr_ramp(heat, outer_color.rgb, mid_color.rgb, core_color.rgb, hdr_peak);
-		vec3 prism_split = vec3(ring_r, ring_g, ring_b) * mix(outer_color.rgb, core_color.rgb, 0.5) * (hdr_peak * 0.45);
-		rgb = base_rgb + prism_split * 0.42;
+		vec3 base_rgb = vfx_thermal_shift_ramp(heat, char_color.rgb, outer_color.rgb, mid_color.rgb, core_color.rgb, hdr_peak);
+		vec3 prism_split = vec3(ring_r, ring_g, ring_b) * mix(outer_color.rgb, core_color.rgb, 0.45) * (hdr_peak * 0.36);
+		rgb = base_rgb + prism_split * 0.38;
 	} else if (burst_mode < 2.5) {
 		// Mode 2: Soft turbulent dust/smoke wisp (subdued glow for gunpowder / stone dust)
 		float n = vfx_fbm(p * 2.8 + vec2(seed_phase, -progress * 1.4));

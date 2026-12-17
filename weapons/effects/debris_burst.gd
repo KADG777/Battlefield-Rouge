@@ -107,12 +107,16 @@ func _process(delta: float) -> void:
 				(bit.mat as ShaderMaterial).set_shader_parameter("progress", t)
 		elif bit.spark:
 			var vel: Vector3 = bit.velocity
-			if vel.length_squared() > 0.01:
-				var d := vel.normalized()
+			var spd := vel.length()
+			if spd > 0.1:
+				var d := vel / spd
 				var u := Vector3.UP if absf(d.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
 				node.basis = Basis.looking_at(d, u)
+			if bit.mat != null:
+				(bit.mat as ShaderMaterial).set_shader_parameter("thermal_cool", clampf(t * 0.92, 0.0, 1.0))
 			var s := maxf(1.0 - t * t, 0.04)
-			node.scale = Vector3(0.022 * s, 0.022 * s, bit.base * 1.15 * s)
+			var stretch := clampf(spd * 0.095, 0.14, 0.52)
+			node.scale = Vector3(0.018 * s, 0.018 * s, maxf(bit.base * 0.95, stretch) * s)
 		else:
 			node.rotation += bit.spin * delta
 			node.scale = Vector3.ONE * bit.base * maxf(1.0 - t * t, 0.04)
@@ -170,14 +174,16 @@ func _add_bit(normal: Vector3, cone_degrees: float, speed_min: float, speed_max:
 	elif is_spark:
 		node.mesh = WeaponVFXStyle.cross_streak_mesh()
 		var p := WeaponVFXStyle.params()
-		node.material_override = WeaponVFXStyle.make_ballistic_material(
-			color, float(p["impact_hdr"]) * 1.1, 0.0, 1.1, 0.58, "debris_spark"
+		bit_mat = WeaponVFXStyle.make_ballistic_material(
+			color, float(p["impact_hdr"]) * 1.18, 0.0, 1.1, 0.55
 		)
+		bit_mat.set_shader_parameter("thermal_cool", 0.0)
+		node.material_override = bit_mat
 		var d := velocity.normalized() if velocity.length_squared() > 0.001 else Vector3.UP
 		var u := Vector3.UP if absf(d.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
 		node.basis = Basis.looking_at(d, u)
-		base_scale = maxf(size * 11.0, 0.22)
-		node.scale = Vector3(0.022, 0.022, base_scale)
+		base_scale = maxf(size * 12.0, 0.24)
+		node.scale = Vector3(0.018, 0.018, base_scale)
 	else:
 		node.mesh = WeaponVFXStyle.obsidian_shard_mesh(variant)
 		var is_stone := color.s < 0.35

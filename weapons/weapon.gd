@@ -127,23 +127,34 @@ var _secondary_spin_blocked := false
 var _secondary_spin_active := false
 var _auto_repeat_shot := false
 var _beam_origin := Vector3.ZERO
+const BEAM_HIT_LIGHT_RANGE := 3.8
+const BEAM_HIT_SPARK_COUNT := 8
+
 var _beam_end := Vector3.ZERO
+var _beam_hit_normal := Vector3.UP
 var _beam_hitting := false
 var _beam_hit_collider: Object
 var _beam_fx_left := 0.0
 var _beam_ammo_accum := 0.0
 var _beam_sway_time := 0.0
+var _beam_spark_phase := 0.0
 var _beam_visual: Node3D
 var _beam_outer: MeshInstance3D
 var _beam_core: MeshInstance3D
 var _beam_arc: MeshInstance3D
+var _beam_dark_sheath: MeshInstance3D
 var _beam_hit_glow: MeshInstance3D
 var _beam_hit_ring: MeshInstance3D
+var _beam_hit_light: OmniLight3D
+var _beam_hit_sparks_root: Node3D
+var _beam_hit_sparks: Array[MeshInstance3D] = []
 var _beam_outer_mat: ShaderMaterial
 var _beam_core_mat: ShaderMaterial
 var _beam_arc_mat: ShaderMaterial
+var _beam_dark_sheath_mat: ShaderMaterial
 var _beam_hit_mat: ShaderMaterial
 var _beam_hit_ring_mat: ShaderMaterial
+var _beam_hit_spark_mat: ShaderMaterial
 var _beam_preset_ver := -1
 var _melee_active := false
 var _view: Node3D
@@ -264,6 +275,11 @@ func _exit_tree() -> void:
 	if _energy_hammers != null:
 		_energy_hammers.cleanup()
 	_beam_hit_collider = null
+	if is_instance_valid(_beam_hit_light):
+		_beam_hit_light.light_energy = 0.0
+		_beam_hit_light.visible = false
+	if is_instance_valid(_beam_hit_sparks_root):
+		_beam_hit_sparks_root.visible = false
 	if is_instance_valid(_beam_visual):
 		_beam_visual.visible = false
 	for voice in _shot_voices:
@@ -1445,7 +1461,9 @@ func _step_beam(delta: float) -> void:
 	_beam_origin = _muzzle_position(ray_origin)
 	_beam_hitting = not hit.is_empty()
 	_beam_end = hit.position if _beam_hitting else ray_origin + dir * data.max_range
+	_beam_hit_normal = hit.normal if _beam_hitting else -dir
 	_beam_hit_collider = hit.collider if _beam_hitting else null
+	_beam_spark_phase += delta
 
 	var tick_interval := maxf(data.beam_tick_interval, 0.02)
 	_beam_fx_left = maxf(_beam_fx_left - delta, 0.0)
@@ -1583,6 +1601,11 @@ func _stop_beam() -> void:
 	_beam_hit_collider = null
 	_beam_fx_left = 0.0
 	_beam_sway_time = 0.0
+	if is_instance_valid(_beam_hit_light):
+		_beam_hit_light.light_energy = 0.0
+		_beam_hit_light.visible = false
+	if is_instance_valid(_beam_hit_sparks_root):
+		_beam_hit_sparks_root.visible = false
 	if is_instance_valid(_beam_visual):
 		_beam_visual.visible = false
 	if is_instance_valid(_muzzle_rig):
@@ -1655,6 +1678,12 @@ func _ensure_beam_visual() -> void:
 	_beam_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_beam_visual.add_child(_beam_arc)
 
+	_beam_dark_sheath = MeshInstance3D.new()
+	_beam_dark_sheath.name = "DarkSheath"
+	_beam_dark_sheath.mesh = cyl
+	_beam_dark_sheath.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beam_visual.add_child(_beam_dark_sheath)
+
 	_beam_hit_glow = MeshInstance3D.new()
 	_beam_hit_glow.name = "HitGlow"
 	_beam_hit_glow.mesh = WeaponVFXStyle.unit_quad_mesh()
@@ -1667,6 +1696,30 @@ func _ensure_beam_visual() -> void:
 	_beam_hit_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_beam_visual.add_child(_beam_hit_ring)
 
+	_beam_hit_light = OmniLight3D.new()
+	_beam_hit_light.name = "HitLight"
+	_beam_hit_light.light_energy = 0.0
+	_beam_hit_light.omni_range = BEAM_HIT_LIGHT_RANGE
+	_beam_hit_light.omni_attenuation = 1.25
+	_beam_hit_light.shadow_enabled = false
+	_beam_hit_light.visible = false
+	_beam_visual.add_child(_beam_hit_light)
+
+	_beam_hit_sparks_root = Node3D.new()
+	_beam_hit_sparks_root.name = "HitSparks"
+	_beam_hit_sparks_root.visible = false
+	_beam_visual.add_child(_beam_hit_sparks_root)
+	_beam_hit_sparks.clear()
+	var streak_mesh := WeaponVFXStyle.cross_streak_mesh()
+	for i in BEAM_HIT_SPARK_COUNT:
+		var sp := MeshInstance3D.new()
+		sp.name = "BeamHitSpark_%d" % i
+		sp.mesh = streak_mesh
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sp.visible = false
+		_beam_hit_sparks_root.add_child(sp)
+		_beam_hit_sparks.append(sp)
+
 	_apply_beam_preset_materials()
 	add_child(_beam_visual)
 
@@ -1677,9 +1730,12 @@ func _apply_beam_preset_materials() -> void:
 	_beam_core_mat = WeaponVFXStyle.make_beam_material(0.0)
 	_beam_outer_mat = WeaponVFXStyle.make_beam_material(1.0)
 	_beam_arc_mat = WeaponVFXStyle.make_beam_material(2.0)
+	_beam_dark_sheath_mat = WeaponVFXStyle.make_beam_sheath_material(0.28)
 	_beam_core.material_override = _beam_core_mat
 	_beam_outer.material_override = _beam_outer_mat
 	_beam_arc.material_override = _beam_arc_mat
+	if is_instance_valid(_beam_dark_sheath):
+		_beam_dark_sheath.material_override = _beam_dark_sheath_mat
 
 	_beam_hit_mat = WeaponVFXStyle.make_impact_burst_material(
 		p["beam_cold_outer"], p["beam_cold_mid"], Color(1.0, 0.99, 0.96),
@@ -1693,8 +1749,15 @@ func _apply_beam_preset_materials() -> void:
 		1.0, float(p["beam_hdr"]) * 0.85, false, 4.3
 	)
 	_beam_hit_ring_mat.set_shader_parameter("progress", 0.34)
-	_beam_hit_ring_mat.set_shader_parameter("ring_thickness", 0.14)
+	_beam_hit_ring_mat.set_shader_parameter("ring_thickness", 0.10)
 	_beam_hit_ring.material_override = _beam_hit_ring_mat
+
+	_beam_hit_spark_mat = WeaponVFXStyle.make_ballistic_material(
+		p["beam_hot_mid"], float(p["beam_hdr"]) * 1.05, 0.0, 0.95, 0.60
+	)
+	for sp in _beam_hit_sparks:
+		if is_instance_valid(sp):
+			sp.material_override = _beam_hit_spark_mat
 
 
 func _update_beam_visual() -> void:
@@ -1710,12 +1773,16 @@ func _update_beam_visual() -> void:
 	_beam_visual.global_transform = Transform3D(Basis(axis_x, axis_y, axis_z), midpoint)
 
 	var is_arc := WeaponVFXStyle.is_deadzone_arc()
-	var core_r := lerpf(0.013, 0.019, beam_heat) if is_arc else lerpf(0.014, 0.022, beam_heat)
+	# Narrow white-hot HDR spine by ~25% to eliminate thick fluorescent-tube look
+	var core_r := lerpf(0.0095, 0.0145, beam_heat) if is_arc else lerpf(0.010, 0.0165, beam_heat)
 	var outer_r := lerpf(0.030, 0.044, beam_heat) if is_arc else lerpf(0.034, 0.050, beam_heat)
 	var arc_r := lerpf(0.050, 0.072, beam_heat) if is_arc else lerpf(0.054, 0.082, beam_heat)
+	var sheath_r := lerpf(0.044, 0.066, beam_heat)
 	_beam_core.transform = Transform3D(Basis.from_scale(Vector3(core_r, length, core_r)), Vector3.ZERO)
 	_beam_outer.transform = Transform3D(Basis.from_scale(Vector3(outer_r, length, outer_r)), Vector3.ZERO)
 	_beam_arc.transform = Transform3D(Basis.from_scale(Vector3(arc_r, length, arc_r)), Vector3.ZERO)
+	if is_instance_valid(_beam_dark_sheath):
+		_beam_dark_sheath.transform = Transform3D(Basis.from_scale(Vector3(sheath_r, length, sheath_r)), Vector3.ZERO)
 
 	var p := WeaponVFXStyle.params()
 	var cold_out: Color = p["beam_cold_outer"]
@@ -1736,8 +1803,11 @@ func _update_beam_visual() -> void:
 		mat.set_shader_parameter("hot_mid", hot_mid)
 		mat.set_shader_parameter("heat", beam_heat)
 		mat.set_shader_parameter("beam_length", length)
-	_beam_outer_mat.set_shader_parameter("opacity", 0.68 if is_arc else 0.90)
-	_beam_arc_mat.set_shader_parameter("opacity", 0.72 if is_arc else 0.78)
+	_beam_outer_mat.set_shader_parameter("opacity", 0.72 if is_arc else 0.90)
+	_beam_arc_mat.set_shader_parameter("opacity", 0.78 if is_arc else 0.84)
+	if _beam_dark_sheath_mat != null:
+		_beam_dark_sheath_mat.set_shader_parameter("heat", beam_heat)
+		_beam_dark_sheath_mat.set_shader_parameter("beam_length", length)
 
 	var cur_out := cold_out.lerp(hot_out, beam_heat)
 	var cur_mid := cold_mid.lerp(hot_mid, beam_heat)
@@ -1750,6 +1820,8 @@ func _update_beam_visual() -> void:
 
 	_beam_hit_glow.visible = _beam_hitting
 	_beam_hit_ring.visible = _beam_hitting
+	if is_instance_valid(_beam_hit_sparks_root):
+		_beam_hit_sparks_root.visible = _beam_hitting
 	if _beam_hitting:
 		var end_local := Vector3(0.0, length * 0.5, 0.0)
 		_beam_hit_glow.position = end_local
@@ -1758,6 +1830,49 @@ func _update_beam_visual() -> void:
 		_beam_hit_ring.position = end_local - Vector3(0.0, 0.03, 0.0)
 		_beam_hit_ring.rotation = Vector3(PI * 0.5, 0.0, 0.0)
 		_beam_hit_ring.scale = Vector3.ONE * (glow_s * 1.45)
+
+		if is_instance_valid(_beam_hit_light):
+			_beam_hit_light.position = end_local - Vector3(0.0, minf(0.12, length * 0.25), 0.0)
+			_beam_hit_light.light_color = cur_mid.lerp(Color(1.0, 0.94, 0.80), 0.40)
+			_beam_hit_light.omni_range = BEAM_HIT_LIGHT_RANGE
+			_beam_hit_light.shadow_enabled = false
+			var flicker := 0.92 + 0.08 * sin(_beam_spark_phase * 42.0)
+			_beam_hit_light.light_energy = lerpf(4.8, 6.8, beam_heat) * flicker
+			_beam_hit_light.visible = true
+
+		if _beam_hit_spark_mat != null:
+			_beam_hit_spark_mat.set_shader_parameter("outer_color", cur_out)
+			_beam_hit_spark_mat.set_shader_parameter("mid_color", cur_mid)
+			_beam_hit_spark_mat.set_shader_parameter("thermal_cool", lerpf(0.12, 0.45, beam_heat))
+		if is_instance_valid(_beam_hit_sparks_root):
+			_beam_hit_sparks_root.position = end_local - Vector3(0.0, 0.02, 0.0)
+			var local_n := _beam_visual.global_basis.inverse() * _beam_hit_normal
+			if local_n.length_squared() < 0.001:
+				local_n = Vector3(0.0, -1.0, 0.0)
+			else:
+				local_n = local_n.normalized()
+			var n_ref := Vector3.UP if absf(local_n.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+			var t_u := local_n.cross(n_ref).normalized()
+			var t_v := local_n.cross(t_u).normalized()
+			var rate := lerpf(5.2, 9.4, beam_heat)
+			for i in _beam_hit_sparks.size():
+				var sp := _beam_hit_sparks[i]
+				var fi := float(i)
+				var cycle := fposmod(_beam_spark_phase * rate + fi * 0.371, 1.0)
+				var az := fi * 2.39996 + floorf(_beam_spark_phase * rate + fi * 0.371) * 1.73
+				var elev := 0.32 + 0.52 * fposmod(fi * 0.43 + 0.19, 1.0)
+				var dir_local := (local_n * elev + (t_u * cos(az) + t_v * sin(az)) * (1.0 - elev * 0.45)).normalized()
+				var speed := lerpf(1.2, 2.5, beam_heat) * (0.75 + 0.45 * fposmod(fi * 0.61, 1.0))
+				sp.position = dir_local * (0.04 + cycle * speed * 0.32)
+				var up_s := Vector3.UP if absf(dir_local.dot(Vector3.UP)) < 0.96 else Vector3.RIGHT
+				sp.basis = Basis.looking_at(dir_local, up_s)
+				var env := sin(cycle * PI)
+				var slen := lerpf(0.14, 0.34, beam_heat) * (0.65 + 0.55 * env)
+				sp.scale = Vector3(0.016 * env, 0.016 * env, slen)
+				sp.visible = env > 0.05
+	elif is_instance_valid(_beam_hit_light):
+		_beam_hit_light.light_energy = 0.0
+		_beam_hit_light.visible = false
 
 	if is_instance_valid(_muzzle_rig):
 		_muzzle_rig.set_continuous_beam(true, beam_heat)

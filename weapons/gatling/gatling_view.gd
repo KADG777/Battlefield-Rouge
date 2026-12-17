@@ -5,8 +5,9 @@ extends Node3D
 ## WeaponAspectVisuals.
 
 const MUZZLE_LIGHT_COLOR := Color(1.0, 0.68, 0.30)
-const MUZZLE_LIGHT_ENERGY := 6.4
-const MUZZLE_LIGHT_TIME := 0.028
+const MUZZLE_LIGHT_ENERGY := 8.6
+const MUZZLE_LIGHT_RANGE := 5.0
+const MUZZLE_LIGHT_TIME := CrystalReassemblyUtil.MUZZLE_LIGHT_TOTAL_TIME
 const FIRE_KICK_TIME := 0.065
 const BARREL_KICK_Z := 0.018
 const BARREL_AXIS_XY := Vector2(0.0, 0.0)
@@ -113,7 +114,7 @@ func _ready() -> void:
 		_register_named(model, "Motor_Vein_Right", Vector3(0.032, 0.0, 0.0), Vector3(0.0, -0.04, -0.08), 0.0014, 5.9)
 		_register_named(model, "Motor_Gold_Collar", Vector3(0.006, 0.012, -0.014), Vector3(0.0, 0.0, 0.16), 0.0016, 6.4)
 
-	_muzzle_light = CrystalReassemblyUtil.create_muzzle_light(self, MUZZLE_LIGHT_COLOR, 2.0)
+	_muzzle_light = CrystalReassemblyUtil.create_muzzle_light(self, MUZZLE_LIGHT_COLOR, MUZZLE_LIGHT_RANGE)
 	_dust = CrystalReassemblyUtil.create_dust_ring(
 		self,
 		8,
@@ -255,8 +256,14 @@ func set_barrel_spin(spin_progress: float, _spin_speed: float, spin_angle: float
 func _apply_muzzle_light() -> void:
 	if _muzzle_light == null:
 		return
-	_muzzle_light.light_energy = MUZZLE_LIGHT_ENERGY * (_muzzle_light_left / MUZZLE_LIGHT_TIME)
-	_muzzle_light.visible = _muzzle_light_left > 0.0
+	if _muzzle_light_left <= 0.0:
+		_muzzle_light.light_energy = 0.0
+		_muzzle_light.visible = false
+		return
+	var elapsed := MUZZLE_LIGHT_TIME - _muzzle_light_left
+	var env := CrystalReassemblyUtil.muzzle_light_envelope(elapsed)
+	_muzzle_light.light_energy = MUZZLE_LIGHT_ENERGY * env
+	_muzzle_light.visible = env > 0.0001
 
 
 func _apply_pieces() -> void:

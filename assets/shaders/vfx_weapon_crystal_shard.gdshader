@@ -17,6 +17,11 @@ uniform float vein_scale : hint_range(1.0, 24.0) = 3.8;
 uniform float vein_width : hint_range(0.01, 0.35) = 0.052;
 uniform float pulse_speed : hint_range(0.0, 12.0) = 3.2;
 uniform float pulse_amount : hint_range(0.0, 1.0) = 0.30;
+uniform float dissolve : hint_range(0.0, 1.0) = 0.0;
+uniform float dissolve_scale : hint_range(1.0, 20.0) = 8.5;
+uniform float dissolve_edge_width : hint_range(0.02, 0.35) = 0.16;
+uniform vec4 dissolve_char_color : source_color = vec4(0.18, 0.02, 0.015, 1.0);
+uniform vec4 dissolve_ember_color : source_color = vec4(1.0, 0.72, 0.20, 1.0);
 
 varying vec3 v_local_pos;
 
@@ -25,6 +30,18 @@ void vertex() {
 }
 
 void fragment() {
+	// Procedural edge-eroded noise dissolution for shard breakup (replaces uniform shrink-to-zero)
+	float edge_burn = 0.0;
+	if (dissolve > 0.001) {
+		vec2 dis_uv = v_local_pos.xy * dissolve_scale + vec2(v_local_pos.z * dissolve_scale * 1.37, v_local_pos.x * 2.1);
+		float n_dis = vfx_fbm(dis_uv) * 0.72 + vfx_ridged(dis_uv * 1.6) * 0.28;
+		float cut = clamp(dissolve * 1.08, 0.0, 1.08);
+		if (n_dis < cut) {
+			discard;
+		}
+		edge_burn = 1.0 - smoothstep(cut, cut + dissolve_edge_width, n_dis);
+	}
+
 	// Sparse sharp cleavage fractures rather than busy fine cobwebs
 	vec2 p_xy = v_local_pos.xy * vein_scale + vec2(v_local_pos.z * 1.4);
 	float edge_a = vfx_voronoi_edge(p_xy);
@@ -44,5 +61,12 @@ void fragment() {
 
 	vec3 vein_emit = mix(vein_color.rgb, vec3(1.0, 0.98, 0.92), crack * 0.38) * crack * vein_energy * pulse;
 	vec3 rim_emit = rim_color.rgb * fres * rim_energy;
-	EMISSION = vein_emit + rim_emit;
+	vec3 burn_emit = vec3(0.0);
+	if (edge_burn > 0.001) {
+		burn_emit = vfx_thermal_shift_ramp(
+			edge_burn, dissolve_char_color.rgb, rim_color.rgb, dissolve_ember_color.rgb,
+			vec3(1.0, 0.98, 0.92), max(vein_energy * 2.2, 6.5)
+		) * edge_burn;
+	}
+	EMISSION = vein_emit + rim_emit + burn_emit;
 }

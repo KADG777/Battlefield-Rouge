@@ -18,9 +18,10 @@ const CORE_PULSE_ENERGY := 8.2
 const CORE_PULSE_TIME := 0.10
 const STRIP_BASE_ENERGY := 2.4
 const STRIP_PULSE_ENERGY := 7.2
-const MUZZLE_LIGHT_ENERGY := 6.8
-const MUZZLE_LIGHT_TIME := 0.032
-const MUZZLE_LIGHT_COLOR := Color(0.45, 0.72, 1.0)
+const MUZZLE_LIGHT_ENERGY := 8.4
+const MUZZLE_LIGHT_RANGE := 4.8
+const MUZZLE_LIGHT_TIME := CrystalReassemblyUtil.MUZZLE_LIGHT_TOTAL_TIME
+const MUZZLE_LIGHT_COLOR := Color(0.56, 0.78, 1.0)
 const OBSIDIAN_MATERIAL := preload("res://assets/materials/obsidian_weapon_material.tres")
 
 var _pieces: Array[Node3D] = []
@@ -54,17 +55,7 @@ func _ready() -> void:
 	_core_default_albedo = _core_material.albedo_color
 	_core_default_emission = _core_material.emission
 	set_boon_accent(_boon_color, _boon_active)
-	var muzzle := get_node_or_null("Muzzle") as Node3D
-	if muzzle != null:
-		_muzzle_light = OmniLight3D.new()
-		_muzzle_light.name = "MuzzleLight"
-		_muzzle_light.light_color = MUZZLE_LIGHT_COLOR
-		_muzzle_light.light_energy = 0.0
-		_muzzle_light.omni_range = 1.8
-		_muzzle_light.omni_attenuation = 1.4
-		_muzzle_light.shadow_enabled = false
-		_muzzle_light.visible = false
-		muzzle.add_child(_muzzle_light)
+	_muzzle_light = CrystalReassemblyUtil.create_muzzle_light(self, MUZZLE_LIGHT_COLOR, MUZZLE_LIGHT_RANGE)
 	var dust_material := StandardMaterial3D.new()
 	dust_material.albedo_color = Color(0.015, 0.02, 0.025)
 	var shard := PrismMesh.new()
@@ -175,8 +166,14 @@ func _apply_core_pulse() -> void:
 func _apply_muzzle_light() -> void:
 	if _muzzle_light == null:
 		return
-	_muzzle_light.light_energy = MUZZLE_LIGHT_ENERGY * _muzzle_light_left / MUZZLE_LIGHT_TIME
-	_muzzle_light.visible = _muzzle_light_left > 0.0
+	if _muzzle_light_left <= 0.0:
+		_muzzle_light.light_energy = 0.0
+		_muzzle_light.visible = false
+		return
+	var elapsed := MUZZLE_LIGHT_TIME - _muzzle_light_left
+	var env := CrystalReassemblyUtil.muzzle_light_envelope(elapsed)
+	_muzzle_light.light_energy = MUZZLE_LIGHT_ENERGY * env
+	_muzzle_light.visible = env > 0.0001
 
 
 func hand_frame() -> Transform3D:

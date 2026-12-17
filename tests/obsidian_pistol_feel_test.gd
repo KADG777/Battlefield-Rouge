@@ -85,11 +85,13 @@ func _test_fire_feedback() -> void:
 	_check("the muzzle light is lit at once", light.visible and light.light_energy > 0.0)
 
 	view._process(0.05)
-	_check("past 45 ms the muzzle light is out", not light.visible and light.light_energy == 0.0)
+	_check("at 50 ms the muzzle light is in its exponential decay tail (%.2f)" % light.light_energy,
+		light.visible and light.light_energy > 0.0 and light.light_energy < ObsidianPistolView.MUZZLE_LIGHT_ENERGY * 0.5)
 	_check("the core is already falling back (%.2f)" % view._core_material.emission_energy_multiplier,
 		view._core_material.emission_energy_multiplier < ObsidianPistolView.CORE_PULSE_ENERGY
 		and view._core_material.emission_energy_multiplier > ObsidianPistolView.CORE_BASE_ENERGY)
-	view._process(0.05)
+	view._process(0.065)
+	_check("past 115 ms the muzzle light is out", not light.visible and is_equal_approx(light.light_energy, 0.0))
 	_check("past 90 ms the slide is exactly home", slide.transform.is_equal_approx(rest))
 	_check("past 100 ms the core is back at 1.5",
 		is_equal_approx(view._core_material.emission_energy_multiplier, ObsidianPistolView.CORE_BASE_ENERGY))
@@ -102,9 +104,8 @@ func _test_fire_feedback() -> void:
 		slide.position.z - rest.origin.z > ObsidianPistolView.FIRE_KICK_BACK * 0.9 and light.visible
 		and is_equal_approx(view._core_material.emission_energy_multiplier, ObsidianPistolView.CORE_PULSE_ENERGY))
 	get_tree().paused = false
-	view._process(0.05)
-	_check("unpausing lets the light die", not light.visible)
-	view._process(0.06)
+	view._process(0.115)
+	_check("unpausing lets the light die", not light.visible and is_equal_approx(light.light_energy, 0.0))
 	_check("and the slide and core return", slide.transform.is_equal_approx(rest)
 		and is_equal_approx(view._core_material.emission_energy_multiplier, ObsidianPistolView.CORE_BASE_ENERGY))
 
@@ -159,8 +160,8 @@ func _test_low_ammo() -> void:
 	_check("even the last round ticks before the reload", low.playing)
 	_check("final round keeps its brief muzzle light alive during auto-reload",
 		last_light != null and last_light.visible and last_light.light_energy > 0.0)
-	(weapon._view as ObsidianPistolView)._process(0.05)
-	_check("final round muzzle light decays out cleanly", not last_light.visible)
+	(weapon._view as ObsidianPistolView)._process(0.115)
+	_check("final round muzzle light decays out cleanly", not last_light.visible and is_equal_approx(last_light.light_energy, 0.0))
 	weapon.deactivate()
 	_check("deactivation silences low-ammo and shot voices immediately",
 		not low.playing and _playing_shot_voices(weapon) == 0)

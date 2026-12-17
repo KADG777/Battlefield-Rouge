@@ -158,7 +158,15 @@ static func update_dust_ring(
 		bit.scale = Vector3.ONE * (0.65 + 0.45 * sin(phase * PI))
 
 
-static func create_muzzle_light(view: Node3D, color: Color, range_m: float = 1.9) -> OmniLight3D:
+const MUZZLE_LIGHT_DEFAULT_RANGE := 5.0
+const MUZZLE_LIGHT_MIN_RANGE := 4.5
+const MUZZLE_LIGHT_MAX_RANGE := 5.5
+const MUZZLE_LIGHT_PEAK_HOLD := 0.033
+const MUZZLE_LIGHT_DECAY_TAIL := 0.075
+const MUZZLE_LIGHT_TOTAL_TIME := MUZZLE_LIGHT_PEAK_HOLD + MUZZLE_LIGHT_DECAY_TAIL
+
+
+static func create_muzzle_light(view: Node3D, color: Color, range_m: float = MUZZLE_LIGHT_DEFAULT_RANGE) -> OmniLight3D:
 	var muzzle := view.get_node_or_null("Muzzle") as Node3D
 	if muzzle == null:
 		return null
@@ -166,12 +174,32 @@ static func create_muzzle_light(view: Node3D, color: Color, range_m: float = 1.9
 	light.name = "MuzzleLight"
 	light.light_color = color
 	light.light_energy = 0.0
-	light.omni_range = range_m
-	light.omni_attenuation = 1.4
+	light.omni_range = clampf(range_m, MUZZLE_LIGHT_MIN_RANGE, MUZZLE_LIGHT_MAX_RANGE)
+	light.omni_attenuation = 1.35
 	light.shadow_enabled = false
 	light.visible = false
 	muzzle.add_child(light)
 	return light
+
+
+## Two-frame high-energy muzzle spike (0..33ms) followed by a 0.075s exponential decay tail.
+## Returns normalized energy multiplier in [0.0, 1.0], strictly 0.0 once elapsed >= total time.
+static func muzzle_light_envelope(
+	elapsed: float,
+	peak_hold: float = MUZZLE_LIGHT_PEAK_HOLD,
+	decay_tail: float = MUZZLE_LIGHT_DECAY_TAIL
+) -> float:
+	if elapsed < 0.0:
+		return 0.0
+	var hold := maxf(peak_hold, 0.001)
+	var tail := maxf(decay_tail, 0.001)
+	var total := hold + tail
+	if elapsed >= total:
+		return 0.0
+	if elapsed <= hold:
+		return lerpf(1.0, 0.86, elapsed / hold)
+	var u := clampf((elapsed - hold) / tail, 0.0, 1.0)
+	return 0.86 * exp(-4.8 * u) * (1.0 - u)
 
 
 static func split_mesh_by_islands(source_mesh: ArrayMesh, classifier: Callable) -> Dictionary:
