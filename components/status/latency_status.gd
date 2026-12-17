@@ -32,12 +32,7 @@ func setup(victim: Node3D, seconds: float, base: float, deep := false) -> void:
 
 
 func _ready() -> void:
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = AMBER
-	mat.emission_enabled = true
-	mat.emission = AMBER
-	mat.emission_energy_multiplier = 1.4
+	var mat := EnemyVfxStyle.make_status_material(2, AMBER, Color(1.0, 0.94, 0.72), 1.0)
 	for index in 12:
 		var angle := TAU * float(index) / 12.0
 		var tick := _bar(Vector3(0.045, 0.105, 0.025), mat)

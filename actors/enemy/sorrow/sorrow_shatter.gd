@@ -111,6 +111,7 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 
 	centroid /= maxf(float(_templates.size()), 1.0)
 	_spawn_vapor_mist(centroid, surge)
+	EnemyVfxStyle.attach_death_flash_light(self, Color(0.24, 0.78, 1.0), to_local(centroid), 5.6, 5.4, 0.12)
 	started = true
 	show()
 	set_physics_process(true)

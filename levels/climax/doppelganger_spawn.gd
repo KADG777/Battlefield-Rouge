@@ -162,10 +162,14 @@ func _build_effects() -> void:
 	sphere.radius = 0.5
 	sphere.height = 1
 	nova.mesh = sphere
-	var nova_mat := StandardMaterial3D.new()
-	nova_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	nova_mat.albedo_color = Color(1,1,1,0.7)
-	nova_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var nova_mat := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_VOLUMETRIC_BLAST, {
+		"progress": 0.0,
+		"core_color": Color(1.0, 0.82, 0.42, 1.0),
+		"hot_color": Color(1.0, 0.99, 0.95, 1.0),
+		"intensity": 2.2,
+		"alpha_scale": 0.95,
+		"soft_distance": 0.45,
+	})
 	nova.material_override = nova_mat
 	nova.position.y = 1.2
 	nova.hide()
@@ -249,7 +253,8 @@ func _physics_process(delta: float) -> void:
 		label.show()
 		flash.color.a = clampf(1.0-absf(phase_elapsed-0.25)/0.9,0,0.9)
 		nova.scale = Vector3.ONE*(0.1+phase_elapsed*9)
-		(nova.material_override as StandardMaterial3D).albedo_color.a = maxf(0,0.7-phase_elapsed*0.5)
+		if nova.material_override is ShaderMaterial:
+			(nova.material_override as ShaderMaterial).set_shader_parameter("progress", clampf(phase_elapsed / 1.4, 0.0, 1.0))
 		if phase_elapsed >= 2.2 and not _complete_emitted:
 			_complete_emitted = true
 			flash.color.a = 0

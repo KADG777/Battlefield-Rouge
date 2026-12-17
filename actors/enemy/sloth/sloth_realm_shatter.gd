@@ -109,6 +109,7 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 
 	centroid /= maxf(float(SlothShatter._templates.size()), 1.0)
 	_spawn_amber_dust(centroid, surge)
+	EnemyVfxStyle.attach_death_flash_light(self, Color(1.0, 0.72, 0.24), to_local(centroid), 5.8, 5.4, 0.13)
 	started = true
 	show()
 	set_physics_process(true)

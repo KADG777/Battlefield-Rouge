@@ -17,18 +17,17 @@ const MIRROR_AQUA := Color(0.45, 0.96, 1.0, 0.92)
 static func _make_prism_mat(color: Color, emission_color: Color, emission_energy: float,
 		additive := true) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if additive else BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	if additive:
 		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.albedo_color = color
-	if not additive:
-		mat.metallic = 0.65
-		mat.roughness = 0.22
-		mat.emission_enabled = true
-		mat.emission = emission_color
-		mat.emission_energy_multiplier = emission_energy
+	mat.metallic = 0.35 if additive else 0.65
+	mat.roughness = 0.20 if additive else 0.22
+	mat.emission_enabled = true
+	mat.emission = emission_color
+	mat.emission_energy_multiplier = emission_energy * (1.25 if additive else 1.0)
 	return mat
 
 

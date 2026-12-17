@@ -1628,16 +1628,9 @@ func _ensure_elite_halo() -> void:
 		amesh.rings = 6
 		amesh.ring_segments = 16
 		affix_ring.mesh = amesh
-		var amat := StandardMaterial3D.new()
-		amat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		amat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		var regen_color := Color("e8a634") if enemy_realm == &"sloth" else Color("4bc2d4")
 		var acol := Color("8b6ce0") if elite_affix == &"blink" else (Color("c94848") if elite_affix == &"split_shot" else regen_color)
-		amat.albedo_color = Color(acol.r, acol.g, acol.b, 0.88)
-		amat.emission_enabled = true
-		amat.emission = acol
-		amat.emission_energy_multiplier = 1.8
-		affix_ring.material_override = amat
+		affix_ring.material_override = EnemyVfxStyle.make_status_material(2, acol, acol.lerp(Color.WHITE, 0.55), 1.0)
 		affix_ring.rotation_degrees = Vector3(18.0, 0.0, -22.0)
 		affix_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		halo.add_child(affix_ring)

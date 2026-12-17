@@ -152,8 +152,9 @@ func _build_materials() -> void:
 	_stone.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_puff = StandardMaterial3D.new()
 	_puff.albedo_texture = PUFF
-	_puff.albedo_color = Color(0.62, 0.6, 0.56, 0.35)
-	_puff.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_puff.albedo_color = Color(0.56, 0.54, 0.50, 0.35)
+	_puff.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	_puff.roughness = 0.95
 	_puff.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_puff.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 
@@ -719,12 +720,14 @@ func _spawn_strike_ring() -> void:
 	mesh.ring_segments = 6
 	ring.mesh = mesh
 	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	material.metallic = 0.35
+	material.roughness = 0.22
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.albedo_color = FLASH_PERFECT
 	material.emission_enabled = true
 	material.emission = FLASH_PERFECT
-	material.emission_energy_multiplier = 2.0
+	material.emission_energy_multiplier = 2.6
 	ring.material_override = material
 	ring.position = Vector3(0.0, 0.1, 0.0)
 	add_child(ring)

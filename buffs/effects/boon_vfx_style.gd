@@ -26,6 +26,17 @@ const SHADER_VOLUMETRIC_BLAST := "res://assets/shaders/vfx_boon_volumetric_blast
 const SHADER_SLOTH_STASIS := "res://assets/shaders/vfx_boon_sloth_stasis.gdshader"
 const SHADER_DUAL_VORTEX := "res://assets/shaders/vfx_boon_dual_vortex.gdshader"
 const SHADER_SHIELD_CRYSTAL := "res://assets/shaders/vfx_boon_shield_crystal.gdshader"
+const SHADER_PARTICLE := "res://assets/shaders/vfx_boon_particle.gdshader"
+const SHADER_SOOT_SMOKE := "res://assets/shaders/vfx_soot_smoke.gdshader"
+
+const MAX_BLAST_LIGHTS := 4
+const BLAST_LIGHT_ENERGY := 9.0
+const BLAST_LIGHT_RANGE := 7.5
+const BLAST_LIGHT_DURATION := 0.14
+const BLAST_SMOKE_CARDS := 4
+const BLAST_SMOKE_OPACITY_MAX := 0.46
+
+static var _active_blast_lights := 0
 
 
 static func _initial_preset() -> Preset:
@@ -369,7 +380,108 @@ static func build_wake_ribbon(length: float, width: float, col: Color, emission_
 	return root
 
 
-## Volumetric Fresnel Shock-Shell + Sparks burst (replaces plastic SphereMesh feedback).
+static func active_blast_light_count() -> int:
+	return _active_blast_lights
+
+
+## Self-contained DOOM Eternal 3-Layer Composite Explosion controller.
+## Owns its shadowless OmniLight3D, staggered vfx_soot_smoke cards, fractured char/magma
+## inner core, ignition flash, and ground shock ring as direct children so freeing the
+## root early or unloading the scene always releases the light concurrency slot to 0.
+class BoonVolumetricBlastNode extends Node3D:
+	var _duration := 0.34
+	var _smoke_duration := 0.42
+	var _age := 0.0
+	var _radius := 1.0
+	var _light: OmniLight3D
+	var _has_light_slot := false
+	var _light_base_energy := 9.0
+	var _flash_core: MeshInstance3D
+	var _char_core: MeshInstance3D
+	var _char_mat: ShaderMaterial
+	var _ring_node: MeshInstance3D
+	var _ring_mat: ShaderMaterial
+	var _smoke_nodes: Array[MeshInstance3D] = []
+	var _smoke_mats: Array[ShaderMaterial] = []
+	var _smoke_dirs: Array[Vector3] = []
+	var _smoke_delays: Array[float] = []
+	var _smoke_scales: Array[float] = []
+
+	func _release_light() -> void:
+		if _has_light_slot:
+			_has_light_slot = false
+			BoonVfxStyle._active_blast_lights = maxi(BoonVfxStyle._active_blast_lights - 1, 0)
+		if is_instance_valid(_light):
+			_light.light_energy = 0.0
+			_light.visible = false
+		_light = null
+
+	func _exit_tree() -> void:
+		_release_light()
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			_release_light()
+
+	func _process(delta: float) -> void:
+		_age += delta
+		var p_core := clampf(_age / _duration, 0.0, 1.0)
+
+		# Layer 1: T+0..T+1f white-hot HDR ignition core collapses rapidly + 0.14s exp light decay
+		if is_instance_valid(_flash_core):
+			var flash_t := clampf(_age / 0.068, 0.0, 1.0)
+			if flash_t >= 1.0:
+				_flash_core.visible = false
+			else:
+				var fscale := lerpf(0.95, 1.45, flash_t) * pow(1.0 - flash_t, 0.65)
+				_flash_core.scale = Vector3.ONE * maxf(0.01, fscale)
+				_flash_core.rotation.y += delta * 9.0
+		if is_instance_valid(_light):
+			if _age >= BoonVfxStyle.BLAST_LIGHT_DURATION:
+				_release_light()
+			else:
+				var decay := exp(-_age / 0.042)
+				_light.light_energy = _light_base_energy * decay
+
+		# Layer 2a: Compact inner fractured obsidian-char & magma fissure core
+		if is_instance_valid(_char_core) and is_instance_valid(_char_mat):
+			_char_mat.set_shader_parameter("progress", p_core)
+			var c_scale := lerpf(0.45, 1.04, 1.0 - pow(1.0 - p_core, 2.4))
+			_char_core.scale = Vector3.ONE * c_scale
+			_char_core.rotation.y += delta * 1.4
+
+		# Layer 2b: 4 staggered expanding vfx_soot_smoke dark obsidian rolling smoke cards
+		for i in _smoke_nodes.size():
+			var sm := _smoke_nodes[i]
+			var smat := _smoke_mats[i]
+			if not is_instance_valid(sm) or not is_instance_valid(smat):
+				continue
+			var local_age := _age - _smoke_delays[i]
+			if local_age < 0.0:
+				sm.visible = false
+				continue
+			sm.visible = true
+			var sp := clampf(local_age / _smoke_duration, 0.0, 1.0)
+			smat.set_shader_parameter("progress", sp)
+			var expand := lerpf(0.48, 1.55, 1.0 - pow(1.0 - sp, 2.1))
+			sm.scale = Vector3.ONE * (_smoke_scales[i] * expand)
+			sm.position = _smoke_dirs[i] * (_radius * (0.14 + 0.56 * sp)) + Vector3.UP * (0.28 * _radius * sp)
+
+		# Layer 3b: Ground etched expanding shock ring
+		if is_instance_valid(_ring_node) and is_instance_valid(_ring_mat):
+			var rp := clampf(_age / (_duration * 0.92), 0.0, 1.0)
+			_ring_mat.set_shader_parameter("progress", rp)
+			var r_scale := lerpf(0.35, 1.38, 1.0 - pow(1.0 - rp, 2.3))
+			_ring_node.scale = Vector3(r_scale, 1.0, r_scale)
+
+		if _age >= maxf(_duration, _smoke_duration + 0.06):
+			queue_free()
+
+
+## DOOM Eternal 3-Layer Composite Explosion (replaces translucent SphereMesh soap bubble):
+##   Layer 1 (T+0..T+1f): White-hot HDR ignition core + shadowless capped OmniLight3D (0.14s exp decay)
+##   Layer 2 (T+1..T+16f): 4 staggered vfx_soot_smoke dark obsidian smoke cards + fractured magma/char core
+##   Layer 3 (T+0..T+24f): Velocity-stretched thermal BoonVfxParticles sparks + ground etched shock ring
 static func spawn_volumetric_burst(
 		parent: Node,
 		origin: Vector3,
@@ -381,66 +493,148 @@ static func spawn_volumetric_burst(
 		intensity_scale := 1.0) -> Node3D:
 	if not is_instance_valid(parent) or not parent.is_inside_tree():
 		return null
-	var root := Node3D.new()
+	var eff_r := maxf(radius, 0.10)
+	var eff_dur := maxf(duration, 0.14)
+	var root := BoonVolumetricBlastNode.new()
 	root.name = "BoonVfxBurst"
-	var shell := MeshInstance3D.new()
+	root._duration = eff_dur
+	root._smoke_duration = maxf(eff_dur * 1.15, 0.36)
+	root._radius = eff_r
+
+	var hot := color.lerp(Color(1.0, 0.97, 0.88), 0.82)
+	var mid_warm := color.lerp(Color(1.0, 0.76, 0.22), 0.50) if color.r >= color.b else color.lerp(Color(0.38, 0.92, 1.0), 0.45)
+	var seed_val := fmod(absf(origin.x * 3.1 + origin.z * 5.7 + eff_r * 2.3), 24.0)
+
+	# --- Layer 1a: T+0..T+1f white-hot HDR faceted ignition core ---
+	var flash_core := MeshInstance3D.new()
+	flash_core.name = "BlastIgnitionCore"
+	flash_core.mesh = faceted_crystal_mesh(eff_r * 0.26, eff_r * 0.70, 6, true, 0.22)
+	flash_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flash_core.material_override = make_material(SHADER_CRYSTAL_PROJ, {
+		"obsidian_color": hot,
+		"vein_color": mid_warm,
+		"rim_color": Color(1.0, 0.99, 0.94, 1.0),
+		"emission_strength": clampf((3.6 if preset == Preset.PHYSICAL_FLUID else 4.4) * intensity_scale, 2.0, 5.2),
+	})
+	root.add_child(flash_core)
+	root._flash_core = flash_core
+
+	# --- Layer 1b: Child-owned shadowless transient OmniLight3D (strict concurrency cap) ---
+	if _active_blast_lights < MAX_BLAST_LIGHTS:
+		_active_blast_lights += 1
+		root._has_light_slot = true
+		var l := OmniLight3D.new()
+		l.name = "BlastTransientLight"
+		l.shadow_enabled = false
+		l.light_color = color.lerp(Color(1.0, 0.58, 0.14), 0.38)
+		var size_factor := clampf(eff_r / 1.5, 0.65, 1.10)
+		root._light_base_energy = BLAST_LIGHT_ENERGY * size_factor * clampf(intensity_scale, 0.45, 1.25)
+		l.light_energy = root._light_base_energy
+		l.omni_range = clampf(BLAST_LIGHT_RANGE * size_factor, 4.8, 8.5)
+		l.omni_attenuation = 1.55
+		root.add_child(l)
+		root._light = l
+
+	# --- Layer 2a: Compact fractured obsidian-char & magma fissure inner core ---
+	var char_core := MeshInstance3D.new()
+	char_core.name = "BlastCharCore"
 	var sphere := SphereMesh.new()
-	sphere.radius = maxf(radius, 0.08)
+	sphere.radius = eff_r * 0.56
 	sphere.height = sphere.radius * 2.0
-	sphere.radial_segments = 24
-	sphere.rings = 14
-	shell.mesh = sphere
-	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var hot := color.lerp(Color(1.0, 0.96, 0.88), 0.72)
-	var mat := make_material(SHADER_VOLUMETRIC_BLAST, {
+	sphere.radial_segments = 20
+	sphere.rings = 12
+	char_core.mesh = sphere
+	char_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var char_mat := make_material(SHADER_VOLUMETRIC_BLAST, {
 		"progress": 0.0,
-		"time_offset": fmod(absf(origin.x * 3.1 + origin.z * 5.7), 20.0),
+		"time_offset": seed_val,
 		"core_color": color,
 		"hot_color": hot,
-		"refraction_strength": (0.022 if preset == Preset.PHYSICAL_FLUID else 0.032) * clampf(alpha_scale, 0.25, 1.0),
-		"intensity": (1.45 if preset == Preset.PHYSICAL_FLUID else 1.85) * intensity_scale,
-		"alpha_scale": alpha_scale,
+		"refraction_strength": 0.018 * clampf(alpha_scale, 0.25, 1.0),
+		"intensity": (1.55 if preset == Preset.PHYSICAL_FLUID else 1.95) * intensity_scale,
+		"alpha_scale": clampf(alpha_scale, 0.2, 1.15),
+		"soft_distance": 0.35,
 	})
-	shell.material_override = mat
-	root.add_child(shell)
+	char_core.material_override = char_mat
+	root.add_child(char_core)
+	root._char_core = char_core
+	root._char_mat = char_mat
 
-	# Secondary inner crystalline flash core for snappy impact punch.
-	var core := MeshInstance3D.new()
-	var core_r := radius * 0.20
-	core.mesh = faceted_crystal_mesh(core_r, radius * 0.72, 6, true)
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	core.material_override = make_material(SHADER_CRYSTAL_PROJ, {
-		"obsidian_color": Color(0.02, 0.02, 0.03, 1.0),
-		"vein_color": color,
-		"rim_color": hot,
-		"emission_strength": (2.2 if preset == Preset.PHYSICAL_FLUID else 2.9) * intensity_scale,
+	# --- Layer 2b: 4 staggered rolling vfx_soot_smoke obsidian dark-anchor cards (2A <= 0.48) ---
+	var smoke_quad := QuadMesh.new()
+	smoke_quad.size = Vector2.ONE
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(absf(origin.x * 193.0 + origin.z * 389.0 + eff_r * 97.0)) + 29
+	var smoke_opacity := clampf(BLAST_SMOKE_OPACITY_MAX * clampf(alpha_scale, 0.35, 1.0), 0.16, BLAST_SMOKE_OPACITY_MAX)
+	for i in BLAST_SMOKE_CARDS:
+		var ang := (TAU * float(i) / float(BLAST_SMOKE_CARDS)) + rng.randf_range(-0.32, 0.32)
+		var elev := rng.randf_range(-0.14, 0.40)
+		var dir := Vector3(cos(ang), elev, sin(ang)).normalized()
+		var card := MeshInstance3D.new()
+		card.name = "BlastSootSmoke%d" % i
+		card.mesh = smoke_quad
+		card.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var smat := make_material(SHADER_SOOT_SMOKE, {
+			"soot_color": Color(0.010, 0.010, 0.015, 1.0),
+			"ash_color": Color(0.062, 0.054, 0.066, 1.0),
+			"rim_color": color.lerp(Color(1.0, 0.48, 0.08), 0.45),
+			"ember_color": mid_warm,
+			"opacity": smoke_opacity,
+			"progress": 0.0,
+			"seed_phase": seed_val + float(i) * 4.7,
+			"noise_scale": rng.randf_range(2.4, 3.5),
+			"rim_transmit": 1.35,
+			"ember_strength": 1.15,
+			"soft_distance": 0.38,
+			"billboard": true,
+		})
+		card.material_override = smat
+		var base_sz := eff_r * rng.randf_range(1.28, 1.62)
+		card.position = dir * (eff_r * 0.16)
+		card.scale = Vector3.ONE * (base_sz * 0.58)
+		root.add_child(card)
+		root._smoke_nodes.append(card)
+		root._smoke_mats.append(smat)
+		root._smoke_dirs.append(dir)
+		root._smoke_delays.append(0.008 * float(i))
+		root._smoke_scales.append(base_sz)
+
+	# --- Layer 3b: Ground-hugging etched shock ring with vfx_depth_soft ---
+	var ring := MeshInstance3D.new()
+	ring.name = "BlastGroundShockRing"
+	ring.mesh = ground_quad(eff_r * 1.45)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ring_y := (-origin.y + 0.045) if (origin.y > 0.06 and origin.y <= eff_r * 2.2) else 0.04
+	ring.position = Vector3(0.0, ring_y, 0.0)
+	var ring_mat := make_material(SHADER_SORROW_RIPPLE, {
+		"progress": 0.02,
+		"time_offset": seed_val + 2.1,
+		"deep_color": Color(0.025, 0.008, 0.008, 1.0),
+		"crest_color": color,
+		"foam_color": mid_warm.lerp(hot, 0.45),
+		"refraction_strength": 0.010,
+		"intensity": 1.05 * intensity_scale,
+		"alpha_scale": clampf(alpha_scale * 0.88, 0.25, 1.0),
+		"soft_distance": 0.035,
+		"intersection_width": 0.025,
 	})
-	root.add_child(core)
+	ring.material_override = ring_mat
+	root.add_child(ring)
+	root._ring_node = ring
+	root._ring_mat = ring_mat
 
 	parent.add_child(root)
 	root.global_position = origin
-	root.scale = Vector3.ONE * 0.24
 
-	var tween := root.create_tween()
-	tween.tween_property(root, "scale", Vector3.ONE * 1.28, duration) \
-		.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-	tween.parallel().tween_method(func(v: float) -> void:
-		if is_instance_valid(mat):
-			mat.set_shader_parameter("progress", v)
-		if is_instance_valid(core):
-			core.scale = Vector3.ONE * maxf(0.01, 1.0 - v * 1.35)
-			core.rotation.y = v * 4.5,
-		0.0, 1.0, duration)
-	tween.tween_callback(root.queue_free)
-
-	if spawn_sparks and radius >= 0.28:
-		var spark_count := clampi(int(round(radius * 10.0)), 6, 20)
+	# --- Layer 3a: High-speed velocity-stretched thermal sparks (BoonVfxParticles MultiMesh) ---
+	if spawn_sparks and eff_r >= 0.24:
+		var spark_count := clampi(int(round(eff_r * 13.0)), 10, 26)
 		if preset == Preset.ETHEREAL_PRISM:
-			spark_count = mini(26, spark_count + 5)
+			spark_count = mini(32, spark_count + 6)
 		BoonVfxParticles.spawn_burst(
-			parent, origin, spark_count, duration * 1.35,
-			radius * 2.4, radius * 5.6, radius * 1.2, radius * 3.8,
-			9.5, clampf(radius * 0.065, 0.035, 0.09),
-			hot, color, 2.2 if preset == Preset.PHYSICAL_FLUID else 3.2,
-			origin.x + origin.z + radius, radius * 0.25, 0.0, 1.8)
+			parent, origin, spark_count, maxf(eff_dur * 1.35, 0.42),
+			eff_r * 2.8, eff_r * 6.0, eff_r * 1.2, eff_r * 3.8,
+			10.5, clampf(eff_r * 0.052, 0.032, 0.078),
+			mid_warm, color, 2.2 if preset == Preset.PHYSICAL_FLUID else 2.8,
+			origin.x + origin.z + eff_r, eff_r * 0.22, 0.0, 1.65)
 	return root

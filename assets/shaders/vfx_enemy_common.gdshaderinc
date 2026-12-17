@@ -117,13 +117,16 @@ float vfx_fresnel(float ndv, float power_val) {
 	return pow(clamp(1.0 - ndv, 0.0, 1.0), power_val);
 }
 
-// Studio-calibrated dark temple specular reflection for glossy obsidian/wet crystal.
+// Restrained dark-temple specular accent (70% reduction from legacy studio glint
+// so enemy materials respond primarily to real ReflectionProbe & arena lighting).
+const float VFX_STUDIO_GLINT_SCALE = 0.30;
+
 float vfx_studio_glint(vec3 dir) {
 	float top_key = smoothstep(0.60, 0.72, dir.y) * 1.15;
 	float warm_key = pow(max(dot(dir, normalize(vec3(0.48, 0.68, 0.55))), 0.0), 32.0) * 2.8;
 	float cool_rim = pow(max(dot(dir, normalize(vec3(-0.78, 0.28, -0.56))), 0.0), 22.0) * 1.7;
 	float horizon = smoothstep(0.02, 0.07, dir.y) * (1.0 - smoothstep(0.10, 0.16, dir.y)) * 0.9;
-	return top_key + warm_key + cool_rim + horizon;
+	return (top_key + warm_key + cool_rim + horizon) * VFX_STUDIO_GLINT_SCALE;
 }
 
 // 4-stop blackbody / elemental thermal hue-shift ramp (18-40 deg warm-cool shift across heat decay).

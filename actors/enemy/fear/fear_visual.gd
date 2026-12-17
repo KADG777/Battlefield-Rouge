@@ -391,14 +391,20 @@ func spawn_ghost() -> void:
 		copy.set_bone_pose_rotation(bone, skeleton.get_bone_pose_rotation(bone))
 		copy.set_bone_pose_scale(bone, skeleton.get_bone_pose_scale(bone))
 	copy.force_update_all_bone_transforms()
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.57, 0.25, 0.95, 0.28)
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var material := EnemyVfxStyle.make_shatter_material(
+		1,
+		Color(0.05, 0.02, 0.10),
+		Color(0.57, 0.25, 0.95),
+		Color(0.88, 0.72, 1.0),
+		0.23
+	)
 	for child in ghost.find_children("*", "MeshInstance3D", true, false):
 		(child as MeshInstance3D).material_override = material
 	var tween := ghost.create_tween()
-	tween.tween_property(material, "albedo_color:a", 0.0, 0.5)
+	tween.tween_method(func(v: float) -> void:
+		if is_instance_valid(material):
+			material.set_shader_parameter("fracture_age", v),
+		0.22, 1.0, 0.5)
 	tween.tween_callback(ghost.queue_free)
 
 

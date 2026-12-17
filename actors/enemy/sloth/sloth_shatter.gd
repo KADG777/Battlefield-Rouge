@@ -116,6 +116,7 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 	for fragment in fragments:
 		if fragment["delay"] < 0.001:
 			fragment["released"] = true
+	EnemyVfxStyle.attach_death_flash_light(self, Color(1.0, 0.76, 0.28), to_local(impact_point), 5.6, 5.2, 0.12)
 	started = true
 	show()
 	set_physics_process(true)

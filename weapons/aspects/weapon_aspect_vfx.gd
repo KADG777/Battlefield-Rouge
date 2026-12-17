@@ -310,13 +310,18 @@ class PrismRefractorTower extends Node3D:
 			om.bottom_radius = 0.042
 			om.height = 1.0
 			om.radial_segments = 6
+			om.cap_top = false
+			om.cap_bottom = false
 			outer.mesh = om
 			outer.rotation_degrees.x = 90.0
-			var omat := StandardMaterial3D.new()
-			omat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			omat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			omat.albedo_color = Color(0.84, 0.91, 1.0, 0.52)
-			omat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			var omat := WeaponVFXStyle.make_beam_material(1.0)
+			omat.set_shader_parameter("cold_char", Color(0.015, 0.05, 0.14, 1.0))
+			omat.set_shader_parameter("cold_outer", Color(0.24, 0.68, 1.0, 1.0))
+			omat.set_shader_parameter("cold_mid", Color(0.64, 0.90, 1.0, 1.0))
+			omat.set_shader_parameter("hot_char", Color(0.03, 0.09, 0.20, 1.0))
+			omat.set_shader_parameter("hot_outer", Color(0.42, 0.80, 1.0, 1.0))
+			omat.set_shader_parameter("hot_mid", Color(0.84, 0.96, 1.0, 1.0))
+			omat.set_shader_parameter("core_color", Color(0.95, 0.99, 1.0, 1.0))
 			outer.material_override = omat
 			root_n.add_child(outer)
 
@@ -326,11 +331,16 @@ class PrismRefractorTower extends Node3D:
 			cm.bottom_radius = 0.017
 			cm.height = 1.0
 			cm.radial_segments = 6
+			cm.cap_top = false
+			cm.cap_bottom = false
 			core.mesh = cm
 			core.rotation_degrees.x = 90.0
-			var cmat := StandardMaterial3D.new()
-			cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			cmat.albedo_color = Color(1.0, 0.99, 0.94, 1.0)
+			var cmat := WeaponVFXStyle.make_beam_material(0.0)
+			cmat.set_shader_parameter("cold_outer", Color(0.40, 0.82, 1.0, 1.0))
+			cmat.set_shader_parameter("cold_mid", Color(0.78, 0.95, 1.0, 1.0))
+			cmat.set_shader_parameter("hot_outer", Color(0.55, 0.88, 1.0, 1.0))
+			cmat.set_shader_parameter("hot_mid", Color(0.90, 0.98, 1.0, 1.0))
+			cmat.set_shader_parameter("core_color", Color(1.0, 0.99, 0.96, 1.0))
 			core.material_override = cmat
 			root_n.add_child(core)
 
@@ -350,7 +360,8 @@ class PrismRefractorTower extends Node3D:
 		var outer := entry["outer"] as MeshInstance3D
 		var core := entry["core"] as MeshInstance3D
 		var tip := entry["tip"] as MeshInstance3D
-		var omat := entry["omat"] as StandardMaterial3D
+		var omat := entry["omat"] as ShaderMaterial
+		var cmat := entry["cmat"] as ShaderMaterial
 		var vec := to_pos - from_pos
 		var length := maxf(vec.length(), 0.05)
 		var dir := vec / length
@@ -362,7 +373,26 @@ class PrismRefractorTower extends Node3D:
 		core.scale = Vector3(width, length, width)
 		tip.position = Vector3(0.0, 0.0, -length * 0.5)
 		tip.rotation.z = _spin_angle * 2.4
-		omat.albedo_color = Color(tint.r, tint.g, tint.b, lerpf(0.62, 0.84, heat))
+		var char_c := Color(tint.r * 0.08, tint.g * 0.12, tint.b * 0.22, 1.0)
+		var outer_c := Color(tint.r, tint.g, tint.b, 1.0)
+		var mid_c := tint.lerp(Color(0.92, 0.98, 1.0), 0.45)
+		var clamped_len := clampf(length, 0.1, 120.0)
+		if omat != null:
+			omat.set_shader_parameter("cold_char", char_c)
+			omat.set_shader_parameter("cold_outer", outer_c)
+			omat.set_shader_parameter("cold_mid", mid_c)
+			omat.set_shader_parameter("hot_char", char_c)
+			omat.set_shader_parameter("hot_outer", outer_c)
+			omat.set_shader_parameter("hot_mid", mid_c)
+			omat.set_shader_parameter("heat", clampf(heat, 0.0, 1.0))
+			omat.set_shader_parameter("beam_length", clamped_len)
+		if cmat != null:
+			cmat.set_shader_parameter("cold_outer", outer_c)
+			cmat.set_shader_parameter("cold_mid", mid_c)
+			cmat.set_shader_parameter("hot_outer", outer_c)
+			cmat.set_shader_parameter("hot_mid", mid_c)
+			cmat.set_shader_parameter("heat", clampf(heat, 0.0, 1.0))
+			cmat.set_shader_parameter("beam_length", clamped_len)
 
 	func _hide_all_beams() -> void:
 		for entry in _beam_pool:

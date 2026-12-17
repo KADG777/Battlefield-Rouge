@@ -52,11 +52,10 @@ func _build() -> void:
 	_ceramic = _surface(Color(0.53, 0.11, 0.07), false)
 	_iron = _material(Color(0.105, 0.092, 0.096), 0.45, 0.58)
 	_edge_iron = _material(Color(0.27, 0.22, 0.20), 0.52, 0.50)
-	_muzzle_light = _material(Color(1.0, 0.73, 0.29), 0.0, 1.0)
-	_muzzle_light.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_muzzle_light = _material(Color(0.16, 0.07, 0.03), 0.35, 0.28)
 	_muzzle_light.emission_enabled = true
-	_muzzle_light.emission = Color(1.0, 0.39, 0.08)
-	_muzzle_light.emission_energy_multiplier = 3.0
+	_muzzle_light.emission = Color(1.0, 0.42, 0.10)
+	_muzzle_light.emission_energy_multiplier = 3.2
 	_fire = ShaderMaterial.new()
 	_fire.shader = FIRE
 

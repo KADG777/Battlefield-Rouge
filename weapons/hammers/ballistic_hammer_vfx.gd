@@ -52,7 +52,9 @@ static func _emissive_material(color: Color, additive := false, energy := 2.6) -
 		mat.emission = Color(color.r, color.g, color.b)
 		mat.emission_energy_multiplier = energy
 		if additive:
-			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+			mat.metallic = 0.28
+			mat.roughness = 0.22
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		elif color.a < 0.99:

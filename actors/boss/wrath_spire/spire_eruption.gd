@@ -21,7 +21,7 @@ func _ready() -> void:
 	# Keep marker_material reference for any external reader while rendering the
 	# cracked volcanic fissure shader on the ground disc.
 	marker_material = StandardMaterial3D.new()
-	marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	marker_material.albedo_color = Color(1.0, 0.13, 0.025)
 	marker_material.emission_enabled = true
 	marker_material.emission = marker_material.albedo_color

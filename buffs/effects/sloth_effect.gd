@@ -447,6 +447,38 @@ func _build_amber_field_vfx(center: Vector3, radius: float) -> Node3D:
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(ring)
 
+	# Low-DrawCall single MultiMesh suspended golden crystal dust motes inside the 3A stasis dome.
+	var motes_mmi := MultiMeshInstance3D.new()
+	motes_mmi.name = "SlothStasisGoldDust"
+	motes_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	var mote_count := 18
+	mm.instance_count = mote_count
+	mm.mesh = BoonVfxStyle.faceted_crystal_mesh(0.022, 0.055, 4, true, 0.20)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(absf(seed_val * 997.0 + radius * 73.0)) + 11
+	for i in mote_count:
+		var ang := TAU * float(i) / float(mote_count) + rng.randf_range(-0.22, 0.22)
+		var dist := radius * sqrt(rng.randf_range(0.08, 0.86))
+		var h := rng.randf_range(0.22, maxf(0.55, radius * 0.72))
+		var s := rng.randf_range(0.65, 1.35)
+		var b := Basis.from_euler(Vector3(rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU), 0.0))
+		mm.set_instance_transform(i, Transform3D(b.scaled(Vector3.ONE * s), Vector3(cos(ang) * dist, h, sin(ang) * dist)))
+		mm.set_instance_custom_data(i, Color(0.18, rng.randf_range(0.0, TAU), 0.15, 0.5))
+	motes_mmi.multimesh = mm
+	motes_mmi.material_override = BoonVfxStyle.make_material(BoonVfxStyle.SHADER_PARTICLE, {
+		"char_color": Color(0.10, 0.055, 0.018, 1.0),
+		"outer_color": BoonPalette.COLORS[0],
+		"mid_color": Color(1.0, 0.82, 0.34, 1.0),
+		"core_color": Color(1.0, 0.98, 0.86, 1.0),
+		"hdr_peak": 2.8 if not is_prism else 3.5,
+		"stretch_scale": 0.35,
+		"soft_distance": 0.12,
+	})
+	root.add_child(motes_mmi)
+
 	manager.player.get_parent().add_child(root)
 	root.global_position = center
 	return root

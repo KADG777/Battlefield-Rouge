@@ -22,6 +22,76 @@ const SHADER_BASTION_HALO := preload("res://assets/shaders/vfx_enemy_bastion_hal
 static var active_preset: Preset = _initial_preset()
 static var _mesh_cache: Dictionary = {}
 
+const MAX_DEATH_FLASH_LIGHTS := 4
+const DEATH_FLASH_ENERGY := 5.8
+const DEATH_FLASH_RANGE := 5.4
+const DEATH_FLASH_DURATION := 0.12
+static var _active_death_lights := 0
+
+
+static func active_death_light_count() -> int:
+	return _active_death_lights
+
+
+## Self-contained shadowless death shatter burst OmniLight3D.
+## Strictly owned as a child of the shatter node, concurrency-capped,
+## decays exponentially, and always releases its slot in _exit_tree().
+class EnemyDeathFlashLight extends OmniLight3D:
+	var _age := 0.0
+	var _duration := 0.12
+	var _base_energy := 5.8
+	var _has_slot := false
+
+	func _release_slot() -> void:
+		if _has_slot:
+			_has_slot = false
+			EnemyVfxStyle._active_death_lights = maxi(EnemyVfxStyle._active_death_lights - 1, 0)
+		light_energy = 0.0
+		visible = false
+
+	func _exit_tree() -> void:
+		_release_slot()
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			_release_slot()
+
+	func _process(delta: float) -> void:
+		_age += delta
+		if _age >= _duration:
+			_release_slot()
+			queue_free()
+			return
+		var decay := exp(-_age / maxf(_duration * 0.32, 0.015))
+		light_energy = _base_energy * decay
+
+
+static func attach_death_flash_light(
+		owner_node: Node3D,
+		color: Color,
+		local_offset := Vector3(0.0, 1.0, 0.0),
+		energy := DEATH_FLASH_ENERGY,
+		light_range := DEATH_FLASH_RANGE,
+		duration := DEATH_FLASH_DURATION) -> OmniLight3D:
+	if not is_instance_valid(owner_node) or not owner_node.is_inside_tree():
+		return null
+	if _active_death_lights >= MAX_DEATH_FLASH_LIGHTS:
+		return null
+	_active_death_lights += 1
+	var l := EnemyDeathFlashLight.new()
+	l.name = "EnemyDeathFlashLight"
+	l._has_slot = true
+	l._duration = maxf(duration, 0.04)
+	l._base_energy = energy * (1.20 if active_preset == Preset.CINEMATIC_SURGE else 1.0)
+	l.shadow_enabled = false
+	l.light_color = color
+	l.light_energy = l._base_energy
+	l.omni_range = light_range
+	l.omni_attenuation = 1.4
+	l.position = local_offset
+	owner_node.add_child(l)
+	return l
+
 
 static func _initial_preset() -> Preset:
 	var env_val := OS.get_environment("MIND_FREAK_ENEMY_VFX").strip_edges().to_lower()
@@ -222,17 +292,18 @@ static func crystal_bolt_mesh(radius := 0.10, front_len := 0.34, back_len := 0.4
 	return mesh
 
 
-## Crossed ribbon mesh extending along +Z (behind a projectile flying toward -Z).
+## 3-plane star-cross-section ribbon mesh (0/60/120 deg) extending along +Z
+## (behind a projectile flying toward -Z). Eliminates grazing-angle cardboard cross seams.
 static func crossed_trail_mesh(width := 0.24, length := 1.15) -> ArrayMesh:
-	var key := "trail_%.3f_%.3f" % [width, length]
+	var key := "trail3_%.3f_%.3f" % [width, length]
 	if _mesh_cache.has(key):
 		return _mesh_cache[key]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var hw := width * 0.5
 	var segs := 6
-	for plane_idx in 2:
-		var angle := float(plane_idx) * PI * 0.5
+	for plane_idx in 3:
+		var angle := float(plane_idx) * PI / 3.0
 		var side := Vector3(cos(angle) * hw, sin(angle) * hw, 0.0)
 		for s in segs:
 			var u0 := float(s) / float(segs)

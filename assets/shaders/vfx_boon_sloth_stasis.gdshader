@@ -1,24 +1,29 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabled;
 
 #include "res://assets/shaders/vfx_boon_common.gdshaderinc"
 
-// Sloth Refractive Amber Time-Lag Membrane & Clock-Tick Wave Shader
-// Used for both SlothWave (ground temporal wave disc, mode_dome = 0.0)
-// and SlothAmberField (refractive stasis dome, mode_dome = 1.0).
-// Eliminates the 24 spinning orange boxes and flat yellow plastic bubble.
+// 3A: OW2-Grade Hexagonal Faceted Transparent Crystal Shield & Chrono Wave Shader.
+// Strictly zero grey/orange solid interior fill: dome center stays crystal-clear
+// (alpha <= 0.04) while boundaries are defined by:
+//   1) Razor-thin HDR hexagonal crystal lattice edges
+//   2) Tight AgX white-gold Fresnel silhouette rim
+//   3) Reverse-Z vfx_intersection_rim() glowing floor/pillar contact seam
+//   4) Sparse slow-drifting golden crystal dust motes
 
-uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
 
 uniform float progress : hint_range(0.0, 1.0) = 0.25;
 uniform float fade : hint_range(0.0, 1.0) = 1.0;
 uniform float mode_dome : hint_range(0.0, 1.0) = 0.0;
 uniform float style_mode : hint_range(0.0, 1.0) = 0.0;
 uniform float time_offset = 0.0;
-uniform vec4 amber_deep : source_color = vec4(0.32, 0.14, 0.02, 1.0);
+uniform vec4 amber_deep : source_color = vec4(0.10, 0.055, 0.018, 1.0);
 uniform vec4 amber_gold : source_color = vec4(0.98, 0.68, 0.16, 1.0);
-uniform vec4 glint_color : source_color = vec4(1.0, 0.94, 0.72, 1.0);
-uniform float intensity : hint_range(0.0, 3.0) = 1.15;
+uniform vec4 glint_color : source_color = vec4(1.0, 0.96, 0.80, 1.0);
+uniform float intensity : hint_range(0.0, 3.5) = 1.25;
+uniform float soft_distance : hint_range(0.0, 1.5) = 0.18;
+uniform float intersection_width : hint_range(0.0, 1.5) = 0.44;
 
 varying vec3 local_pos;
 
@@ -27,84 +32,128 @@ void vertex() {
 }
 
 void fragment() {
-	float t = TIME * 0.42 + time_offset; // Slow viscous temporal clock.
+	float t = TIME * 0.42 + time_offset;
 
 	if (mode_dome < 0.5) {
-		// GROUND TIME-LAG WAVE DISC (replaces 24 spinning boxes in SlothWave)
+		// GROUND TIME-LAG WAVE DISC: dark bronze ink trough + razor chrono-dial ticks + depth seam
 		vec2 p = UV * 2.0 - 1.0;
 		float r = length(p);
 		if (r >= 0.88) {
 			discard;
 		}
-		float edge_kill = pow(smoothstep(0.88, 0.66, r), 1.5);
+		float edge_kill = pow(smoothstep(0.88, 0.64, r), 1.55);
 		vec2 dir = r > 1e-4 ? (p / r) : vec2(1.0, 0.0);
 		float ang = atan(dir.y, dir.x);
 
 		float wave_r = mix(0.14, 0.78, progress);
 		float warp = vfx_fbm3(dir * 3.5 + vec2(t * 0.3, -t * 0.2));
-		float r_w = r + (warp - 0.5) * 0.045;
+		float r_w = r + (warp - 0.5) * 0.038;
 
-		// Primary refractive wave lip + inner astrolabe clock-dial hairline + 12/60 ticks.
-		float main_wave = exp(-pow((r_w - wave_r) / 0.068, 2.0));
-		float inner_ring = exp(-pow((r_w - wave_r * 0.80) / 0.015, 2.0));
+		float main_wave = exp(-pow((r_w - wave_r) / 0.052, 2.0));
+		float trough_band = exp(-pow((r_w - (wave_r - 0.075)) / 0.065, 2.0));
+		float inner_ring = exp(-pow((r_w - wave_r * 0.80) / 0.013, 2.0));
 		float major_tick = smoothstep(0.92, 0.99, cos(ang * 12.0 + t * 0.35));
 		float minor_tick = smoothstep(0.88, 0.98, cos(ang * 60.0 - t * 0.25)) * 0.45;
-		float tick_band = exp(-pow((r_w - wave_r * 0.89) / 0.045, 2.0)) * (major_tick + minor_tick);
+		float tick_band = exp(-pow((r_w - wave_r * 0.89) / 0.040, 2.0)) * (major_tick + minor_tick);
 
-		// Suspended crystalline golden dust motes trapped inside the time-lag sheet.
-		vec2 dust_cell = vfx_voronoi_caustics(p * 11.0 + vec2(t * 0.15, -t * 0.12), t * 0.4);
-		float motes = smoothstep(0.16, 0.03, dust_cell.y) * smoothstep(wave_r + 0.04, wave_r - 0.18, r);
-		float sheet = smoothstep(wave_r + 0.05, wave_r - 0.22, r_w) * smoothstep(0.0, 0.14, r);
+		vec2 dust_cell = vfx_voronoi_caustics(p * 12.0 + vec2(t * 0.14, -t * 0.10), t * 0.35);
+		float motes = smoothstep(0.12, 0.025, dust_cell.y) * smoothstep(wave_r + 0.02, wave_r - 0.20, r);
 
-		// Viscous golden screen-space temporal warp refraction (strictly zero before r=0.88).
-		vec2 refract_off = (dir * main_wave * 0.018 + vec2(warp - 0.5) * 0.008) * mix(1.0, 1.45, style_mode) * fade * edge_kill;
-		vec3 bg = vfx_refract_screen(screen_tex, SCREEN_UV, refract_off, mix(0.06, 0.36, style_mode));
+		float depth_soft = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, min(soft_distance, 0.05));
+		float contact_rim = vfx_intersection_rim(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, min(intersection_width, 0.16), 1.65);
 
-		// B-A: Restrained refractive amber glass + carved clock-dial micro-ticks + suspended dust.
-		vec3 ba_col = mix(bg * vec3(1.04, 0.93, 0.72), amber_deep.rgb * 0.7, clamp(sheet * 0.38, 0.0, 0.7))
-			+ amber_gold.rgb * (main_wave * 0.92 + inner_ring * 0.78 + tick_band * 0.85)
-			+ glint_color.rgb * (motes * 1.45 + main_wave * major_tick * 0.65);
-
-		// B-B: High-contrast prismatic chrono-ripple with iridescent amber-cyan edge split.
+		float heat = clamp(main_wave * 0.92 + inner_ring * 0.65 + tick_band * 0.72 + contact_rim * 0.95, 0.0, 1.0);
+		vec3 thermal = vfx_thermal_shift_ramp(
+			heat,
+			amber_deep.rgb * 0.35,
+			amber_gold.rgb * 0.72,
+			amber_gold.rgb,
+			glint_color.rgb,
+			mix(2.6, 3.3, style_mode)
+		);
 		vec3 prism = vfx_prism_spectrum(r * 1.5 + ang * 0.159 - t * 0.4);
-		vec3 bb_col = mix(bg * vec3(1.06, 0.90, 0.78), amber_deep.rgb, clamp(sheet * 0.32, 0.0, 0.65))
-			+ mix(amber_gold.rgb, prism, 0.38) * (main_wave * 1.35 + inner_ring * 1.2 + tick_band * 1.35)
-			+ mix(glint_color.rgb, prism, 0.25) * (motes * 1.9 + main_wave * 0.8);
+		vec3 ink_anchor = amber_deep.rgb * 0.20;
+		vec3 ba_col = mix(ink_anchor, thermal, clamp(heat * 1.15 + motes * 0.85, 0.0, 1.0))
+			+ glint_color.rgb * (motes * 1.85 + main_wave * major_tick * 1.1 + contact_rim * 1.45);
+		vec3 bb_col = mix(ba_col, ba_col * 0.72 + prism * (main_wave * 1.4 + tick_band * 1.2 + contact_rim * 1.2), 0.45);
 
 		ALBEDO = mix(ba_col, bb_col, style_mode) * intensity;
-		float a = clamp(sheet * 0.28 + main_wave * 0.76 + inner_ring * 0.68 + tick_band * 0.62 + motes * 0.7, 0.0, 0.92);
-		ALPHA = a * fade * edge_kill;
+		float a = clamp(trough_band * 0.24 + main_wave * 0.82 + inner_ring * 0.72 + tick_band * 0.68 + motes * 0.78 + contact_rim * 0.88, 0.0, 0.92);
+		ALPHA = a * fade * edge_kill * max(depth_soft, contact_rim * 0.85);
+		if (ALPHA < 0.008) {
+			discard;
+		}
 	} else {
-		// STASIS DOME (replaces flat yellow plastic SphereMesh in SlothAmberField)
+		// 3A STASIS DOME: OW2 Hard-Faceted Transparent Hexagonal Crystal Shield
 		vec3 ndir = normalize(local_pos + vec3(1e-5));
 		float az = atan(ndir.z, ndir.x);
 		float el = ndir.y;
-		float fres = vfx_fresnel(NORMAL, VIEW, mix(2.6, 1.9, style_mode));
 
-		// Equatorial astrolabe clock band + hexagonal amber crystal lattice on grazing edge.
-		vec2 hex = vfx_hex_grid(vec2(az * 4.2, el * 6.5 - t * 0.22));
-		float hex_line = 1.0 - smoothstep(0.02, 0.075, hex.x);
-		float eq_band = exp(-pow((el - 0.12) / 0.045, 2.0));
-		float ticks = smoothstep(0.86, 0.98, cos(az * 24.0 + t * 0.4));
-		float dust = vfx_fbm3(vec2(az * 3.0, el * 4.5 + t * 0.35));
+		float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+		float fres_rim = pow(1.0 - ndv, mix(3.4, 2.7, style_mode));
+		float fres_crest = pow(1.0 - ndv, 6.2);
 
-		vec2 refract_off = NORMAL.xy * 0.020 * mix(1.0, 1.5, style_mode) * (0.35 + 0.65 * fres) * fade;
-		vec3 bg = vfx_refract_screen(screen_tex, SCREEN_UV, refract_off, mix(0.05, 0.38, style_mode));
+		// Crisp thin hexagonal crystal lattice (bright on grazing silhouette & intersection seam)
+		vec2 hex = vfx_hex_grid(vec2(az * 4.4, el * 6.8 - t * 0.16));
+		float hex_edge = 1.0 - smoothstep(0.010, 0.046, hex.x);
+		float hex_inner_glint = (1.0 - smoothstep(0.040, 0.078, hex.x)) * 0.35;
+		float cell_twinkle = 0.68 + 0.32 * sin(t * 2.2 + hex.y * VFX_TAU);
 
-		// Ground skirt fade so the dome settles smoothly on the stone floor.
-		float ground_skirt = smoothstep(-0.22, 0.08, el);
+		// Equatorial astrolabe hairline + 24 micro clock ticks
+		float eq_band = exp(-pow((el - 0.10) / 0.022, 2.0));
+		float ticks = smoothstep(0.90, 0.99, cos(az * 24.0 + t * 0.35));
+		float eq_detail = eq_band * (0.45 + 0.85 * ticks);
 
-		vec3 ba_col = mix(bg * vec3(1.03, 0.95, 0.80), amber_deep.rgb * 0.65, clamp(fres * 0.45, 0.0, 0.72))
-			+ amber_gold.rgb * (fres * 1.15 + hex_line * fres * 0.72 + eq_band * (0.55 + 0.65 * ticks))
-			+ glint_color.rgb * (pow(fres, 3.0) * 0.85 + dust * eq_band * 0.45);
+		// Slow suspended golden crystal dust motes (crisp pinpoint stars, zero haze)
+		vec2 dust_cell = vfx_voronoi_caustics(vec2(az * 7.5, el * 9.5 - t * 0.28), t * 0.45);
+		float dust_mote = smoothstep(0.075, 0.015, dust_cell.y) * smoothstep(0.04, 0.35, el + 0.25);
 
+		// Reverse-Z pillar & floor glowing intersection contact seam (eliminates hard clipping!)
+		float contact_rim = vfx_intersection_rim(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, intersection_width, 1.25);
+		float contact_core = vfx_intersection_rim(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, intersection_width * 0.38, 1.65);
+		float depth_soft = vfx_depth_soft(depth_tex, SCREEN_UV, FRAGCOORD.z, INV_PROJECTION_MATRIX, soft_distance * 0.45);
+
+		// Keep dome interior crystal-clear: hex lines stay whisper-faint at center and surge at rim/contact
+		float rim_gate = clamp(pow(fres_rim, 0.62) * 1.25 + contact_rim * 1.65 + eq_band * 0.55, 0.0, 1.0);
+		float hex_vis = (hex_edge * (0.04 + 0.96 * rim_gate) + hex_inner_glint * rim_gate) * cell_twinkle;
+
+		// Soft bottom fade only where there is no strong intersection seam
+		float ground_skirt = smoothstep(-0.32, -0.02, el);
+		float silhouette_mask = max(ground_skirt, contact_rim);
+
+		// Thermal gold-to-white-hot HDR ramp for AgX highlight rolloff (no muddy solid fill!)
+		float energy_field = clamp(
+			fres_rim * 0.78
+			+ fres_crest * 0.85
+			+ hex_vis * 0.72
+			+ contact_rim * 1.05
+			+ contact_core * 0.95
+			+ eq_detail * 0.58
+			+ dust_mote * 0.90,
+			0.0, 1.0
+		);
+		vec3 shield_col = vfx_thermal_shift_ramp(
+			energy_field,
+			amber_deep.rgb * 0.45,
+			amber_gold.rgb * 0.85,
+			amber_gold.rgb * 1.12,
+			glint_color.rgb,
+			mix(4.2, 5.0, style_mode)
+		);
 		vec3 prism = vfx_prism_spectrum(az * 0.318 + el * 1.4 - t * 0.35);
-		vec3 bb_col = mix(bg * vec3(1.05, 0.92, 0.86), amber_deep.rgb * 0.8, clamp(fres * 0.4, 0.0, 0.7))
-			+ mix(amber_gold.rgb, prism, 0.42) * (fres * 1.6 + hex_line * (0.35 + 0.9 * fres) + eq_band * (0.85 + ticks))
-			+ mix(glint_color.rgb, prism, 0.25) * (pow(fres, 2.2) * 1.25);
+		vec3 bb_col = mix(shield_col, shield_col * 0.78 + prism * (fres_rim * 1.6 + contact_rim * 1.8 + hex_vis * 1.1), 0.42);
+		vec3 final_col = mix(shield_col, bb_col, style_mode) * intensity;
 
-		ALBEDO = mix(ba_col, bb_col, style_mode) * intensity;
-		float a = clamp(0.10 + fres * 0.62 + hex_line * fres * 0.35 + eq_band * 0.42, 0.0, 0.86);
-		ALPHA = a * fade * ground_skirt;
+		// Interior center alpha strictly <= 0.035 (crystal clear, zero plastic shell!)
+		float interior_veil = 0.018 * (0.5 + 0.5 * hex_inner_glint) * ground_skirt;
+		float boundary_alpha = fres_rim * 0.78 + fres_crest * 0.42 + hex_vis * 0.74
+			+ contact_rim * 0.92 + contact_core * 0.45 + eq_detail * 0.52 + dust_mote * 0.82;
+		float a = clamp(interior_veil + boundary_alpha, 0.0, 0.96);
+
+		ALBEDO = final_col;
+		ALPHA = a * fade * silhouette_mask * max(depth_soft, contact_rim * 0.95);
+		if (ALPHA < 0.005) {
+			discard;
+		}
 	}
 }

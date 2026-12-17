@@ -194,9 +194,14 @@ func _ensure_charge_bar() -> void:
 		box.size = Vector3(0.012, 0.005, 0.003)
 		pip.mesh = box
 		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.metallic = 0.62
+		mat.roughness = 0.24
 		mat.albedo_color = CHARGE_DIM
+		mat.emission_enabled = true
+		mat.emission = Color(CHARGE_DIM.r, CHARGE_DIM.g, CHARGE_DIM.b)
+		mat.emission_energy_multiplier = 0.25
 		# 不被枪体遮挡：进度条永远画在最前，靠在枪上也不会被枪管吃掉。
 		mat.no_depth_test = true
 		pip.material_override = mat
@@ -212,7 +217,11 @@ func _refresh_charge_bar() -> void:
 	for index in _charge_pips.size():
 		var mat := _charge_pips[index].material_override as StandardMaterial3D
 		if mat != null:
-			mat.albedo_color = CHARGE_LIT if index < _charge else CHARGE_DIM
+			var lit := index < _charge
+			var col := CHARGE_LIT if lit else CHARGE_DIM
+			mat.albedo_color = col
+			mat.emission = Color(col.r, col.g, col.b)
+			mat.emission_energy_multiplier = 2.4 if lit else 0.25
 		_charge_pips[index].scale = Vector3.ONE
 
 

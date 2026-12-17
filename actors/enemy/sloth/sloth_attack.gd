@@ -49,8 +49,8 @@ var _anchor_conduit: RealmCounterVfx.BastionTetherFx
 var _anchor_prism: MeshInstance3D
 var _orbs: Array[MeshInstance3D] = []
 var _audio: AudioStreamPlayer3D
-var _mat: StandardMaterial3D
-var _detail_mat: StandardMaterial3D
+var _mat: ShaderMaterial
+var _detail_mat: ShaderMaterial
 var _last_radius := 0.0
 var _ground_heights: Dictionary = {}
 static var _cast_tone: AudioStreamWAV
@@ -125,7 +125,7 @@ func _physics_process(delta: float) -> void:
 		_cast_rig.visible = _graphics.visible
 	if elapsed < warning_time():
 		var progress := elapsed / warning_time()
-		_mat.emission_energy_multiplier = 0.35 + progress * 0.5
+		_mat.set_shader_parameter("intensity", 0.55 + progress * 0.65)
 		if kind == 0:
 			if not aim_locked:
 				_update_volley_aim(target.global_position + Vector3.UP * Enemy.AIM_HEIGHT)
@@ -145,7 +145,7 @@ func _physics_process(delta: float) -> void:
 				_time_field.show_charge(progress)
 			else:
 				_ring.scale = Vector3.ONE
-				_mat.albedo_color.a = 0.22 + progress * 0.45
+				_mat.set_shader_parameter("intensity", 0.40 + progress * 0.75)
 			if kind == 1:
 				_update_anchor_visuals_charge(progress)
 			caster.visual.set_shell_open(progress if kind == 2 else 0.0)
@@ -199,8 +199,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _set_gold_color(color: Color) -> void:
-	_mat.albedo_color = color
-	_mat.emission = color
+	_mat.set_shader_parameter("primary_color", color)
+	_mat.set_shader_parameter("rim_color", color.lerp(Color(1.0, 0.96, 0.84), 0.55))
 
 func _update_stasis() -> void:
 	if not target is Player:
@@ -482,16 +482,8 @@ func _annulus(inner: float, outer: float, gap: float, yaw := 0.0) -> MeshInstanc
 	return result
 
 
-static func _material(color: Color) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.albedo_color = color
-	material.emission_enabled = true
-	material.emission = color
-	material.emission_energy_multiplier = 0.55
-	return material
+static func _material(color: Color) -> ShaderMaterial:
+	return EnemyVfxStyle.make_status_material(2, color, color.lerp(Color(1.0, 0.96, 0.84), 0.55), clampf(color.a, 0.45, 1.0))
 
 
 static func prepare_audio() -> void:

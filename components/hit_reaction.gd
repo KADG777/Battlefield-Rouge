@@ -72,9 +72,12 @@ func _ready() -> void:
 		_health.died.connect(_on_died)
 	set_process(false)
 	_overlay = StandardMaterial3D.new()
-	_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_overlay.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
+	_overlay.emission_enabled = true
+	_overlay.emission = Color(1.0, 0.98, 0.94)
+	_overlay.emission_energy_multiplier = 2.2
 
 
 ## True while either effect is playing. For tests.

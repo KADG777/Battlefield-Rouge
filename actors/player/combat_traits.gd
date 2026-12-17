@@ -50,9 +50,12 @@ func _ready() -> void:
 	_held_magazine.rotation = Vector3(-0.15, 0.4, -0.2)
 	_held_magazine.visible = false
 	camera.add_child(_held_magazine)
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color("73f1ff")
+	var material := BoonVfxStyle.make_material(BoonVfxStyle.SHADER_CRYSTAL_PROJ, {
+		"obsidian_color": Color(0.03, 0.08, 0.14, 1.0),
+		"vein_color": Color("73f1ff"),
+		"rim_color": Color(0.92, 0.99, 1.0, 1.0),
+		"emission_strength": 2.4,
+	})
 	for index in 5:
 		var orb := MeshInstance3D.new()
 		var mesh := SphereMesh.new()

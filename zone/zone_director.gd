@@ -613,22 +613,26 @@ func _nearest_spawn(from: Vector3) -> Vector3:
 func _spawn_shockwave_fx() -> void:
 	var ring := MeshInstance3D.new()
 	ring.name = "Shockwave"
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.5
-	mesh.bottom_radius = 0.5
-	mesh.height = 0.2
-	ring.mesh = mesh
-	var material := StandardMaterial3D.new()
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color(0.75, 0.92, 1.0, 0.7)
+	ring.mesh = EnemyVfxStyle.radial_wave_band_mesh(0.76, PI, 64, 5)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material := EnemyVfxStyle.make_shockwave_material(
+		1, Color(0.24, 0.78, 1.0), Color(0.92, 0.98, 1.0), Color(0.02, 0.06, 0.14), 0.0
+	)
+	material.set_shader_parameter("wave_radius", 1.0)
+	material.set_shader_parameter("opacity", 1.0)
 	ring.material_override = material
 	get_parent().add_child(ring)
-	ring.global_position = capture_point.global_position + Vector3(0.0, 0.4, 0.0)
+	ring.global_position = capture_point.global_position + Vector3(0.0, 0.16, 0.0)
+	ring.scale = Vector3(1.0, 1.0, 1.0)
 	var tween := create_tween()
 	tween.set_parallel(true)
-	tween.tween_property(ring, "scale", Vector3(48.0, 1.0, 48.0), 0.75)
-	tween.tween_property(material, "albedo_color:a", 0.0, 0.75)
+	tween.tween_property(ring, "scale", Vector3(24.0, 1.0, 24.0), 0.75)
+	tween.tween_method(func(v: float) -> void:
+		if is_instance_valid(material):
+			material.set_shader_parameter("progress", v)
+			material.set_shader_parameter("wave_radius", lerpf(1.0, 24.0, v))
+			material.set_shader_parameter("opacity", clampf(1.0 - smoothstep(0.32, 1.0, v), 0.0, 1.0)),
+		0.0, 1.0, 0.75)
 	tween.chain().tween_callback(ring.queue_free)
 	var audio := AudioStreamPlayer3D.new()
 	audio.name = "ShockwaveAudio"

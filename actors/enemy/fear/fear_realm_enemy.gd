@@ -35,6 +35,7 @@ var _elapsed := 0.0
 var _line: MeshInstance3D
 var _line_mesh: CylinderMesh
 var _line_material: StandardMaterial3D
+var _line_shader_mat: ShaderMaterial
 var _panic_effect_source: StringName
 var _impact_point := Vector3.INF
 var _impact_direction := Vector3.FORWARD
@@ -78,16 +79,22 @@ func _ready() -> void:
 	_line_mesh = CylinderMesh.new()
 	_line_mesh.top_radius = 0.009
 	_line_mesh.bottom_radius = 0.009
-	_line_mesh.radial_segments = 5
+	_line_mesh.radial_segments = 8
+	_line_mesh.cap_top = false
+	_line_mesh.cap_bottom = false
 	_line.mesh = _line_mesh
 	var red := StandardMaterial3D.new()
-	red.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	red.albedo_color = LOCK_COLOR_IDLE
 	red.emission_enabled = true
 	red.emission = red.albedo_color
 	red.emission_energy_multiplier = 2.0
 	_line_material = red
-	_line.material_override = red
+	_line_shader_mat = WeaponVFXStyle.make_beam_material(0.0)
+	_line_shader_mat.set_shader_parameter("soft_distance", 0.06)
+	_line_shader_mat.set_shader_parameter("opacity", 0.95)
+	_line_shader_mat.set_shader_parameter("hdr_peak", 6.5)
+	_line.material_override = _line_shader_mat
+	_set_lock_line_visual(false)
 	_panic_effect_source = StringName("fear_watcher_panic_%d" % get_instance_id())
 	add_child(_line)
 	_line.hide()
@@ -440,6 +447,8 @@ func _update_lock_line() -> bool:
 	if length > 0.001:
 		_line.global_position = (a + b) * 0.5
 		_line_mesh.height = length
+		if _line_shader_mat != null:
+			_line_shader_mat.set_shader_parameter("beam_length", clampf(length, 0.1, 120.0))
 		var up: Vector3 = (b - a) / length
 		var right: Vector3 = up.cross(Vector3.FORWARD)
 		if right.length_squared() < 0.001:
@@ -461,6 +470,19 @@ func _set_lock_line_visual(panicking: bool) -> void:
 		_line_material.albedo_color = tint
 		_line_material.emission = tint
 		_line_material.emission_energy_multiplier = 3.6 if panicking else 2.0
+		if _line_shader_mat != null:
+			var char_c := Color(tint.r * 0.25, tint.g * 0.05, tint.b * 0.08, 1.0)
+			var mid_c := tint.lerp(Color(1.0, 0.82, 0.86), 0.45)
+			var core_c := Color(1.0, 0.96, 0.98, 1.0) if panicking else tint.lerp(Color(1.0, 0.85, 0.88), 0.65)
+			_line_shader_mat.set_shader_parameter("cold_char", char_c)
+			_line_shader_mat.set_shader_parameter("cold_outer", tint)
+			_line_shader_mat.set_shader_parameter("cold_mid", mid_c)
+			_line_shader_mat.set_shader_parameter("hot_char", char_c)
+			_line_shader_mat.set_shader_parameter("hot_outer", tint)
+			_line_shader_mat.set_shader_parameter("hot_mid", mid_c)
+			_line_shader_mat.set_shader_parameter("core_color", core_c)
+			_line_shader_mat.set_shader_parameter("heat", 1.0 if panicking else 0.25)
+			_line_shader_mat.set_shader_parameter("hdr_peak", 11.0 if panicking else 6.5)
 
 
 func _reset_lock_line_visual() -> void:

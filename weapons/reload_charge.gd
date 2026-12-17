@@ -149,9 +149,10 @@ static func create_model() -> Node3D:
 	mesh.size = Vector3(0.12, 0.26, 0.08)
 	magazine.mesh = mesh
 	var steel := StandardMaterial3D.new()
-	steel.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	steel.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	steel.albedo_color = Color(0.17, 0.2, 0.24)
-	steel.metallic = 0.7
+	steel.metallic = 0.72
+	steel.roughness = 0.28
 	magazine.material_override = steel
 	magazine.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	model.add_child(magazine)
@@ -336,12 +337,14 @@ func _update_trail(point: Vector3) -> void:
 
 static func _glow_material(accent: Color, alpha: float) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.metallic = 0.30
+	material.roughness = 0.22
 	material.albedo_color = Color(accent.r, accent.g, accent.b, alpha)
 	material.emission_enabled = true
 	material.emission = accent
-	material.emission_energy_multiplier = 1.8
+	material.emission_energy_multiplier = 2.4
 	return material
 
 

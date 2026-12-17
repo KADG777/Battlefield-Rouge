@@ -104,6 +104,7 @@ func build(visual: SlothVisual, point: Vector3, direction: Vector3) -> void:
 		piece.angular_velocity = Vector3(cos(index), sin(index * 2.2), 0.7) * 5.2
 	centroid /= maxf(float(SlothShatter._templates.size()), 1.0)
 	_spawn_void_rifts(centroid, surge)
+	EnemyVfxStyle.attach_death_flash_light(self, Color(0.66, 0.32, 1.0), to_local(centroid), 5.6, 5.4, 0.12)
 	release(visual.crystal_material())
 
 func _spawn_void_rifts(origin: Vector3, surge: float) -> void:
