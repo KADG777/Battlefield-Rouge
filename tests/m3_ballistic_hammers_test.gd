@@ -660,6 +660,11 @@ func _check_wrath_shot(hammers: Array[String], secondary: bool, expected: int, b
 	var label := "Wrath shotgun %s" % str(hammers)
 	check(label + " emits %d distinct crystal paths (got %d)" % [expected, bullets.size()],
 		bullets.size() == expected and directions.size() == expected)
+	if "shotgun_wide_fan" in hammers:
+		# Wrath emits on shoot_fired, after the recoil signal adjusts the muzzle.
+		var muzzle := gun._muzzle.global_position
+		check(label + " starts every replacement crystal at the same muzzle",
+			bullets.size() == expected and bullets.all(func(b): return b.global_position.is_equal_approx(muzzle)))
 	check(label + " spends ammo once, respects cooldown and has no instant hit",
 		fired and before - gun.ammo == (2 if secondary else 1) and not gun.try_fire()
 		and shots.size() == 1 and target.health.health == 1000.0)
@@ -798,7 +803,8 @@ func _test_shotgun_fan_motion() -> void:
 			child._process(1.0 / 60.0)
 			var offset := streak.to_global(tail) - muzzle
 			detached = detached and offset.dot(axis) > 0.0 and offset.cross(axis).length() < 0.0001
-			child._process(0.065)
+			# Advance until the tip would be 1 m past the wall without clipping.
+			child._process((child._distance + 1.0 - child._travelled) / Tracer.SPEED)
 			clipped = clipped and absf(streak.to_global(tip).z + 15.0) < 0.001
 			child._process(0.1)
 			clipped = clipped and child.is_queued_for_deletion()
