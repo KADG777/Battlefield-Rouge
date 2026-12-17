@@ -1,0 +1,67 @@
+Godot 4.7.2 stable / Windows / 2026-12-17 / base 700f045 (#489)
+
+Before: upstream runtime with the added shotgun cases (before the final flight-path and cooldown assertions).
+FAIL Wrath shotgun [] emits 8 distinct crystal paths (got 1)
+FAIL Wrath preserves all eight stock scatter directions for the same seed :: []
+FAIL Wrath lands eight hits with 20 damage each and 2.5x knockback :: hits=1 hp=980.0 force=20.0
+FAIL Wrath shotgun ["shotgun_double_barrel"] emits 16 distinct crystal paths (got 1)
+FAIL Wrath shotgun ["shotgun_wide_fan"] emits 14 distinct crystal paths (got 1)
+FAIL Wrath shotgun ["shotgun_wide_fan", "shotgun_double_barrel"] emits 28 distinct crystal paths (got 1)
+FAIL Wrath shotgun ["shotgun_rail_slug", "shotgun_double_barrel"] emits 2 distinct crystal paths (got 1)
+FAIL All eight Wrath pellets ricochet once and gain 1.6x damage :: 1
+M3 BALLISTIC HAMMERS: FAIL (41 checks, 8 failures)
+
+After: actual rays as the reference, actual moving crystals measured at launch and after physics.
+PASS Stock shotgun hits on eight paths
+PASS Wrath shotgun [] emits 8 distinct crystal paths (got 8)
+PASS Wrath shotgun [] spends ammo once, respects cooldown and has no instant hit
+PASS Wrath preserves all eight stock scatter directions for the same seed
+PASS Wrath keeps the stock firing interval
+PASS Wrath lands eight hits with 20 damage each and 2.5x knockback
+PASS Wrath shotgun ["shotgun_double_barrel"] emits 16 distinct crystal paths (got 16)
+PASS Wrath shotgun ["shotgun_double_barrel"] spends ammo once, respects cooldown and has no instant hit
+PASS Wrath shotgun ["shotgun_wide_fan"] emits 14 distinct crystal paths (got 14)
+PASS Wrath shotgun ["shotgun_wide_fan"] spends ammo once, respects cooldown and has no instant hit
+PASS Wrath shotgun ["shotgun_wide_fan", "shotgun_double_barrel"] emits 28 distinct crystal paths (got 28)
+PASS Wrath shotgun ["shotgun_wide_fan", "shotgun_double_barrel"] spends ammo once, respects cooldown and has no instant hit
+PASS Wrath shotgun ["shotgun_rail_slug"] emits 1 distinct crystal paths (got 1)
+PASS Wrath shotgun ["shotgun_rail_slug"] spends ammo once, respects cooldown and has no instant hit
+PASS Wrath shotgun ["shotgun_rail_slug", "shotgun_double_barrel"] emits 2 distinct crystal paths (got 2)
+PASS Wrath shotgun ["shotgun_rail_slug", "shotgun_double_barrel"] spends ammo once, respects cooldown and has no instant hit
+PASS All eight Wrath pellets ricochet once and gain 1.6x damage
+M3 BALLISTIC HAMMERS: ALL PASSED (42 checks, 0 failures)
+
+Regression: --headless, default frame rate, isolated profile. Each process exited 0.
+boon_damage_scaling_test             34   DAMAGE SCALING: 34 checks, 0 failed, completed=true
+boon_offers_test                    123   BOON OFFERS: ALL PASSED (0 failed)
+boon_pipeline_test                   65   BOON PIPELINE: 65 checks, 0 failed, completed=true
+boon_replacement_test                 7   BOON REPLACEMENT: 7 checks, 0 failed
+dual_boons_test                     177   ALL PASSED (0 failed, finished=true)
+gun_feel_test                       169   ALL PASSED (0 failed)
+m3_ballistic_hammers_test            42   M3 BALLISTIC HAMMERS: ALL PASSED (42 checks, 0 failures)
+m3_energy_hammers_test               36   M3-3 ENERGY HAMMERS: ALL PASSED (36 checks, 0 failures)
+m3_hammer_core_test                  36   M3 HAMMER CORE: ALL PASSED (36 checks, 0 failures)
+m5_weapon_aspects_test              101   M5_WEAPON_ASPECTS_TEST: 101 checks, 0 failures
+revolver_fan_hammer_test             50   REVOLVER FAN HAMMER: 50 checks, 0 failures
+weapons_arsenal_test                 54   WEAPONS ARSENAL: 54 checks, 0 failures
+weapons_test                         58   ALL PASSED (0 failed)
+wrath_audio_test                     40   WRATH AUDIO: 40 checks, 0 failures
+wrath_core_test                      21   WRATH CORE: 21 checks, 0 failed, completed=true
+wrath_traits_test                    36   WRATH TRAITS: 36 checks, 0 failed, completed=true
+Total: 1049 passed
+
+Controls and diagnostics
+m5_weapon_aspects_test: pre-existing Engine error 'Parameter "material" is null.' (101 checks pass)
+base-m5_weapon_aspects_test.log: 3 errors, M5_WEAPON_ASPECTS_TEST: 101 checks, 0 failures
+verified-m5_weapon_aspects_test.log: 3 errors, M5_WEAPON_ASPECTS_TEST: 101 checks, 0 failures
+base_native_m5/native.txt: 28 errors, M5_WEAPON_ASPECTS_TEST: 101 checks, 0 failures
+m5_weapon_aspects_test/native.txt: 28 errors, M5_WEAPON_ASPECTS_TEST: 101 checks, 0 failures
+gun_feel_test: --fixed-fps 60 on both upstream and patched code
+  [FAIL] shot 1 uses one voice (3)
+  [FAIL] shot 2 uses another and shot 1 is still ringing (4)
+gun_feel_test: default frame rate
+  [ok] shot 1 uses one voice (1)
+  [ok] shot 2 uses another and shot 1 is still ringing (2)
+ALL PASSED (0 failed)
+Native captures (1280x720, 60 fps): before on 82ce2d0 (#485), after on 700f045 (#489) plus patch.
+Both runs show navmesh rounding and 7 Texture RIDs at shutdown. Before also logged 4 ObjectDB instances.
