@@ -805,7 +805,10 @@ func _on_spawn_tracer(ctx: Dictionary) -> void:
 			VFX.spawn_crystal_bolt(parent, from_pos, to_pos, VFX.RAIL_CYAN, 0.062, 0.26)
 			ctx["handled"] = true
 		&"wide_fan":
-			VFX.spawn_crystal_bolt(parent, from_pos, to_pos, VFX.GOLD_AMBER, 0.036, 0.24)
+			# A point-blank hit can be behind the view model's muzzle.
+			# Consume the effect even then so the fallback cannot draw backwards.
+			if not is_instance_valid(weapon.camera) or (to_pos - from_pos).dot(-weapon.camera.global_basis.z) > 0.0:
+				VFX.spawn_fan_tracer(parent, from_pos, to_pos)
 			ctx["handled"] = true
 		&"wild_fan", &"deflect_empowered":
 			VFX.spawn_crystal_bolt(parent, from_pos, to_pos, VFX.GOLD_AMBER, 0.052, 0.22)

@@ -133,7 +133,23 @@ static func _spawn_light(parent: Node, pos: Vector3, color: Color, energy: float
 	light.global_position = pos
 
 
-## Persistent-fade diamond crystal bolt (echo rounds, ricochet, overpen shrapnel, wide-fan tracers).
+## Use the moving streak alone. The pointed caps of a full-length crystal
+## rod extend past both endpoints and can cross the camera on long shots.
+static func spawn_fan_tracer(parent: Node, from: Vector3, to: Vector3) -> void:
+	if parent == null or _active_count >= MAX_ACTIVE_EFFECTS:
+		return
+	var tracer := Tracer.spawn(parent, from, to, GOLD_AMBER, Tracer.Style.PELLET)
+	if tracer != null:
+		tracer.process_mode = Node.PROCESS_MODE_PAUSABLE
+		_active_count += 1
+		tracer.tree_exiting.connect(_release_fan_tracer, CONNECT_ONE_SHOT)
+
+
+static func _release_fan_tracer() -> void:
+	_active_count -= 1
+
+
+## Persistent-fade diamond crystal bolt (echo rounds, ricochet, overpen shrapnel).
 static func spawn_crystal_bolt(
 	parent: Node,
 	from: Vector3,

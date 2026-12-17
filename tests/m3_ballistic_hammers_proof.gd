@@ -229,7 +229,7 @@ func _capture_all_showcases() -> void:
 	)
 	stage.player.weapon._cooldown = 0.0
 	stage.player.weapon.ballistic_hammers.try_double_barrel()
-	await _frames(2)
+	# _save_shot waits two draws. Catch the travelling fan before it reaches the row.
 	await _save_shot("m3_2_shotgun_wide_fan.png")
 	_clear_nodes(row)
 	await _frames(45)
