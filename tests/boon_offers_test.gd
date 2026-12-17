@@ -77,6 +77,7 @@ func _ready() -> void:
 	manager.equip(opening[0])
 	for i in 20:
 		_check("owned cards and missing prerequisites excluded", BoonOffers.pick(manager, rng).all(func(card): return manager.can_equip(card) and card.id != opening[0].id))
+	_test_same_realm_slots(manager)
 	player.queue_free()
 	await get_tree().process_frame
 	RunState.clear_fixture()
@@ -95,7 +96,9 @@ func _ready() -> void:
 	picker._request_reroll()
 	_check("zone allowance cannot underflow", RunState.boon_rerolls == 0 and picker._reroll.disabled)
 	picker._choose(picker._offered[0])
-	_check("acceptance persists immediately and starts combat", RunState.boons.size() == 1 and RunState.selection_history.size() == 1 and not get_tree().paused)
+	# Native builds finish the close animation before emitting chosen.
+	await picker.tree_exited
+	_check("acceptance persists and starts combat", RunState.boons.size() == 1 and RunState.selection_history.size() == 1 and not get_tree().paused)
 	var stored_id: String = RunState.boons[0].id
 	director._spawn_pedestal()
 	_check("production reward creates matching portal and sigil", director.reward_marker != null and director.reward_marker.show_frame and director.reward_marker.reward == director.reward_sin)
@@ -108,11 +111,96 @@ func _ready() -> void:
 	_check("scene exit preserves current loadout", RunState.boons.size() == 1 and RunState.boons[0].id == stored_id)
 	RunState.start_new_run()
 	_check("new run restores reroll allowance and clears loadout", RunState.boon_rerolls == 2 and RunState.boons.is_empty())
+	await _test_last_open_slot()
 	await get_tree().process_frame
 	OS.delay_msec(250)
 	await get_tree().process_frame
 	print("BOON OFFERS: %s (%d failed)" % ["ALL PASSED" if _failures == 0 else "FAIL", _failures])
 	get_tree().quit(0 if _failures == 0 else 1)
+
+func _test_same_realm_slots(manager: BoonManager) -> void:
+	var rng := RandomNumberGenerator.new()
+	for minimum in [BoonData.Rarity.COMMON, BoonData.Rarity.RARE]:
+		var epic_mult := 2 if minimum == BoonData.Rarity.RARE else 1
+		var hands := 0
+		var missing := 0
+		var stale_rerolls := 0
+		var invalid := 0
+		var covered := 0
+		for held in BoonCatalog.all():
+			if not held.core or not BoonData.is_core_sin(held.sin):
+				continue
+			manager.clear()
+			manager.equip(held)
+			var seen_slots := {}
+			for n in 32:
+				rng.seed = 48200 + n
+				var count := 2 + n % 2
+				var hand: Array[BoonData] = []
+				var previous_slots := {}
+				for _attempt in 2:
+					hand = BoonOffers.pick(manager, rng, count, held.sin, hand, false, minimum, epic_mult)
+					var ids := {}
+					var slots := {}
+					for card in hand:
+						if card.sin != held.sin or not manager.can_equip(card) or card.rarity < minimum:
+							invalid += 1
+						ids[card.id] = true
+						if card.core and manager.slots[card.slot].data == null:
+							slots[card.slot] = true
+							seen_slots[card.slot] = true
+					hands += 1
+					if hand.size() != count or ids.size() != count:
+						invalid += 1
+					if slots.is_empty():
+						missing += 1
+					elif previous_slots.size() < 3 and previous_slots.has_all(slots.keys()):
+						stale_rerolls += 1
+					previous_slots = slots
+			covered += seen_slots.size()
+		_check("same realm floor %d: %d/%d hands missing open core, %d invalid, %d/48 slot pairs" % [
+			minimum, missing, hands, invalid, covered], missing == 0 and invalid == 0 and covered == 48)
+		_check("floor %d: rerolls show a new open slot when available" % minimum, stale_rerolls == 0)
+
+func _test_last_open_slot() -> void:
+	var gun := preload("res://buffs/resources/fear/gaze_pierce.tres")
+	var blade := preload("res://buffs/resources/wrath/wrath_blade_sweep.tres")
+	var dash := preload("res://buffs/resources/sloth/sloth_dash_ripple.tres")
+	var pulse := preload("res://buffs/resources/fear/fear_pulse.tres")
+	var stage := preload("res://maps/realms/fear_1.tscn").instantiate() as RealmStage
+	stage.campaign = true
+	stage.room_index = RunDirector.ROOM_BRANCH
+	stage.room_type = RunDirector.ROOM_TYPE_MINIBOSS
+	stage.is_miniboss = true
+	stage.room_reward = DoorRewardMarker.Reward.FEAR
+	stage.run_seed = 482
+	stage.configure_run(0, [], [], 100.0, [gun, blade, dash])
+	add_child(stage)
+	await get_tree().process_frame
+	stage._fulfill_room_reward()
+	var picker := stage.selection as BoonPicker
+	var manager := stage.player.boons
+	_check("three realms equipped: elite Fear gift includes the last open Pulse slot",
+		is_instance_valid(picker) and picker._offered.any(func(card): return card.id == pulse.id))
+	if is_instance_valid(picker):
+		await _proof("07-fear-elite.png")
+		picker._request_reroll()
+		var offered: BoonData
+		for card in picker._offered:
+			if card.id == pulse.id:
+				offered = card
+		_check("reroll retains the only open core at Rare+ without changing the catalog",
+			offered != null and offered.rarity >= BoonData.Rarity.RARE and pulse.rarity == BoonData.Rarity.COMMON)
+		await _proof("08-fear-reroll.png")
+		if offered != null:
+			picker._choose(offered)
+			await picker.tree_exited
+			_check("choosing Pulse keeps all three equipped cores and fills the fourth slot",
+				stage.exit_ready and manager.has(gun.id) and manager.has(blade.id) and manager.has(dash.id) and manager.has(pulse.id))
+		else:
+			picker.dismiss_for_transition()
+	stage.queue_free()
+	await get_tree().process_frame
 
 func _check(label: String, passed: bool) -> void:
 	print(("PASS " if passed else "FAIL ") + label)

@@ -1,0 +1,52 @@
+2026-12-17 | Godot 4.7.2 | comparison against c7c7265 | selected console lines
+
+Before (new assertions on unchanged BoonOffers)
+FAIL same realm floor 0: 276/1024 hands missing open core, 0 invalid, 48/48 slot pairs
+FAIL same realm floor 1: 1024/1024 hands missing open core, 288 invalid, 0/48 slot pairs
+
+After (seed 48200..48231, 16 starting cores, 2/3 choices, first draw and reroll)
+PASS same realm floor 0: 0/1024 hands missing open core, 0 invalid, 48/48 slot pairs
+PASS floor 0: rerolls show a new open slot when available
+PASS same realm floor 1: 0/1024 hands missing open core, 0 invalid, 48/48 slot pairs
+PASS floor 1: rerolls show a new open slot when available
+PASS three realms equipped: elite Fear gift includes the last open Pulse slot
+PASS reroll retains the only open core at Rare+ without changing the catalog
+PASS choosing Pulse keeps all three equipped cores and fills the fourth slot
+PASS: Fear shop gift offers another core after the gun
+PASS: shop purchase keeps the original gun and equips the second core
+
+Headless | --fixed-fps 60 | scene / passed checks / final status
+boon_offers_test                 123  BOON OFFERS: ALL PASSED (0 failed)
+shop_crystal_orbs_test            15  SHOP CRYSTAL ORBS SUMMARY: 15 passed, 0 failed
+balance_boon_pool_test            20  BALANCE & BOON POOL: 20 checks, 0 failed
+realm_intro_test                  19  REALM INTRO: 19 checks, 0 failed
+m2_shop_miniboss_test             53  M2 SHOP & MINIBOSS SUMMARY: 53 passed, 0 failed
+m4_keepsakes_test                 58  M4-2 KEEPSAKES TEST SUMMARY: 58 passed, 0 failed
+boon_picker_test                  22  BOON PICKER: ALL PASSED (0 failed)
+boon_pipeline_test                65  BOON PIPELINE: 65 checks, 0 failed, completed=true
+boon_replacement_test              7  BOON REPLACEMENT: 7 checks, 0 failed
+pulse_slot_test                   29  ALL PASSED
+dual_boons_test                  177  ALL PASSED (0 failed, finished=true)
+pride_edicts_test                 56  PRIDE EDICTS TEST: 56 checks, 0 failed
+mind_resonance_test               53  MIND RESONANCE TEST: ALL PASSED (53 checks)
+m4_crown_mirror_test              49  M4 CROWN MIRROR: 49 checks, 0 failed
+m5_edicts_heat_test              214  M5_EDICTS_HEAT_TEST PASS (214 checks)
+hades_boon_orb_spawn_test         56  HADES BOON ORB SPAWN TEST: ALL PASSED (56 checks, 0 failed)
+talent_orb_ingame_test           118  ALL PASSED (118 checks, 0 failed)
+realm_stage_test                  27  REALM STAGE: 27 checks, 0 failed
+run_director_test                125  ALL PASSED (125 checks)
+19 scenes, 1286 passed checks
+
+Native | --resolution 1280x720 --fixed-fps 60 | boon_offers_test
+127 passed checks
+PASS native production proof 07-fear-elite.png
+PASS native production proof 08-fear-reroll.png
+BOON OFFERS: ALL PASSED (0 failed)
+
+Warnings (deduplicated)
+WARNING: 11 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+WARNING: 6 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+WARNING: 7 RIDs of type "Texture" were leaked.
+WARNING: Property agent_max_climb is floored to cell_height voxel units and loses precision.
+WARNING: Property agent_radius is ceiled to cell_size voxel units and loses precision.
+WARNING: Property border_size is ceiled to cell_size voxel units and loses precision.

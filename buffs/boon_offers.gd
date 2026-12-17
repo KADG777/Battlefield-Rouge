@@ -349,24 +349,34 @@ static func _pick_strict_sin(candidates: Array[BoonData], manager: BoonManager, 
 	var result: Array[BoonData] = []
 	if count <= 0:
 		return result
-	var pool: Array[BoonData] = candidates.duplicate()
-	if min_rarity > BoonData.Rarity.COMMON:
-		var elevated: Array[BoonData] = []
-		for card in pool:
-			if card.rarity >= min_rarity:
-				elevated.append(card)
-		if elevated.is_empty():
-			return result
-		pool = elevated
+	var has_core := manager != null and manager.has_sin_core(sin_filter)
 	var prev_ids := _id_set(previous)
+	var pool: Array[BoonData] = []
 	var fresh: Array[BoonData] = []
-	for card in pool:
+	var open_cores: Array[BoonData] = []
+	var fresh_cores: Array[BoonData] = []
+	for candidate in candidates:
+		var card := candidate
+		var fills_slot := has_core and card.core and card.sin == sin_filter and manager.slots[card.slot].data == null
+		if card.rarity < min_rarity:
+			# 四系核心的基础品质都是普通。精英奖励只为同系空槽生成稀有副本。
+			if not fills_slot or min_rarity != BoonData.Rarity.RARE:
+				continue
+			card = with_rarity(card, min_rarity)
+		pool.append(card)
+		if fills_slot:
+			open_cores.append(card)
 		if not prev_ids.has(card.id):
 			fresh.append(card)
+			if fills_slot:
+				fresh_cores.append(card)
 	if fresh.size() >= count:
 		pool = fresh
+	# 重抽优先换一个空槽。若空槽都展示过，允许保底位重现其中一张。
+	if not fresh_cores.is_empty():
+		open_cores = fresh_cores
 	var epic_mult := maxi(epic_weight_multiplier, 1)
-	result.append_array(_draw(pool, rng, count, manager, epic_mult, extra_rare_epic_bonus, 1))
+	result.append_array(_draw(pool, rng, count, manager, epic_mult, extra_rare_epic_bonus, 1, open_cores))
 	result = _apply_rolled_rarities(result, rng, rare_epic_bonus)
 	if result.size() < count and min_rarity == BoonData.Rarity.COMMON and manager != null:
 		var only_sin: Array[int] = [sin_filter]
@@ -409,7 +419,7 @@ static func _resonance_fallback(manager: BoonManager, rng: RandomNumberGenerator
 ## 当 R7-A（律令精选）、R7-B（双生共鸣）或心锚信物激活时，按目标组出现率增幅进行高精度整数重加权。
 static func _draw(pool: Array[BoonData], rng: RandomNumberGenerator, count: int,
 		manager: BoonManager, epic_weight_multiplier: int = 1, extra_rare_epic_bonus: float = 0.0,
-		max_swaps: int = -1) -> Array[BoonData]:
+		max_swaps: int = -1, open_cores: Array[BoonData] = []) -> Array[BoonData]:
 	var picked: Array[BoonData] = []
 	if count <= 0:
 		return picked
@@ -428,7 +438,11 @@ static func _draw(pool: Array[BoonData], rng: RandomNumberGenerator, count: int,
 			if not _would_replace(card, manager):
 				no_swaps.append(card)
 		remaining = no_swaps
+	var needs_core := not open_cores.is_empty()
 	while picked.size() < count and not remaining.is_empty():
+		# 前面没抽到空槽核心时，才限制最后一张。沿用原有权重和随机流。
+		if needs_core and picked.size() == count - 1:
+			remaining.assign(open_cores)
 		var weights := _effective_weights(remaining, manager, epic_weight_multiplier, rare_epic_bonus, dual_leg_bonus)
 		var total := 0
 		for w in weights:
@@ -444,6 +458,8 @@ static func _draw(pool: Array[BoonData], rng: RandomNumberGenerator, count: int,
 				break
 		var chosen_card: BoonData = remaining[chosen]
 		picked.append(chosen_card)
+		if needs_core and open_cores.has(chosen_card):
+			needs_core = false
 		remaining.remove_at(chosen)
 		if max_swaps > 0 and manager != null and _would_replace(chosen_card, manager):
 			swaps_drawn += 1
