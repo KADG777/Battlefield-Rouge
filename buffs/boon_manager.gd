@@ -13,6 +13,7 @@ signal pride_reward_granted(card_id: String, payload: Dictionary)
 signal rift_changed
 signal rift_transformed(entry: Dictionary)
 signal mirror_unbalanced_triggered(damage_bonus: float, slow_duration: float, buff_duration: float)
+signal cross_link_fired(card_id: String, from_kind: StringName, to_kind: StringName, to_sin: int, position: Vector3)
 
 const MIRROR_UNBALANCED_SLOW_DURATION := 0.8
 const MIRROR_UNBALANCED_BUFF_DURATION := 2.0
@@ -34,6 +35,27 @@ const BASE_PULSE_RADIUS := 4.5
 const BASE_PULSE_COOLDOWN := 7.5
 const BASE_PULSE_KNOCKBACK_FORCE := 5.2
 const BASE_PULSE_STAGGER := 0.30
+
+## 皇冠联律：跨武器触发的联律基准伤害（触发源没有直接伤害时使用）。
+const CROSS_BASE_DAMAGE := 20.0
+const CROSS_MAX_CHANCE := 0.90
+## 联律专属表现的爆闪尺寸与时长（比普通赐福触发更大、更久，配合目标心魔色）。
+const CROSS_FX_RADIUS := 1.05
+const CROSS_FX_DURATION := 0.42
+
+## 异相破绽：敌人身上叠加的不同异常种类越多，受到的伤害与暴击率越高。
+## 至少 2 种起效（1 种不算叠加），最多计 4 种；达到 3 种触发一次「崩解」。
+const DEBUFF_KIND_CAP := 4
+const DEBUFF_DAMAGE_PER_KIND := 0.08
+const DEBUFF_CRIT_PER_KIND := 0.03
+const DEBUFF_BREAKDOWN_KINDS := 3
+const DEBUFF_BREAKDOWN_COOLDOWN := 6.0
+const DEBUFF_BREAKDOWN_BASE := 18.0
+const DEBUFF_BREAKDOWN_PER_KIND := 6.0
+const DEBUFF_BREAKDOWN_VULNERABLE := 0.15
+const DEBUFF_BREAKDOWN_VULNERABLE_TIME := 3.0
+const DEBUFF_SCAN_INTERVAL := 0.15
+const DEBUFF_BREAKDOWN_COLOR := Color(0.93, 0.82, 0.48)
 
 ## Diminishing Pom bonus increments per level step (Lv1=1.00 -> Lv2=1.40 -> Lv3=1.65 -> Lv4=1.80 -> Lv5=1.90 -> Lv6=1.98).
 const POM_STEP_BONUS: Array[float] = [0.40, 0.25, 0.15, 0.10, 0.08]
@@ -248,6 +270,9 @@ var _keepsake_bonuses: Dictionary = {}
 var _mirror_mended_rooms: Dictionary = {}
 var _unbalanced_slow_left := 0.0
 var _unbalanced_triggered_this_dash := false
+var _breakdown_cooldown: Dictionary = {}
+var _breakdown_scan := 0.0
+var _catalog_params: Dictionary = {}
 
 func _init() -> void:
 	for index in 5:
@@ -1107,6 +1132,8 @@ func dispatch(event: StringName, context: Dictionary) -> void:
 		var chance := 0.0
 		if depth == 0:
 			chance = stats.get_value(Stats.CRIT_CHANCE) + float(context.get("crit_chance_add", 0.0))
+			if context.get("source") == player:
+				chance += debuff_crit_bonus(context.get("target") as Node)
 		elif context.get("source") == player and rift != null:
 			chance = rift.aftershock_crit_bonus()
 		if chance > 0.0 and rng.randf() < chance:
@@ -1168,6 +1195,23 @@ func _enemy_before_damage(context: Dictionary) -> void:
 	# participate, while a context already passed through hit_before cannot double.
 	_scale_outgoing_damage(context)
 	_apply_mirror_outgoing_modifiers(context)
+	if context.get("source") == player and not bool(context.get("skip_debuff_bonus", false)):
+		var victim := context.get("target") as Node
+		if victim == null and context.get("health") is Node:
+			victim = (context.get("health") as Node).get_parent()
+		var flags := enemy_debuff_flags(victim)
+		var kinds := 0
+		for key in flags.keys():
+			if bool(flags[key]):
+				kinds += 1
+		if kinds >= 2:
+			var covered := 2 if _privileged_status_active(victim, flags) else 1
+			var steps := mini(kinds, DEBUFF_KIND_CAP) - covered
+			if steps > 0:
+				var fragility := DEBUFF_DAMAGE_PER_KIND * float(steps)
+				context.damage = float(context.get("damage", 0.0)) * (1.0 + fragility)
+				context["debuff_fragility"] = kinds
+				context["debuff_fragility_bonus"] = fragility
 	if context.get("source") == player:
 		if rift != null and not context.get("rift_post_dash_applied", false):
 			var dash_mul := rift.post_dash_damage_multiplier()
@@ -1179,9 +1223,10 @@ func _enemy_before_damage(context: Dictionary) -> void:
 			var depth := int(context.get("proc_depth", 0))
 			var aftershock_bonus := rift.aftershock_crit_bonus() if rift != null else 0.0
 			var mirror_crit_add := float(context.get("crit_chance_add", 0.0))
+			var debuff_crit := debuff_crit_bonus(context.get("target") as Node)
 			var chance := 0.0
-			if depth == 0 and (aftershock_bonus > 0.0 or mirror_crit_add > 0.0):
-				chance = stats.get_value(Stats.CRIT_CHANCE) + mirror_crit_add
+			if depth == 0 and (aftershock_bonus > 0.0 or mirror_crit_add > 0.0 or debuff_crit > 0.0):
+				chance = stats.get_value(Stats.CRIT_CHANCE) + mirror_crit_add + debuff_crit
 			elif depth > 0 and aftershock_bonus > 0.0:
 				chance = aftershock_bonus
 			if chance > 0.0 and rng.randf() < chance:
@@ -1295,6 +1340,268 @@ func apply_damage(target: Node, amount: float, context: Dictionary = {}) -> floa
 func aoe(center: Vector3, radius: float, amount: float, context: Dictionary = {}) -> void:
 	for target in targets_in_radius(center, radius):
 		apply_damage(target, amount, context)
+
+
+## ── 皇冠联律：跨心魔同型叠加 ──────────────────────────────────────────
+## 某个槽位（GUN/BLADE/DASH/PULSE）当前装备的核心卡所属心魔系；未装备核心返回 -1。
+func slot_core_sin(slot: int) -> int:
+	if slot < 0 or slot >= slots.size():
+		return -1
+	var card := slots[slot].data
+	if card == null or not card.core:
+		return -1
+	return int(card.sin)
+
+
+## 某个槽位是否装备了对应心魔系的核心卡。
+func slot_has_sin_core(slot: int, sin: int) -> bool:
+	return slot_core_sin(slot) == sin
+
+
+func cross_slot_ready(weapon_kind: StringName) -> bool:
+	if weapon_kind == &"gun":
+		return slots.size() > BoonData.Slot.GUN and slots[BoonData.Slot.GUN].data != null
+	if weapon_kind == &"blade":
+		return slots.size() > BoonData.Slot.BLADE and slots[BoonData.Slot.BLADE].data != null
+	if weapon_kind == &"dash":
+		return slots.size() > BoonData.Slot.DASH and slots[BoonData.Slot.DASH].data != null
+	if weapon_kind == &"pulse":
+		return pulse_card() != null
+	return false
+
+
+## 读取某张卡资源里作者写定的参数（不管是否已装备），供跨心魔借用未装备核心时使用。
+func authored_parameter(boon_id: String, key: String, fallback: float) -> float:
+	if not _catalog_params.has(boon_id):
+		var found: Dictionary = {}
+		for card in BoonCatalog.all():
+			if card.id == boon_id:
+				found = card.parameters.duplicate(true)
+				break
+		_catalog_params[boon_id] = found
+	return float((_catalog_params[boon_id] as Dictionary).get(key, fallback))
+
+
+## 以 weapon_kind（gun / blade）的命中语义，对目标模拟一次受控的联律命中。
+## context.cross_sin 指定借用哪个心魔系的同型核心效果；该系必须有核心装备在身上。
+## 这次命中带 cross_triggered 标记：不会再次触发皇冠联律，也不会扩散到各系被动特性。
+func cross_hit(weapon_kind: StringName, target: Node, amount: float, context: Dictionary = {}) -> bool:
+	if not _active or amount <= 0.0:
+		return false
+	if weapon_kind != &"gun" and weapon_kind != &"blade":
+		return false
+	var cross_sin := int(context.get("cross_sin", -1))
+	if cross_sin < 0 or not has_sin_core(cross_sin):
+		return false
+	if not is_instance_valid(target):
+		return false
+	var target_health := health_of(target)
+	if target_health == null or target_health.is_dead():
+		return false
+	var target_node := target as Node3D
+	var hit_position: Vector3 = context.get("position", target_node.global_position + Vector3.UP if target_node != null else Vector3.ZERO)
+	var hit_direction: Vector3 = context.get("direction", Vector3.ZERO)
+	var ctx := {
+		"kind": weapon_kind,
+		"tag": &"pride_cross",
+		"proc_depth": 0,
+		"source": player,
+		"position": hit_position,
+		"direction": hit_direction,
+		"damage_scaled": true,
+		"cross_triggered": true,
+		"cross_sin": cross_sin,
+	}
+	apply_damage(target, amount, ctx)
+	return true
+
+
+## 触发心魔系 cross_sin 的同型脉冲核心：朝 direction 释放一次脉冲，不占用 C 键冷却。
+func cross_pulse_cast(origin: Vector3, direction: Vector3, context: Dictionary = {}) -> bool:
+	var cross_sin := int(context.get("cross_sin", -1))
+	if not _active or cross_sin < 0 or not has_sin_core(cross_sin):
+		return false
+	if health != null and health.is_dead():
+		return false
+	if is_pulse_locked():
+		return false
+	var dir := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.FORWARD
+	if dir.length_squared() < 0.0001 and is_instance_valid(player):
+		dir = (-player.global_basis.z).normalized()
+	var card := pulse_card()
+	var ctx := {
+		"kind": &"pulse",
+		"card": card,
+		"card_id": card.id if card != null else &"pride_cross_pulse",
+		"source": player,
+		"origin": origin,
+		"position": origin,
+		"direction": dir,
+		"proc_depth": 0,
+		"handled": false,
+		"cooldown": 0.0,
+		"tag": &"pride_cross_pulse",
+		"cross_triggered": true,
+		"cross_sin": cross_sin,
+	}
+	dispatch(&"pulse_cast", ctx)
+	return bool(ctx.get("handled", false))
+
+
+## 触发心魔系 cross_sin 的同型冲刺核心——在 position 处引发一次冲刺核心效果，不消耗冲刺次数。
+func cross_dash_cast(position: Vector3, direction: Vector3, context: Dictionary = {}) -> bool:
+	var cross_sin := int(context.get("cross_sin", -1))
+	if not _active or cross_sin < 0 or not has_sin_core(cross_sin):
+		return false
+	if health != null and health.is_dead():
+		return false
+	var dir := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.FORWARD
+	dispatch(&"cross_dash", {
+		"kind": &"dash",
+		"tag": &"pride_cross_dash",
+		"source": player,
+		"position": position,
+		"origin": position,
+		"direction": dir,
+		"dealt": 0.0,
+		"proc_depth": 0,
+		"cross_triggered": true,
+		"cross_sin": cross_sin,
+	})
+	return true
+
+
+## 联律成功触发时的专属表现：目标心魔色的大爆闪，并广播给 HUD 播放联律提示与提示音。
+func cross_feedback(card_id: String, from_kind: StringName, to_kind: StringName, to_sin: int, point: Vector3) -> void:
+	if player != null and player.get_parent() != null:
+		var color: Color = BoonPalette.COLORS[clampi(to_sin, 0, BoonPalette.COLORS.size() - 1)]
+		var node := BoonVfxStyle.spawn_volumetric_burst(
+			player.get_parent(), point, color, CROSS_FX_RADIUS, CROSS_FX_DURATION, true, 1.0, 1.25
+		)
+		if node != null:
+			_feedback.append(node)
+	cross_link_fired.emit(card_id, from_kind, to_kind, to_sin, point)
+
+
+## ── 异相破绽：不同异常种类叠加 ─────────────────────────────────────────
+## 统计目标当前叠加的不同异常种类：迟滞、恐慌裂面、溶蚀、击退失衡、
+## 其他控制/减速、易伤、冻结。同一种异常无论层数只计 1 种。
+func enemy_debuff_flags(enemy: Node) -> Dictionary:
+	if not is_instance_valid(enemy):
+		return {"latency": false, "panic": false, "erosion": false, "spite": false, "control": false}
+	var latency := false
+	var panic := false
+	var erosion := false
+	var spite := false
+	var control := false
+	for child in enemy.get_children():
+		if child is LatencyStatus:
+			latency = latency or bool(child.get("active"))
+		elif child is PanicFlawStatus:
+			panic = panic or bool(child.call("is_active"))
+		elif child is ErosionStatus:
+			erosion = erosion or (bool(child.get("active")) and int(child.get("layers")) > 0)
+		elif child is SpiteStatus:
+			spite = spite or bool(child.call("is_active"))
+		elif child is CrystalSlumberStatus:
+			# 冻结归入「控制」一种异常，不单独再计一种。
+			control = control or bool(child.call("is_frozen"))
+	var entry: Dictionary = _statuses.get(enemy.get_instance_id(), {})
+	var sources: Dictionary = entry.get("sources", {})
+	for source in sources.keys():
+		if source == &"sloth_latency":
+			# 迟滞自带的减速已计入 latency 种类，不重复计作控制。
+			latency = true
+			continue
+		var value: Dictionary = sources[source]
+		if bool(value.get("stun", false)) or float(value.get("time", 1.0)) <= 0.05:
+			control = true
+		elif float(value.get("move", 1.0)) < 0.995 or float(value.get("time", 1.0)) < 0.995:
+			control = true
+	if not control and "boon_stunned" in enemy and bool(enemy.get("boon_stunned")):
+		control = true
+	if not control and enemy.has_method("effective_external_slow_scale"):
+		if float(enemy.call("effective_external_slow_scale")) < 0.995:
+			control = true
+	return {"latency": latency, "panic": panic, "erosion": erosion, "spite": spite, "control": control}
+
+
+## 统计目标当前叠加的不同异常种类：迟滞、恐慌裂面、溶蚀、击退失衡、
+## 其他控制/减速、易伤、冻结。同一种异常无论层数只计 1 种。
+func enemy_debuff_kinds(enemy: Node) -> int:
+	var flags := enemy_debuff_flags(enemy)
+	var kinds := 0
+	for key in flags.keys():
+		if bool(flags[key]):
+			kinds += 1
+	return kinds
+
+
+## 双系特权（DualBoonManager privileged_status_multiplier）已覆盖的四种核心异常数。
+func _core_sin_status_count(flags: Dictionary) -> int:
+	var count := 0
+	for key in ["latency", "panic", "erosion", "spite"]:
+		if bool(flags.get(key, false)):
+			count += 1
+	return count
+
+
+## 双系特权（1.4×）是否会在本次伤害上生效：已装备任意卡且目标带有 ≥2 种核心系异常。
+## 生效时破绽不再重复给前两种异常加成，只追加第 3 种起的额外部分。
+func _privileged_status_active(enemy: Node, flags: Dictionary) -> bool:
+	return _core_sin_status_count(flags) >= 2 and not all_equipped().is_empty()
+
+
+func debuff_crit_bonus(enemy: Node) -> float:
+	var flags := enemy_debuff_flags(enemy)
+	var kinds := enemy_debuff_kinds(enemy)
+	if kinds < 2:
+		return 0.0
+	var covered := 2 if _privileged_status_active(enemy, flags) else 1
+	var steps := mini(kinds, DEBUFF_KIND_CAP) - covered
+	if steps <= 0:
+		return 0.0
+	return DEBUFF_CRIT_PER_KIND * float(steps)
+
+
+func _tick_debuff_breakdown(delta: float) -> void:
+	for id in _breakdown_cooldown.keys():
+		var left := float(_breakdown_cooldown.get(id, 0.0)) - delta
+		if left <= 0.0:
+			_breakdown_cooldown.erase(id)
+		else:
+			_breakdown_cooldown[id] = left
+	_breakdown_scan -= delta
+	if _breakdown_scan > 0.0:
+		return
+	_breakdown_scan = DEBUFF_SCAN_INTERVAL
+	for enemy in enemies():
+		if not is_instance_valid(enemy) or _breakdown_cooldown.has(enemy.get_instance_id()):
+			continue
+		var kinds := enemy_debuff_kinds(enemy)
+		if kinds < DEBUFF_BREAKDOWN_KINDS:
+			continue
+		_trigger_debuff_breakdown(enemy, kinds)
+
+
+func _trigger_debuff_breakdown(enemy: Node3D, kinds: int) -> void:
+	var id := enemy.get_instance_id()
+	_breakdown_cooldown[id] = DEBUFF_BREAKDOWN_COOLDOWN
+	var point := enemy.global_position + Vector3.UP
+	var capped := mini(kinds, DEBUFF_KIND_CAP)
+	var amount := DEBUFF_BREAKDOWN_BASE + DEBUFF_BREAKDOWN_PER_KIND * float(capped)
+	dispatch(&"debuff_breakdown", {"target": enemy, "kinds": kinds, "position": point})
+	apply_damage(enemy, amount, {
+		"kind": &"proc",
+		"tag": &"debuff_breakdown",
+		"proc_depth": 1,
+		"position": point,
+		"damage_scaled": true,
+		"skip_debuff_bonus": true,
+	})
+	if is_instance_valid(enemy) and enemy.has_method("apply_counter_vulnerability"):
+		enemy.call("apply_counter_vulnerability", DEBUFF_BREAKDOWN_VULNERABLE_TIME, DEBUFF_BREAKDOWN_VULNERABLE, &"debuff_breakdown")
+	feedback(point, DEBUFF_BREAKDOWN_COLOR, 0.9)
 
 func grant_shield(amount: float, duration: float = 0.0, capacity_hint: float = 0.0) -> void:
 	shield_amount += maxf(amount, 0.0)
@@ -1491,6 +1798,7 @@ func _physics_process(delta: float) -> void:
 	_tick_statuses(_statuses, delta, false)
 	_tick_statuses(_projectile_statuses, delta, true)
 	_tick_boss_cc(delta)
+	_tick_debuff_breakdown(delta)
 	if _shield_left > 0.0:
 		_shield_left -= delta
 		if _shield_left <= 0.0:

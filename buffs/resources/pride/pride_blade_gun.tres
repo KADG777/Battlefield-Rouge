@@ -5,14 +5,14 @@
 
 [resource]
 script = ExtResource("1")
-id = "pride_flow_cadence"
-name = "连贯节奏"
+id = "pride_blade_gun"
+name = "刃起枪响"
 sin = 4
 slot = 3
 rarity = 0
 core = false
-description = "击杀后 3.5 秒内移速 +20%、后坐力 -40%（再次击杀刷新计时）。"
+description = "战刃命中时，有 50% 概率触发一次枪械槽心魔的战刃效果。"
 stat_modifiers = {}
 script_hook = ExtResource("2")
-parameters = {"kill_speed_bonus": 0.2, "recoil_reduction": 0.4, "flow_duration": 3.5}
-pom_keys = Array[String](["kill_speed_bonus"])
+parameters = {"chance": 0.5, "ratio": 0.5}
+pom_keys = Array[String]([])

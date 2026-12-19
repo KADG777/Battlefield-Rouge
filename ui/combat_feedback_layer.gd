@@ -46,6 +46,7 @@ var hurt_audio: AudioStreamPlayer
 var hurt_heavy_audio: AudioStreamPlayer
 var heartbeat: AudioStreamPlayer
 var low_hp_alert_audio: AudioStreamPlayer
+var cross_audio: AudioStreamPlayer
 
 var kill_combo := 0
 var kill_combo_left := 0.0
@@ -91,8 +92,8 @@ func setup(player: Player, options := {}) -> void:
 	kill_text = options.get("kill_text")
 	if kill_text == null:
 		kill_text = _centered_label("KillText", Rect2(-300, 54, 600, 50), 34)
-		kill_text.add_theme_color_override("font_outline_color", Color.BLACK)
-		kill_text.add_theme_constant_override("outline_size", 8)
+	kill_text.add_theme_color_override("font_outline_color", Color.BLACK)
+	kill_text.add_theme_constant_override("outline_size", 8)
 	damage_numbers = DamageNumbers.new()
 	add_child(damage_numbers)
 	move_child(damage_numbers, 0)
@@ -111,6 +112,7 @@ func setup(player: Player, options := {}) -> void:
 	hurt_heavy_audio = _voice("HurtHeavyAudio", ProceduralAudio.generate("player_hurt_heavy"))
 	heartbeat = _voice("Heartbeat", ProceduralAudio.generate("heartbeat"), -14.0)
 	low_hp_alert_audio = _voice("LowHpAlertAudio", ProceduralAudio.generate("low_hp_alert"), -2.5)
+	cross_audio = _voice("CrossLinkAudio", ProceduralAudio.generate("clock_perfect"), -6.5, HIT_FEEDBACK_BUS)
 	player.weapon.hit_landed.connect(on_hit_landed)
 	if player.weapon.has_signal(&"shield_hit"):
 		player.weapon.connect(&"shield_hit", on_shield_hit)
@@ -128,6 +130,9 @@ func setup(player: Player, options := {}) -> void:
 	Events.blade_parried.connect(_on_blade_parried)
 	player.health.damaged.connect(_on_player_damaged)
 	player.health.died.connect(_on_player_died)
+	var boons := player.get("boons") as BoonManager
+	if boons != null and boons.has_signal(&"cross_link_fired"):
+		boons.cross_link_fired.connect(on_cross_link_fired)
 
 
 func _centered_label(node_name: String, rect: Rect2, font_size: int) -> Label:
@@ -264,6 +269,17 @@ func on_hit_evaded() -> void:
 	if not _can_react():
 		return
 	evaded_audio.play()
+
+
+## 皇冠联律触发时的专属反馈：准星命中标记染成目标心魔色并弹一下，同时响一声钟鸣（不弹文字横幅）。
+func on_cross_link_fired(_card_id: String, _from_kind: StringName, _to_kind: StringName, to_sin: int, _position: Vector3) -> void:
+	if not _can_react():
+		return
+	var color: Color = BoonPalette.COLORS[clampi(to_sin, 0, BoonPalette.COLORS.size() - 1)]
+	_pop_marker(color, 1.6, 1.15, 0.34)
+	if is_instance_valid(cross_audio):
+		cross_audio.pitch_scale = 1.0 + 0.05 * float(clampi(to_sin, 0, 3))
+		cross_audio.play()
 
 
 func _pop_marker(color: Color, pop: float, rest: float, fade: float, hold := 0.0) -> void:
@@ -428,7 +444,7 @@ func _clear_feedback(keep_numbers := false) -> void:
 	_reset_weapon_duck()
 	_clear_heartbeat()
 	for voice: AudioStreamPlayer in [hit_audio, kill_audio, kill_head_audio, tink_audio,
-			shield_audio, blocked_audio, evaded_audio, hurt_audio, hurt_heavy_audio, low_hp_alert_audio]:
+			shield_audio, blocked_audio, evaded_audio, hurt_audio, hurt_heavy_audio, low_hp_alert_audio, cross_audio]:
 		if is_instance_valid(voice):
 			voice.stop()
 	if _marker_tween != null:

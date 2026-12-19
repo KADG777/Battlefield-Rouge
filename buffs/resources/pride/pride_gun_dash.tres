@@ -5,15 +5,14 @@
 
 [resource]
 script = ExtResource("1")
-id = "pride_momentum_verdict"
-name = "动量裁决"
+id = "pride_gun_dash"
+name = "枪驰影随"
 sin = 4
 slot = 3
 rarity = 0
 core = false
-description = "额外移动速度的 80% 转化为全伤害加成。
-速度越快，裁决越重。"
+description = "枪械命中时，有 50% 概率触发一次冲刺槽心魔的枪械效果。"
 stat_modifiers = {}
 script_hook = ExtResource("2")
-parameters = {"speed_to_damage_ratio": 0.8}
-pom_keys = Array[String](["speed_to_damage_ratio"])
+parameters = {"chance": 0.5, "ratio": 0.5}
+pom_keys = Array[String]([])

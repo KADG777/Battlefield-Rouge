@@ -5,15 +5,14 @@
 
 [resource]
 script = ExtResource("1")
-id = "pride_blade_cyclone"
-name = "利刃回旋"
+id = "pride_dash_gun"
+name = "影掠枪鸣"
 sin = 4
 slot = 3
 rarity = 0
 core = false
-description = "意志短刃挥刀速度 +25%。
-近身出刃与收招更干脆。"
-stat_modifiers = {"melee_speed": {"mul": 1.25}}
+description = "冲刺时，有 50% 概率触发一次枪械槽心魔的冲刺效果。"
+stat_modifiers = {}
 script_hook = ExtResource("2")
-parameters = {}
+parameters = {"chance": 0.5, "ratio": 0.5}
 pom_keys = Array[String]([])

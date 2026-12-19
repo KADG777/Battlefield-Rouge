@@ -5,14 +5,14 @@
 
 [resource]
 script = ExtResource("1")
-id = "pride_efficient_recovery"
-name = "高效复原"
+id = "pride_dash_blade"
+name = "影过刃鸣"
 sin = 4
 slot = 3
 rarity = 0
 core = false
-description = "受击后 2 秒内造成伤害，可夺回损血的 30%（不超过本次损血量）。"
+description = "冲刺时，有 50% 概率触发一次战刃槽心魔的冲刺效果。"
 stat_modifiers = {}
 script_hook = ExtResource("2")
-parameters = {"rally_ratio": 0.3, "rally_window": 2.0}
-pom_keys = Array[String](["rally_ratio"])
+parameters = {"chance": 0.5, "ratio": 0.5}
+pom_keys = Array[String]([])

@@ -5,14 +5,14 @@
 
 [resource]
 script = ExtResource("1")
-id = "pride_flawless_bounty"
-name = "无瑕奖赏"
+id = "pride_pulse_blade"
+name = "脉涌刃起"
 sin = 4
 slot = 3
 rarity = 0
 core = false
-description = "单房无伤清场时，额外获得 +45 思绪尘与 +10 生命上限。"
+description = "脉冲命中时，有 50% 概率触发一次战刃槽心魔的脉冲效果。"
 stat_modifiers = {}
 script_hook = ExtResource("2")
-parameters = {"flawless_dust": 45.0, "flawless_max_health": 10.0}
-pom_keys = Array[String](["flawless_dust", "flawless_max_health"])
+parameters = {"chance": 0.5, "ratio": 0.5}
+pom_keys = Array[String]([])

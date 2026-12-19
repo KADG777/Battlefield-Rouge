@@ -6,6 +6,7 @@ const GUN := "wrath_gun_cannon"
 const BLADE := "wrath_blade_sweep"
 const DASH := "wrath_dash_ram"
 const PULSE := "wrath_pulse_shrapnel"
+const MY_SIN := BoonData.Sin.WRATH
 const BASE_FORCE := 8.0
 const SLAM_DAMAGE := 60.0
 const SLAM_RADIUS := 3.0
@@ -23,8 +24,17 @@ func setup(value: BoonManager) -> void:
 	super.setup(value)
 	traits = WrathTraits.new(self)
 
+## 跨心魔叠律时只响应对应目标心魔系的同型核心（该系有任一核心装备即可）；平时要求本系该型核心已装备。
+func _core_active(card_id: String, ctx: Dictionary) -> bool:
+	if bool(ctx.get("cross_triggered", false)):
+		return int(ctx.get("cross_sin", -1)) == int(MY_SIN) and manager.has_sin_core(int(MY_SIN))
+	return manager.has(card_id)
+
+
 func on_event(event: StringName, ctx: Dictionary) -> void:
-	traits.on_event(event, ctx)
+	var cross := bool(ctx.get("cross_triggered", false))
+	if not cross:
+		traits.on_event(event, ctx)
 	match event:
 		&"shoot_before":
 			if manager.has(GUN):
@@ -43,7 +53,7 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 		&"hit_after":
 			if float(ctx.get("dealt", 0.0)) <= 0.0 or int(ctx.get("proc_depth", 0)) != 0:
 				return
-			if (ctx.kind == &"gun" and manager.has(GUN)) or (ctx.kind == &"blade" and manager.has(BLADE)):
+			if (ctx.kind == &"gun" and _core_active(GUN, ctx)) or (ctx.kind == &"blade" and _core_active(BLADE, ctx)):
 				if ctx.kind == &"blade":
 					ctx.skip_impact = true
 				var source_boon := GUN if ctx.kind == &"gun" else BLADE
@@ -66,14 +76,24 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 				_dash_active = false
 				manager.remove_modifier(&"wrath_dash_armor")
 		&"pulse_cast":
-			if manager.has(PULSE):
+			if _core_active(PULSE, ctx):
 				ctx["handled"] = true
 				ctx["deferred_landing"] = true
 				ctx["cooldown"] = _parameter(PULSE, "cooldown", 8.0)
-				ctx["vfx_node"] = _launch_pulse_bomb(ctx.get("origin", manager.player.global_position + Vector3.UP), ctx.get("direction", -manager.player.global_basis.z))
+				ctx["vfx_node"] = _launch_pulse_bomb(ctx.get("origin", manager.player.global_position + Vector3.UP), ctx.get("direction", -manager.player.global_basis.z), cross)
 		&"pulse_unequipped":
 			if String(ctx.get("card_id", "")) == PULSE:
 				_clear_pulse()
+		&"cross_dash":
+			if bool(ctx.get("cross_triggered", false)) and _core_active(DASH, ctx):
+				var ram_origin: Vector3 = ctx.get("position", manager.player.global_position if is_instance_valid(manager.player) else Vector3.ZERO)
+				var ram_direction: Vector3 = ctx.get("direction", Vector3.FORWARD)
+				for ram_victim in manager.targets_in_radius(ram_origin + Vector3.UP, _parameter(DASH, "cross_radius", 2.6)):
+					if not manager.is_enemy(ram_victim):
+						continue
+					knock_toward_wall(ram_victim, _parameter(DASH, "knock_strength", 3.0), {
+						"kind": &"dash", "source_boon": DASH, "proc_depth": 0, "direction": ram_direction,
+					})
 
 func tick(delta: float) -> void:
 	traits.tick(delta)
@@ -252,7 +272,7 @@ func _parameter(id: String, key: String, fallback: float) -> float:
 	return manager.scaled_parameter(id, key, fallback)
 
 
-func _launch_pulse_bomb(origin: Vector3, direction: Vector3) -> Node3D:
+func _launch_pulse_bomb(origin: Vector3, direction: Vector3, cross := false) -> Node3D:
 	var dir := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.FORWARD
 	var launch_speed := _parameter(PULSE, "launch_speed", 17.0)
 	var launch_up := _parameter(PULSE, "launch_up", 4.2)
@@ -269,6 +289,7 @@ func _launch_pulse_bomb(origin: Vector3, direction: Vector3) -> Node3D:
 		"knock_strength": _parameter(PULSE, "knock_strength", 3.5),
 		"ember_count": int(_parameter(PULSE, "ember_count", 4.0)),
 		"node": node,
+		"cross": cross,
 	})
 	return node
 
@@ -412,6 +433,7 @@ func _detonate_pulse_bomb(bomb: Dictionary, impact: Vector3) -> void:
 			"position": target_pos,
 			"direction": outward,
 			"proc_depth": 0,
+			"cross_triggered": bool(bomb.get("cross", false)),
 		}
 		manager.apply_damage(victim, damage, ctx)
 		if not h.is_dead():

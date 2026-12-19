@@ -5,15 +5,14 @@
 
 [resource]
 script = ExtResource("1")
-id = "pride_cadence_leap"
-name = "连跃节拍"
+id = "pride_pulse_gun"
+name = "脉震枪鸣"
 sin = 4
 slot = 3
 rarity = 0
 core = false
-description = "冲刺最大充能 +1。
-多留一拍位移余量。"
-stat_modifiers = {"dash_charges": {"add": 1.0}}
+description = "脉冲命中时，有 50% 概率触发一次枪械槽心魔的脉冲效果。"
+stat_modifiers = {}
 script_hook = ExtResource("2")
-parameters = {"extra_dash_charges": 1}
+parameters = {"chance": 0.5, "ratio": 0.5}
 pom_keys = Array[String]([])

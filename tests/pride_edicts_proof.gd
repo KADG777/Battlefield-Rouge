@@ -76,7 +76,7 @@ func _ready() -> void:
 		picker._choose(picker._offered[0])
 	await get_tree().create_timer(0.25, true).timeout
 	get_tree().paused = false
-	var extra_ids := ["pride_momentum_verdict", "pride_cadence_leap", "pride_swift_stride"]
+	var extra_ids := ["pride_gun_dash", "pride_blade_pulse", "pride_pulse_dash"]
 	var extra_rarities := [BoonData.Rarity.EPIC, BoonData.Rarity.RARE, BoonData.Rarity.COMMON]
 	for idx in extra_ids.size():
 		if not stage.player.boons.has(extra_ids[idx]):
@@ -84,7 +84,6 @@ func _ready() -> void:
 				if card.id == extra_ids[idx]:
 					stage.player.boons.equip(PrideEffect.with_rarity(card, extra_rarities[idx]))
 					break
-	stage.player.boons.upgrade_boon("pride_momentum_verdict", 1)
 
 	# 2) Real Tab BuildInspector showing acquired Pride neutral edicts + 4 core slots (DASH/PULSE still free!).
 	stage.player.set_physics_process(true)

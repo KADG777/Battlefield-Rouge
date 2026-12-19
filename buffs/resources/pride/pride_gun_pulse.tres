@@ -5,15 +5,14 @@
 
 [resource]
 script = ExtResource("1")
-id = "pride_swift_stride"
-name = "疾步律令"
+id = "pride_gun_pulse"
+name = "枪鸣脉动"
 sin = 4
 slot = 3
 rarity = 0
 core = false
-description = "移动速度 +15%。
-步调利落，不拖泥带水。"
-stat_modifiers = {"move_speed": {"mul": 1.15}}
+description = "枪械命中时，有 50% 概率触发一次脉冲槽心魔的枪械效果。"
+stat_modifiers = {}
 script_hook = ExtResource("2")
-parameters = {}
+parameters = {"chance": 0.5, "ratio": 0.5}
 pom_keys = Array[String]([])
