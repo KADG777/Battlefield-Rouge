@@ -68,6 +68,31 @@ const RIPOSTE_RANGE := 40.0
 const GUN_TINT := Color(0.9,0.97,1.0)
 const CRESCENT_TINT := Color(0.85,0.96,1.0)
 const PLATINUM := Color(0.93,0.97,1.0)
+## 领域小怪召唤：按主角当前装备的领域心魔（怠惰/恐惧/暴怒/悲伤），
+## 召唤对应领域的小怪助战；无内置冷却以外的时间间隔，受同时存活上限约束。
+const MAX_MINIONS := 4
+const MINION_SUMMON_INTERVAL := 9.0
+const MINION_INITIAL_DELAY := 3.2
+const MINION_CAP_RETRY := 1.5
+const MINION_OPENING_DELAY := 0.85
+const MINION_ARENA_HALF_X := 11.0
+const MINION_ARENA_HALF_Z := 11.0
+const MINION_SPAWN_MIN_PLAYER_DISTANCE := 4.2
+const MINION_SPAWN_DISTANCE_STEPS: Array[float] = [7.6, 6.2, 9.0]
+const MINION_REALM_KEYS: Array[StringName] = [&"sloth", &"fear", &"wrath", &"sorrow"]
+const MINION_REALM_SCENES := {
+	0: "res://actors/enemy/sloth/sloth_realm_enemy.tscn",
+	1: "res://actors/enemy/fear/fear_realm_enemy.tscn",
+	2: "res://actors/enemy/wrath/wrath_realm_enemy.tscn",
+	3: "res://actors/enemy/sorrow/sorrow_realm_enemy.tscn",
+}
+## 每个领域只选不依赖领域地形机关、能在终局回廊独立作战的变体。
+const MINION_REALM_VARIANTS := {
+	0: [0, 2],
+	1: [1, 2],
+	2: [0, 2, 3],
+	3: [0, 1],
+}
 var visual: FlawlessVisual
 var realm_damage_scale := 1.0
 var extreme_measures_rank := 0
@@ -85,6 +110,14 @@ var _echo_cooldown := 1.4
 var _shard_reform_left := -1.0
 var _shard_orbit_angle := 0.0
 var _beam_visual_left := 0.0
+var minions_summoned := 0
+var _minion_cooldown := MINION_INITIAL_DELAY
+var _minion_cursor := 0
+## 每个领域各自累计已召唤次数：小怪变体按“本领域第几次召唤”轮换，
+## 不能拿全局召唤次数取模，否则多领域轮转时每个领域会永远停在同一个变体。
+var _realm_summon_counts: Dictionary = {}
+var _summoned_minions: Array[WeakRef] = []
+var _minion_nav_region: NavigationRegion3D
 var combat_active := false
 var phase := Phase.WAIT
 var move_kind := Move.GUN
@@ -179,6 +212,9 @@ func set_combat_active(value: bool) -> void:
 		(box as Hitbox).collision_layer = CollisionLayers.HITBOXES if value else 0
 	if value:
 		visual.set_print_progress(1)
+		_minion_cooldown = MINION_INITIAL_DELAY
+		_minion_cursor = 0
+		_realm_summon_counts.clear()
 func setup(value: CharacterBody3D,covers: Array[CoverPoint],board: FiringPositionBoard = null) -> void:
 	super.setup(value,covers,board)
 	state = State.CHASE
@@ -211,6 +247,7 @@ func _physics_process(delta: float) -> void:
 	if crown_stage == CrownStage.P3_SHATTERED_CROWN:
 		_tick_p3_systems(delta)
 	_tick_phantoms(delta)
+	_tick_minions(delta)
 	_evade_cooldown = maxf(0,_evade_cooldown-delta)
 	_reactive_guard_cooldown = maxf(0.0, _reactive_guard_cooldown - delta)
 	if _impact_left > 0:
@@ -583,6 +620,7 @@ func _on_lethal_guard(_ctx: Dictionary) -> float:
 	_stop()
 	_clear_bullets()
 	_clear_phantoms()
+	_clear_minions()
 	visual.set_guard(false)
 	visual.set_dash_trails(false)
 	visual.set_shattered_crown_mode(true, 0.25)
@@ -612,6 +650,7 @@ func _begin_shattered_crown_phase() -> void:
 	_echo_cooldown = 1.4
 	_shard_reform_left = -1.0
 	_phantom_cooldown = minf(_phantom_cooldown, PHANTOM_INITIAL_DELAY)
+	_minion_cooldown = minf(_minion_cooldown, MINION_CAP_RETRY)
 	phase = Phase.WAIT
 	phase_left = 0.25
 	shattered_crown_started.emit()
@@ -816,6 +855,191 @@ func _clear_phantoms() -> void:
 	_phantoms.clear()
 
 
+## 主角当前装备的领域心魔（四个领域之一），按装备顺序去重；无装备则返回空。
+func equipped_realm_sins() -> Array[int]:
+	var out: Array[int] = []
+	if not is_instance_valid(target):
+		return out
+	var boons := target.get("boons") as BoonManager
+	if boons == null:
+		return out
+	for card in boons.all_equipped():
+		if card == null:
+			continue
+		var sin := int(card.sin)
+		if sin >= 0 and sin < MINION_REALM_KEYS.size() and not out.has(sin):
+			out.append(sin)
+	return out
+
+
+func living_minions() -> Array[Enemy]:
+	var live: Array[Enemy] = []
+	var kept: Array[WeakRef] = []
+	for ref in _summoned_minions:
+		var minion := ref.get_ref() as Enemy
+		if is_instance_valid(minion) and minion.is_inside_tree() and minion.state != State.DEAD \
+				and (minion.health == null or not minion.health.is_dead()):
+			live.append(minion)
+			kept.append(ref)
+	_summoned_minions = kept
+	return live
+
+
+func active_minion_count() -> int:
+	return living_minions().size()
+
+
+func _tick_minions(delta: float) -> void:
+	var sins := equipped_realm_sins()
+	if sins.is_empty():
+		return
+	_minion_cooldown = maxf(_minion_cooldown - delta, 0.0)
+	if _minion_cooldown > 0.0:
+		return
+	if living_minions().size() >= MAX_MINIONS:
+		_minion_cooldown = MINION_CAP_RETRY
+		return
+	var sin := sins[_minion_cursor % sins.size()]
+	if summon_realm_minion(sin) != null:
+		_minion_cursor += 1
+		_minion_cooldown = MINION_SUMMON_INTERVAL
+	else:
+		_minion_cooldown = MINION_CAP_RETRY
+
+
+## 按领域心魔召唤一只对应小怪（0 怠惰 / 1 恐惧 / 2 暴怒 / 3 悲伤）。
+func summon_realm_minion(sin: int) -> Enemy:
+	if state == State.DEAD or not combat_active or not is_instance_valid(target):
+		return null
+	if not MINION_REALM_SCENES.has(sin):
+		return null
+	var parent_node := get_parent()
+	if parent_node == null or not parent_node.is_inside_tree():
+		return null
+	var scene := load(str(MINION_REALM_SCENES[sin])) as PackedScene
+	if scene == null:
+		return null
+	_ensure_minion_nav_region(parent_node)
+	var minion := scene.instantiate() as Enemy
+	if minion == null:
+		return null
+	var variants: Array = MINION_REALM_VARIANTS.get(sin, [0])
+	var realm_index := int(_realm_summon_counts.get(sin, 0))
+	_realm_summon_counts[sin] = realm_index + 1
+	var variant := int(variants[realm_index % variants.size()])
+	if "variant" in minion:
+		minion.set("variant", variant)
+	if "opening_delay" in minion:
+		minion.set("opening_delay", MINION_OPENING_DELAY + 0.22 * float(realm_index % 3))
+	minion.name = "DoppelgangerMinion_%s_%d" % [String(MINION_REALM_KEYS[sin]), minions_summoned + 1]
+	var spawn_pos := _resolve_minion_spawn(parent_node)
+	parent_node.add_child(minion)
+	minion.global_position = spawn_pos
+	minion.apply_realm_scaling(1.0, maxf(0.1, realm_damage_scale), 1.0)
+	minion.setup(target, [])
+	_summoned_minions.append(weakref(minion))
+	minions_summoned += 1
+	var color: Color = BoonPalette.COLORS[clampi(sin, 0, BoonPalette.COLORS.size() - 1)]
+	EnemyVfxStyle.spawn_ground_ripple(
+		parent_node, Vector3(spawn_pos.x, spawn_pos.y, spawn_pos.z), 2.1, 2,
+		color, color.lerp(Color.WHITE, 0.55), Color(0.05, 0.04, 0.08), 0.42
+	)
+	return minion
+
+
+func _resolve_minion_spawn(parent_node: Node) -> Vector3:
+	var parent_3d := parent_node as Node3D
+	var origin: Vector3 = parent_3d.global_position if parent_3d != null else Vector3.ZERO
+	var center := Vector3(origin.x, 0.0, origin.z)
+	var player_pos := target.global_position
+	var base_angle := TAU * fmod(0.17 + float(minions_summoned + _minion_cursor) * 0.381966, 1.0)
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state if is_inside_tree() else null
+	var fallback := Vector3(clampf(player_pos.x, center.x - MINION_ARENA_HALF_X, center.x + MINION_ARENA_HALF_X), 0.06,
+		clampf(player_pos.z, center.z - MINION_ARENA_HALF_Z, center.z + MINION_ARENA_HALF_Z))
+	for step: float in MINION_SPAWN_DISTANCE_STEPS:
+		for offset: float in [0.0, 0.45, -0.45, 0.9, -0.9]:
+			var angle := base_angle + offset
+			var candidate := Vector3(
+				clampf(player_pos.x + cos(angle) * step, center.x - MINION_ARENA_HALF_X, center.x + MINION_ARENA_HALF_X),
+				0.0,
+				clampf(player_pos.z + sin(angle) * step, center.z - MINION_ARENA_HALF_Z, center.z + MINION_ARENA_HALF_Z)
+			)
+			if Vector2(candidate.x - player_pos.x, candidate.z - player_pos.z).length() < MINION_SPAWN_MIN_PLAYER_DISTANCE:
+				continue
+			var spot := _minion_ground_at(space, candidate)
+			if spot != Vector3.INF:
+				return spot
+	# 兜底：场地中心偏一侧的实地，避免生成在墙体或玩家脚下。
+	for direction: Vector3 in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
+		for reach: float in [6.0, 9.0]:
+			var candidate := center + direction * reach
+			var spot := _minion_ground_at(space, candidate)
+			if spot != Vector3.INF:
+				return spot
+	return fallback + Vector3(5.0, 0.0, 0.0)
+
+
+func _minion_ground_at(space: PhysicsDirectSpaceState3D, at: Vector3) -> Vector3:
+	if space == null:
+		return Vector3.INF
+	var from := Vector3(at.x, 3.0, at.z)
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 6.0, CollisionLayers.WORLD))
+	if hit.is_empty() or float((hit.normal as Vector3).y) < 0.7:
+		return Vector3.INF
+	var pos: Vector3 = hit.position
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.38
+	shape.height = 1.8
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.transform = Transform3D(Basis.IDENTITY, pos + Vector3.UP * 1.05)
+	query.collision_mask = CollisionLayers.WORLD
+	if not space.intersect_shape(query, 1).is_empty():
+		return Vector3.INF
+	return pos + Vector3.UP * 0.06
+
+
+## 终局回廊没有烘焙导航网格：给召唤小怪补一张覆盖竞技场地面的导航区域，
+## 让四领域小怪用各自的导航 AI 正常追击。
+func _ensure_minion_nav_region(parent_node: Node) -> void:
+	if is_instance_valid(_minion_nav_region) and _minion_nav_region.is_inside_tree() \
+			and _minion_nav_region.get_parent() == parent_node:
+		return
+	_clear_minion_nav_region()
+	var region := NavigationRegion3D.new()
+	region.name = "DoppelgangerMinionNav"
+	var nav := NavigationMesh.new()
+	nav.vertices = PackedVector3Array([
+		Vector3(-MINION_ARENA_HALF_X, 0.0, -MINION_ARENA_HALF_Z),
+		Vector3(MINION_ARENA_HALF_X, 0.0, -MINION_ARENA_HALF_Z),
+		Vector3(MINION_ARENA_HALF_X, 0.0, MINION_ARENA_HALF_Z),
+		Vector3(-MINION_ARENA_HALF_X, 0.0, MINION_ARENA_HALF_Z),
+	])
+	nav.add_polygon(PackedInt32Array([0, 1, 2, 3]))
+	region.navigation_mesh = nav
+	var parent_3d := parent_node as Node3D
+	var origin: Vector3 = parent_3d.global_position if parent_3d != null else Vector3.ZERO
+	parent_node.add_child(region)
+	region.global_position = Vector3(origin.x, 0.0, origin.z)
+	_minion_nav_region = region
+	if is_inside_tree() and get_world_3d() != null:
+		NavigationServer3D.map_force_update(get_world_3d().navigation_map)
+
+
+func _clear_minions() -> void:
+	for ref in _summoned_minions:
+		var minion := ref.get_ref() as Node
+		if is_instance_valid(minion):
+			minion.queue_free()
+	_summoned_minions.clear()
+
+
+func _clear_minion_nav_region() -> void:
+	if is_instance_valid(_minion_nav_region):
+		_minion_nav_region.queue_free()
+	_minion_nav_region = null
+
+
 func _clear_crown_shards() -> void:
 	for shard in crown_shards:
 		if is_instance_valid(shard):
@@ -874,6 +1098,8 @@ func _on_died(_source: Node) -> void:
 	_clear_bullets()
 	_clear_crown_shards()
 	_clear_phantoms()
+	_clear_minions()
+	_clear_minion_nav_region()
 	visual.set_dash_trails(false)
 	visual.die(global_position+Vector3.UP,Vector3.UP)
 	Events.enemy_killed.emit(self)
@@ -888,6 +1114,8 @@ func _exit_tree() -> void:
 	_clear_bullets()
 	_clear_crown_shards()
 	_clear_phantoms()
+	_clear_minions()
+	_clear_minion_nav_region()
 func set_boon_animation_scale(value: float) -> void:
 	if is_instance_valid(visual) and visual.animation != null:
 		visual.animation.speed_scale = value*tempo_multiplier()
