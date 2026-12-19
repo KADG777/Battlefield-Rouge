@@ -604,12 +604,23 @@ func _check_wrath_terraces() -> void:
 		is_equal_approx(player.health.health,dry_hp-12.0) and player.health.last_damage_context.get("tag") == &"lava")
 	kiln.set_deprivation(true)
 	await frames(50)
-	var fittings = kiln.get_node("FurnaceTerraces")._fittings
+	var terraces := kiln.get_node("FurnaceTerraces")
+	var fittings = terraces._fittings
+	var pours := terraces.get_node("SlagPours")
+	var firebox := terraces.get_node("DeepFirebox") as MeshInstance3D
+	var fire := firebox.material_override as ShaderMaterial
+	check("the three slag outlets and the deep firebox are purely visual",
+		pours.get_child_count() == 6 and pours.find_children("*", "CollisionObject3D", true, false).is_empty()
+		and firebox.find_children("*", "CollisionObject3D", true, false).is_empty())
+	check("deprivation freezes the pours and extinguishes the recessed firebox",
+		not pours.is_processing() and is_zero_approx(fire.get_shader_parameter("heat")))
 	check("cooled stacks stop venting ash", not fittings.plumes.visible)
 	check("rain of embers and damage stop when the slag cools",is_equal_approx(player.health.health,dry_hp-12.0)
 		and not (kiln.get_node("FurnaceTerraces") as Node3D)._sparks[0].emitting)
 	kiln.set_deprivation(false)
 	check("reignition restores the stack plumes", fittings.plumes.visible)
+	check("reignition restarts the pours and furnace",
+		pours.is_processing() and is_equal_approx(fire.get_shader_parameter("heat"), 1.0))
 	player.set_physics_process(false)
 	player.position = Vector3(8,0.1,-22.7)
 	await frames(4)
