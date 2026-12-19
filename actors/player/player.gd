@@ -70,6 +70,10 @@ var _weapon_initialized := false
 var _weapon_held := true
 var _weapon_held_initialized := false
 var cinematic_locked := false
+## 坠落后被送回平台时的短暂“站稳”锁定：归位后若玩家仍按着方向键，
+## 先原地停稳（松开方向键立即解除，最长 0.9 秒），避免刚回平台又立刻走出缺口。
+const FALL_RECOVER_SETTLE := 0.9
+var _fall_recover_lock := 0.0
 
 ## Independent sources take the strongest field, never multiply. Weak handles
 ## also restore walking speed if a caster disappears during a scene change.
@@ -531,6 +535,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_tick_fall_recover_lock(delta)
 	if health.is_dead() or cinematic_locked:
 		return
 	# The dash owns the whole velocity while it lasts, gravity and jump included,
@@ -553,7 +558,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		if not is_on_floor():
 			velocity.y -= gravity * delta
-		elif not current_trapped and Input.is_action_just_pressed("jump"):
+		elif not current_trapped and not is_fall_recover_locked() and Input.is_action_just_pressed("jump"):
 			velocity.y = jump_velocity * realm_effects.jump_multiplier
 
 	# A dash drops the sights for its duration: holding aim through it does not
@@ -629,7 +634,7 @@ func lethargy_remaining() -> float:
 
 
 func movement_input() -> Vector2:
-	if cinematic_locked or health.is_dead():
+	if cinematic_locked or health.is_dead() or is_fall_recover_locked():
 		return Vector2.ZERO
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	return -input if is_controls_inverted() else input
@@ -648,14 +653,31 @@ func cancel_forced_movement() -> void:
 	if is_instance_valid(dash):
 		dash.cancel()
 
-func recover_from_fall(point: Vector3) -> void:
+## 被坠落边界送回实地时 settle=true，给 0.9 秒站稳锁定；
+## 剧情/测试里直接调用它做位置复位时不锁定操作。
+func recover_from_fall(point: Vector3, settle := false) -> void:
 	cancel_forced_movement()
 	current_trapped = false
 	_external_impulse = Vector3.ZERO
 	_external_impulse_left = 0.0
 	velocity = Vector3.ZERO
 	global_position = point
+	_fall_recover_lock = FALL_RECOVER_SETTLE if settle else 0.0
 	reset_physics_interpolation()
+
+
+func is_fall_recover_locked() -> bool:
+	return _fall_recover_lock > 0.0
+
+
+func _tick_fall_recover_lock(delta: float) -> void:
+	if _fall_recover_lock <= 0.0:
+		return
+	_fall_recover_lock = maxf(0.0, _fall_recover_lock - delta)
+	# 松开方向键（且未按跳跃）即恢复操作，不额外拖延手感。
+	if _fall_recover_lock > 0.0 and not Input.is_action_pressed("jump") \
+			and Input.get_vector("move_left", "move_right", "move_forward", "move_back").length_squared() < 0.0001:
+		_fall_recover_lock = 0.0
 
 
 func apply_external_impulse(direction: Vector3, speed: float, duration: float) -> void:

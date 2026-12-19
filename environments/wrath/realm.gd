@@ -42,6 +42,9 @@ func _ready() -> void:
 		_install_kiln_lighting(preset)
 		_install_ambience()
 		_install_void()
+		if is_instance_valid(_boss_valley) and is_instance_valid(void_fall):
+			_boss_valley.void_fall = void_fall
+			void_fall.safe_floor_validator = _boss_valley.is_safe_floor_global
 		return
 	if furnace_terraces:
 		_terraces = FURNACE_TERRACES.new()

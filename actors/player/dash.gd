@@ -98,7 +98,8 @@ func try_dash() -> bool:
 		return false
 	if _player is Player:
 		var player := _player as Player
-		if player.stasis_multiplier() < 1.0 or (player.realm_effects != null and player.realm_effects.dash_blocked):
+		if player.is_fall_recover_locked() or player.stasis_multiplier() < 1.0 \
+				or (player.realm_effects != null and player.realm_effects.dash_blocked):
 			return false
 	if not _player.is_on_floor():
 		if _air_used >= air_charges:

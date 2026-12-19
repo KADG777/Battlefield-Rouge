@@ -28,6 +28,8 @@ const FRONT_RUNS := {1: Vector2(0.38, 0.39), 2: Vector2(0.75, 0.18),
 const STRATUM_UV := [Vector2(0, 0), Vector2(0, 1), Vector2(1, 1), Vector2(1, 0)]
 
 var player: Player
+## 领域坠落边界：玩家跌进熔岩槽按同一套 30 点坠落代价处理（复归平台 / 致命接复活与深渊演出）。
+var void_fall: RealmVoid
 var paving: ShaderMaterial
 var _towers: TOWERS
 var _rock := StandardMaterial3D.new()
@@ -312,8 +314,21 @@ func _physics_process(delta: float) -> void:
 	if _until_hit > 0.0 or not is_instance_valid(player) or player.health.is_dead():
 		return
 	if _inside_lava(to_local(player.global_position)):
-		_until_hit = LAVA_INTERVAL
-		player.health.apply_damage(LAVA_HIT, Hitbox.BodyPart.BODY, null, {"tag": &"lava"})
+		if is_instance_valid(void_fall):
+			# 坠入熔岩槽等同坠出平台：固定 30 点真实生命并送回熔炉平台；
+			# 生命不足时照常走复活拦截 / 深渊坠落死亡演出，不再原地反复烧血。
+			void_fall.queue_fall_penalty(player)
+		else:
+			_until_hit = LAVA_INTERVAL
+			player.health.apply_damage(LAVA_HIT, Hitbox.BodyPart.BODY, null, {"tag": &"lava"})
+
+
+## 坠落边界的落点过滤：熔岩槽底与陡坡不算安全平台。
+func is_safe_floor_global(point: Vector3) -> bool:
+	var local := to_local(point)
+	if local.y < -0.5:
+		return false
+	return not _inside_lava(local)
 
 
 func _install_enemy_lava_detector() -> void:
