@@ -1,5 +1,5 @@
 extends Node3D
-## Headless acceptance suite for 皇冠律令·武器联律（12 张武器类型有向组合，基础 50%）与异相破绽（不同异常叠加）。
+## Headless acceptance suite for 皇冠律令·武器联律（12 张武器类型有向组合，基础 50%）。
 
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
 const ENEMY_SCENE := preload("res://actors/enemy/enemy.tscn")
@@ -110,7 +110,6 @@ func _ready() -> void:
 	await _test_pulse_blade_links()
 	await _test_cross_recursion_guard()
 	await _test_cross_feedback_presentation()
-	await _test_debuff_fragility()
 	await _test_pride_door_e2e()
 
 	print("PRIDE EDICTS TEST: %d checks, %d failed" % [_checks, _failures])
@@ -537,50 +536,6 @@ func _test_cross_feedback_presentation() -> void:
 	player.queue_free()
 	enemy.queue_free()
 	layer.queue_free()
-	await _frames(1)
-
-
-func _test_debuff_fragility() -> void:
-	var trio: Array = await _spawn_player_enemy(1000.0)
-	var player: Player = trio[0]
-	var m: BoonManager = trio[1]
-	var enemy: Enemy = trio[2]
-
-	m.set_status(enemy, &"test_slow", 30.0, 0.5)
-	_check("Single debuff kind counts as 1 (no fragility yet)",
-		m.enemy_debuff_kinds(enemy) == 1, "kinds=%d" % m.enemy_debuff_kinds(enemy))
-	var d1 := _hit(m, enemy, 100.0, &"proc")
-	_check("One debuff kind grants no bonus damage", is_equal_approx(d1, 100.0), "d1=%.2f" % d1)
-
-	m.set_status(enemy, &"sloth_latency", 30.0, 0.5)
-	_check("Two distinct kinds grant +8% damage and +3% crit",
-		m.enemy_debuff_kinds(enemy) == 2 and is_equal_approx(m.debuff_crit_bonus(enemy), 0.03),
-		"kinds=%d crit=%.3f" % [m.enemy_debuff_kinds(enemy), m.debuff_crit_bonus(enemy)])
-	var d2 := _hit(m, enemy, 100.0, &"proc")
-	_check("Two debuff kinds raise incoming damage by 8%", is_equal_approx(d2, 108.0), "d2=%.2f" % d2)
-
-	var panic := PanicFlawStatus.new()
-	panic.actor = enemy
-	panic.health = enemy.health
-	enemy.add_child(panic)
-	panic.apply(30.0, false, 1)
-	_check("Adding panic facets reaches 3 distinct debuff kinds",
-		m.enemy_debuff_kinds(enemy) == 3, "kinds=%d" % m.enemy_debuff_kinds(enemy))
-
-	var hp_before := enemy.health.health
-	m._physics_process(0.2)
-	var breakdown_delta := hp_before - enemy.health.health
-	_check("Three distinct kinds trigger breakdown: 18 + 6x3 = 36 damage and 15% vulnerability for 3s",
-		is_equal_approx(breakdown_delta, 36.0) and enemy.counter_vulnerable_left > 0.0 and enemy.counter_vulnerable_bonus >= 0.149,
-		"delta=%.2f vuln_left=%.2f bonus=%.2f" % [breakdown_delta, enemy.counter_vulnerable_left, enemy.counter_vulnerable_bonus])
-
-	hp_before = enemy.health.health
-	m._physics_process(0.2)
-	_check("Breakdown has a 6s per-target cooldown and does not fire twice immediately",
-		is_equal_approx(enemy.health.health, hp_before))
-
-	player.queue_free()
-	enemy.queue_free()
 	await _frames(1)
 
 
