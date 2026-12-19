@@ -1,0 +1,62 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.351 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce RTX 4060 Laptop GPU
+
+[original] wrath_terraces_proof
+WARNING: Property border_size is ceiled to cell_size voxel units and loses precision.
+WARNING: Property agent_radius is ceiled to cell_size voxel units and loses precision.
+01-yard OK draws=1261.0 primitives=225552.0
+02-cover OK draws=664.0 primitives=187144.0
+03-channel OK draws=376.0 primitives=149356.0
+04-mill OK draws=376.0 primitives=149484.0
+05-crossing OK draws=328.0 primitives=146888.0
+06-throat OK draws=296.0 primitives=133696.0
+07-gate OK draws=284.0 primitives=122832.0
+08-cold OK draws=283.0 primitives=122804.0
+09-hoist OK draws=1107.0 primitives=214685.0
+TERRACES PROOF: PASS
+WARNING: 7 RIDs of type "Texture" were leaked.
+
+[final] wrath_terraces_proof
+WARNING: Property border_size is ceiled to cell_size voxel units and loses precision.
+WARNING: Property agent_radius is ceiled to cell_size voxel units and loses precision.
+01-yard OK draws=1278.0 primitives=264762.0
+02-cover OK draws=684.0 primitives=225358.0
+03-channel OK draws=389.0 primitives=157518.0
+04-mill OK draws=375.0 primitives=153852.0
+05-crossing OK draws=341.0 primitives=166514.0
+06-throat OK draws=297.0 primitives=112692.0
+07-gate OK draws=283.0 primitives=105056.0
+08-cold OK draws=282.0 primitives=105028.0
+09-hoist OK draws=1121.0 primitives=250611.0
+TERRACES PROOF: PASS
+WARNING: 7 RIDs of type "Texture" were leaked.
+
+[headless] test summaries
+wrath_realm_test.tscn   WRATH REALM: 52 checks, 0 failed
+wrath_endwall_collision_test.tscn   WRATH ENDWALL COLLISION: 17 checks, 0 failed
+wrath_lava_trap_nav_targeting_test.tscn   WRATH LAVA TRAP / NAV / TARGETING: 19 checks, 0 failed
+realm_stage_test.tscn   REALM STAGE: 27 checks, 0 failed
+realm_wave_encounter_test.tscn   REALM WAVE ENCOUNTER: 129 checks, 0 failed
+nav_p0_locomotion_and_wrath_clearance_test.tscn   NAV P0 LOCOMOTION & WRATH CLEARANCE: 17 checks, 0 failed
+nav_p1_eqs_wrath_fliptile_test.tscn   NAV P1 EQS WRATH FLIPTILE: 39 checks, 0 failed
+nav_p2_50route_stress_and_wrath_test.tscn   NAV P2 50-ROUTE STRESS & WRATH GATE: 10 checks, 0 failed
+meta_campaign_test.tscn   META CAMPAIGN: 27 checks, 0 failures
+
+[headless] realm_wave_encounter_test excerpts
+PASS single-wave depth zero still clears into the orb
+PASS Terraces run three waves with 32 guards on depth four
+PASS navigation connects the high bridge, dry causeway and raised furnace
+PASS the second wave waits for the channel boundary
+PASS channel entry spawns eleven guards while all ten front guards are alive
+PASS crossing the channel boundary again cannot duplicate reinforcements
+PASS the player can climb and descend the transfer bridge beside a guard
+PASS the player can cross the channel on the low causeway without taking damage
+PASS the recessed slag channel deals twelve damage on contact
+PASS the three slag outlets and the deep firebox are purely visual
+PASS deprivation freezes the pours and extinguishes the recessed firebox
+PASS rain of embers and damage stop when the slag cools
+PASS reignition restores the stack plumes
+PASS reignition restarts the pours and furnace
+PASS a real knockback pushes an Accumulator into the slag channel for a lava trap kill
+PASS the elite blink rejects the channel and takes the dry side
+PASS an enemy placed in the molten slag channel dies immediately to the lava trap

@@ -1,5 +1,9 @@
 # 素材登记
 
+## 愤怒第二关 · 炉喉台（2026-12-19，#500）
+
+吊车、钢坯、轨道转盘、护板、泄流口、桥梁、立炉与外围铸造厂由 `terrace_ironwork.gd` 和 `furnace_terraces.gd` 在项目内生成。熔流复用熔窑的网格构造与熔岩材质，金属复用矿物法线。炉膛火光使用自写的 `wrath_terrace_fire.gdshader`。这些模型、着色器与 [Godot 原生截图](proof/wrath-terrace-relief/README.md) 沿用仓库许可，无外部素材。
+
 ## 扇幕广域弹迹（2026-12-17，#490）
 
 碎晶霰弹枪的扇形弹迹复用项目已有的三片交叉网格与弹道着色器。项目内生成的[逐帧对照与关卡截图](proof/shotgun-fan/README.md)沿用仓库许可，未引入外部素材。

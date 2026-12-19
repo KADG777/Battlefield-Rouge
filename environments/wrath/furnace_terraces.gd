@@ -2,7 +2,8 @@ extends Node3D
 ## An unloading court, slag channel and raised furnace throat built as one arena.
 
 const WIDTH := 72.0
-const IRONWORK := preload("res://environments/wrath/kiln_ironwork.gd")
+const IRONWORK := preload("res://environments/wrath/terrace_ironwork.gd")
+const POURS := preload("res://environments/wrath/terrace_pours.gd")
 const LENGTH := 108.0
 const NEAR_BANK := -6.0
 const FAR_BANK := -11.0
@@ -25,6 +26,7 @@ const POOLS := [
 
 var paving: Material
 var _fittings: IRONWORK
+var _pours := POURS.new()
 var _clinker: Material
 var _ceramic: Material
 var _ash: Material
@@ -67,6 +69,9 @@ func _ready() -> void:
 	_coal.emission = Color("ff381b")
 	_coal.emission_energy_multiplier = 0.92
 	_fittings = IRONWORK.new(_coal)
+	_fittings.hammered_finish(_ceramic)
+	_pours.name = "SlagPours"
+	add_child(_pours)
 	_build_floor()
 	_build_courts()
 	_build_loading_hoist()
@@ -92,6 +97,7 @@ func _build_floor() -> void:
 		slag_bed.set_meta("lava_hazard", true)
 		_guard_channel(slot)
 		for bank: float in [NEAR_BANK, FAR_BANK]:
+			_fittings.channel_edge(slot, bank, -1.0 if bank == NEAR_BANK else 1.0)
 			_detail(Vector3((slot.x+slot.y)*0.5,0.077,bank),Vector3(slot.y-slot.x,0.16,0.34),_iron)
 			for index in floori((slot.y-slot.x)/1.35):
 				var x := slot.x + 0.52 + index * 1.35
@@ -236,6 +242,7 @@ func _build_courts() -> void:
 	]:
 		_buttress("BrokenPorcelainCover",spec[0],spec[1],spec[2])
 	_rail_markers(0.0,31.0,14.0)
+	_fittings.turntable()
 	_rail_markers(7.8,4.4,-5.6)
 	_rail_markers(8.2,-11.5,-20.0)
 	_brazier(Vector3(-25.8,0,22),1.25)
@@ -293,29 +300,21 @@ func _build_loading_hoist() -> void:
 
 
 func _build_slag_mills() -> void:
-	# The two channels borrow the same molten palette but have different equipment on their banks.
+	# A third outlet feeds the middle bed from under the west bridge.
+	_tap(Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-11.05, 0.61, -8.5)))
 	for x: float in [-23.7,20.2]:
 		var side := signf(x)
 		var support := Vector3(x+side*2.0,0,-12.5)
 		_buttress("MillSideSupport",support,Vector3(2.5,3.75,2.1),side*0.13)
-		_strut(support+Vector3.UP*3.4,Vector3(x,3.3,-8.25),0.22,0.62,_iron)
-		_drum(Vector3(x,2.4,-8.15),1.24,1.3,_iron,Vector3(PI*0.5,0,0))
-		for z: float in [-8.9,-7.41]:
-			_drum(Vector3(x,2.4,z),1.39,0.14,_copper,Vector3(PI*0.5,0,0))
-		for index in 12:
-			var angle := TAU*float(index)/12.0
-			_detail(Vector3(x,2.4,-7.36)+Vector3(cos(angle),sin(angle),0)*1.36,
-				Vector3(0.28,0.32,0.33),_ash,Vector3(0,0,angle))
-		for i in 7:
-			var point := Vector3(x-3.1+i*0.62,0.05,-10.8)
-			_detail(point,Vector3(0.42+0.14*sin(i),0.25,0.53),_irregular_mill_material(i),
-				Vector3(i*0.45,i*0.31,-i*0.18))
-	_spark_vent(Vector3(-21.0,-0.52,-8.4),26)
-	_spark_vent(Vector3(18.0,-0.52,-8.4),26)
+		_fittings.mill(Vector3(x, 2.52, -8.75), support)
+		_detail(Vector3(x, 0.53, -10.02), Vector3(1.55, 1.24, 2.46), _iron)
+		_tap(Transform3D(Basis.IDENTITY, Vector3(x, 0.61, -8.85)))
 
 
-func _irregular_mill_material(index: int) -> Material:
-	return _coal if index % 3 == 0 else _ash
+func _tap(mouth: Transform3D) -> void:
+	_fittings.tap(mouth)
+	_pours.pour(mouth)
+	_spark_vent(mouth * Vector3(0, -1.07, 1.32), 18)
 
 
 func _build_furnace() -> void:
@@ -340,13 +339,17 @@ func _build_furnace() -> void:
 	_furnace_ring(center,6.66,6.4,0.38,0.26,_copper)
 	_furnace_ring(center,6.38,5.37,0.23,-0.79,_iron)
 	_furnace_ring(center,5.35,4.86,-0.78,-1.14,_coal)
-	_drum(center-Vector3.BACK*1.28,4.87,0.20,_iron,Vector3(PI/2,0,0))
-	# Behind the mouth are incandescent baffles, rather than one flat bright disc.
-	for i in 9:
-		var x := (i-4)*0.97
-		var height := 1.88*sqrt(4.6*4.6-x*x)
-		_detail(center+Vector3(x,0,-1.11),Vector3(0.48,height,0.20),_coal,Vector3(0,0,0.06))
-		_detail(center+Vector3(x-0.09,-0.08,-0.96),Vector3(0.12,height*0.92,0.11),_hearth,Vector3(0,0,0.06))
+	# Set the coals back behind the iron doors so the grille has parallax.
+	var fire := MeshInstance3D.new()
+	fire.name = "DeepFirebox"
+	var aperture := QuadMesh.new()
+	aperture.size = Vector2(10.1, 10.1)
+	fire.mesh = aperture
+	fire.material_override = _pours.fire
+	fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fire.position = center + Vector3.FORWARD * 2.25
+	add_child(fire)
+	_fittings.grate(center)
 	for angle_index in 20:
 		var a := TAU*float(angle_index)/20.0
 		var edge := center+Vector3(sin(a),cos(a),0)*7.68+Vector3.BACK*0.28
@@ -430,6 +433,7 @@ func _build_skyline() -> void:
 			_detail(shoulder,Vector3(2.9,0.62,3.22),_copper)
 		_strut(Vector3(-8.7,15.6,z),Vector3(8.7,15.6,z),1.6,2.5,_ash)
 	for side: float in [-1.0,1.0]:
+		_fittings.foundry_row(side)
 		for index in 5:
 			var height := 12.0 + 3.4 * (index % 3)
 			var x := side * (40.8 + 2.2 * (index % 2))
@@ -447,6 +451,7 @@ func _build_skyline() -> void:
 
 
 func set_deprivation(active: bool) -> void:
+	_pours.set_deprivation(active)
 	_fittings.plumes.visible = not active
 	_hearth.emission_enabled = not active
 	_hearth.albedo_color = Color("3b2c2a") if active else Color("c34a22")
@@ -462,6 +467,7 @@ func _floor_strip(label: String, left: float, right: float, back: float, front: 
 
 
 func _deck(label: String, x: float, width: float, profile: Array[Vector2]) -> void:
+	_fittings.girder(x, width, profile[1], profile[2])
 	var body := _make_world_body(label, true)
 	var finish := SurfaceTool.new()
 	finish.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -575,16 +581,9 @@ func _quad(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3) -> void:
 func _buttress(label: String, foot: Vector3, size: Vector3, yaw: float) -> void:
 	var pivot := _block(label,foot + Vector3.UP*(size.y*0.5),size,_ash,true,yaw)
 	_fittings.register(pivot.transform, size)
+	_fittings.sheathing(pivot.transform, size, _ceramic)
 	for edge: float in [-1.0,1.0]:
 		var frame := Basis(Vector3.UP,yaw)
-		for segment in 3:
-			var stagger := 0.04*sin(float(segment)*2.4+size.x)
-			var tile := Vector3(edge*size.x*(0.322+stagger),size.y*(0.22+0.258*segment),size.z*0.514)
-			_detail(foot + frame*tile,Vector3(size.x*(0.27-absf(stagger)),size.y*0.235,0.17),
-				_ceramic,Vector3(0.023*segment,yaw,edge*(0.09-0.066*segment)))
-			if size.x > 4.0:
-				_detail(foot + frame*(tile+Vector3(-edge*size.x*0.1,size.y*0.059,0.106)),
-					Vector3(0.11,0.31,0.07),_iron,Vector3(0.0,yaw,-0.17*edge))
 		_detail(foot + frame*Vector3(edge*size.x*0.331,size.y*0.22,-size.z*0.51),
 			Vector3(size.x*0.26,0.11,0.18),_copper,Vector3(0,yaw,0))
 	_detail(foot+Vector3.UP*(size.y+0.08),Vector3(size.x*1.045,0.16,size.z*1.07),_iron,Vector3(0,yaw,0))
