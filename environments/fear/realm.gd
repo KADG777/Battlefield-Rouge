@@ -373,7 +373,7 @@ func _floor(label: String, pos: Vector3, size: Vector3, mat: Material) -> Static
 	return body
 
 ## 坠落边界统一交给 RealmVoid。这里的 `abyss` 只是把组件的体积转发出去，
-## 供既有诊断与测试读取；行为与其余三关完全一致（玩家 -30 血、敌人致死）。
+## 供既有诊断与测试读取；行为与其余三关完全一致（玩家 -20 血、敌人致死）。
 func _install_void() -> void:
 	void_fall = RealmVoid.new()
 	void_fall.name = "VoidFall"

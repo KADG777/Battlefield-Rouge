@@ -330,8 +330,8 @@ func _verify_broken_crossing(stage: RealmStage, realm: FearRealm, player: Player
 	for tick in 180:
 		await frames(1)
 		if player.health.health < hp: break
-	check("walking over the fixed break costs 30 HP and returns the player to solid stone",
-		is_equal_approx(player.health.health, hp - 30.0) and player.position.y >= -0.10
+	check("walking over the fixed break costs 20 HP and returns the player to solid stone",
+		is_equal_approx(player.health.health, hp - 20.0) and player.position.y >= -0.10
 		and player.position.z > FearRealm.SHORTCUT_GAP_HALF)
 	hp = player.health.health
 	player.recover_from_fall(Vector3(1.13, 0.08, 8.3))
@@ -346,8 +346,8 @@ func _verify_broken_crossing(stage: RealmStage, realm: FearRealm, player: Player
 	for tick in 220:
 		await frames(1)
 		if player.health.health < hp: break
-	check("waiting on the slab drops the player and restores them at a cost of 30 HP",
-		is_equal_approx(player.health.health, hp - 30.0) and player.position.z >= 6.9)
+	check("waiting on the slab drops the player and restores them at a cost of 20 HP",
+		is_equal_approx(player.health.health, hp - 20.0) and player.position.z >= 6.9)
 
 
 func _walk_off_entry(name: String, realm: FearRealm, player: Player) -> void:
@@ -361,8 +361,8 @@ func _walk_off_entry(name: String, realm: FearRealm, player: Player) -> void:
 		if player.health.health < hp:
 			break
 	Input.action_release("move_right")
-	check(name+" a real fall from the entry costs 30 HP and returns to the bridge",
-		is_equal_approx(player.health.health, hp - 30.0) and absf(player.position.x) <= 4.5
+	check(name+" a real fall from the entry costs 20 HP and returns to the bridge",
+		is_equal_approx(player.health.health, hp - 20.0) and absf(player.position.x) <= 4.5
 		and player.position.y > -0.15)
 
 

@@ -244,7 +244,7 @@ func _physics_process(delta: float) -> void:
 		clock_ticks += 1
 		if not audio_managed: _clock_audio.play()
 
-## 坠落边界：玩家掉出去扣 30 点生命并回到上次稳定平台，敌人掉出去直接死。
+## 坠落边界：玩家掉出去扣 20 点生命并回到上次稳定平台，敌人掉出去直接死。
 func set_player(value: Player) -> void:
 	player = value
 	if is_instance_valid(void_fall):

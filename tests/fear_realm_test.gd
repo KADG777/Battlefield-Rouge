@@ -129,7 +129,7 @@ func run_checks() -> void:
 	player.health.grant_shield(500)
 	player.position = Vector3(130, -14, 0)
 	await frames(3)
-	check("abyss costs thirty HP and returns player despite dash, immunity and shield", fatal_hp > 30 and is_equal_approx(player.health.health,fatal_hp-30) and player.position.y > -1 and player.health.last_damage_context.get("environmental_penalty",false))
+	check("abyss costs twenty HP and returns player despite dash, immunity and shield", fatal_hp > 20 and is_equal_approx(player.health.health,fatal_hp-20) and player.position.y > -1 and player.health.last_damage_context.get("environmental_penalty",false))
 	check("fall recovery returns to the last visited stable side platform",Vector2(player.position.x+7,player.position.z-8).length() < 0.5)
 	await frames(30)
 	wall = block(Vector3(-7,1,8),Vector3(2,2,2))
@@ -138,11 +138,11 @@ func run_checks() -> void:
 	await frames(3)
 	var fallback := player.position - realm.player_spawn()
 	check("an obstructed old landing safely falls back to the entry platform",
-		Vector2(fallback.x, fallback.z).length() < 0.5 and is_equal_approx(player.health.health, fatal_hp - 60))
+		Vector2(fallback.x, fallback.z).length() < 0.5 and is_equal_approx(player.health.health, fatal_hp - 40))
 	wall.queue_free()
 	await _test_enemy_ledge_and_knockback()
 	await frames(30)
-	player.health.health = 20
+	player.health.health = 15
 	player.position = Vector3(0,-14,0)
 	await frames(3)
 	check("a fall is lethal only when remaining HP cannot cover its cost",player.health.is_dead())

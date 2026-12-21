@@ -1,6 +1,6 @@
 extends Node
 ## 四个领域都要有同一套坠落边界：
-## 玩家掉出去扣固定的 30 点生命并回到稳定地面，敌人掉出去直接死亡。
+## 玩家掉出去扣固定的 20 点生命并回到稳定地面，敌人掉出去直接死亡。
 
 var checks := 0
 var failures := 0
@@ -53,22 +53,22 @@ func _check_realm(realm_name: String) -> void:
 	await _frames(4)
 	_check(enemy_health.is_dead(), realm_name + ": an enemy falling into the void dies outright")
 
-	# 玩家掉进虚空：扣 30 点，回到稳定地面，不死。
+	# 玩家掉进虚空：扣 20 点，回到稳定地面，不死。
 	var before := player.health.health
 	player.global_position = Vector3(0, -13, 0)
 	await _frames(5)
-	_check(is_equal_approx(player.health.health, before - 30.0),
-		realm_name + ": the player loses exactly 30 HP")
-	_check(not player.health.is_dead(), realm_name + ": 30 damage does not kill a full-health player")
+	_check(is_equal_approx(player.health.health, before - 20.0),
+		realm_name + ": the player loses exactly 20 HP")
+	_check(not player.health.is_dead(), realm_name + ": 20 damage does not kill a full-health player")
 	_check(player.global_position.y > -1.0, realm_name + ": the player is returned to solid ground")
 
-	# 第二次坠落继续扣 30，说明它可重复触发而不是一次性。
+	# 第二次坠落继续扣 20，说明它可重复触发而不是一次性。
 	# 先等过 0.3 秒的防连触发冷却。
 	await _frames(24)
 	player.global_position = Vector3(0, -13, 0)
 	await _frames(5)
-	_check(is_equal_approx(player.health.health, before - 60.0),
-		realm_name + ": a second fall costs another 30 HP")
+	_check(is_equal_approx(player.health.health, before - 40.0),
+		realm_name + ": a second fall costs another 20 HP")
 
 	player.queue_free()
 	target.queue_free()
