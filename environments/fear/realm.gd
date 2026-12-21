@@ -5,6 +5,7 @@ extends Node3D
 @export var warnings_enabled := true
 @export_range(0,1) var chamber_style := 0
 @export var broken_crossing := false
+const TRIBUNAL := preload("res://environments/fear/tribunal.gd")
 const STAIR_START := -12.20
 const STAIR_END := -24.40
 const STAIR_WIDTH := 10.8
@@ -42,7 +43,7 @@ func provides_stage_lighting() -> bool:
 	return true
 
 func _ready() -> void:
-	sanctum = FearSanctum.new()
+	sanctum = TRIBUNAL.new() if boss_arena else FearSanctum.new()
 	sanctum.name = "VioletCastle"
 	sanctum.chamber = chamber_style
 	sanctum.boss_room = boss_arena
@@ -393,6 +394,8 @@ func flip_tile_near(point: Vector3) -> bool:
 
 func set_deprivation(active: bool) -> void:
 	deprivation = active
+	if sanctum is TRIBUNAL:
+		sanctum.set_released(active)
 	warnings_enabled = not active
 	for tile in tiles:
 		tile.set_warnings_enabled(warnings_enabled)

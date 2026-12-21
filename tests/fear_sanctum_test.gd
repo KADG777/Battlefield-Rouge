@@ -51,6 +51,10 @@ func _room(name: String) -> void:
 	check(name+" uses the castle lighting and violet depth fog",player.view_camera.environment == realm.sanctum.environment and realm.sanctum.environment.fog_enabled)
 	var scenery_bodies := realm.sanctum.scenery.find_children("*","PhysicsBody3D",true,false)
 	check(name+" grand scenery contributes no physics or navigation bodies",scenery_bodies.is_empty())
+	check(name+" reserves the eclipse well for the boss room",
+		realm.sanctum.scenery.has_node("StarlessWell") == stage.boss_room)
+	if stage.boss_room:
+		_verify_tribunal(realm, player)
 	check(name+" bounds static decorative mesh work",realm.sanctum.decor_instances < 220)
 	var windows := realm.sanctum.scenery.find_children("Lancet*", "MeshInstance3D", false, false)
 	check(name+" has glazed lancets and a rose window built into the castle walls",
@@ -142,10 +146,45 @@ func _room(name: String) -> void:
 			and cover.name.begins_with("ReliquaryCover") and cover.is_in_group("navigation_geometry"))
 	else:
 		check("Boss keeps the original combat dais and no balcony obstruction",realm.sanctum.combat.get_child_count() == 0 and is_instance_valid(stage.boss))
+		var rose := realm.sanctum.scenery.get_node("RoseWindow") as MeshInstance3D
+		var glass := rose.material_override as ShaderMaterial
+		check("the moon is occluded during combat", is_zero_approx(glass.get_shader_parameter("reveal")))
+		realm.set_deprivation(true)
+		await frames(30)
+		var part: float = glass.get_shader_parameter("reveal")
+		get_tree().paused = true
+		await frames(8)
+		get_tree().paused = false
+		check("pause holds the moving eclipse", part > 0.0 and part < 1.0
+			and is_equal_approx(part, glass.get_shader_parameter("reveal")))
+		await frames(94)
+		check("the full moon appears after deprivation", is_equal_approx(glass.get_shader_parameter("reveal"), 1.0))
+		realm.set_deprivation(false)
+		await frames(120)
+		check("restoring fear restores the eclipse", is_zero_approx(glass.get_shader_parameter("reveal")))
 	await _verify_ceiling_enclosure(name, stage, player)
 	stage.queue_free()
 	await frames(3)
 	finished += 1
+
+
+func _verify_tribunal(realm: FearRealm, player: Player) -> void:
+	var hall := realm.sanctum
+	var statues := hall.scenery.find_children("JudgeMantle*", "MeshInstance3D", false, false)
+	check("two judges flank the stairs outside the playable width",
+		statues.size() == 2 and statues[0].position.x * statues[1].position.x < 0
+		and statues.all(func(node): return absf(node.position.x) > FearRealm.STAIR_WIDTH * 0.5 + 2.0))
+	check("two apparitions stay below the bridges and have no hitboxes",
+		hall.abyss_ghosts.size() == 2 and hall.abyss_ghosts.all(func(node):
+			return node.position.y < -1.0 and node.find_children("*", "CollisionObject3D", true, false).is_empty()))
+	var space := realm.get_world_3d().direct_space_state
+	for anchor: Vector3 in FearOculus.BLINK_ANCHORS:
+		var ground := space.intersect_ray(PhysicsRayQueryParameters3D.create(
+			anchor + Vector3.UP, anchor + Vector3.DOWN, CollisionLayers.WORLD))
+		var view := space.intersect_ray(PhysicsRayQueryParameters3D.create(
+			player.eye_position(), anchor + Vector3.UP * 5.3, CollisionLayers.WORLD))
+		check("blink point %s has solid footing and an unobstructed view from entry" % anchor,
+			not ground.is_empty() and ground.collider.get_meta("walkable_surface", false) and view.is_empty())
 
 
 func _freeze(stage: RealmStage, _wave: int, _total: int) -> void:
