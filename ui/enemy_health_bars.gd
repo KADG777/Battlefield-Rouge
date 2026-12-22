@@ -7,13 +7,22 @@ const NEAR_RANGE := 18.0
 const AIM_COSINE := 0.9902680687 # cos(8 degrees)
 const REVEAL_TIME := 0.10
 const BAR_SIZE := Vector2(58, 5)
-const ELITE_BAR_SIZE := Vector2(72, 6)
-const MINIBOSS_BAR_SIZE := Vector2(124, 9)
-const TRACK_COLOR := Color(0.06, 0.06, 0.07, 0.85)
-const DEFAULT_FILL := Color("f26464")
-const SHIELD_COLOR := Color("73f1ff")
-const ELITE_MARK_COLOR := Color("ffd75e")
-const MINIBOSS_BORDER_COLOR := Color("f5be4f")
+const ELITE_BAR_SIZE := Vector2(76, 6)
+const MINIBOSS_BAR_SIZE := Vector2(132, 9)
+const TRACK_COLOR := CrystalStyle.GROOVE_FILL
+const CASING_COLOR := CrystalStyle.OBSIDIAN_DEEP
+const SLATE_BEVEL_LIGHT := CrystalStyle.COLD_SLATE_RIM
+const BEVEL_SHADOW := Color(0.008, 0.010, 0.016, 0.90)
+const DEFAULT_FILL := CrystalStyle.WARNING_CRIMSON
+const TRAIL_COLOR := Color("e2d9cd")
+const SHIELD_COLOR := Color("62a9cc")
+const SHIELD_SHEEN := Color("a8dcf0")
+const ELITE_CORE_COLOR := CrystalStyle.DUAL_BRONZE_CORE
+const ELITE_RIM_COLOR := CrystalStyle.DUAL_BRONZE_RIM
+const MINIBOSS_BRONZE_CORE := CrystalStyle.BOSS_BRONZE_CORE
+const MINIBOSS_BRONZE_RIM := CrystalStyle.DUAL_BRONZE_RIM
+const MINIBOSS_PRISM_CORE := Color("9ac5da")
+const MINIBOSS_PRISM_RIM := Color("d7edf7")
 
 class Entry:
 	var enemy: WeakRef
@@ -264,61 +273,159 @@ func _project(id: int, entry: Entry, enemy: Enemy, camera: Camera3D, delta: floa
 		"alpha": entry.alpha,
 		"elite": enemy.is_elite,
 		"miniboss_elite": is_miniboss_el,
-		"title": enemy.miniboss_title,
 	}
 
 
 func _draw() -> void:
 	if not _can_show():
 		return
-	var font := get_theme_default_font()
 	for bar in _shown.values():
+		var alpha: float = bar.alpha
 		var elite: bool = bar.get("elite", false)
 		var miniboss_el: bool = bar.get("miniboss_elite", false)
 		var size: Vector2 = MINIBOSS_BAR_SIZE if miniboss_el else (ELITE_BAR_SIZE if elite else BAR_SIZE)
-		var origin: Vector2 = (bar.position - Vector2(size.x * 0.5, size.y)).round()
-		var inner := origin + Vector2.ONE
-		var interior := size - Vector2(2, 2)
-		var current := _fill_width(bar.health, bar.max_health, interior.x)
-		var delayed := _fill_width(bar.delayed, bar.max_health, interior.x)
+		var lift := 28.0 if miniboss_el else (14.0 if elite else 4.0)
+		var origin: Vector2 = (bar.position - Vector2(size.x * 0.5, size.y + lift)).round()
+		_draw_crystal_health_bar(origin, size, bar, alpha, elite, miniboss_el)
+		var has_shield: bool = bar.max_shield > 0.0 or bar.shield > 0.0
+		var top_y := origin.y - (3.5 if miniboss_el else (2.0 if elite else 1.0))
+		if has_shield:
+			top_y = _draw_crystal_shield_bar(origin, size, bar, alpha, elite, miniboss_el)
 		if miniboss_el:
-			draw_rect(Rect2(origin - Vector2(2, 2), size + Vector2(4, 4)), Color(MINIBOSS_BORDER_COLOR, 0.92 * bar.alpha), false, 1.5)
-		draw_rect(Rect2(origin, size), Color(TRACK_COLOR, TRACK_COLOR.a * bar.alpha))
-		draw_rect(Rect2(inner, Vector2(current, interior.y)), Color(_fill, bar.alpha))
-		if delayed > current:
-			draw_rect(Rect2(inner + Vector2(current, 0), Vector2(delayed - current, interior.y)),
-				Color(Color.WHITE, bar.alpha))
-		if miniboss_el:
-			var mark := origin + Vector2(-9.0, size.y * 0.5)
-			draw_colored_polygon(PackedVector2Array([
-				mark + Vector2(0, -5), mark + Vector2(5, 0),
-				mark + Vector2(0, 5), mark + Vector2(-5, 0)]), Color(MINIBOSS_BORDER_COLOR, bar.alpha))
-			draw_colored_polygon(PackedVector2Array([
-				mark + Vector2(0, -2.5), mark + Vector2(2.5, 0),
-				mark + Vector2(0, 2.5), mark + Vector2(-2.5, 0)]), Color(SHIELD_COLOR, bar.alpha))
+			_draw_miniboss_emblems(origin, size, top_y, alpha)
 		elif elite:
-			var mark := origin + Vector2(-5.0, size.y * 0.5)
-			draw_colored_polygon(PackedVector2Array([
-				mark + Vector2(0, -3), mark + Vector2(3, 0),
-				mark + Vector2(0, 3), mark + Vector2(-3, 0)]), Color(ELITE_MARK_COLOR, bar.alpha))
-		var shield_height := 4.0 if miniboss_el else 2.0
-		var shield_gap := 6.0 if miniboss_el else 3.0
-		if bar.max_shield > 0.0 or bar.shield > 0.0:
-			var shield_origin := origin - Vector2(0, shield_gap)
-			var shield_width := _fill_width(bar.shield, maxf(bar.max_shield, bar.shield), size.x)
-			draw_rect(Rect2(shield_origin, Vector2(size.x, shield_height)), Color(TRACK_COLOR, TRACK_COLOR.a * bar.alpha))
-			draw_rect(Rect2(shield_origin, Vector2(shield_width, shield_height)), Color(SHIELD_COLOR, bar.alpha))
-		if miniboss_el and font != null:
-			var tag_title := str(bar.get("title", ""))
-			var label_text := "【精英试炼】%s" % (tag_title if not tag_title.is_empty() else "强化护盾精英")
-			var font_size := 13
-			var text_size := font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size)
-			var plate_w := maxf(size.x + 16.0, text_size.x + 16.0)
-			var plate_pos := Vector2(origin.x + size.x * 0.5 - plate_w * 0.5, origin.y - shield_gap - 22.0)
-			draw_rect(Rect2(plate_pos, Vector2(plate_w, 18.0)), Color(0.06, 0.07, 0.10, 0.86 * bar.alpha))
-			draw_rect(Rect2(plate_pos, Vector2(plate_w, 18.0)), Color(MINIBOSS_BORDER_COLOR, 0.80 * bar.alpha), false, 1.0)
-			draw_string(font, Vector2(plate_pos.x, plate_pos.y + 13.5), label_text,
-				HORIZONTAL_ALIGNMENT_CENTER, plate_w, font_size, Color(MINIBOSS_BORDER_COLOR, bar.alpha))
+			var mark := origin + Vector2(-8.0, size.y * 0.5)
+			_draw_faceted_diamond_alpha(mark, 4.2, 4.2, ELITE_CORE_COLOR, ELITE_RIM_COLOR, alpha)
+
+
+func _draw_crystal_health_bar(origin: Vector2, size: Vector2, bar: Dictionary,
+		alpha: float, elite: bool, miniboss_el: bool) -> void:
+	var pad := 3.5 if miniboss_el else (2.0 if elite else 1.0)
+	var outer_rect := Rect2(origin - Vector2(pad, pad), size + Vector2(pad * 2.0, pad * 2.0))
+	var outer_cuts := Vector4(5.0, 5.0, 3.5, 3.5) if miniboss_el \
+		else (Vector4(3.0, 2.0, 3.0, 2.0) if elite else Vector4(2.0, 2.0, 2.0, 2.0))
+	var shadow_offset := Vector2(2.0, 3.0) if miniboss_el else Vector2(1.0, 1.5)
+	draw_colored_polygon(
+		CrystalStyle.chamfer_polygon(Rect2(outer_rect.position + shadow_offset, outer_rect.size), outer_cuts),
+		Color(0.006, 0.008, 0.012, (0.58 if miniboss_el else 0.45) * alpha))
+
+	var outer_poly := CrystalStyle.chamfer_polygon(outer_rect, outer_cuts)
+	draw_colored_polygon(outer_poly, Color(CASING_COLOR, CASING_COLOR.a * alpha))
+
+	var lit_col := MINIBOSS_BRONZE_RIM if miniboss_el else (ELITE_RIM_COLOR if elite else SLATE_BEVEL_LIGHT)
+	var lit_alpha := 0.88 if miniboss_el else (0.76 if elite else 0.62)
+	var bevel_w := 1.4 if miniboss_el else (1.2 if elite else 1.0)
+	_draw_chamfer_bevel(outer_poly, Color(lit_col, lit_alpha * alpha), Color(BEVEL_SHADOW, BEVEL_SHADOW.a * alpha), bevel_w)
+
+	var trough_rect := Rect2(origin, size)
+	var trough_cuts := Vector4(2.5, 2.5, 2.0, 2.0) if miniboss_el else Vector4(1.2, 1.2, 1.2, 1.2)
+	var trough_poly := CrystalStyle.chamfer_polygon(trough_rect, trough_cuts)
+	draw_colored_polygon(trough_poly, Color(TRACK_COLOR, TRACK_COLOR.a * alpha))
+	if miniboss_el:
+		var inner_loop := trough_poly.duplicate()
+		inner_loop.append(trough_poly[0])
+		draw_polyline(inner_loop, Color(0.006, 0.008, 0.012, 0.80 * alpha), 1.0, true)
+
+	var inner := origin + Vector2.ONE
+	var interior := size - Vector2(2.0, 2.0)
+	var current := _fill_width(bar.health, bar.max_health, interior.x)
+	var delayed := _fill_width(bar.delayed, bar.max_health, interior.x)
+	if delayed > current:
+		draw_rect(Rect2(inner + Vector2(current, 0.0), Vector2(delayed - current, interior.y)),
+			Color(TRAIL_COLOR, 0.92 * alpha))
+	if current > 0.5:
+		var fill_rect := Rect2(inner, Vector2(current, interior.y))
+		if current >= 3.0 and interior.y >= 3.0:
+			draw_colored_polygon(CrystalStyle.chamfer_polygon(fill_rect, Vector4(1.0, 0.8, 1.0, 0.8)),
+				Color(_fill, alpha))
+		else:
+			draw_rect(fill_rect, Color(_fill, alpha))
+		var sheen_h := 1.5 if miniboss_el else 1.0
+		draw_rect(Rect2(inner, Vector2(current, minf(sheen_h, interior.y * 0.45))),
+			Color(_fill.lightened(0.24), (0.34 if miniboss_el else 0.24) * alpha))
+
+
+func _draw_crystal_shield_bar(origin: Vector2, size: Vector2, bar: Dictionary,
+		alpha: float, elite: bool, miniboss_el: bool) -> float:
+	var shield_height := 4.5 if miniboss_el else (3.0 if elite else 2.5)
+	var shield_gap := 10.5 if miniboss_el else (6.5 if elite else 4.5)
+	var shield_origin := origin - Vector2(0.0, shield_gap)
+	var pad := 1.5 if miniboss_el else 1.0
+	var outer_rect := Rect2(shield_origin - Vector2(pad, pad),
+		Vector2(size.x, shield_height) + Vector2(pad * 2.0, pad * 2.0))
+	var cuts := Vector4(3.0, 3.0, 2.0, 2.0) if miniboss_el else Vector4(1.5, 1.5, 1.5, 1.5)
+	var outer_poly := CrystalStyle.chamfer_polygon(outer_rect, cuts)
+	draw_colored_polygon(outer_poly, Color(TRACK_COLOR, TRACK_COLOR.a * alpha))
+	var rim_col := MINIBOSS_BRONZE_RIM.lerp(SLATE_BEVEL_LIGHT, 0.45) if miniboss_el else SLATE_BEVEL_LIGHT
+	_draw_chamfer_bevel(outer_poly, Color(rim_col, (0.78 if miniboss_el else 0.55) * alpha),
+		Color(BEVEL_SHADOW, 0.85 * alpha), 1.1 if miniboss_el else 0.9)
+	var shield_width := _fill_width(bar.shield, maxf(bar.max_shield, bar.shield), size.x)
+	if shield_width > 0.5:
+		var fill_rect := Rect2(shield_origin, Vector2(shield_width, shield_height))
+		if shield_width >= 3.0 and shield_height >= 3.0:
+			draw_colored_polygon(CrystalStyle.chamfer_polygon(fill_rect, Vector4(1.2, 1.2, 1.0, 1.0)),
+				Color(SHIELD_COLOR, alpha))
+		else:
+			draw_rect(fill_rect, Color(SHIELD_COLOR, alpha))
+		draw_rect(Rect2(shield_origin, Vector2(shield_width, minf(1.2, shield_height * 0.40))),
+			Color(SHIELD_SHEEN, 0.42 * alpha))
+	return outer_rect.position.y
+
+
+func _draw_miniboss_emblems(origin: Vector2, size: Vector2, top_y: float, alpha: float) -> void:
+	var mid_y := origin.y + size.y * 0.5
+	var left_mark := Vector2(origin.x - 11.0, mid_y)
+	var right_mark := Vector2(origin.x + size.x + 11.0, mid_y)
+	var lip_col := Color(MINIBOSS_BRONZE_RIM, 0.72 * alpha)
+	draw_line(Vector2(origin.x - 6.0, mid_y), Vector2(origin.x - 3.5, mid_y), lip_col, 1.2, true)
+	draw_line(Vector2(origin.x + size.x + 3.5, mid_y), Vector2(origin.x + size.x + 6.0, mid_y), lip_col, 1.2, true)
+	for mark: Vector2 in [left_mark, right_mark]:
+		_draw_faceted_diamond_alpha(mark, 5.4, 5.4, MINIBOSS_BRONZE_CORE, MINIBOSS_BRONZE_RIM, alpha)
+		_draw_faceted_diamond_alpha(mark, 2.3, 2.3, MINIBOSS_PRISM_CORE, MINIBOSS_PRISM_RIM, alpha)
+
+	var crest_center := Vector2(origin.x + size.x * 0.5, top_y - 7.0)
+	var line_y := top_y - 2.4
+	draw_line(Vector2(crest_center.x - 24.0, line_y - 0.5), Vector2(crest_center.x + 24.0, line_y - 0.5),
+		Color(0.006, 0.008, 0.012, 0.88 * alpha), 1.5, true)
+	draw_line(Vector2(crest_center.x - 21.0, line_y + 0.5), Vector2(crest_center.x + 21.0, line_y + 0.5),
+		Color(MINIBOSS_BRONZE_RIM, 0.58 * alpha), 1.0, true)
+	for side: float in [-1.0, 1.0]:
+		var wing := crest_center + Vector2(side * 9.2, 1.6)
+		_draw_faceted_diamond_alpha(wing, 3.4, 4.2, ELITE_CORE_COLOR, MINIBOSS_BRONZE_RIM, alpha)
+	_draw_faceted_diamond_alpha(crest_center + Vector2(0.0, -1.0), 5.2, 6.6,
+		MINIBOSS_BRONZE_CORE, MINIBOSS_BRONZE_RIM, alpha)
+	_draw_faceted_diamond_alpha(crest_center + Vector2(0.0, -1.0), 2.3, 3.0,
+		MINIBOSS_PRISM_CORE, MINIBOSS_PRISM_RIM, alpha)
+
+
+func _draw_chamfer_bevel(poly: PackedVector2Array, lit: Color, shadow: Color, width: float) -> void:
+	var mid := lit.lerp(shadow, 0.52)
+	draw_line(poly[7], poly[0], lit, width, true)
+	draw_line(poly[0], poly[1], lit, width, true)
+	draw_line(poly[6], poly[7], Color(lit.r, lit.g, lit.b, lit.a * 0.82), width * 0.9, true)
+	draw_line(poly[1], poly[2], mid, width * 0.85, true)
+	draw_line(poly[5], poly[6], mid, width * 0.85, true)
+	draw_line(poly[2], poly[3], shadow, width, true)
+	draw_line(poly[3], poly[4], shadow, width, true)
+	draw_line(poly[4], poly[5], shadow, width, true)
+
+
+func _draw_faceted_diamond_alpha(center: Vector2, rx: float, ry: float,
+		core: Color, rim: Color, alpha: float) -> void:
+	var top := center + Vector2(0.0, -ry)
+	var right := center + Vector2(rx, 0.0)
+	var bot := center + Vector2(0.0, ry)
+	var left := center + Vector2(-rx, 0.0)
+	draw_colored_polygon(PackedVector2Array([
+		top + Vector2(-0.8, -0.8),
+		right + Vector2(0.8, -0.8),
+		bot + Vector2(0.8, 0.8),
+		left + Vector2(-0.8, 0.8),
+	]), Color(0.01, 0.012, 0.018, 0.78 * alpha))
+	draw_colored_polygon(PackedVector2Array([center, top, left]), Color(rim.lerp(core, 0.35), alpha))
+	draw_colored_polygon(PackedVector2Array([center, top, right]), Color(core, alpha))
+	draw_colored_polygon(PackedVector2Array([center, left, bot]), Color(core.darkened(0.32), alpha))
+	draw_colored_polygon(PackedVector2Array([center, right, bot]), Color(core.darkened(0.56), alpha))
 
 
 func _fill_width(value: float, maximum: float, width: float) -> float:

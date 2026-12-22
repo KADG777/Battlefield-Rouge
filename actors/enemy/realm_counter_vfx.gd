@@ -5,17 +5,15 @@ extends RefCounted
 ## Uses EnemyVfxStyle + BoonVfxStyle shaders exclusively (zero raw UNSHADED
 ## primitives, zero global randf(), zero wall-clock reads).
 
-const LABEL_DURATION := 1.05
 const BURST_DURATION := 0.72
 
 
 static func spawn_counter_burst(parent: Node, world_pos: Vector3, counter_id: StringName,
-		label_text: String = "") -> Node3D:
+		_label_text: String = "") -> Node3D:
 	if not is_instance_valid(parent):
 		return null
 	var fx := CounterBurstFx.new()
 	fx.counter_id = counter_id
-	fx.label_text = label_text
 	fx.spawn_origin = world_pos
 	parent.add_child(fx)
 	fx.global_position = world_pos
@@ -92,14 +90,12 @@ static func build_anchor_bell_prism() -> MeshInstance3D:
 
 class CounterBurstFx extends Node3D:
 	var counter_id: StringName = &"sloth_vs_wrath"
-	var label_text := ""
 	var spawn_origin := Vector3.ZERO
 	var _elapsed := 0.0
 	var _ring_mat: ShaderMaterial
 	var _crest_mat: ShaderMaterial
 	var _crest_node: MeshInstance3D
 	var _shards: Array[Dictionary] = []
-	var _label: Label3D
 	var _light: OmniLight3D
 
 	func _init() -> void:
@@ -108,37 +104,27 @@ class CounterBurstFx extends Node3D:
 	func _ready() -> void:
 		var y_surface := BoonVfxStyle.surface_y(get_parent(), spawn_origin, 0.05)
 		var ring_y_offset := y_surface - spawn_origin.y
-		var label_color := Color(0.98, 0.92, 0.68)
-		var outline_color := Color(0.08, 0.05, 0.04)
 		var light_color := Color(0.95, 0.78, 0.35)
 
 		match counter_id:
 			&"sloth_vs_wrath":
-				label_color = Color(0.98, 0.86, 0.42)
-				outline_color = Color(0.14, 0.08, 0.02)
 				light_color = Color(0.96, 0.74, 0.24)
 				_build_stasis_ring(2.3, ring_y_offset)
 				_build_spires(6, 0.95, 1.35, EnemyVfxStyle.make_status_material(
 					2, Color(0.86, 0.64, 0.22), Color(1.0, 0.94, 0.72), 1.35))
 			&"wrath_vs_sloth":
-				label_color = Color(1.0, 0.54, 0.22)
-				outline_color = Color(0.18, 0.03, 0.01)
 				light_color = Color(1.0, 0.38, 0.12)
 				_build_shockwave_ring(2.6, ring_y_offset, 0,
 					Color(1.0, 0.36, 0.06), Color(1.0, 0.86, 0.42), Color(0.08, 0.02, 0.01))
 				_build_shatter_shards(8, EnemyVfxStyle.make_shatter_material(
 					0, Color(0.10, 0.06, 0.05), Color(1.0, 0.48, 0.12), Color(1.0, 0.84, 0.35)))
 			&"fear_vs_sorrow":
-				label_color = Color(0.86, 0.58, 1.0)
-				outline_color = Color(0.08, 0.02, 0.16)
 				light_color = Color(0.76, 0.36, 1.0)
 				_build_shockwave_ring(2.4, ring_y_offset, 2,
 					Color(0.64, 0.22, 0.96), Color(0.95, 0.82, 1.0), Color(0.04, 0.01, 0.09))
 				_build_spires(6, 0.75, 1.55, EnemyVfxStyle.make_projectile_material(
 					2, Color(0.72, 0.32, 1.0), Color(0.95, 0.86, 1.0)))
 			&"sorrow_vs_fear":
-				label_color = Color(0.56, 0.92, 1.0)
-				outline_color = Color(0.01, 0.08, 0.16)
 				light_color = Color(0.18, 0.76, 1.0)
 				_build_sorrow_ripple(2.7, ring_y_offset)
 				_build_sorrow_crest(1.35, 0.95, ring_y_offset)
@@ -152,19 +138,6 @@ class CounterBurstFx extends Node3D:
 		_light.omni_range = 4.6
 		_light.position = Vector3(0.0, 1.2, 0.0)
 		add_child(_light)
-
-		if not label_text.is_empty():
-			_label = Label3D.new()
-			_label.text = label_text
-			_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			_label.no_depth_test = true
-			_label.font_size = 44
-			_label.outline_size = 11
-			_label.pixel_size = 0.0055
-			_label.modulate = label_color
-			_label.outline_modulate = outline_color
-			_label.position = Vector3(0.0, 2.05, 0.0)
-			add_child(_label)
 
 	func _build_stasis_ring(radius: float, y_offset: float) -> void:
 		var ring := MeshInstance3D.new()
@@ -269,7 +242,6 @@ class CounterBurstFx extends Node3D:
 	func _physics_process(delta: float) -> void:
 		_elapsed += delta
 		var burst_p := clampf(_elapsed / BURST_DURATION, 0.0, 1.0)
-		var total_dur := LABEL_DURATION if _label != null else BURST_DURATION
 
 		if _ring_mat != null:
 			_ring_mat.set_shader_parameter("progress", burst_p)
@@ -306,18 +278,7 @@ class CounterBurstFx extends Node3D:
 				if smat != null:
 					smat.set_shader_parameter("fracture_age", burst_p)
 
-		if is_instance_valid(_label):
-			var lp := clampf(_elapsed / LABEL_DURATION, 0.0, 1.0)
-			_label.position.y = 2.05 + lp * 1.15
-			var alpha := 1.0 if lp < 0.55 else clampf(1.0 - (lp - 0.55) / 0.45, 0.0, 1.0)
-			var c := _label.modulate
-			c.a = alpha
-			_label.modulate = c
-			var oc := _label.outline_modulate
-			oc.a = alpha
-			_label.outline_modulate = oc
-
-		if _elapsed >= total_dur:
+		if _elapsed >= BURST_DURATION:
 			queue_free()
 
 

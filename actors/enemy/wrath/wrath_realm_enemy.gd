@@ -377,7 +377,7 @@ func interrupt_charge_by_sloth(_source_tag: StringName, _slow_scale: float) -> b
 	apply_counter_vulnerability(3.5, 0.30, &"sloth_counters_wrath")
 	sloth_brakes += 1
 	counter_interrupt_count += 1
-	RealmCounterVfx.spawn_counter_burst(get_parent(), global_position, &"sloth_vs_wrath", "克制刹停 +30%易伤")
+	RealmCounterVfx.spawn_counter_burst(get_parent(), global_position, &"sloth_vs_wrath")
 	return true
 
 func _process_reader(delta: float, flat: Vector3) -> void:

@@ -3161,7 +3161,7 @@ func _on_counter_before_damage(ctx: Dictionary) -> void:
 					"source": ctx.get("source"),
 					"bonus": 0.35,
 				})
-				RealmCounterVfx.spawn_counter_burst(get_parent(), global_position, &"fear_vs_sorrow", "破招打断 +35%")
+				RealmCounterVfx.spawn_counter_burst(get_parent(), global_position, &"fear_vs_sorrow")
 
 
 func is_charging_attack() -> bool:
@@ -3238,7 +3238,7 @@ func strip_bastion_armor(attacker: Node, wall_slammed := false) -> bool:
 			"true_damage": true,
 			"proc_depth": 2,
 		})
-	RealmCounterVfx.spawn_counter_burst(get_parent(), global_position, &"wrath_vs_sloth", "破阵剥甲 +25%")
+	RealmCounterVfx.spawn_counter_burst(get_parent(), global_position, &"wrath_vs_sloth")
 	return true
 
 

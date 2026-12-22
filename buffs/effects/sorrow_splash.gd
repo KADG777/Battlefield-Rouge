@@ -177,7 +177,7 @@ static func burst_ex(manager: BoonManager, ctx: Dictionary, radius: float, ratio
 				})
 				if not spawned_counter_burst and parent != null:
 					spawned_counter_burst = true
-					RealmCounterVfx.spawn_counter_burst(parent, origin, &"sorrow_vs_fear", "潮涌清场 +60%")
+					RealmCounterVfx.spawn_counter_burst(parent, origin, &"sorrow_vs_fear")
 		manager.apply_damage(enemy, hit_amount, {"tag": tag, "proc_depth": 2})
 		hit_list.append(enemy)
 		if hit_list.size() >= MAX_TARGETS:
