@@ -145,14 +145,6 @@ const TERMS: Dictionary = {
 		"rim": Color("d4bc92"),
 		"body": "直接改写当前主武器的弹道、右键功能或装填循环；单局每把武器至多装配 [b][color=#efe6d5]2[/color][/b] 枚重铸锤。",
 	},
-	&"hammer_exclusive": {
-		"id": &"hammer_exclusive",
-		"name": "互斥锁定",
-		"tag": "重铸冲突",
-		"accent": Color("b84448"),
-		"rim": Color("e69ea4"),
-		"body": "同一互斥对的两枚重铸锤改写相同武器模组；装配其中一枚后，另一枚将不再出现在本局池中。",
-	},
 }
 
 ## Concise 1-line headlines & exact term bindings for all authored Boons.
@@ -455,35 +447,35 @@ const BOON_COPY: Dictionary = {
 const HAMMER_COPY: Dictionary = {
 	# Obsidian Pistol
 	"pistol_finale_six": {"line": "弹匣{h}清空末发{/h}必暴击、穿透 {n}2{/n} 敌并分裂 {n}3{/n} 枚回响弹（含右键扇射）", "terms": [&"hammer_reforge"]},
-	"pistol_wild_fan": {"line": "右键改为 {n}0.03s{/n} 瞬倾余弹且移除 {n}0.85×{/n} 衰减，贴脸爆发霰射", "terms": [&"hammer_reforge", &"hammer_exclusive"]},
-	"pistol_rail_hammer": {"line": "右键改为 {n}0.65s{/n} 蓄力磁轨（耗 {n}3{/n} 弹、{n}3.4×{/n} 伤）穿透并直碎晶盾", "terms": [&"hammer_reforge", &"hammer_exclusive"]},
+	"pistol_wild_fan": {"line": "右键改为 {n}0.03s{/n} 瞬倾余弹且移除 {n}0.85×{/n} 衰减，贴脸爆发霰射", "terms": [&"hammer_reforge"]},
+	"pistol_rail_hammer": {"line": "右键改为 {n}0.65s{/n} 蓄力磁轨（耗 {n}3{/n} 弹、{n}3.4×{/n} 伤）穿透并直碎晶盾", "terms": [&"hammer_reforge"]},
 	"pistol_deflect_reload": {"line": "换弹前 {n}0.35s{/n} 展开弹反弧光，成功弹反立即满弹且下发 {n}+80%{/n} 伤", "terms": [&"hammer_reforge"]},
 	"pistol_ricochet_trick": {"line": "命中敌或墙体向 {n}12m{/n} 内折射 {n}1{/n} 次（{n}85%{/n} 伤，可叠暴怒跳弹）", "terms": [&"hammer_reforge", &"wall_slam"]},
 	"pistol_exec_refund": {"line": "弱点或暴击击杀立即直补 {n}2{/n} 弹并重置射击间隔", "terms": [&"hammer_reforge", &"panic"]},
 	# Rifle
-	"rifle_resonant_burst": {"line": "改写为 {n}0.09s{/n} 无后坐三连点射，第 {n}3{/n} 发必触高倍率弱点穿刺", "terms": [&"hammer_reforge", &"hammer_exclusive"]},
-	"rifle_sniper_core": {"line": "右键开镜切 {n}0.28s{/n} 射手模式（耗 {n}2{/n} 弹、{n}2.8×{/n} 穿透），腰射全自动", "terms": [&"hammer_reforge", &"hammer_exclusive"]},
+	"rifle_resonant_burst": {"line": "改写为 {n}0.09s{/n} 无后坐三连点射，第 {n}3{/n} 发必触高倍率弱点穿刺", "terms": [&"hammer_reforge"]},
+	"rifle_sniper_core": {"line": "右键开镜切 {n}0.28s{/n} 射手模式（耗 {n}2{/n} 弹、{n}2.8×{/n} 穿透），腰射全自动", "terms": [&"hammer_reforge"]},
 	"rifle_zero_suppression": {"line": "连中同目标 {n}5{/n} 发后免耗弹匣，射速逐发飙升至 {n}1.45×{/n}", "terms": [&"hammer_reforge"]},
 	"rifle_dash_recharge": {"line": "每次冲刺回复 {n}40%{/n} 弹匣，冲刺后 {n}1.2s{/n} 前 {n}6{/n} 发零散布微追踪", "terms": [&"hammer_reforge"]},
 	"rifle_crystal_grenade": {"line": "每第 {n}8{/n} 发附带微型晶簇榴弹（{n}3.5m{/n} 范围爆炸与强硬直）", "terms": [&"hammer_reforge"]},
 	"rifle_shatter_overpen": {"line": "开镜击穿首目标后，身后扇形迸射 {n}3{/n} 枚 {n}45%{/n} 伤碎晶弹片", "terms": [&"hammer_reforge"]},
 	# Shotgun
-	"shotgun_rail_slug": {"line": "{n}8{/n} 弹片合一为穿甲独头弹（{n}1.35×{/n} 总伤、射程翻倍、穿透 {n}2{/n} 敌）", "terms": [&"hammer_reforge", &"hammer_exclusive", &"wall_slam"]},
-	"shotgun_wide_fan": {"line": "弹片增至 {n}14{/n} 枚并改写为 {n}16°×2°{/n} 水平宽幕，横扫整排触发赐福", "terms": [&"hammer_reforge", &"hammer_exclusive"]},
+	"shotgun_rail_slug": {"line": "{n}8{/n} 弹片合一为穿甲独头弹（{n}1.35×{/n} 总伤、射程翻倍、穿透 {n}2{/n} 敌）", "terms": [&"hammer_reforge", &"wall_slam"]},
+	"shotgun_wide_fan": {"line": "弹片增至 {n}14{/n} 枚并改写为 {n}16°×2°{/n} 水平宽幕，横扫整排触发赐福", "terms": [&"hammer_reforge"]},
 	"shotgun_double_barrel": {"line": "右键改为双发齐射（耗 {n}2{/n} 发、{n}16{/n} 弹片），贴脸瞬破晶盾", "terms": [&"hammer_reforge"]},
 	"shotgun_recoil_leap": {"line": "空中开火强反冲滞空；空中或冲刺后 {n}1s{/n} 增伤 {n}+35%{/n}", "terms": [&"hammer_reforge"]},
 	"shotgun_blade_synergy": {"line": "短刃命中或弹反立即装填 {n}3{/n} 发霰弹，下枪附带 {n}+100%{/n} 破盾", "terms": [&"hammer_reforge"]},
 	"shotgun_delayed_detonate": {"line": "弹片嵌入 {n}0.6s{/n} 后二次炸裂（每片 {n}+35%{/n}），嵌 ≥{n}6{/n} 片触大硬直", "terms": [&"hammer_reforge"]},
 	# Gatling
 	"gatling_maglev_spin": {"line": "移除 {n}0.55s{/n} 预热（按下即满速），开火移速解放至 {n}0.95×{/n}", "terms": [&"hammer_reforge"]},
-	"gatling_critical_melt": {"line": "热量 ≥{n}75%{/n} 不再锁死，转为 {n}12m{/n} 锥形穿透熔流（伤害 {n}×1.4{/n}）", "terms": [&"hammer_reforge", &"hammer_exclusive"]},
-	"gatling_vent_blast": {"line": "右键清空过热槽并轰出高爆冲击弹（最高 {n}280{/n} 伤与强击退）", "terms": [&"hammer_reforge", &"hammer_exclusive", &"wall_slam"]},
+	"gatling_critical_melt": {"line": "热量 ≥{n}75%{/n} 不再锁死，转为 {n}12m{/n} 锥形穿透熔流（伤害 {n}×1.4{/n}）", "terms": [&"hammer_reforge"]},
+	"gatling_vent_blast": {"line": "右键清空过热槽并轰出高爆冲击弹（最高 {n}280{/n} 伤与强击退）", "terms": [&"hammer_reforge", &"wall_slam"]},
 	"gatling_casing_mines": {"line": "每射 {n}10{/n} 发抛洒 {n}1{/n} 枚晶壳地雷（触敌引爆 {n}55{/n} 范围伤）", "terms": [&"hammer_reforge"]},
 	"gatling_twin_ap": {"line": "射速 {n}0.55×{/n}，双管同步射出穿甲弹（{n}2.2×{/n} 伤、贯穿、散布减半）", "terms": [&"hammer_reforge"]},
 	"gatling_vamp_cool": {"line": "每次击杀立刻削减 {n}35%{/n} 过热并直补 {n}15{/n} 发弹药", "terms": [&"hammer_reforge"]},
 	# Laser
-	"laser_tri_prism": {"line": "主光束命中向 {n}10m{/n} 内至多 {n}2{/n} 敌折射分叉（各 {n}55%{/n} 伤并触发赐福）", "terms": [&"hammer_reforge", &"hammer_exclusive"]},
-	"laser_pulse_cannon": {"line": "改为长按 {n}0.8s{/n} 充能释放贯穿全场超宽巨束（满档 {n}2.2×{/n} 爆发）", "terms": [&"hammer_reforge", &"hammer_exclusive"]},
+	"laser_tri_prism": {"line": "主光束命中向 {n}10m{/n} 内至多 {n}2{/n} 敌折射分叉（各 {n}55%{/n} 伤并触发赐福）", "terms": [&"hammer_reforge"]},
+	"laser_pulse_cannon": {"line": "改为长按 {n}0.8s{/n} 充能释放贯穿全场超宽巨束（满档 {n}2.2×{/n} 爆发）", "terms": [&"hammer_reforge"]},
 	"laser_heat_lock": {"line": "增温压缩至 {n}1.1s{/n}，停火后 {n}2.2s{/n} 内锁定当前增温档位不回落", "terms": [&"hammer_reforge"]},
 	"laser_scorch_trail": {"line": "光束留存 {n}3.0s{/n} 高温灼痕，踏入敌人受 {n}45%{/n} DPS 并减速 {n}25%{/n}", "terms": [&"hammer_reforge"]},
 	"laser_mirror_bounce": {"line": "光束命中墙体或石柱镜像反射 {n}1{/n} 次，反射段伤害 {n}+45%{/n}", "terms": [&"hammer_reforge"]},
@@ -691,9 +683,6 @@ static func hammer_headline_bbcode(spec: WeaponHammerCatalog.HammerSpec) -> Stri
 static func build_hammer_payload(spec: WeaponHammerCatalog.HammerSpec) -> Dictionary:
 	if spec == null:
 		return {}
-	var partner_id := WeaponHammerCatalog.exclusive_partner(spec.id)
-	var partner := WeaponHammerCatalog.get_spec(partner_id) if not partner_id.is_empty() else null
-	var has_excl := partner != null
 
 	var term_ids: Array[StringName] = []
 	if HAMMER_COPY.has(spec.id):
@@ -701,24 +690,12 @@ static func build_hammer_payload(spec: WeaponHammerCatalog.HammerSpec) -> Dictio
 			term_ids.append(StringName(item))
 	else:
 		term_ids.append(&"hammer_reforge")
-		if has_excl:
-			term_ids.append(&"hammer_exclusive")
 	var terms: Array[Dictionary] = []
 	for tid in term_ids.slice(0, 3):
 		var entry := _term_entry(tid)
 		if not entry.is_empty():
 			terms.append(entry)
-
-	var callout_title := "互斥锁定" if has_excl else ""
-	var callout_accent := CrystalStyle.WARNING_CRIMSON if has_excl else Color.TRANSPARENT
-	var callout_body := ""
-	if has_excl:
-		callout_body = "与 [b][color=#e69ea4]「%s %s」[/color][/b] 不可共存（%s）" % [
-			partner.slot_code,
-			partner.display_name,
-			partner.badge,
-		]
-	if terms.is_empty() and callout_body.is_empty():
+	if terms.is_empty():
 		return {}
 
 	var w_spec := WeaponCatalog.get_spec(spec.weapon_id)
@@ -730,8 +707,8 @@ static func build_hammer_payload(spec: WeaponHammerCatalog.HammerSpec) -> Dictio
 		"subtitle": "%s · %s" % [w_name, spec.badge],
 		"accent": CrystalStyle.MUTED_BRONZE,
 		"rim": CrystalStyle.MUTED_BRONZE_LIGHT,
-		"callout_title": callout_title,
-		"callout_body": callout_body,
-		"callout_accent": callout_accent,
+		"callout_title": "",
+		"callout_body": "",
+		"callout_accent": Color.TRANSPARENT,
 		"terms": terms,
 	}

@@ -31,9 +31,27 @@ func _ready() -> void:
 	player.boons.equip(card)
 	player.fragments.acquire(1)
 	player.stats.set_modifier(&"test",{Stats.MAX_HEALTH:{"add":30.0}})
+	player.set_active_hammers(["pistol_wild_fan","pistol_finale_six"])
 	await get_tree().process_frame
 	check("live equipment updates while paused",inspector._snapshot.slots[1]==card.id)
 	check("live fragment and stats updates",inspector._snapshot.shards.has(1) and inspector._snapshot.stats.max_health==130)
+	var inspector_texts: PackedStringArray = []
+	var stack: Array[Node] = [inspector]
+	while not stack.is_empty():
+		var node := stack.pop_back() as Node
+		if node is Label:
+			inspector_texts.append((node as Label).text)
+		elif node is RichTextLabel:
+			inspector_texts.append((node as RichTextLabel).text)
+		for child in node.get_children():
+			stack.append(child)
+	var joined_inspector := "\n".join(inspector_texts)
+	check("BuildInspector renders equipped hammer names without exclusivity notice",
+		joined_inspector.contains("狂野双扇")
+		and joined_inspector.contains("终章六发")
+		and not joined_inspector.contains("互斥")
+		and not joined_inspector.contains("已屏蔽")
+		and not joined_inspector.contains("自由混搭"))
 	var position_before := player.position
 	await get_tree().create_timer(0.08,true).timeout
 	check("simulation remains frozen",player.position==position_before)

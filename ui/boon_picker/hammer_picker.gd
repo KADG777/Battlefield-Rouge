@@ -1,7 +1,7 @@
 class_name HammerPicker
 extends RewardPicker
 ## Hades-style 3-row horizontal Crystal UI for Daedalus Hammer weapon reforges
-## with on-demand right-side mechanic glossary and mutual-exclusion details.
+## with on-demand right-side mechanic glossary.
 
 signal hammer_chosen(spec: WeaponHammerCatalog.HammerSpec)
 signal skipped
@@ -12,9 +12,6 @@ const HAMMER_ICON: Texture2D = preload("res://assets/ui/boons/hammer.svg")
 
 const ACCENT_BRONZE := CrystalStyle.MUTED_BRONZE
 const ACCENT_RIM := CrystalStyle.MUTED_BRONZE_LIGHT
-const EXCL_RED := CrystalStyle.WARNING_CRIMSON
-const EXCL_TEXT := Color("e6b0b2")
-const COMPAT_ACCENT := CrystalStyle.POSITIVE_SAGE
 const TEXT_PRIMARY := CrystalStyle.TEXT_PRIMARY
 const TEXT_BODY := Color("d6d3cb")
 const TEXT_MUTED := CrystalStyle.TEXT_SECONDARY
@@ -317,7 +314,7 @@ func _build_shell() -> void:
 	_title_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	title_row.add_child(_title_label)
 
-	var sub_hint := CrystalStyle.make_etched_label("悬停或方向键查看重铸词条与互斥锁定", 13, TEXT_MUTED, 500)
+	var sub_hint := CrystalStyle.make_etched_label("悬停或方向键查看重铸词条", 13, TEXT_MUTED, 500)
 	sub_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sub_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sub_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -488,10 +485,6 @@ func _render_status_bar() -> void:
 
 
 func _build_hammer_row(index: int, spec: WeaponHammerCatalog.HammerSpec) -> Button:
-	var partner_id := WeaponHammerCatalog.exclusive_partner(spec.id)
-	var partner := WeaponHammerCatalog.get_spec(partner_id) if not partner_id.is_empty() else null
-	var has_excl := partner != null
-
 	var btn := Button.new()
 	btn.name = "HammerCard_%d" % index
 	btn.flat = true
@@ -547,7 +540,7 @@ func _build_hammer_row(index: int, spec: WeaponHammerCatalog.HammerSpec) -> Butt
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	icon_wrap.add_child(icon)
 
-	# --- Center: Name + inline meta tags (slot/badge/exclusivity) + 1-line highlighted headline ---
+	# --- Center: Name + inline meta tags (slot/badge) + 1-line highlighted headline ---
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -569,17 +562,6 @@ func _build_hammer_row(index: int, spec: WeaponHammerCatalog.HammerSpec) -> Butt
 	meta_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	meta_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	meta_row.add_child(meta_lbl)
-
-	var excl_lbl := CrystalStyle.make_etched_label(
-		("互斥 %s %s" % [partner.slot_code, partner.display_name]) if has_excl else "自由混搭",
-		12,
-		EXCL_TEXT if has_excl else COMPAT_ACCENT.lerp(TEXT_PRIMARY, 0.35),
-		700 if has_excl else 600
-	)
-	excl_lbl.name = "ExclusivityTag"
-	excl_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	excl_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	meta_row.add_child(excl_lbl)
 
 	var headline := PickerMechanicPanel.make_rich_label(15, TEXT_BODY)
 	headline.name = "Headline"
