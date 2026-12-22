@@ -1,0 +1,81 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.351 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce RTX 4060 Laptop GPU
+
+[before] fear_tribunal_proof
+CAPTURE 01-entry OK draws=608.0 primitives=86592.0
+CAPTURE 02-tribunal OK draws=552.0 primitives=80346.0
+CAPTURE 03-flank OK draws=527.0 primitives=76647.0
+CAPTURE 04-abyss OK draws=565.0 primitives=82717.0
+CAPTURE 05-crown OK draws=291.0 primitives=52490.0
+CAPTURE 06-reverse OK draws=543.0 primitives=82322.0
+CAPTURE 07-stair OK draws=343.0 primitives=47629.0
+CAPTURE 08-beam OK draws=583.0 primitives=87853.0
+TRIBUNAL: PASS
+WARNING: 7 RIDs of type "Texture" were leaked.
+
+[verified] fear_tribunal_proof
+CAPTURE 01-entry OK draws=632.0 primitives=184064.0
+CAPTURE 02-tribunal OK draws=577.0 primitives=178272.0
+CAPTURE 03-flank OK draws=555.0 primitives=174767.0
+CAPTURE 04-abyss OK draws=595.0 primitives=159883.0
+CAPTURE 05-crown OK draws=312.0 primitives=144808.0
+CAPTURE 06-reverse OK draws=572.0 primitives=180474.0
+CAPTURE 07-stair OK draws=361.0 primitives=131827.0
+CAPTURE 08-beam OK draws=609.0 primitives=185781.0
+TRIBUNAL victory=true shard=true moon=true
+CAPTURE 09-release OK draws=442.0 primitives=116406.0
+TRIBUNAL: PASS
+WARNING: 7 RIDs of type "Texture" were leaked.
+
+[headless] test summaries
+fear_sanctum_test.tscn   FEAR SANCTUM: 130 checks, 0 failed
+fear_realm_test.tscn   FEAR REALM: ALL PASSED (36 checks, 0 failures)
+fear_oculus_test.tscn   FEAR OCULUS: ALL PASSED (40 checks, 0 failures)
+fear_oculus_anti_camping_test.tscn   FEAR OCULUS ANTI-CAMPING: ALL PASSED (18 checks, 0 failures)
+fear_hound_navigation_test.tscn   FEAR HOUND NAVIGATION: 30 checks, 0 failed
+fear_hitches_test.tscn   FEAR HITCHES: 27 checks, 0 failed
+fear_panic_laser_test.tscn   FEAR PANIC LASER: ALL PASSED (29 checks, 0 failures)
+fear_playtest_test.tscn   FEAR PLAYTEST: ALL PASSED (56 checks, 0 failures)
+realm_stage_test.tscn   REALM STAGE: 27 checks, 0 failed
+meta_campaign_test.tscn   META CAMPAIGN: 27 checks, 0 failures
+
+[headless] gameplay excerpts
+PASS fear_1 reserves the eclipse well for the boss room
+PASS fear_2 reserves the eclipse well for the boss room
+PASS fear_boss the raised exit landing reaches the rear castle wall
+PASS fear_boss uses the authored number of rotating slabs
+PASS fear_boss the spawn has an eleven metre stable entry platform
+PASS fear_boss uses the castle lighting and violet depth fog
+PASS fear_boss grand scenery contributes no physics or navigation bodies
+PASS fear_boss reserves the eclipse well for the boss room
+PASS two judges flank the stairs outside the playable width
+PASS two apparitions stay below the bridges and have no hitboxes
+PASS blink point (0.0, 0.0, -8.0) has solid footing and an unobstructed view from entry
+PASS blink point (-7.0, 0.0, -8.0) has solid footing and an unobstructed view from entry
+PASS blink point (7.0, 0.0, -8.0) has solid footing and an unobstructed view from entry
+PASS blink point (-7.0, 0.0, 8.0) has solid footing and an unobstructed view from entry
+PASS blink point (7.0, 0.0, 8.0) has solid footing and an unobstructed view from entry
+PASS fear_boss bounds static decorative mesh work
+PASS fear_boss has glazed lancets and a rose window built into the castle walls
+PASS fear_boss the floor and flip slabs share the castle masonry material
+PASS fear_boss six airborne spirits stay outside combat systems
+PASS fear_boss spirits patrol through the hall instead of hovering in place
+PASS fear_boss pause freezes spirits
+PASS fear_boss keeps the abyss outside combat genuinely empty
+PASS fear_boss a real fall from the entry costs 30 HP and returns to the bridge
+PASS fear_boss Player climbs the eighteen steps to the raised landing without jumping
+PASS fear_boss central stairs are physically supported with exposed void on both sides
+PASS fear_boss rear stairs connect the bridge and landing in the AI navigation mesh
+PASS Boss keeps the original combat dais and no balcony obstruction
+PASS the moon is occluded during combat
+PASS pause holds the moving eclipse
+PASS the full moon appears after deprivation
+PASS restoring fear restores the eclipse
+PASS fear_boss vaulted ceiling seals the nave without polluting navigation
+PASS fear_boss front and rear gable peaks seal up to the vault ridge
+PASS fear_boss ceiling blocks upward launch so Player stays inside the hall
+PASS defeat cancels beam and every owned ring projectile
+PASS real defeat drops one unclaimed Vigilance shard on the arena
+PASS walking into the real pickup awards Vigilance and removes the pickup
+PASS fear_boss: escort hound on SideBridge routes onto OculusDais [start=(-7.0, 0.05, 0.0) goal=(0.0, 0.05, -8.0) end=(-1.60,-0.01,-6.67) min_d=2.08 stall=38t t60=(-5.71,-0.01,-3.26)v=0.00]
+PASS Fear boss requires real shard before next realm

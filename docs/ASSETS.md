@@ -1,5 +1,9 @@
 # 素材登记
 
+## 恐惧 Boss 房 · 蚀月审判庭（2026-12-21，#507）
+
+`environments/fear/tribunal.gd` 在原有古堡结构上生成执剑石像、旁听席、吊冠、桥面镶纹和深井。侧窗、月蚀和井底星云由 `tribunal_glass.gdshader` 与 `tribunal_abyss.gdshader` 绘制。复用项目的石材、金属、幽灵和灯光。新增程序化几何、着色器与 [Godot 原生截图](proof/fear-tribunal/README.md) 均为项目原创，沿用仓库许可，没有引入第三方素材。
+
 ## 愤怒第二关 · 炉喉台（2026-12-19，#500）
 
 吊车、钢坯、轨道转盘、护板、泄流口、桥梁、立炉与外围铸造厂由 `terrace_ironwork.gd` 和 `furnace_terraces.gd` 在项目内生成。熔流复用熔窑的网格构造与熔岩材质，金属复用矿物法线。炉膛火光使用自写的 `wrath_terrace_fire.gdshader`。这些模型、着色器与 [Godot 原生截图](proof/wrath-terrace-relief/README.md) 沿用仓库许可，无外部素材。

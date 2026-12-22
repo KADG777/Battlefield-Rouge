@@ -45,7 +45,7 @@
 
 ### 坠落边界
 
-四个领域共用 `environments/realm_void.gd`：低于地图原点 −12 米、或进入下方兜底体积即算坠落。玩家扣固定 **30 点真实生命**（绕过护盾、无敌与减伤），并送回上一次整块稳定地面，扣到 0 才死；其它角色走 `environmental_fatal` 直接死亡，不消耗护盾也不留残血。0.3 秒防连触发；落点必须脚下有支撑、法线朝上且胶囊不与世界或敌人重叠，否则退回出生点九宫格。`FearRealm` 原本自带一份等价实现，现已并入该组件，只把 `abyss` 体积转发给既有诊断与测试。
+四个领域共用 `environments/realm_void.gd`：低于地图原点 −12 米、或进入下方兜底体积即算坠落。玩家扣固定 **20 点真实生命**（绕过护盾、无敌与减伤），并送回上一次整块稳定地面，扣到 0 才死；其它角色走 `environmental_fatal` 直接死亡，不消耗护盾也不留残血。0.3 秒防连触发；落点必须脚下有支撑、法线朝上且胶囊不与世界或敌人重叠，否则退回出生点九宫格。`FearRealm` 原本自带一份等价实现，现已并入该组件，只把 `abyss` 体积转发给既有诊断与测试。
 
 新增战区：在 `tools/gen_zones.py` 里加一个布局，生成后把场景路径加到 `RunState.ZONE_SCENES`。
 
@@ -141,7 +141,7 @@ Stats 按 `(base + Σadd) × Πmul` 计算。`MeleeWeapon` 读取刀具伤害/�
 
 ## Epic 3：领域约束接口（#138）
 
-Epic 3 的领域临时约束通过玩家持有的 `RealmPlayerEffects` 注入；施法者持有玩家引用，用稳定来源键设置或清除效果，不查询世界控制器。移动、跳跃、冲刺距离由 Player 读取组件聚合值，换弹/冷却通过 Stats 来源层实现。悲伤浅水通过地面水流回调向同一组件注入速度和核心吸附状态。Player 负责碰撞移动和视角下沉，PlayerDash 在核心内按水平输入决定脱困方向。约束在真实冲刺消耗充能前生效，强制位移仍由 Player 的物理碰撞负责。恐惧玩家坠落使用 Health 的 `environmental_penalty` 分支扣30点实际生命，绕过战斗护盾、无敌与复活拦截，扣至0生命时才发正常死亡信号；敌人和其他明确致死边界继续使用 `environmental_fatal`。
+Epic 3 的领域临时约束通过玩家持有的 `RealmPlayerEffects` 注入；施法者持有玩家引用，用稳定来源键设置或清除效果，不查询世界控制器。移动、跳跃、冲刺距离由 Player 读取组件聚合值，换弹/冷却通过 Stats 来源层实现。悲伤浅水通过地面水流回调向同一组件注入速度和核心吸附状态。Player 负责碰撞移动和视角下沉，PlayerDash 在核心内按水平输入决定脱困方向。约束在真实冲刺消耗充能前生效，强制位移仍由 Player 的物理碰撞负责。恐惧玩家坠落使用 Health 的 `environmental_penalty` 分支扣20点实际生命，绕过战斗护盾、无敌与复活拦截，扣至0生命时才发正常死亡信号；敌人和其他明确致死边界继续使用 `environmental_fatal`。
 
 `FearRealm` 通过注入的Player弱引用每0.15秒保存稳定静态地面落点，检查脚下及四侧支撑，排除翻转板。深渊Area与高度-12米判定汇入同一个延迟恢复回调及0.3秒防重；恢复前检查支撑与角色胶囊占位，受阻时查入口九个候选。Player取消冲刺、吸附和外部冲量、清零速度并重置物理插值后才扣生命；HUD只消费真实伤害信号显示扣血/返回提示。
 
@@ -149,7 +149,7 @@ Epic 3 的领域临时约束通过玩家持有的 `RealmPlayerEffects` 注入；
 
 ### 四领域组合根（#146）
 
-2026-11-11当前修订：`randomize_realm_order` 恢复默认true，正式新局使用私有RNG按run_seed洗牌四领域，不重复；`PLAYTEST_ORDER=[1,0,2,3]`仅用于显式固定路线诊断。RealmHUD通过注入的Stage调用`retry()`，Stage发`retry_requested`交给RunDirector，不由HUD访问战役单例。恐惧几何通过已有`set_player`接口接收弱引用，-12米高度边界补足有限Area之外或高速穿过的坠落，并和Area共用上述30点生命恢复规则。
+2026-11-11当前修订：`randomize_realm_order` 恢复默认true，正式新局使用私有RNG按run_seed洗牌四领域，不重复；`PLAYTEST_ORDER=[1,0,2,3]`仅用于显式固定路线诊断。RealmHUD通过注入的Stage调用`retry()`，Stage发`retry_requested`交给RunDirector，不由HUD访问战役单例。恐惧几何通过已有`set_player`接口接收弱引用，-12米高度边界补足有限Area之外或高速穿过的坠落，并和Area共用上述20点生命恢复规则。
 
 `RealmHUD` 在悲伤全屏单色层之后、读数/准星/菜单之前创建 `RealmHurtFeedback`，显式注入Health，只消费实际 `damaged`/`died`信号。它复用既有damage_vignette shader，以帧delta合并并淡出红边，保持中心透明、鼠标穿透及暂停冻结；不读取RunDirector，也不因预警剥夺丢失实际受伤反馈，不额外生成枪声或伤害。
 

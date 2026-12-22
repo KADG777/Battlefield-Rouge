@@ -223,7 +223,7 @@ func _build_divided_kiln() -> void:
 func provides_stage_lighting() -> bool:
 	return boss_arena or furnace_terraces or chamber_style == 1
 
-## 坠落边界：玩家掉出去扣 30 点生命并回到上次稳定平台，敌人掉出去直接死。
+## 坠落边界：玩家掉出去扣 20 点生命并回到上次稳定平台，敌人掉出去直接死。
 func set_player(value: Player) -> void:
 	player = value
 	if is_instance_valid(_boss_valley):

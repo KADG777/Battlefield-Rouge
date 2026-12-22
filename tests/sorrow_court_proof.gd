@@ -222,9 +222,9 @@ func _verify(stage: RealmStage, realm: SorrowRealm, index: int) -> void:
 		player.position.y = realm.void_fall.fall_height - 1.0
 		await _frames(5)
 		player.health.invulnerable = true
-		_check(room + "a fall returns to the extended forecourt and costs 30 HP",
+		_check(room + "a fall returns to the extended forecourt and costs 20 HP",
 			safe.distance_to(spawn) < 0.3 and player.position.distance_to(safe) < 0.3
-			and is_equal_approx(hp - player.health.health, 30.0))
+			and is_equal_approx(hp - player.health.health, 20.0))
 		var ramp := await _walk(player,[Vector3(0,0,29),Vector3(0,0,10.8),Vector3(0,0.76,5.3)])
 		_check(room + "the entry ramp leads to the raised crescent without a jump",ramp and player.position.y > 0.67)
 		var curve := await _walk(player,[Vector3(3.8,0,3.9),Vector3(4.9,0,2.8)])

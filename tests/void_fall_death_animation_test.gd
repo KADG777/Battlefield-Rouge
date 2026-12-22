@@ -1,9 +1,9 @@
 extends Node
 ## Regression test and optional Forward+ visual proof for abyss fatal fall timing
 ## and exclusive PlayerDeathShatter (&"abyss") presentation:
-## 1) Non-fatal fall (HP=80): loses 30 HP, returns to bridge, emits recovered.
+## 1) Non-fatal fall (HP=80): loses 20 HP, returns to bridge, emits recovered.
 ## 2) Revive-protected fall (HP=20 with rescue hook): stays alive, returns to bridge.
-## 3) Fatal fall (HP=25): stays in abyss (never teleports to bridge), plays overhead
+## 3) Fatal fall (HP=15): stays in abyss (never teleports to bridge), plays overhead
 ##    abyss plunge + mid-air 56-shard crystal shatter + fadeout -> StasisHub(post_death).
 ## 4) Combat death (&"combat") preserves existing pullback/shatter behavior.
 ## 5) reduced_motion + early teardown cleanly restores Engine.time_scale.
@@ -96,12 +96,12 @@ func _test_non_fatal_and_revive_protected_falls() -> void:
 	void_fall.recovered.connect(func(): counts.recovered += 1)
 	void_fall.fatal_fall.connect(func(_b: Node3D): counts.fatal += 1)
 
-	# Scenario 1: Non-fatal fall (HP=80 -> 50, returned to bridge).
+	# Scenario 1: Non-fatal fall (HP=80 -> 60, returned to bridge).
 	player.health.health = 80.0
 	player.global_position = Vector3(3.4, -14.0, 2.5)
 	await _physics_frames(5)
-	_check("scenario 1: non-fatal fall deducts 30 HP (80 -> 50) without death",
-		is_equal_approx(player.health.health, 50.0) and not player.health.is_dead() and not stage.fallen)
+	_check("scenario 1: non-fatal fall deducts 20 HP (80 -> 60) without death",
+		is_equal_approx(player.health.health, 60.0) and not player.health.is_dead() and not stage.fallen)
 	_check("scenario 1: non-fatal fall returns player to bridge and emits recovered only",
 		player.global_position.y > -1.0 and counts.recovered == 1 and counts.fatal == 0
 		and not is_instance_valid(stage.death_shatter))
@@ -145,7 +145,7 @@ func _test_fatal_abyss_fall_and_hub_transition(capture_proof: bool) -> void:
 	void_fall.fatal_fall.connect(func(_b: Node3D): counts.fatal += 1)
 
 	# Place player over the open Fear chasm just beside the central bridge with real downward momentum.
-	player.health.health = 25.0
+	player.health.health = 15.0
 	player.rotation = Vector3(0.0, deg_to_rad(-145.0), 0.0)
 	player.velocity = Vector3(0.35, -9.5, 0.25)
 	player.global_position = Vector3(3.6, -12.3, 3.2)
@@ -267,7 +267,7 @@ func _test_reduced_motion_and_early_teardown() -> void:
 		return
 	var player := stage.player
 	player.reduced_motion = true
-	player.health.health = 25.0
+	player.health.health = 15.0
 	player.global_position = Vector3(3.6, -12.5, 3.2)
 	await _physics_frames(3)
 	var shatter := stage.death_shatter

@@ -113,6 +113,12 @@ func _clear_cry_tail() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PAUSED: _clear_cry_tail()
 
+## 跳过对话：停掉当前这句独白并取消开场真空静音，供直接进入 REBUILD。
+func cancel_cry() -> void:
+	if stopped: return
+	voice.stop()
+	if is_instance_valid(vacuum): vacuum.cancel()
+
 func stop_all() -> void:
 	_clear_cry_tail()
 	stopped = true
