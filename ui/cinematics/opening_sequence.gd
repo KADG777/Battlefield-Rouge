@@ -5,6 +5,7 @@ signal combat_entry_requested
 signal phase_changed(phase: int)
 enum Phase { TITLE, FALL, BLINK, BODY, ENCOUNTER, CROWNING, PLAYABLE, COMPLETE }
 const BLINK_SHADER := preload("res://ui/cinematics/shaders/eye_blink.gdshader")
+const LOGO_TEXTURE: Texture2D = preload("res://assets/ui/title/logo_mindfreak.png")
 const LINES := [
 	["wake", "醒了吗？感觉好点了吗？别怕，我在这里。"],
 	["care", "别去想刚才的意外。那不是你的水平。你比任何人以为的，都要优秀。"],
@@ -199,10 +200,10 @@ func _make_ui() -> void:
 	title_panel = PanelContainer.new()
 	title_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	title_panel.offset_left = -310
-	title_panel.offset_top = -156
+	title_panel.offset_top = -222
 	title_panel.offset_right = 310
-	title_panel.offset_bottom = 156
-	var title_style := EditorialStyle.plaque(EditorialStyle.PAPER, EditorialStyle.INK, 2, Vector2(8, 8), Color(EditorialStyle.GOLD, 0.85), 0, 0)
+	title_panel.offset_bottom = 222
+	var title_style := CrystalStyle.make_flat_stylebox(CrystalStyle.OBSIDIAN_CARD, CrystalStyle.COLD_SLATE_RIM, 1, 0, 0, 0)
 	title_panel.add_theme_stylebox_override("panel", title_style)
 
 	var title_shell := VBoxContainer.new()
@@ -211,7 +212,7 @@ func _make_ui() -> void:
 
 	var crown_bar := ColorRect.new()
 	crown_bar.color = EditorialStyle.GOLD
-	crown_bar.custom_minimum_size.y = 7
+	crown_bar.custom_minimum_size.y = 5
 	crown_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_shell.add_child(crown_bar)
 
@@ -220,32 +221,38 @@ func _make_ui() -> void:
 	for side in ["left", "right"]:
 		title_pad.add_theme_constant_override("margin_" + side, 42)
 	for side in ["top", "bottom"]:
-		title_pad.add_theme_constant_override("margin_" + side, 30)
+		title_pad.add_theme_constant_override("margin_" + side, 26)
 	title_shell.add_child(title_pad)
 
 	var column := VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 18)
+	column.add_theme_constant_override("separation", 16)
 	title_pad.add_child(column)
 
 	var eye_wrap := CenterContainer.new()
 	eye_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(eye_wrap)
-	eye_wrap.add_child(EditorialStyle.make_eyebrow("THRESHOLD  //  心智之门", 13))
+	eye_wrap.add_child(CrystalStyle.make_eyebrow("THRESHOLD  //  心智之门", CrystalStyle.MUTED_BRONZE, 13))
 
-	var title := EditorialStyle.make_label("MIND FREAK", 40, EditorialStyle.INK, 800, true, 6)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(title)
+	var title_logo := TextureRect.new()
+	title_logo.name = "TitleLogo"
+	title_logo.texture = LOGO_TEXTURE
+	title_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	title_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	title_logo.custom_minimum_size = Vector2(360.0, 198.0)
+	title_logo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	title_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(title_logo)
 
-	var tagline := EditorialStyle.make_label("在停摆的那一刻，醒来。", 20, EditorialStyle.SLATE, 600, false, 2)
+	var tagline := CrystalStyle.make_etched_label("在停摆的那一刻，醒来。", 19, CrystalStyle.TEXT_SECONDARY, 500, false, 2)
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(tagline)
 
 	var begin := Button.new()
 	begin.text = "开始挑战  →"
-	begin.custom_minimum_size = Vector2(280, 56)
+	begin.custom_minimum_size = Vector2(280, 52)
 	begin.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	EditorialStyle.style_button(begin, true, true, 22)
+	CrystalStyle.style_button(begin, true, CrystalStyle.DUAL_BRONZE_CORE, 20)
 	begin.pressed.connect(start)
 	column.add_child(begin)
 	layer.add_child(title_panel)

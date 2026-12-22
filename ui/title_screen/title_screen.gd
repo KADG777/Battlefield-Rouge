@@ -259,19 +259,19 @@ func _build_menu() -> void:
 
 	CrystalStyle.ensure_back_buffer_copy(self, get_child_count())
 
-	# Frameless minimalist left column: Blender 3D crystal logo + clean vertical options only
+	# Frameless minimalist left column: stacked 3D crystal logo + clean vertical options only
 	var column := Control.new()
 	column.name = "MinimalMenuColumn"
 	column.anchor_left = 0.048
 	column.anchor_right = 0.495
-	column.anchor_top = 0.210
+	column.anchor_top = 0.125
 	column.anchor_bottom = 0.840
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(column)
 
 	_menu = VBoxContainer.new()
 	_menu.name = "MenuStack"
-	_menu.add_theme_constant_override("separation", 24)
+	_menu.add_theme_constant_override("separation", 20)
 	_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	column.add_child(_menu)
 
@@ -280,7 +280,7 @@ func _build_menu() -> void:
 	_logo_rect.texture = LOGO_TEXTURE
 	_logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
-	_logo_rect.custom_minimum_size = Vector2(660.0, 178.0)
+	_logo_rect.custom_minimum_size = Vector2(560.0, 306.0)
 	_logo_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_logo_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_menu.add_child(_logo_rect)

@@ -3,6 +3,7 @@ extends Node3D
 ## After the fight, physical pickup becomes a gentle first-person coronation.
 signal finished
 enum Phase { APPROACH, LIFT, FADE, REALITY, CREDITS }
+const LOGO_TEXTURE: Texture2D = preload("res://assets/ui/title/logo_mindfreak.png")
 var player: Player
 var crown: Node3D
 var phase := Phase.APPROACH
@@ -90,18 +91,27 @@ func _build_ui()->void:
 	layer.add_child(_caption)
 	_credits=VBoxContainer.new()
 	_credits.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_credits.offset_left=-240
-	_credits.offset_right=240
-	_credits.offset_top=-130
-	_credits.offset_bottom=180
+	_credits.offset_left=-260
+	_credits.offset_right=260
+	_credits.offset_top=-255
+	_credits.offset_bottom=255
 	_credits.add_theme_constant_override("separation",24)
 	_credits.hide()
 	layer.add_child(_credits)
-	for text_value in ["MIND FREAK","不再完美，但终于完整。","创作与开发\nkyrie21z · KADG777 · MRTODAYY\n引擎 · Godot\n谢谢你，愿意接纳自己。"]:
+	var credits_logo:=TextureRect.new()
+	credits_logo.name="TitleLogo"
+	credits_logo.texture=LOGO_TEXTURE
+	credits_logo.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	credits_logo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	credits_logo.custom_minimum_size=Vector2(340.0,186.0)
+	credits_logo.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	credits_logo.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_credits.add_child(credits_logo)
+	for text_value in ["不再完美，但终于完整。","创作与开发\nkyrie21z · KADG777 · MRTODAYY\n引擎 · Godot\n谢谢你，愿意接纳自己。"]:
 		var label:=Label.new()
 		label.text=text_value
 		label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		label.add_theme_font_size_override("font_size",42 if text_value=="MIND FREAK" else 28)
+		label.add_theme_font_size_override("font_size",28)
 		_credits.add_child(label)
 	var button:=Button.new()
 	button.text="返回标题"
