@@ -205,11 +205,12 @@ func _on_after_damage(context: Dictionary) -> void:
 	var critical := bool(context.get("critical", false)) or fear_crit
 	var killed := bool(context.get("killed", false))
 	var shield_only := dealt <= 0.001 and absorbed > 0.0
-	spawn_number(point, total, headshot, critical, fear_crit, shield_only, killed)
+	var cross_sin := int(context.get("cross_sin", -1)) if bool(context.get("cross_triggered", false)) else -1
+	spawn_number(point, total, headshot, critical, fear_crit, shield_only, killed, cross_sin)
 
 
 func spawn_number(world_pos: Vector3, amount: float, headshot := false, critical := false,
-		fear_critical := false, shield_only := false, killed := false) -> Entry:
+		fear_critical := false, shield_only := false, killed := false, cross_sin := -1) -> Entry:
 	var entry := Entry.new()
 	var value := maxi(1, roundi(amount))
 	var dmg_bonus := clampi(int(amount / 28.0) * 2, 0, 10)
@@ -263,6 +264,13 @@ func spawn_number(world_pos: Vector3, amount: float, headshot := false, critical
 		entry.end_scale += 0.08
 		entry.lifetime = maxf(entry.lifetime, 0.94)
 		entry.shake_amp = maxf(entry.shake_amp, 3.2)
+	if cross_sin >= 0:
+		# 联律伤害：染成目标心魔色并略放大，避免淹没在普通白色命中数字里。
+		entry.color = BoonPalette.COLORS[clampi(cross_sin, 0, BoonPalette.COLORS.size() - 1)].lerp(Color.WHITE, 0.18)
+		entry.font_size += 6
+		entry.end_scale += 0.08
+		entry.lifetime = maxf(entry.lifetime, 0.86)
+		entry.shake_amp = maxf(entry.shake_amp, 2.2)
 
 	_seq += 1
 	var side := -1.0 if (_seq % 2 == 0) else 1.0

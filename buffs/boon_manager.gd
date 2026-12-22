@@ -13,6 +13,7 @@ signal pride_reward_granted(card_id: String, payload: Dictionary)
 signal rift_changed
 signal rift_transformed(entry: Dictionary)
 signal mirror_unbalanced_triggered(damage_bonus: float, slow_duration: float, buff_duration: float)
+signal cross_link_fired(card_id: String, from_kind: StringName, to_kind: StringName, to_sin: int, position: Vector3)
 
 const MIRROR_UNBALANCED_SLOW_DURATION := 0.8
 const MIRROR_UNBALANCED_BUFF_DURATION := 2.0
@@ -34,6 +35,13 @@ const BASE_PULSE_RADIUS := 4.5
 const BASE_PULSE_COOLDOWN := 7.5
 const BASE_PULSE_KNOCKBACK_FORCE := 5.2
 const BASE_PULSE_STAGGER := 0.30
+
+## 皇冠联律：跨武器触发的联律基准伤害（触发源没有直接伤害时使用）。
+const CROSS_BASE_DAMAGE := 20.0
+const CROSS_MAX_CHANCE := 0.90
+## 联律专属表现的爆闪尺寸与时长（比普通赐福触发更大、更久，配合目标心魔色）。
+const CROSS_FX_RADIUS := 1.05
+const CROSS_FX_DURATION := 0.42
 
 ## Diminishing Pom bonus increments per level step (Lv1=1.00 -> Lv2=1.40 -> Lv3=1.65 -> Lv4=1.80 -> Lv5=1.90 -> Lv6=1.98).
 const POM_STEP_BONUS: Array[float] = [0.40, 0.25, 0.15, 0.10, 0.08]
@@ -248,6 +256,7 @@ var _keepsake_bonuses: Dictionary = {}
 var _mirror_mended_rooms: Dictionary = {}
 var _unbalanced_slow_left := 0.0
 var _unbalanced_triggered_this_dash := false
+var _catalog_params: Dictionary = {}
 
 func _init() -> void:
 	for index in 5:
@@ -1295,6 +1304,148 @@ func apply_damage(target: Node, amount: float, context: Dictionary = {}) -> floa
 func aoe(center: Vector3, radius: float, amount: float, context: Dictionary = {}) -> void:
 	for target in targets_in_radius(center, radius):
 		apply_damage(target, amount, context)
+
+
+## ── 皇冠联律：跨心魔同型叠加 ──────────────────────────────────────────
+## 某个槽位（GUN/BLADE/DASH/PULSE）当前装备的核心卡所属心魔系；未装备核心返回 -1。
+func slot_core_sin(slot: int) -> int:
+	if slot < 0 or slot >= slots.size():
+		return -1
+	var card := slots[slot].data
+	if card == null or not card.core:
+		return -1
+	return int(card.sin)
+
+
+## 某个槽位是否装备了对应心魔系的核心卡。
+func slot_has_sin_core(slot: int, sin: int) -> bool:
+	return slot_core_sin(slot) == sin
+
+
+func cross_slot_ready(weapon_kind: StringName) -> bool:
+	if weapon_kind == &"gun":
+		return slots.size() > BoonData.Slot.GUN and slots[BoonData.Slot.GUN].data != null
+	if weapon_kind == &"blade":
+		return slots.size() > BoonData.Slot.BLADE and slots[BoonData.Slot.BLADE].data != null
+	if weapon_kind == &"dash":
+		return slots.size() > BoonData.Slot.DASH and slots[BoonData.Slot.DASH].data != null
+	if weapon_kind == &"pulse":
+		return pulse_card() != null
+	return false
+
+
+## 读取某张卡资源里作者写定的参数（不管是否已装备），供跨心魔借用未装备核心时使用。
+func authored_parameter(boon_id: String, key: String, fallback: float) -> float:
+	if not _catalog_params.has(boon_id):
+		var found: Dictionary = {}
+		for card in BoonCatalog.all():
+			if card.id == boon_id:
+				found = card.parameters.duplicate(true)
+				break
+		_catalog_params[boon_id] = found
+	return float((_catalog_params[boon_id] as Dictionary).get(key, fallback))
+
+
+## 以 weapon_kind（gun / blade）的命中语义，对目标模拟一次受控的联律命中。
+## context.cross_sin 指定借用哪个心魔系的同型核心效果；该系必须有核心装备在身上。
+## 这次命中带 cross_triggered 标记：不会再次触发皇冠联律，也不会扩散到各系被动特性。
+func cross_hit(weapon_kind: StringName, target: Node, amount: float, context: Dictionary = {}) -> bool:
+	if not _active or amount <= 0.0:
+		return false
+	if weapon_kind != &"gun" and weapon_kind != &"blade":
+		return false
+	var cross_sin := int(context.get("cross_sin", -1))
+	if cross_sin < 0 or not has_sin_core(cross_sin):
+		return false
+	if not is_instance_valid(target):
+		return false
+	var target_health := health_of(target)
+	if target_health == null or target_health.is_dead():
+		return false
+	var target_node := target as Node3D
+	var hit_position: Vector3 = context.get("position", target_node.global_position + Vector3.UP if target_node != null else Vector3.ZERO)
+	var hit_direction: Vector3 = context.get("direction", Vector3.ZERO)
+	var ctx := {
+		"kind": weapon_kind,
+		"tag": &"pride_cross",
+		"proc_depth": 0,
+		"source": player,
+		"position": hit_position,
+		"direction": hit_direction,
+		"damage_scaled": true,
+		"cross_triggered": true,
+		"cross_sin": cross_sin,
+	}
+	apply_damage(target, amount, ctx)
+	return true
+
+
+## 触发心魔系 cross_sin 的同型脉冲核心：朝 direction 释放一次脉冲，不占用 C 键冷却。
+func cross_pulse_cast(origin: Vector3, direction: Vector3, context: Dictionary = {}) -> bool:
+	var cross_sin := int(context.get("cross_sin", -1))
+	if not _active or cross_sin < 0 or not has_sin_core(cross_sin):
+		return false
+	if health != null and health.is_dead():
+		return false
+	if is_pulse_locked():
+		return false
+	var dir := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.FORWARD
+	if dir.length_squared() < 0.0001 and is_instance_valid(player):
+		dir = (-player.global_basis.z).normalized()
+	var card := pulse_card()
+	var ctx := {
+		"kind": &"pulse",
+		"card": card,
+		"card_id": card.id if card != null else &"pride_cross_pulse",
+		"source": player,
+		"origin": origin,
+		"position": origin,
+		"direction": dir,
+		"proc_depth": 0,
+		"handled": false,
+		"cooldown": 0.0,
+		"tag": &"pride_cross_pulse",
+		"cross_triggered": true,
+		"cross_sin": cross_sin,
+	}
+	dispatch(&"pulse_cast", ctx)
+	return bool(ctx.get("handled", false))
+
+
+## 触发心魔系 cross_sin 的同型冲刺核心——在 position 处引发一次冲刺核心效果，不消耗冲刺次数。
+func cross_dash_cast(position: Vector3, direction: Vector3, context: Dictionary = {}) -> bool:
+	var cross_sin := int(context.get("cross_sin", -1))
+	if not _active or cross_sin < 0 or not has_sin_core(cross_sin):
+		return false
+	if health != null and health.is_dead():
+		return false
+	var dir := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.FORWARD
+	dispatch(&"cross_dash", {
+		"kind": &"dash",
+		"tag": &"pride_cross_dash",
+		"source": player,
+		"position": position,
+		"origin": position,
+		"direction": dir,
+		"dealt": 0.0,
+		"proc_depth": 0,
+		"cross_triggered": true,
+		"cross_sin": cross_sin,
+	})
+	return true
+
+
+## 联律成功触发时的专属表现：目标心魔色的大爆闪，并广播给 HUD 播放联律提示与提示音。
+func cross_feedback(card_id: String, from_kind: StringName, to_kind: StringName, to_sin: int, point: Vector3) -> void:
+	if player != null and player.get_parent() != null:
+		var color: Color = BoonPalette.COLORS[clampi(to_sin, 0, BoonPalette.COLORS.size() - 1)]
+		var node := BoonVfxStyle.spawn_volumetric_burst(
+			player.get_parent(), point, color, CROSS_FX_RADIUS, CROSS_FX_DURATION, true, 1.0, 1.25
+		)
+		if node != null:
+			_feedback.append(node)
+	cross_link_fired.emit(card_id, from_kind, to_kind, to_sin, point)
+
 
 func grant_shield(amount: float, duration: float = 0.0, capacity_hint: float = 0.0) -> void:
 	shield_amount += maxf(amount, 0.0)

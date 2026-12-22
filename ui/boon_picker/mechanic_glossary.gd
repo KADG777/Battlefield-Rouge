@@ -108,10 +108,10 @@ const TERMS: Dictionary = {
 	&"pride_edict": {
 		"id": &"pride_edict",
 		"name": "皇冠律令",
-		"tag": "中立强化",
+		"tag": "武器联律",
 		"accent": Color("9fa6b3"),
 		"rim": Color("d8dee8"),
-		"body": "中立效率强化，不占用四心魔核心主动槽，可由心智共振继续强化等级。",
+		"body": "用某类武器命中或冲刺时，有概率触发一次另一类武器槽里当前心魔的同类型（同一把武器）效果：「枪→刀、枪→冲刺、枪→脉冲、刀→枪……」（四类武器两两有向共 12 张）。例：枪=恐惧、冲刺=悲伤，选「枪驰影随」后枪械命中可触发悲伤的枪械效果；之后把冲刺核心换成别的系，枪械命中仍会跟着触发新心魔的枪械效果。两把武器槽当前各有一枚核心即可；追加命中按 50% 伤害结算，不会再次触发。",
 	},
 	&"pulse_slot": {
 		"id": &"pulse_slot",
@@ -367,52 +367,52 @@ const BOON_COPY: Dictionary = {
 	},
 
 	# --- PRIDE (12) ---
-	"pride_blade_cyclone": {
-		"line": "意志短刃挥刀速度 {n}+25%{/n}",
+	"pride_gun_blade": {
+		"line": "枪械命中时 {n}50%{/n}–{n}70%{/n} 概率触发一次{h}战刃槽心魔的枪械效果{/h}",
 		"terms": [&"pride_edict"],
 	},
-	"pride_cadence_leap": {
-		"line": "冲刺最大充能次数 {n}+1{/n}",
+	"pride_gun_dash": {
+		"line": "枪械命中时 {n}50%{/n}–{n}70%{/n} 概率触发一次{h}冲刺槽心魔的枪械效果{/h}",
 		"terms": [&"pride_edict"],
 	},
-	"pride_efficient_recovery": {
-		"line": "受击后 {n}2s{/n} 内造成伤害，夺回本次损血的 {n}30%{/n}",
+	"pride_gun_pulse": {
+		"line": "枪械命中时 {n}50%{/n}–{n}70%{/n} 概率触发一次{h}脉冲槽心魔的枪械效果{/h}",
 		"terms": [&"pride_edict"],
 	},
-	"pride_flawless_bounty": {
-		"line": "单房无伤清场额外获得 {n}+45{/n} 思绪尘与 {n}+10{/n} 生命上限",
+	"pride_blade_gun": {
+		"line": "战刃命中时 {n}50%{/n}–{n}70%{/n} 概率触发一次{h}枪械槽心魔的战刃效果{/h}",
 		"terms": [&"pride_edict"],
 	},
-	"pride_flow_cadence": {
-		"line": "击杀后 {n}3.5s{/n} 内移速 {n}+20%{/n}、后坐力 {n}-40%{/n}（击杀刷新）",
+	"pride_blade_dash": {
+		"line": "战刃命中时 {n}50%{/n}–{n}70%{/n} 概率触发一次{h}冲刺槽心魔的战刃效果{/h}",
 		"terms": [&"pride_edict"],
 	},
-	"pride_frugal_ledger": {
-		"line": "每次进入新房间自动获得 {n}+25{/n} 思绪尘",
+	"pride_blade_pulse": {
+		"line": "战刃命中时 {n}50%{/n}–{n}70%{/n} 概率触发一次{h}脉冲槽心魔的战刃效果{/h}",
 		"terms": [&"pride_edict"],
 	},
-	"pride_hyper_conduit": {
-		"line": "{h}PULSE（C 键）{/h} 冷却时间 {n}-22%{/n}",
-		"terms": [&"pride_edict", &"pulse_slot"],
-	},
-	"pride_instant_mag": {
-		"line": "主武器晶体重组换弹速度 {n}+35%{/n}",
+	"pride_dash_gun": {
+		"line": "冲刺时 {n}50%{/n}–{n}70%{/n} 概率触发一次{h}枪械槽心魔的冲刺效果{/h}",
 		"terms": [&"pride_edict"],
 	},
-	"pride_momentum_verdict": {
-		"line": "额外移动速度的 {n}80%{/n} 转化为全伤害加成",
+	"pride_dash_blade": {
+		"line": "冲刺时 {n}50%{/n}–{n}70%{/n} 概率触发一次{h}战刃槽心魔的冲刺效果{/h}",
 		"terms": [&"pride_edict"],
 	},
-	"pride_overclock_trigger": {
-		"line": "主武器射击速率 {n}+15%{/n}",
+	"pride_dash_pulse": {
+		"line": "冲刺时 {n}50%{/n}–{n}70%{/n} 概率触发一次{h}脉冲槽心魔的冲刺效果{/h}",
 		"terms": [&"pride_edict"],
 	},
-	"pride_precision_salvage": {
-		"line": "冲刺极限擦弹或穿越敌弹时，立即回复 {n}40%{/n} 弹匣",
+	"pride_pulse_gun": {
+		"line": "脉冲命中时 {n}50%{/n}–{n}70%{/n} 概率触发一次{h}枪械槽心魔的脉冲效果{/h}",
 		"terms": [&"pride_edict"],
 	},
-	"pride_swift_stride": {
-		"line": "基础移动速度 {n}+15%{/n}",
+	"pride_pulse_blade": {
+		"line": "脉冲命中时 {n}50%{/n}–{n}70%{/n} 概率触发一次{h}战刃槽心魔的脉冲效果{/h}",
+		"terms": [&"pride_edict"],
+	},
+	"pride_pulse_dash": {
+		"line": "脉冲命中时 {n}50%{/n}–{n}70%{/n} 概率触发一次{h}冲刺槽心魔的脉冲效果{/h}",
 		"terms": [&"pride_edict"],
 	},
 

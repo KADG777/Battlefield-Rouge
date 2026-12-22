@@ -4,6 +4,7 @@ const GUN := "sorrow_gun_needles"
 const BLADE := "sorrow_blade_tide"
 const DASH := "sorrow_dash_ribbon"
 const PULSE := "sorrow_pulse_surge"
+const MY_SIN := BoonData.Sin.SORROW
 const PULSE_WET := &"sorrow_pulse_wet"
 var states: Dictionary = {}
 var tears: Array[TearCrystal] = []
@@ -40,6 +41,11 @@ func setup(value: BoonManager) -> void:
 
 
 func parameter(id: String, key: String, fallback: float) -> float:
+	# 跨心魔叠律借用悲伤系其他类型核心时，该卡未必装备在本槽：优先读作者参数。
+	if not manager.has(id) and id in [GUN, BLADE, DASH, PULSE]:
+		var authored := manager.authored_parameter(id, key, NAN)
+		if not is_nan(authored):
+			return authored
 	var resolved_id := id
 	if not manager.has(resolved_id) and id == GUN:
 		for core_id: String in [BLADE, DASH, PULSE]:
@@ -49,14 +55,23 @@ func parameter(id: String, key: String, fallback: float) -> float:
 	return manager.scaled_parameter(resolved_id, key, fallback)
 
 
+## 跨心魔叠律时只响应对应目标心魔系的同型核心（该系有任一核心装备即可）；平时要求本系该型核心已装备。
+func _core_active(card_id: String, ctx: Dictionary) -> bool:
+	if bool(ctx.get("cross_triggered", false)):
+		return int(ctx.get("cross_sin", -1)) == int(MY_SIN) and manager.has_sin_core(int(MY_SIN))
+	return manager.has(card_id)
+
+
 func on_event(event: StringName, ctx: Dictionary) -> void:
-	_traits.on_event(event, ctx)
+	var cross := bool(ctx.get("cross_triggered", false))
+	if not cross:
+		_traits.on_event(event, ctx)
 	_prune_transients()
 	match event:
 		&"hit_after":
 			if int(ctx.get("proc_depth", 0)) > 0 or float(ctx.get("dealt", 0.0)) <= 0.0:
 				return
-			if ctx.get("kind") == &"gun" and manager.has(GUN):
+			if ctx.get("kind") == &"gun" and _core_active(GUN, ctx):
 				add_erosion(ctx.get("target"), 1, ctx)
 				# Start the corrosion streak at the model muzzle; the weapon node
 				# itself sits at the camera, which read as "blue from the screen centre".
@@ -66,9 +81,9 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 						manager.weapon._muzzle_position(manager.weapon.global_position), streak_target))
 			# 悲伤扩散：命中就在目标身上溅开一圈水波，环里的其他敌人一起受伤。
 			# 不看层数、不看血量，所以集火一只脆皮也能感受到它在往外渗。
-			if ctx.get("kind") == &"gun" and manager.has(GUN):
+			if ctx.get("kind") == &"gun" and _core_active(GUN, ctx):
 				_cast_splash(ctx, GUN)
-			elif ctx.get("kind") == &"blade" and manager.has(BLADE):
+			elif ctx.get("kind") == &"blade" and _core_active(BLADE, ctx):
 				_cast_splash(ctx, BLADE)
 		&"enemy_damage_before":
 			var layers := erosion_layers(ctx.get("target"))
@@ -86,13 +101,20 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 				_dashing = false
 				_cast_dash_splash(ctx)
 		&"pulse_cast":
-			if manager.has(PULSE):
+			if _core_active(PULSE, ctx):
 				ctx["handled"] = true
 				ctx["cooldown"] = parameter(PULSE, "cooldown", 7.5)
-				ctx["vfx_node"] = _cast_pulse_surge(ctx.get("origin", manager.player.global_position + Vector3.UP), ctx.get("direction", -manager.player.global_basis.z))
+				ctx["vfx_node"] = _cast_pulse_surge(ctx.get("origin", manager.player.global_position + Vector3.UP), ctx.get("direction", -manager.player.global_basis.z), cross)
 		&"pulse_unequipped":
 			if String(ctx.get("card_id", "")) == PULSE:
 				_clear_pulse()
+		&"cross_dash":
+			if bool(ctx.get("cross_triggered", false)) and _core_active(DASH, ctx):
+				var splash_pos: Vector3 = ctx.get("position", manager.player.global_position)
+				_cast_dash_splash({
+					"kind": &"dash", "position": splash_pos, "origin": splash_pos,
+					"direction": ctx.get("direction", Vector3.FORWARD), "dealt": 0.0, "proc_depth": 0,
+				})
 		&"enemy_killed":
 			var enemy := ctx.get("enemy") as Node3D
 			if is_instance_valid(enemy):
@@ -714,7 +736,7 @@ func _tear_ground(point: Vector3) -> Vector3:
 	return point + Vector3.UP * 0.28
 
 
-func _cast_pulse_surge(origin: Vector3, direction: Vector3) -> Node3D:
+func _cast_pulse_surge(origin: Vector3, direction: Vector3, cross := false) -> Node3D:
 	var flat_dir := Vector3(direction.x, 0.0, direction.z)
 	if flat_dir.length_squared() < 0.0001:
 		flat_dir = -manager.player.global_basis.z
@@ -741,6 +763,7 @@ func _cast_pulse_surge(origin: Vector3, direction: Vector3) -> Node3D:
 		"node": vfx.node,
 		"material": vfx.material,
 		"crest_material": vfx.crest_material,
+		"cross": cross,
 	}
 	_pulse_waves.append(wave)
 	_apply_pulse_surge_sweep(wave, max_range)
@@ -793,6 +816,7 @@ func _apply_pulse_surge_sweep(wave: Dictionary, reach: float) -> void:
 			"position": target_pos,
 			"direction": flat_dir,
 			"proc_depth": 0,
+			"cross_triggered": bool(wave.get("cross", false)),
 		})
 		manager.feedback(target_pos, ErosionStatus.CYAN, 0.65)
 		if _charge >= CHARGE_MAX:

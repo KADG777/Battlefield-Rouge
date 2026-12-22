@@ -5,15 +5,14 @@
 
 [resource]
 script = ExtResource("1")
-id = "pride_instant_mag"
-name = "瞬换弹匣"
+id = "pride_gun_blade"
+name = "枪引刃鸣"
 sin = 4
 slot = 3
 rarity = 0
 core = false
-description = "换弹速度 +35%。
-把换弹停顿压缩到最短。"
-stat_modifiers = {"reload_speed": {"mul": 1.35}}
+description = "枪械命中时，有 50% 概率触发一次战刃槽心魔的枪械效果。"
+stat_modifiers = {}
 script_hook = ExtResource("2")
-parameters = {}
+parameters = {"chance": 0.5, "ratio": 0.5}
 pom_keys = Array[String]([])

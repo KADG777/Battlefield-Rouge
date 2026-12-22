@@ -5,15 +5,14 @@
 
 [resource]
 script = ExtResource("1")
-id = "pride_hyper_conduit"
-name = "极速传导"
+id = "pride_pulse_dash"
+name = "脉影疾随"
 sin = 4
 slot = 3
 rarity = 0
 core = false
-description = "PULSE（C 键）冷却时间 -22%。
-让核心脉冲更频繁地衔接战局。"
-stat_modifiers = {"pulse_cooldown_scale": {"mul": 0.78}}
+description = "脉冲命中时，有 50% 概率触发一次冲刺槽心魔的脉冲效果。"
+stat_modifiers = {}
 script_hook = ExtResource("2")
-parameters = {"pulse_cooldown_reduction": 0.22}
+parameters = {"chance": 0.5, "ratio": 0.5}
 pom_keys = Array[String]([])

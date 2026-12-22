@@ -6,6 +6,7 @@ const GUN := "sloth_gun_pulse"
 const BLADE := "sloth_blade_cleave"
 const DASH := "sloth_dash_ripple"
 const PULSE := "sloth_pulse_amber"
+const MY_SIN := BoonData.Sin.SLOTH
 const STATUS := &"sloth_latency"
 const ROOT := &"sloth_ripple_root"
 const PULSE_FIELD := &"sloth_pulse_field"
@@ -35,8 +36,16 @@ func parameter(id: String, key: String, fallback: float) -> float:
 	return manager.scaled_parameter(id, key, fallback)
 
 
+## 跨心魔叠律时只响应对应目标心魔系的同型核心（该系有任一核心装备即可）；平时要求本系该型核心已装备。
+func _core_active(card_id: String, ctx: Dictionary) -> bool:
+	if bool(ctx.get("cross_triggered", false)):
+		return int(ctx.get("cross_sin", -1)) == int(MY_SIN) and manager.has_sin_core(int(MY_SIN))
+	return manager.has(card_id)
+
+
 func on_event(event: StringName, ctx: Dictionary) -> void:
-	if event != &"hit_after":
+	var cross := bool(ctx.get("cross_triggered", false))
+	if event != &"hit_after" and not cross:
 		_traits.on_event(event, ctx)
 	match event:
 		&"enemy_damage":
@@ -53,19 +62,20 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 			var victim := ctx.get("target") as Node3D
 			if not manager.is_enemy(victim):
 				return
-			if ctx.get("kind") == &"gun" and manager.has(GUN):
+			if ctx.get("kind") == &"gun" and _core_active(GUN, ctx):
 				if has_latency(victim):
 					(clocks[victim.get_instance_id()] as LatencyStatus).add_shot_pressure(parameter(GUN, "repeat_pressure", 25.0))
 				else:
 					apply_latency(victim, GUN)
-			elif ctx.get("kind") == &"blade" and manager.has(BLADE):
+			elif ctx.get("kind") == &"blade" and _core_active(BLADE, ctx):
 				if has_latency(victim):
 					(clocks[victim.get_instance_id()] as LatencyStatus).detonate(parameter(BLADE, "detonation_multiplier", 1.5))
 				else:
 					apply_latency(victim, BLADE)
-			_traits.on_event(event, ctx)
+			if not cross:
+				_traits.on_event(event, ctx)
 		&"hit_before":
-			if ctx.get("kind") == &"blade" and int(ctx.get("proc_depth", 0)) == 0 and _blade_boost:
+			if ctx.get("kind") == &"blade" and int(ctx.get("proc_depth", 0)) == 0 and _blade_boost and not cross:
 				ctx.damage = float(ctx.damage) * parameter(DASH, "next_attack_multiplier", 1.5)
 		&"shoot_before":
 			if _attack_ready and manager.has(DASH):
@@ -91,14 +101,17 @@ func on_event(event: StringName, ctx: Dictionary) -> void:
 				_still_elapsed = 0.0
 				_last_position = manager.player.global_position
 		&"pulse_cast":
-			if manager.has(PULSE):
+			if _core_active(PULSE, ctx):
 				ctx["handled"] = true
 				ctx["deferred_landing"] = true
 				ctx["cooldown"] = parameter(PULSE, "cooldown", 9.0)
-				ctx["vfx_node"] = _launch_pulse_orb(ctx.get("origin", manager.player.global_position + Vector3.UP), ctx.get("direction", -manager.player.global_basis.z))
+				ctx["vfx_node"] = _launch_pulse_orb(ctx.get("origin", manager.player.global_position + Vector3.UP), ctx.get("direction", -manager.player.global_basis.z), cross)
 		&"pulse_unequipped":
 			if String(ctx.get("card_id", "")) == PULSE:
 				_clear_pulse()
+		&"cross_dash":
+			if bool(ctx.get("cross_triggered", false)) and _core_active(DASH, ctx):
+				_spawn_aura(ctx.get("position", manager.player.global_position))
 
 
 func tick(delta: float) -> void:
@@ -257,7 +270,7 @@ func aura_regions() -> Array[Dictionary]:
 	return result
 
 
-func _launch_pulse_orb(origin: Vector3, direction: Vector3) -> Node3D:
+func _launch_pulse_orb(origin: Vector3, direction: Vector3, cross := false) -> Node3D:
 	var dir := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.FORWARD
 	var speed := parameter(PULSE, "projectile_speed", 18.0)
 	var max_dist := parameter(PULSE, "max_distance", 16.0)
@@ -269,6 +282,7 @@ func _launch_pulse_orb(origin: Vector3, direction: Vector3) -> Node3D:
 		"traveled": 0.0,
 		"max_distance": max_dist,
 		"node": orb_node,
+		"cross": cross,
 	})
 	return orb_node
 
@@ -373,7 +387,7 @@ func _tick_pulse_orbs(delta: float) -> void:
 			if is_instance_valid(orb.node):
 				orb.node.queue_free()
 			_pulse_orbs.remove_at(index)
-			_open_pulse_field(impact)
+			_open_pulse_field(impact, bool(orb.get("cross", false)))
 		else:
 			orb.position = next_pos
 			if is_instance_valid(orb.node):
@@ -382,7 +396,7 @@ func _tick_pulse_orbs(delta: float) -> void:
 				orb.node.rotate_x(delta * 3.0)
 
 
-func _open_pulse_field(impact: Vector3) -> void:
+func _open_pulse_field(impact: Vector3, cross := false) -> void:
 	var center := _ground_point(impact)
 	manager.notify_pulse_landed(center)
 	var radius := parameter(PULSE, "field_radius", 4.5)
@@ -396,6 +410,7 @@ func _open_pulse_field(impact: Vector3) -> void:
 		"duration": duration,
 		"touched": {},
 		"node": field_node,
+		"cross": cross,
 	}
 	pulse_fields.append(entry)
 	_apply_pulse_field_tick(entry)
@@ -503,6 +518,14 @@ func _apply_pulse_field_tick(field: Dictionary) -> void:
 		if not field.touched.has(key):
 			field.touched[key] = true
 			apply_latency(victim, PULSE)
+			manager.dispatch(&"pulse_hit", {
+				"target": victim,
+				"position": victim.global_position + Vector3.UP,
+				"direction": Vector3.ZERO,
+				"dealt": 0.0,
+				"cross_triggered": bool(field.get("cross", false)),
+				"tag": &"sloth_pulse_amber",
+			})
 
 
 func _tick_pulse_fields(delta: float) -> void:

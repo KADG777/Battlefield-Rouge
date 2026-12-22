@@ -7,6 +7,7 @@ const GUN := "fear_gaze_pierce"
 const BLADE := "fear_flash_backstab"
 const DASH := "fear_tremor_decoy"
 const PULSE := "fear_pulse_shuttle"
+const MY_SIN := BoonData.Sin.FEAR
 const STATUS_NAME := "PanicFlawStatus"
 
 var _statuses: Dictionary = {}
@@ -36,8 +37,17 @@ func tick(delta: float) -> void:
 	_tick_pulse_marks(delta)
 
 
+## 跨心魔叠律时只响应对应目标心魔系的同型核心（该系有任一核心装备即可）；平时要求本系该型核心已装备。
+func _core_active(card_id: String, ctx: Dictionary) -> bool:
+	if bool(ctx.get("cross_triggered", false)):
+		return int(ctx.get("cross_sin", -1)) == int(MY_SIN) and manager.has_sin_core(int(MY_SIN))
+	return manager.has(card_id)
+
+
 func on_event(event: StringName, context: Dictionary) -> void:
-	_traits.before_event(event, context)
+	var cross := bool(context.get("cross_triggered", false))
+	if not cross:
+		_traits.before_event(event, context)
 	match event:
 		&"hit_before":
 			_before_hit(context)
@@ -53,18 +63,22 @@ func on_event(event: StringName, context: Dictionary) -> void:
 			if manager.has(BLADE):
 				manager.feedback(context.get("position", manager.player.global_position), PanicFlawStatus.COLOR, 1.1)
 		&"pulse_cast":
-			if manager.has(PULSE):
+			if _core_active(PULSE, context):
 				context["handled"] = true
 				context["deferred_landing"] = true
 				context["cooldown"] = _parameter(PULSE, "cooldown", 7.0)
-				context["vfx_node"] = _launch_pulse_shuttle(context.get("origin", manager.player.global_position + Vector3.UP), context.get("direction", -manager.player.global_basis.z))
+				context["vfx_node"] = _launch_pulse_shuttle(context.get("origin", manager.player.global_position + Vector3.UP), context.get("direction", -manager.player.global_basis.z), cross)
 		&"pulse_unequipped":
 			if String(context.get("card_id", "")) == PULSE:
 				_clear_pulse()
+		&"cross_dash":
+			if bool(context.get("cross_triggered", false)) and _core_active(DASH, context):
+				_spawn_decoy(context.get("position", manager.player.global_position))
 		&"enemy_killed":
 			_on_enemy_killed_pulse(context.get("enemy") as Node3D)
 
-	_traits.on_event(event, context)
+	if not cross:
+		_traits.on_event(event, context)
 
 
 func status_for(target: Node3D, create := false) -> PanicFlawStatus:
@@ -142,10 +156,10 @@ func _before_hit(context: Dictionary) -> void:
 	if has_pulse_mark(target) and weakpoint:
 		context["crit_chance_add"] = float(context.get("crit_chance_add", 0.0)) + pulse_mark_crit_bonus(target)
 	var critical := active and weakpoint
-	critical = critical or (kind == &"blade" and manager.has(BLADE) and backstab)
+	critical = critical or (kind == &"blade" and _core_active(BLADE, context) and backstab)
 	if not critical:
 		return
-	var multiplier := 2.6 if kind == &"gun" and manager.has(GUN) and index >= 0 else 2.0
+	var multiplier := 2.6 if kind == &"gun" and _core_active(GUN, context) and index >= 0 else 2.0
 	context["damage"] = float(context.get("damage", 0.0)) / maxf(float(context.get("critical_multiplier", 1.0)), 1.0) * multiplier
 	context["critical"] = true
 	context["critical_multiplier"] = multiplier
@@ -180,7 +194,7 @@ func _after_hit(context: Dictionary) -> void:
 	if bool(context.get("fear_critical", false)):
 		var point: Vector3 = context.get("position", target.global_position + Vector3.UP)
 		FearCriticalFeedback.spawn(manager.player.get_parent(), point, float(context.dealt), not fracture_played)
-	if natural and context.get("kind") == &"gun" and manager.has(GUN) and manager.is_enemy(target):
+	if natural and context.get("kind") == &"gun" and _core_active(GUN, context) and manager.is_enemy(target):
 		apply_panic(target, _parameter(GUN, "panic_duration", 4.0))
 
 
@@ -325,7 +339,7 @@ func cleanup() -> void:
 	_statuses.clear()
 
 
-func _launch_pulse_shuttle(origin: Vector3, direction: Vector3) -> Node3D:
+func _launch_pulse_shuttle(origin: Vector3, direction: Vector3, cross := false) -> Node3D:
 	var dir := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.FORWARD
 	var max_range := _parameter(PULSE, "homing_range", 28.0)
 	var cone_cos := cos(deg_to_rad(_parameter(PULSE, "homing_cone_deg", 24.0)))
@@ -341,6 +355,7 @@ func _launch_pulse_shuttle(origin: Vector3, direction: Vector3) -> Node3D:
 		"mark_duration": _parameter(PULSE, "mark_duration", 6.0),
 		"target": weakref(target) if target != null else null,
 		"node": node,
+		"cross": cross,
 	})
 	return node
 
@@ -483,6 +498,7 @@ func _tick_pulse_shuttles(delta: float) -> void:
 				"position": hit_point,
 				"direction": shuttle.direction,
 				"proc_depth": 0,
+				"cross_triggered": bool(shuttle.get("cross", false)),
 			})
 			manager.feedback(hit_point, PanicFlawStatus.COLOR, 0.85)
 			manager.notify_pulse_landed(hit_point)

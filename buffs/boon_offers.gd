@@ -132,7 +132,7 @@ static func pick(manager: BoonManager, rng: RandomNumberGenerator, count: int = 
 		var rare_epic_bonus := maxf(0.0, extra_rare_epic_bonus)
 		if manager != null and manager.has_method("mirror_rarity_bonuses"):
 			rare_epic_bonus += float(manager.mirror_rarity_bonuses().get("rare_epic", 0.0))
-		return pick_pride(rng, owned_ids, count, previous_ids, rare_epic_bonus, min_rarity)
+		return pick_pride(rng, owned_ids, count, previous_ids, rare_epic_bonus, min_rarity, manager)
 	var all_eligible: Array[BoonData] = []
 	for card in BoonCatalog.eligible(manager):
 		if not BoonData.is_neutral_sin(card.sin):
@@ -599,29 +599,62 @@ static func has_unowned_pride(owned_ids: Array = []) -> bool:
 
 ## Exclusive neutral Pride edict pool (Hermes-equivalent) for PRIDE doors and Shop slot 1.
 ## Never mixes with the four core sins; rolls Common / Rare / Epic deterministically via rng.
-static func pick_pride(rng: RandomNumberGenerator, owned_ids: Array = [], count: int = 3, previous_ids: Array = [], rare_epic_bonus: float = 0.0, min_rarity: int = BoonData.Rarity.COMMON) -> Array[BoonData]:
+static func pick_pride(rng: RandomNumberGenerator, owned_ids: Array = [], count: int = 3, previous_ids: Array = [], rare_epic_bonus: float = 0.0, min_rarity: int = BoonData.Rarity.COMMON, manager: BoonManager = null) -> Array[BoonData]:
 	var result: Array[BoonData] = []
 	if count <= 0:
 		return result
 	var owned := _id_set(owned_ids)
 	var prev := _id_set(previous_ids)
-	var fresh: Array[BoonData] = []
-	var repeats: Array[BoonData] = []
+	# 抽皇冠卡时优先发「两把对应武器槽都已装核心」的可用联动：
+	# 顺序 = 未展示且槽已齐 → 展示过且槽已齐 → 未展示 → 展示过；
+	# 槽已齐的卡不够时才用其它皇冠卡补位，不改变总张数与去掉重复的规则。
+	var buckets: Array = [[], [], [], []]
 	for card in BoonCatalog.pride_all():
 		if owned.has(card.id):
 			continue
-		if prev.has(card.id):
-			repeats.append(card)
+		var ready := pride_card_ready(card, manager)
+		if ready:
+			buckets[1 if prev.has(card.id) else 0].append(card)
 		else:
-			fresh.append(card)
+			buckets[3 if prev.has(card.id) else 2].append(card)
 	var selected_base: Array[BoonData] = []
-	selected_base.append_array(_draw_uniform(fresh, rng, count))
-	if selected_base.size() < count and not repeats.is_empty():
-		selected_base.append_array(_draw_uniform(repeats, rng, count - selected_base.size()))
+	for bucket in buckets:
+		if selected_base.size() >= count:
+			break
+		var typed: Array[BoonData] = []
+		typed.assign(bucket)
+		selected_base.append_array(_draw_uniform(typed, rng, count - selected_base.size()))
 	for base_card in selected_base:
 		var rolled_rarity := PrideEffect.roll_rarity(rng, rare_epic_bonus, min_rarity)
 		result.append(PrideEffect.with_rarity(base_card, rolled_rarity))
 	return result
+
+
+## 某类武器槽当前是否装着核心（该槽「已准备」）。
+static func weapon_slot_ready(manager: BoonManager, weapon_kind: StringName) -> bool:
+	if manager == null:
+		return false
+	var slot := -1
+	if weapon_kind == &"gun":
+		slot = BoonData.Slot.GUN
+	elif weapon_kind == &"blade":
+		slot = BoonData.Slot.BLADE
+	elif weapon_kind == &"dash":
+		slot = BoonData.Slot.DASH
+	elif weapon_kind == &"pulse":
+		slot = BoonData.Slot.PULSE
+	return slot >= 0 and manager.slot_core_sin(slot) >= 0
+
+
+## 皇冠卡对应的两类武器槽是否都已装核心（抽到时即可联动）。
+static func pride_card_ready(card: BoonData, manager: BoonManager) -> bool:
+	if card == null or manager == null:
+		return false
+	var meta: Dictionary = PrideEffect.CARD_PAIRS.get(card.id, {})
+	if meta.is_empty():
+		return false
+	return weapon_slot_ready(manager, meta.get("from_kind", &"")) \
+		and weapon_slot_ready(manager, meta.get("to_kind", &""))
 
 
 static func _draw_uniform(pool: Array[BoonData], rng: RandomNumberGenerator, count: int) -> Array[BoonData]:

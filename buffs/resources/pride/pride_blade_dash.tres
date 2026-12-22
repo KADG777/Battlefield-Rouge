@@ -5,14 +5,14 @@
 
 [resource]
 script = ExtResource("1")
-id = "pride_frugal_ledger"
-name = "节流核算"
+id = "pride_blade_dash"
+name = "刃舞影随"
 sin = 4
 slot = 3
 rarity = 0
 core = false
-description = "每进入一个新房间时，自动获得 +25 思绪尘。"
+description = "战刃命中时，有 50% 概率触发一次冲刺槽心魔的战刃效果。"
 stat_modifiers = {}
 script_hook = ExtResource("2")
-parameters = {"room_enter_dust": 25.0}
-pom_keys = Array[String](["room_enter_dust"])
+parameters = {"chance": 0.5, "ratio": 0.5}
+pom_keys = Array[String]([])
