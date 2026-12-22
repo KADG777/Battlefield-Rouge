@@ -2230,6 +2230,14 @@ func _valid_active_run(run: Dictionary,settled: Dictionary,legacy_rooms := false
 				var kg: Variant = door.get("keepsake_guaranteed")
 				if not kg is String or (not (kg as String).is_empty() and not KeepsakeCatalog.is_valid(str(kg))):
 					return false
+			if door.has("entry_side") and not _valid_integer(door.get("entry_side"), 0, 1):
+				return false
+			if door.has("boss_direct_bonus") and not door.get("boss_direct_bonus") is bool:
+				return false
+	if run.has("boss_entry_side") and not _valid_integer(run.get("boss_entry_side"), 0, 1):
+		return false
+	if run.has("boss_direct_upgrade_pending") and not run.get("boss_direct_upgrade_pending") is bool:
+		return false
 	if run.has("run_keepsake_id"):
 		var rkid: Variant = run.get("run_keepsake_id")
 		if not rkid is String or (not (rkid as String).is_empty() and not KeepsakeCatalog.is_valid(str(rkid))):

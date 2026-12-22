@@ -105,6 +105,10 @@ var _doors_bound_floor: int = -1
 var _doors_bound_room: int = -1
 var _doors_bound_has_rest := true
 var _doors_bound_room_type: String = ""
+## 走进首领房时的入场侧（0 正面门扉，1 侧翼门「首领侧门」）。
+var boss_entry_side := 0
+## 「直闯首领」跳过休息房后，击败首领并拾取碎片后发给玩家一次额外心智共振升级。
+var boss_direct_upgrade_pending := false
 ## Active run keepsake tracking (M4-2).
 var run_keepsake_id: String = ""
 var used_keepsake_guarantees: Array[String] = []
@@ -232,6 +236,8 @@ func begin_run(value_seed: int = -1, persist_history := true) -> bool:
 	_doors_bound_room = -1
 	_doors_bound_has_rest = true
 	_doors_bound_room_type = ""
+	boss_entry_side = 0
+	boss_direct_upgrade_pending = false
 	defeated.clear()
 	deprivations.clear()
 	run_weapon_id = MetaProgression.equipped_weapon
@@ -440,6 +446,8 @@ func _active_run_snapshot() -> Dictionary:
 		"rift_reroll_count":rift_reroll_count,
 		"rift_state":rift_state.duplicate(true),
 		"pending_doors":_copy_doors(pending_doors),
+		"boss_entry_side":boss_entry_side,
+		"boss_direct_upgrade_pending":boss_direct_upgrade_pending,
 		"defeated":defeated.duplicate(),
 		"deprivations":deprivations.duplicate(),
 		"shards":shards.duplicate(),
@@ -626,6 +634,8 @@ func restore_snapshot(data: Dictionary) -> bool:
 		_reward_bound_floor = -1
 		_reward_bound_room = -1
 	current_is_miniboss = bool(data.get("is_miniboss", current_room_type == ROOM_TYPE_MINIBOSS))
+	boss_entry_side = clampi(int(data.get("boss_entry_side", 0)), 0, 1)
+	boss_direct_upgrade_pending = bool(data.get("boss_direct_upgrade_pending", false))
 	bonus_max_health = maxf(0.0, float(data.get("bonus_max_health", 0.0)))
 	floor_shop_visited = bool(data.get("floor_shop_visited", current_room_type == ROOM_TYPE_SHOP))
 	shop_purchased_slots.clear()
@@ -686,6 +696,10 @@ func restore_snapshot(data: Dictionary) -> bool:
 				)
 				if raw_door.has("keepsake_guaranteed") and not str(raw_door.get("keepsake_guaranteed", "")).is_empty():
 					restored_door["keepsake_guaranteed"] = str(raw_door.get("keepsake_guaranteed", ""))
+				if raw_door.has("entry_side"):
+					restored_door["entry_side"] = clampi(int(raw_door.get("entry_side", 0)), 0, 1)
+				if bool(raw_door.get("boss_direct_bonus", false)):
+					restored_door["boss_direct_bonus"] = true
 				pending_doors.append(restored_door)
 		if current_room_type == ROOM_TYPE_SHOP and pending_doors.size() != 2:
 			_refresh_pending_doors()
@@ -855,6 +869,8 @@ func reset_run() -> void:
 	_doors_bound_room = -1
 	_doors_bound_has_rest = true
 	_doors_bound_room_type = ""
+	boss_entry_side = 0
+	boss_direct_upgrade_pending = false
 	run_keepsake_id = ""
 	used_keepsake_guarantees.clear()
 	pride_emblem_first_door_used = false
@@ -1561,10 +1577,16 @@ func generate_exit_doors(target_floor: int = -1, target_room: int = -1,
 			if in_shop:
 				if has_rest:
 					doors.append(_door_entry(0, ROOM_REST, ROOM_TYPE_REST, -1, false, "静息石室"))
-					doors.append(_door_entry(1, ROOM_BOSS, ROOM_TYPE_BOSS, -1, false, "直闯首领"))
+					# 跳过休息房直闯首领：放弃回血，换取击败首领后一次额外心智共振升级。
+					var direct := _door_entry(1, ROOM_BOSS, ROOM_TYPE_BOSS, -1, false, "直闯首领 · 共振升级")
+					direct["boss_direct_bonus"] = true
+					doors.append(direct)
 				else:
 					doors.append(_door_entry(0, ROOM_BOSS, ROOM_TYPE_BOSS, -1, false, "首领门扉"))
-					doors.append(_door_entry(1, ROOM_BOSS, ROOM_TYPE_BOSS, -1, false, "首领侧门"))
+					# 侧门从竞技场侧翼入场，与正门是不同的入场位置。
+					var side := _door_entry(1, ROOM_BOSS, ROOM_TYPE_BOSS, -1, false, "首领侧门 · 侧翼入场")
+					side["entry_side"] = 1
+					doors.append(side)
 			elif has_rest:
 				doors.append(_door_entry(0, ROOM_REST, ROOM_TYPE_REST, -1, false, "静息石室"))
 			else:
@@ -1774,6 +1796,10 @@ func install_stage(packed: PackedScene) -> Error:
 			next.set("rift_portal_enabled", should_spawn_floor_rift())
 		if "is_miniboss" in next:
 			next.set("is_miniboss",current_is_miniboss)
+		if "boss_entry_side" in next:
+			next.set("boss_entry_side", boss_entry_side if room_index == ROOM_BOSS else 0)
+		if "boss_direct_bonus" in next:
+			next.set("boss_direct_bonus", boss_direct_upgrade_pending and room_index == ROOM_BOSS)
 		next.set("hp_multiplier",hp_scale())
 		next.set("difficulty_multiplier",damage_scale())
 		next.set("tempo_multiplier",tempo_scale())
@@ -1949,7 +1975,19 @@ func _resonance_upgraded(stage: Node, _card: BoonData, _from_lv: int, _to_lv: in
 	if stage != current_stage or _dead:
 		return
 	capture_player(stage.player)
+	if _consume_boss_direct_upgrade(stage):
+		_checkpoint_active_run()
 	changed.emit()
+
+
+## 「直闯首领」的额外共振升级只发一次：领取后把待发标记清掉并刷新检查点。
+func _consume_boss_direct_upgrade(stage: Node) -> bool:
+	if not boss_direct_upgrade_pending or room_index != ROOM_BOSS:
+		return false
+	if not ("_reward_context" in stage) or str(stage.get("_reward_context")) != "boss_direct_bonus":
+		return false
+	boss_direct_upgrade_pending = false
+	return true
 
 func _shop_item_purchased(stage: Node, slot_index: int, _item_kind: int, _price: int, payload: Dictionary) -> void:
 	if stage != current_stage or not active or _dead:
@@ -1984,6 +2022,8 @@ func _resonance_fallback_granted(stage: Node, reward_kind: StringName, amount: i
 		return
 	if reward_kind == &"mind_dust" and amount > 0:
 		add_mind_dust(amount)
+	if _consume_boss_direct_upgrade(stage):
+		_checkpoint_active_run()
 
 func _room_reward_granted(stage: Node, reward_type: int, payload: Dictionary) -> void:
 	if stage != current_stage or not active or _dead:
@@ -2291,6 +2331,8 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 	var old_doors_room := _doors_bound_room
 	var old_doors_rest := _doors_bound_has_rest
 	var old_doors_type := _doors_bound_room_type
+	var old_boss_entry_side := boss_entry_side
+	var old_boss_direct_pending := boss_direct_upgrade_pending
 	var old_fragment_state := fragment_state.duplicate(true)
 	var old_pending := _pending_checkpoint.duplicate(true)
 	var old_used_guarantees := used_keepsake_guarantees.duplicate()
@@ -2317,6 +2359,8 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		_reward_bound_floor = floor_index
 		_reward_bound_room = room_index
 		current_is_miniboss = false
+		boss_entry_side = 0
+		boss_direct_upgrade_pending = false
 	else:
 		var door := chosen_door if not chosen_door.is_empty() else _default_exit_door()
 		var next_room := room_index + 1
@@ -2335,6 +2379,14 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		rift_advance_on_exit = true
 		rift_reward_claimed = false
 		rift_reroll_count = 0
+		if room_index == ROOM_BOSS:
+			var door_targets_boss := door.has("room_index") \
+				and int(door.get("room_index", -1)) == ROOM_BOSS or str(door.get("room_type", "")) == ROOM_TYPE_BOSS
+			boss_entry_side = clampi(int(door.get("entry_side", 0)), 0, 1) if door_targets_boss else 0
+			boss_direct_upgrade_pending = door_targets_boss and bool(door.get("boss_direct_bonus", false))
+		else:
+			boss_entry_side = 0
+			boss_direct_upgrade_pending = false
 		if room_index == ROOM_REST:
 			current_room_type = ROOM_TYPE_REST
 			current_room_reward = -1
@@ -2389,6 +2441,8 @@ func advance_room(chosen_door: Dictionary = {}) -> bool:
 		_doors_bound_room = old_doors_room
 		_doors_bound_has_rest = old_doors_rest
 		_doors_bound_room_type = old_doors_type
+		boss_entry_side = old_boss_entry_side
+		boss_direct_upgrade_pending = old_boss_direct_pending
 		fragment_state = old_fragment_state
 		_pending_checkpoint = old_pending
 		used_keepsake_guarantees = old_used_guarantees
