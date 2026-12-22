@@ -545,7 +545,7 @@ func _ground_current(point: Vector3) -> Vector4:
 		return Vector4(world_flow.x, world_flow.y, world_flow.z, 1.0 if in_core else 0.0)
 	return Vector4.ZERO
 
-## 坠落边界：玩家掉出去扣 30 点生命并回到上次稳定平台，敌人掉出去直接死。
+## 坠落边界：玩家掉出去扣 20 点生命并回到上次稳定平台，敌人掉出去直接死。
 func player_spawn() -> Vector3:
 	return Vector3(0, 0, 47 if ordinary_layout == 2 else 16)
 

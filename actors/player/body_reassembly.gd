@@ -26,6 +26,9 @@ var _old_mode: ProcessMode
 var _line_index := -1
 var _line_left := 0.0
 var _lights: Array[OmniLight3D] = []
+## 「跳过对话」按钮：独白播放期间可点，点了立刻进入 56 片躯体重组。
+var skip_button: Button
+var _mouse_released := false
 
 func _init()->void:
 	process_mode=Node.PROCESS_MODE_PAUSABLE
@@ -53,6 +56,15 @@ func _ready()->void:
 	font.font_names=PackedStringArray(["Microsoft YaHei","Noto Sans CJK SC"])
 	_subtitle.add_theme_font_override("font",font)
 	layer.add_child(_subtitle)
+	skip_button=Button.new()
+	skip_button.text="跳过对话  ·  SKIP"
+	skip_button.custom_minimum_size=Vector2(200,44)
+	skip_button.position=Vector2(28,28)
+	skip_button.focus_mode=Control.FOCUS_NONE
+	EditorialStyle.style_button(skip_button,false,false,16)
+	skip_button.pressed.connect(skip_dialogue)
+	skip_button.hide()
+	layer.add_child(skip_button)
 
 func begin()->bool:
 	if phase!=Phase.IDLE or not is_instance_valid(player) or player.health.is_dead():return false
@@ -107,12 +119,27 @@ func begin()->bool:
 	if crown!=null:
 		crown.set_cinematic_hidden(true)
 		for sound in crown.find_children("*","AudioStreamPlayer",true,false):sound.stop()
+	if is_instance_valid(skip_button):skip_button.show()
+	if not _mouse_released:
+		_mouse_released=true
+		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	_set_phase(Phase.SHATTER)
+	return true
+
+## 点「跳过对话」：停掉当前这句独白，丢弃剩余台词，直接进入重组动画。
+func skip_dialogue()->bool:
+	if phase!=Phase.SHATTER and phase!=Phase.CRIES:return false
+	_line_left=0.0
+	_subtitle.text=""
+	if is_instance_valid(soundscape):soundscape.cancel_cry()
+	_begin_rebuild()
 	return true
 
 func _set_phase(value:Phase)->void:
 	phase=value
 	elapsed=0.0
+	if is_instance_valid(skip_button):
+		skip_button.visible=value==Phase.SHATTER or value==Phase.CRIES
 	phase_changed.emit(phase)
 
 func _process(delta:float)->void:
@@ -153,40 +180,56 @@ func _process(delta:float)->void:
 				_set_phase(Phase.STAND)
 		Phase.STAND:
 			player.view_camera.global_transform=_camera_low.interpolate_with(_camera_start,smoothstep(0.0,1.6,elapsed))
-			if elapsed>=1.6:
-				for piece in pieces:piece.queue_free()
-				pieces.clear()
-				seam_materials.clear()
-				for light in _lights:light.queue_free()
-				_lights.clear()
-				_subtitle.text="不再完美，但终于完整。"
-				player.weapon.show()
-				player.melee.hide()
-				player.process_mode=_old_mode
-				player.set_meta("kintsugi_complete",true)
-				_set_phase(Phase.COMPLETE)
-				completed.emit()
+			if elapsed>=1.6:_finish()
+
+func _finish()->void:
+	for piece in pieces:
+		if is_instance_valid(piece):piece.queue_free()
+	pieces.clear()
+	rebuild_origins.clear()
+	seam_materials.clear()
+	for light in _lights:
+		if is_instance_valid(light):light.queue_free()
+	_lights.clear()
+	_subtitle.text="不再完美，但终于完整。"
+	player.weapon.show()
+	player.melee.hide()
+	player.process_mode=_old_mode
+	player.set_meta("kintsugi_complete",true)
+	if _mouse_released:
+		_mouse_released=false
+		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+	_set_phase(Phase.COMPLETE)
+	completed.emit()
+
+func _begin_rebuild()->void:
+	for piece in pieces:
+		piece.freeze=true
+		piece.collision_mask=CollisionLayers.NONE
+		rebuild_origins.append(piece.global_transform)
+	for color in COLORS:
+		var light:=OmniLight3D.new()
+		light.light_color=color
+		light.omni_range=3.0
+		light.light_energy=1.2
+		add_child(light)
+		_lights.append(light)
+	_set_phase(Phase.REBUILD)
 
 func _next_line()->void:
 	_line_index+=1
 	if _line_index>=LINES.size():
-		for piece in pieces:
-			piece.freeze=true
-			piece.collision_mask=0
-			rebuild_origins.append(piece.global_transform)
-		for color in COLORS:
-			var light:=OmniLight3D.new()
-			light.light_color=color
-			light.omni_range=3.0
-			light.light_energy=1.2
-			add_child(light)
-			_lights.append(light)
-		_set_phase(Phase.REBUILD)
+		_begin_rebuild()
 		return
 	_line_left=soundscape.line_duration(_line_index)
 	_subtitle.text=LINES[_line_index]
 	spoken.append(_line_index)
 	line_started.emit(_line_index,LINES[_line_index])
+
+func _exit_tree()->void:
+	if _mouse_released:
+		_mouse_released=false
+		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 
 static func apply_kintsugi(value: Player)->void:
 	var body := value.get_node("ShadowBody") as ProtagonistBody
