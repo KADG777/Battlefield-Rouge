@@ -1,6 +1,6 @@
 extends Node
 ## 终局 Boss 关卡（返程回廊 / 完美替身竞技场）与暴怒 Boss 熔炉谷地共用同一套坠落边界：
-## - 玩家坠出平台 / 跌进熔岩槽：扣固定 30 点真实生命并回到上次稳定平台；
+## - 玩家坠出平台 / 跌进熔岩槽：扣固定 20 点真实生命并回到上次稳定平台；
 ## - 生命不足且持有复活手段：走深渊坠落碎裂 → 回到平台重组 → 1 秒复活无敌；
 ## - 没有再复活：走深渊坠落死亡演出（而非普通战斗碎裂），死因记录为 abyss。
 
@@ -101,8 +101,8 @@ func _corridor_fall_penalty() -> void:
 	player.global_position = Vector3(10.0, -13.0, -34.5)
 	var lost := await _until(func() -> bool: return player.health.health < 100.0, 120)
 	await _frames(12)
-	_check("corridor: falling off the boss arena costs exactly 30 true HP",
-		lost and is_equal_approx(player.health.health, 70.0) and not player.health.is_dead(),
+	_check("corridor: falling off the boss arena costs exactly 20 true HP",
+		lost and is_equal_approx(player.health.health, 80.0) and not player.health.is_dead(),
 		"hp=%.1f" % player.health.health)
 	_check("corridor: fall is tagged abyss and the player is back on the arena platform",
 		player.health.last_damage_context.get("tag") == &"abyss"
@@ -129,7 +129,7 @@ func _corridor_held_forward_recovery() -> void:
 	await _frames(30)
 	Input.action_release("move_forward")
 	_check("corridor: holding forward after fall recovery stays on the platform instead of walking off again",
-		fell and is_equal_approx(hp_after, 70.0) and player.global_position.y > -0.5
+		fell and is_equal_approx(hp_after, 80.0) and player.global_position.y > -0.5
 		and player.global_position.z < -35.9 and player.is_on_floor(),
 		"hp=%.1f pos=%s floor=%s" % [hp_after, str(player.global_position), str(player.is_on_floor())])
 	await _frames(4)
@@ -256,8 +256,8 @@ func _wrath_boss_lava_penalty() -> void:
 	player.global_position = Vector3(25.0, -1.5, 0.0)
 	var lost := await _until(func() -> bool: return player.health.health < 100.0, 240)
 	await _frames(20)
-	_check("wrath boss valley: falling into lava costs exactly 30 true HP once",
-		lost and is_equal_approx(player.health.health, 70.0) and not player.health.is_dead()
+	_check("wrath boss valley: falling into lava costs exactly 20 true HP once",
+		lost and is_equal_approx(player.health.health, 80.0) and not player.health.is_dead()
 		and player.health.last_damage_context.get("tag") == &"abyss",
 		"hp=%.1f tag=%s" % [player.health.health, str(player.health.last_damage_context.get("tag", ""))])
 	var local := valley.to_local(player.global_position)
@@ -268,7 +268,7 @@ func _wrath_boss_lava_penalty() -> void:
 		"pos=%s local=%s" % [str(player.global_position), str(local)])
 	await _frames(30)
 	_check("wrath boss valley: recovered player is not damaged again by standing safely",
-		is_equal_approx(player.health.health, 70.0), "hp=%.1f" % player.health.health)
+		is_equal_approx(player.health.health, 80.0), "hp=%.1f" % player.health.health)
 	await _free(stage)
 
 
@@ -351,8 +351,8 @@ func _formal_installed_corridor_fall() -> void:
 	player.global_position = Vector3(10.0, -13.0, -34.5)
 	var lost := await _until(func() -> bool: return player.health.health < 100.0, 120)
 	await _frames(12)
-	_check("formal flow: falling off the final arena returns the player to the platform (-30 HP)",
-		lost and is_equal_approx(player.health.health, 70.0) and not player.health.is_dead()
+	_check("formal flow: falling off the final arena returns the player to the platform (-20 HP)",
+		lost and is_equal_approx(player.health.health, 80.0) and not player.health.is_dead()
 		and player.global_position.y > -0.5
 		and player.global_position.distance_to(Vector3(10.0, 0.0, -38.0)) < 1.4,
 		"hp=%.1f pos=%s" % [player.health.health, str(player.global_position)])
