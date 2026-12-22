@@ -19,7 +19,6 @@ var slow_factor := 0.6
 var active := true
 var _ticks: Array[MeshInstance3D] = []
 var _hand: MeshInstance3D
-var _counter: Label3D
 
 
 func setup(victim: Node3D, seconds: float, base: float, deep := false) -> void:
@@ -32,7 +31,7 @@ func setup(victim: Node3D, seconds: float, base: float, deep := false) -> void:
 
 
 func _ready() -> void:
-	var mat := EnemyVfxStyle.make_status_material(2, AMBER, Color(1.0, 0.94, 0.72), 1.0)
+	var mat := EnemyVfxStyle.make_status_material(2, AMBER, Color(1.0, 0.88, 0.48), 1.35)
 	for index in 12:
 		var angle := TAU * float(index) / 12.0
 		var tick := _bar(Vector3(0.045, 0.105, 0.025), mat)
@@ -42,14 +41,6 @@ func _ready() -> void:
 		_ticks.append(tick)
 	_hand = _bar(Vector3(0.022, 0.24, 0.03), mat)
 	add_child(_hand)
-	_counter = Label3D.new()
-	_counter.font_size = 40
-	_counter.pixel_size = 0.003
-	_counter.position = Vector3(0, -0.43, 0)
-	_counter.modulate = AMBER
-	_counter.outline_modulate = Color(0.08, 0.035, 0.005)
-	_counter.no_depth_test = false
-	add_child(_counter)
 	_update_clock()
 
 
@@ -104,7 +95,6 @@ func _update_clock() -> void:
 	var angle := TAU * (1.0 - fraction)
 	_hand.rotation.z = -angle
 	_hand.position = Vector3(sin(angle), cos(angle), 0) * 0.10
-	_counter.text = "%.1f" % remaining
 	for index in _ticks.size():
 		_ticks[index].visible = float(index) < ceilf(fraction * 12.0)
 	var camera := get_viewport().get_camera_3d()

@@ -23,7 +23,6 @@ var _ring_material := StandardMaterial3D.new()
 var _segments: Array[MeshInstance3D] = []
 var _core: MeshInstance3D
 var _dial: Node3D
-var _countdown: Label3D
 var _assembly: Node3D
 @onready var visual := $Model as SlothChargeMageVisual
 @onready var _head: Hitbox = $HeadHitbox
@@ -163,7 +162,9 @@ func _launch(opponent: Player) -> void:
 	released = true
 	_core_material.emission = HOT
 	_core_material.emission_energy_multiplier = 3.4
-	_countdown.text = "锁定"
+	_ring_material.albedo_color = HOT
+	_ring_material.emission = HOT
+	_ring_material.emission_energy_multiplier = 2.1
 	_audio.global_position = visual.staff_tip.global_position
 	_audio.play()
 	var orb := HomingOrb.new()
@@ -196,7 +197,6 @@ func _show_charge() -> void:
 	_core_material.emission_energy_multiplier = lerpf(0.36, 2.45, progress)
 	_core.scale = Vector3.ONE * lerpf(0.88, 1.16, progress)
 	_core.rotation.y = progress * TAU
-	_countdown.text = "%.1f" % (CHARGE_SECONDS - charge_elapsed)
 	for i in _segments.size():
 		_segments[i].visible = charge_elapsed >= i + 1.0
 
@@ -211,7 +211,7 @@ func _build_visual() -> void:
 	_ring_material.albedo_color = GOLD
 	_ring_material.emission_enabled = true
 	_ring_material.emission = GOLD
-	_ring_material.emission_energy_multiplier = 1.22
+	_ring_material.emission_energy_multiplier = 1.45
 	var frame := StandardMaterial3D.new()
 	frame.albedo_color = Color("523c26")
 	frame.roughness = 0.54
@@ -245,15 +245,6 @@ func _build_visual() -> void:
 		tick.rotation.z = angle
 		tick.hide()
 		_segments.append(tick)
-	_countdown = Label3D.new()
-	_countdown.position = Vector3.UP * 0.74
-	_countdown.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_countdown.font_size = 64
-	_countdown.pixel_size = 0.0046
-	_countdown.outline_size = 11
-	_countdown.modulate = Color("ffe2a0")
-	_countdown.text = "6.0"
-	_assembly.add_child(_countdown)
 
 
 func _mount(parent: Node3D, mesh: Mesh, material: Material) -> MeshInstance3D:

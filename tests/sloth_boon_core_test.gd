@@ -58,12 +58,21 @@ func _run() -> void:
 	if not _effect.has_latency(target):
 		return
 	var clock := _effect.clocks[target.get_instance_id()] as LatencyStatus
+	var initial_clock_meshes := clock.find_children("*", "MeshInstance3D", true, false)
+	var initial_visible_meshes := initial_clock_meshes.filter(func(node: Node) -> bool: return (node as MeshInstance3D).visible)
+	_check("latency clock spawns zero countdown Label3D and displays full 3D dial",
+		clock.find_children("*", "Label3D", true, false).is_empty()
+		and initial_clock_meshes.size() == 13 and initial_visible_meshes.size() == 13)
 	_check("implanting shot is not retroactively accumulated", is_zero_approx(clock.damage_pressure))
 	_player.weapon._shoot_ray(Vector3(0, 1, 0), Vector3.FORWARD)
 	_check("repeated gun shot keeps separate 40 damage and 25 shot ledgers", is_equal_approx(clock.damage_pressure, 40.0) and is_equal_approx(clock.shot_pressure, 25.0))
 	var before := target.health.health
 	_effect.tick(1.49)
 	_check("no early detonation", is_equal_approx(before, target.health.health))
+	var near_end_visible := clock.find_children("*", "MeshInstance3D", true, false).filter(
+		func(node: Node) -> bool: return (node as MeshInstance3D).visible)
+	_check("latency clock advances 3D dial ticks without creating Label3D",
+		clock.find_children("*", "Label3D", true, false).is_empty() and near_end_visible.size() == 2)
 	get_tree().paused = true
 	clock.advance(20.0)
 	_check("pause cannot advance countdown", clock.active and is_equal_approx(clock.remaining, 0.01))

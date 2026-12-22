@@ -171,10 +171,17 @@ func verify_charge_mage(mage: SlothChargeMage) -> void:
 		is_instance_valid(hat) and mage.visual.skeleton.get_bone_count() == 24
 		and mage.visual.crystal_material().get_shader_parameter("base_color") == Color("9a5e21")
 		and hat.get_parent().name == "HatFollow")
+	var assembly := mage.visual.staff_tip.get_node_or_null("ChargeAssembly") as Node3D
 	check("the straw-hat mage gathers the orb over the staff without attacking",
 		mage.charge_elapsed > 2.2 and mage.charge_elapsed < 2.6 and not mage.released
-		and mage.visual.staff_tip.has_node("ChargeAssembly")
+		and is_instance_valid(assembly)
 		and is_equal_approx(player.health.health, hp))
+	var charge_dial_meshes := assembly.find_children("*", "MeshInstance3D", true, false) if is_instance_valid(assembly) else []
+	var visible_charge_meshes := charge_dial_meshes.filter(func(node: Node) -> bool: return (node as MeshInstance3D).visible)
+	check("charge mage renders zero countdown Label3D while 3D dial segments advance",
+		mage.find_children("*", "Label3D", true, false).is_empty()
+		and is_instance_valid(assembly) and assembly.find_children("*", "Label3D", true, false).is_empty()
+		and charge_dial_meshes.size() == 9 and visible_charge_meshes.size() == 5)
 	await capture("charge-countdown", true)
 	player.position = Vector3(4.45, 0.08, 13.52)
 	player.aim_at(mage.global_position + Vector3.UP * 1.53)
@@ -208,6 +215,9 @@ func verify_charge_mage(mage: SlothChargeMage) -> void:
 	check("the orb leaves the staff while the caster remains alive and shootable",
 		caster.released and is_instance_valid(launched) and not caster.health.is_dead()
 		and not caster.visual.staff_tip.has_node("ChargeAssembly"))
+	check("launched homing orb and caster carry zero Label3D nodes",
+		caster.find_children("*", "Label3D", true, false).is_empty()
+		and is_instance_valid(launched) and launched.find_children("*", "Label3D", true, false).is_empty())
 	await capture("charge-locked", true)
 	caster.health.apply_damage(1000.0, Hitbox.BodyPart.BODY, player)
 	var wall := SlothRealm.box(room, Vector3(1.5, 1.2, 12), Vector3(8, 2.4, 0.6),
