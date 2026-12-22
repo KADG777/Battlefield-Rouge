@@ -4,6 +4,7 @@ extends Node3D
 ## godot --headless --path . res://tests/elite_enemy_test.tscn
 
 const ENEMY := preload("res://actors/enemy/enemy.tscn")
+const SLOTH_ENEMY := preload("res://actors/enemy/sloth/sloth_enemy.tscn")
 const PLAYER := preload("res://actors/player/player.tscn")
 const CAMERA_ORIGIN := Vector3(0, 60, 0)
 const HP_SCALE := 1.85
@@ -41,6 +42,7 @@ func _run() -> void:
 	await _orthogonal_tempo()
 	await _halo_lifecycle()
 	await _shield_bar_reveal()
+	await _overhead_zero_text_contract()
 
 
 func _spawn(order: String) -> Enemy:
@@ -268,6 +270,64 @@ func _shield_bar_reveal() -> void:
 	bars.queue_free()
 	elite.queue_free()
 	plain.queue_free()
+	await _frames(2)
+
+
+func _overhead_zero_text_contract() -> void:
+	player.global_position = CAMERA_ORIGIN - Vector3.UP * 1.5
+	player.view_camera.global_transform = Transform3D(Basis.IDENTITY, CAMERA_ORIGIN)
+	player.view_camera.make_current()
+	var bars := EnemyHealthBars.new()
+	add_child(bars)
+	var miniboss := ENEMY.instantiate() as Enemy
+	miniboss.position = CAMERA_ORIGIN + Vector3(0.0, -1.5, -24.0)
+	add_child(miniboss)
+	miniboss.process_mode = Node.PROCESS_MODE_PAUSABLE
+	miniboss.set_physics_process(false)
+	miniboss.apply_miniboss_elite("试炼守卫测试")
+	var elite := ENEMY.instantiate() as Enemy
+	elite.position = CAMERA_ORIGIN + Vector3(3.5, -1.5, -12.0)
+	add_child(elite)
+	elite.process_mode = Node.PROCESS_MODE_PAUSABLE
+	elite.set_physics_process(false)
+	elite.apply_elite()
+	var tracked: Array[Enemy] = [miniboss, elite]
+	bars.setup(player, self, tracked)
+	await _settle()
+	var mb_bar := _bar(bars, miniboss)
+	var el_bar := _bar(bars, elite)
+	_check("miniboss trial elite reveals at distance with miniboss flag and no overhead title payload",
+		not mb_bar.is_empty() and bool(mb_bar.get("miniboss_elite", false))
+		and bool(mb_bar.get("elite", false)) and not mb_bar.has("title"))
+	_check("ordinary elite bar carries elite flag without overhead title payload",
+		not el_bar.is_empty() and bool(el_bar.get("elite", false))
+		and not bool(el_bar.get("miniboss_elite", false)) and not el_bar.has("title"))
+	_check("EnemyHealthBars keeps zero Label children",
+		bars.find_children("*", "Label", true, false).is_empty()
+		and bars.find_children("*", "RichTextLabel", true, false).is_empty())
+
+	var burst := RealmCounterVfx.spawn_counter_burst(self, CAMERA_ORIGIN + Vector3(0.0, -1.5, -10.0),
+		&"sloth_vs_wrath", "LEGACY_IGNORED_TEXT")
+	await _frames(2)
+	_check("RealmCounterVfx counter burst spawns zero Label3D nodes",
+		is_instance_valid(burst) and burst.find_children("*", "Label3D", true, false).is_empty())
+	if is_instance_valid(burst):
+		burst.queue_free()
+
+	var sloth := SLOTH_ENEMY.instantiate() as SlothEnemy
+	sloth.position = CAMERA_ORIGIN + Vector3(-3.0, -1.5, -10.0)
+	add_child(sloth)
+	sloth.set_physics_process(false)
+	await _frames(2)
+	sloth.visual.play_evade(1.0)
+	await _frames(2)
+	_check("SlothVisual evade cue spawns zero Label3D nodes",
+		sloth.visual.find_children("*", "Label3D", true, false).is_empty())
+
+	bars.queue_free()
+	miniboss.queue_free()
+	elite.queue_free()
+	sloth.queue_free()
 	await _frames(2)
 
 

@@ -633,16 +633,6 @@ func _build_hammer_section() -> void:
 			var desc := CrystalStyle.make_etched_label(h_spec.description, 13, CrystalStyle.TEXT_SECONDARY, 500)
 			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			vbox.add_child(desc)
-
-			if not h_spec.exclusive_with.is_empty():
-				var partner := WeaponHammerCatalog.get_spec(h_spec.exclusive_with)
-				var partner_txt := ("%s %s" % [partner.slot_code, partner.display_name]) if partner != null else h_spec.exclusive_with
-				vbox.add_child(CrystalStyle.make_etched_label(
-					"互斥锁死 · 已屏蔽「%s」" % partner_txt,
-					12,
-					CrystalStyle.WARNING_CRIMSON.lerp(CrystalStyle.TEXT_PRIMARY, 0.25),
-					700
-				))
 		else:
 			vbox.add_child(CrystalStyle.make_etched_label("重铸槽 %d  //  EMPTY FORGE SOCKET" % (slot_idx + 1), 13, CrystalStyle.TEXT_MUTED, 700, true, 1))
 			vbox.add_child(CrystalStyle.make_etched_label("未装配认知重铸锤 · 通过重铸锤门扉或商店（220 尘）获取", 14, CrystalStyle.TEXT_MUTED, 500))

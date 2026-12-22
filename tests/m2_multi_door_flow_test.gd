@@ -178,13 +178,21 @@ func _test_sorrow_exit_approaches() -> void:
 			check(label + " opens all exits", stage.exit_door_nodes.size() == count)
 			for i in stage.exit_door_nodes.size():
 				var door := stage.get_exit_door_position(i)
+				var portal := stage.exit_door_entries[i].get("portal") as ObsidianAstrolabePortal
+				var door_exclude: Array[RID] = []
+				if is_instance_valid(portal) and portal.collider_rid().is_valid():
+					door_exclude.append(portal.collider_rid())
+				query.exclude = door_exclude
 				query.transform.origin = door + Vector3(0, 1.05, front.size.z * 0.5)
 				check(label + " keeps door %d clear across its full width" % i,
 					space.intersect_shape(query, 1).is_empty())
-				# Sweep the actual player capsule down each lane, including the rear pillars.
+				# Sweep the actual player capsule down each lane up to the portal's solid face.
+				var stop_clearance := ObsidianAstrolabePortal.COLLIDER_HALF_DEPTH + 0.40
 				player.global_position = door + Vector3(0, 0.06, 11)
 				check(label + " has a straight approach to door %d" % i,
-					not player.test_move(player.global_transform, Vector3.FORWARD * 11.0))
+					not player.test_move(player.global_transform, Vector3.FORWARD * (11.0 - stop_clearance)))
+				check(label + " stops player capsule at door %d solid collider" % i,
+					player.test_move(player.global_transform, Vector3.FORWARD * 11.0))
 				player.global_position = door + Vector3(0, 0.06, 2.8)
 				player.aim_at(door + Vector3.UP)
 				check(label + " can focus door %d from inside interaction range" % i,

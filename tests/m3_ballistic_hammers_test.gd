@@ -158,6 +158,7 @@ func _ready() -> void:
 	await _test_shotgun_h4_recoil_leap()
 	await _test_shotgun_h5_blade_synergy()
 	await _test_shotgun_h6_delayed_detonate()
+	await _test_shotgun_h6_delayed_detonate_freed_target()
 
 	# Mutual exclusions & 2-hammer combos
 	await _test_exclusions_and_combos()
@@ -948,6 +949,139 @@ func _test_shotgun_h6_delayed_detonate() -> void:
 		"pending=%d blast_t=%.1f blast_b=%.1f heavy=%d stagger=%.2f" % [
 			pending, blast_dmg_target, blast_dmg_bystander, heavy_dets, target.last_impact_stagger
 		])
+	_cleanup_arena(arena)
+	await step_frames(2)
+
+
+func _test_shotgun_h6_delayed_detonate_freed_target() -> void:
+	var arena := _make_arena()
+	var player := arena["player"] as Player
+	var root := arena["root"] as Node3D
+	player.equip_weapon("shotgun", 1)
+	player.set_active_hammers(["shotgun_delayed_detonate"])
+
+	# Case 1: target freed immediately via free() before fuse ticks.
+	var target_sync := _spawn_dummy(root, Vector3(0.0, 0.0, -3.0), 2000.0)
+	var bystander_sync := _spawn_dummy(root, Vector3(2.4, 0.0, -3.0), 1000.0)
+	await step_frames(3)
+	player.aim_at(target_sync.body_hitbox.global_position)
+
+	player.weapon._cooldown = 0.0
+	player.weapon.try_fire()
+	var pending_before_free := player.weapon.ballistic_hammers.get_pending_delayed_count()
+	target_sync.free()
+	for _i in 44:
+		player.weapon._process(0.016)
+	await step_frames(2)
+
+	var pending_after_sync := player.weapon.ballistic_hammers.get_pending_delayed_count()
+	var dets_after_sync := int(player.weapon.ballistic_hammers.telemetry["delayed_detonations"])
+	var bystander_sync_dmg := 1000.0 - bystander_sync.health.health
+	check("Shotgun H6 Delayed Detonate (freed via free()): detonates at last_pos and clears cluster",
+		pending_before_free == 1 and pending_after_sync == 0 and dets_after_sync == 1 and bystander_sync_dmg >= 30.0,
+		"before=%d after=%d dets=%d bystander_dmg=%.1f" % [
+			pending_before_free, pending_after_sync, dets_after_sync, bystander_sync_dmg
+		])
+
+	# Case 2: target freed via queue_free() during fuse window.
+	var target_queued := _spawn_dummy(root, Vector3(0.0, 0.0, -3.5), 2000.0)
+	var bystander_queued := _spawn_dummy(root, Vector3(-2.4, 0.0, -3.5), 1000.0)
+	await step_frames(3)
+	player.aim_at(target_queued.body_hitbox.global_position)
+
+	player.weapon._cooldown = 0.0
+	player.weapon.try_fire()
+	var pending_before_qfree := player.weapon.ballistic_hammers.get_pending_delayed_count()
+	target_queued.queue_free()
+	await step_frames(2)
+	for _i in 44:
+		player.weapon._process(0.016)
+	await step_frames(2)
+
+	var pending_after_qfree := player.weapon.ballistic_hammers.get_pending_delayed_count()
+	var dets_after_qfree := int(player.weapon.ballistic_hammers.telemetry["delayed_detonations"])
+	var bystander_qfree_dmg := 1000.0 - bystander_queued.health.health
+	check("Shotgun H6 Delayed Detonate (freed via queue_free()): detonates at last_pos and clears cluster",
+		pending_before_qfree == 1 and pending_after_qfree == 0 and dets_after_qfree == 2 and bystander_qfree_dmg >= 30.0,
+		"before=%d after=%d dets=%d bystander_dmg=%.1f" % [
+			pending_before_qfree, pending_after_qfree, dets_after_qfree, bystander_qfree_dmg
+		])
+
+	# Case 3: freed ctx["target"] / ctx["health"] passed into hit_before / hit_after hooks.
+	var dead_node := Node3D.new()
+	var dead_health := Health.new()
+	dead_node.free()
+	dead_health.free()
+	var hb_ctx := {
+		"proc_depth": 0,
+		"shot_flags": {"rail_hammer": true, "blade_synergy_shield": true},
+		"health": dead_health,
+	}
+	player.weapon.ballistic_hammers.on_event(&"hit_before", hb_ctx)
+	player.weapon.ballistic_hammers.on_event(&"hit_after", {
+		"proc_depth": 0,
+		"shot_flags": {},
+		"target": dead_node,
+	})
+	check("BallisticHammerBehaviors hit_before/hit_after ignore freed target/health safely",
+		float(hb_ctx.get("shield_multiplier", 1.0)) > 1.0
+		and player.weapon.ballistic_hammers.get_pending_delayed_count() == 0,
+		"shield_mul=%.2f pending=%d" % [
+			float(hb_ctx.get("shield_multiplier", 1.0)),
+			player.weapon.ballistic_hammers.get_pending_delayed_count()
+		])
+
+	# Case 4: AoE detonation stays safe if an earlier splash hit frees a sibling target mid-loop.
+	var chain_a := _spawn_dummy(root, Vector3(0.0, 0.0, -4.0), 2000.0)
+	var chain_b := _spawn_dummy(root, Vector3(1.5, 0.0, -4.0), 2000.0)
+	await step_frames(3)
+	player.aim_at(chain_a.body_hitbox.global_position)
+	player.weapon._cooldown = 0.0
+	player.weapon.try_fire()
+	var prev_boon_hook := player.weapon.boon_hook
+	var hook_state := {"freed": false, "a": chain_a, "b": chain_b}
+	player.weapon.boon_hook = func(event: StringName, ctx: Dictionary) -> void:
+		if event == &"hit_after" and ctx.get("tag") == &"hammer_delayed_detonate" and not bool(hook_state["freed"]):
+			hook_state["freed"] = true
+			var b_ref: Variant = hook_state["b"]
+			var a_ref: Variant = hook_state["a"]
+			if is_instance_valid(b_ref) and ctx.get("target") != b_ref:
+				(b_ref as Node).free()
+				hook_state["b"] = null
+			elif is_instance_valid(a_ref) and ctx.get("target") != a_ref:
+				(a_ref as Node).free()
+				hook_state["a"] = null
+	for _i in 44:
+		player.weapon._process(0.016)
+	player.weapon.boon_hook = prev_boon_hook
+	await step_frames(2)
+	check("Shotgun H6 AoE detonation survives mid-loop sibling free without type/cast errors",
+		bool(hook_state["freed"]) and player.weapon.ballistic_hammers.get_pending_delayed_count() == 0
+		and int(player.weapon.ballistic_hammers.telemetry["delayed_detonations"]) == 3,
+		"freed=%s pending=%d dets=%d" % [
+			str(hook_state["freed"]),
+			player.weapon.ballistic_hammers.get_pending_delayed_count(),
+			int(player.weapon.ballistic_hammers.telemetry["delayed_detonations"])
+		])
+
+	# Case 5: Laser on_beam_tick ignores freed hit collider without misclassifying it as world geometry.
+	player.equip_weapon("laser", 1)
+	player.set_active_hammers(["laser_scorch_trail", "laser_mirror_bounce"])
+	var freed_hitbox := Hitbox.new()
+	freed_hitbox.free()
+	player.weapon.get_energy_hammers().on_beam_tick(
+		0.016,
+		Vector3.ZERO,
+		Vector3.FORWARD,
+		{"collider": freed_hitbox, "position": Vector3(0.0, 1.0, -5.0), "normal": Vector3.UP},
+		1.0,
+		10.0,
+		true
+	)
+	check("EnergyHammerBehaviors on_beam_tick ignores freed collider and does not spawn world scorch/bounce",
+		player.weapon.get_energy_hammers().get_active_scorch_trails().is_empty()
+		and not player.weapon.get_energy_hammers().is_mirror_bounce_active())
+
 	_cleanup_arena(arena)
 	await step_frames(2)
 

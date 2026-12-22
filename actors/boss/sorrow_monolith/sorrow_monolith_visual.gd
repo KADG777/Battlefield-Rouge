@@ -12,7 +12,9 @@ const SECTIONS := [
 	Vector4(0.02,0.05,1.68,5.18)]
 const SIDES := 72
 const SUBDIV := 6
+const WHALE_SCALE := 1.30
 var whale := Node3D.new()
+var solid_body: AnimatableBody3D
 var hide_mat := ShaderMaterial.new()
 var flippers: Array[Node3D] = []
 var flukes := Node3D.new()
@@ -23,6 +25,7 @@ var _pitch := 0.0
 var _phase := 0.0
 var _song := 0.0
 var _hulls: Array[Hitbox] = []
+var _solid_enabled := true
 var _extreme_aura: ExtremeCrownAura
 var _extreme_active := false
 
@@ -35,9 +38,14 @@ func _build() -> void:
 	_outfit.hide()
 	drops.hide()
 	whale.name = "SongWhale"
-	whale.scale = Vector3.ONE*1.30
+	whale.scale = Vector3.ONE*WHALE_SCALE
 	add_child(whale)
 	whale.position.y = -0.57
+	solid_body = AnimatableBody3D.new()
+	solid_body.name = "WhaleSolidBody"
+	solid_body.sync_to_physics = false
+	solid_body.collision_layer = CollisionLayers.ENEMIES
+	solid_body.collision_mask = CollisionLayers.NONE
 	hide_mat.shader = preload("res://actors/boss/sorrow_monolith/whale_hide.gdshader")
 	var barrel: Array[PackedVector3Array] = []
 	var last := SECTIONS.size()-1
@@ -56,9 +64,15 @@ func _build() -> void:
 		barrel.append(ring)
 	_piece(whale,_loft(barrel,false),hide_mat)
 	# Split the curved silhouette so a shot under the peduncle passes through.
-	_hull(get_parent().get_node("HeadHitbox"),barrel.slice(0,3*SUBDIV+1))
-	_hull(get_parent().get_node("TorsoHitbox"),barrel.slice(3*SUBDIV,9*SUBDIV+1))
-	_hull(get_parent().get_node("TailHitbox"),barrel.slice(9*SUBDIV))
+	var head_rings := barrel.slice(0,3*SUBDIV+1)
+	var torso_rings := barrel.slice(3*SUBDIV,9*SUBDIV+1)
+	var tail_rings := barrel.slice(9*SUBDIV)
+	_hull(get_parent().get_node("HeadHitbox"),head_rings)
+	_hull(get_parent().get_node("TorsoHitbox"),torso_rings)
+	_hull(get_parent().get_node("TailHitbox"),tail_rings)
+	_add_solid_hull(head_rings)
+	_add_solid_hull(torso_rings)
+	_add_solid_hull(tail_rings)
 	var fin_skin := _material(Color("344064"),0.08,0.42)
 	flukes.position = Vector3(0,1.62,4.85)
 	whale.add_child(flukes)
@@ -85,6 +99,8 @@ func _build() -> void:
 		var ring: PackedVector3Array = barrel[(4+i)*SUBDIV]
 		var crystal_base := ring[SIDES/4]
 		_dorsal(crystal_base,heights[i],sapphire)
+	solid_body.transform = _solid_transform()
+	add_child(solid_body)
 	for key in ["HeadHitbox","TorsoHitbox","TailHitbox"]:
 		var hull := get_parent().get_node(key) as Hitbox
 		hull.transform = whale.transform
@@ -127,16 +143,24 @@ func _piece(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:
 	parent.add_child(part)
 	return part
 
-func _hull(target_box: Hitbox, rings: Array) -> void:
+func _hull_shape(rings: Array, scale_factor := 1.0) -> ConvexPolygonShape3D:
 	var vertices := PackedVector3Array()
 	for ring: PackedVector3Array in rings:
 		for j in range(0,ring.size(),maxi(1,ring.size()/12)):
-			vertices.append(ring[j])
+			vertices.append(ring[j]*scale_factor)
 	var shape := ConvexPolygonShape3D.new()
 	shape.points = vertices
+	return shape
+
+func _hull(target_box: Hitbox, rings: Array) -> void:
 	var collision := CollisionShape3D.new()
-	collision.shape = shape
+	collision.shape = _hull_shape(rings)
 	target_box.add_child(collision)
+
+func _add_solid_hull(rings: Array) -> void:
+	var collision := CollisionShape3D.new()
+	collision.shape = _hull_shape(rings,WHALE_SCALE)
+	solid_body.add_child(collision)
 
 func _make_fin(parent: Node3D, side: float, sections: Array, material: Material) -> void:
 	var rings: Array[PackedVector3Array] = []
@@ -162,6 +186,7 @@ func _dorsal(root: Vector3, height: float, material: Material) -> void:
 		rings.append(ring)
 	_piece(whale,_loft(rings,true,false),material)
 	_hull(get_parent().get_node("TorsoHitbox"),rings)
+	_add_solid_hull(rings)
 
 func _process(_delta: float) -> void:
 	pass # Pose and hittable silhouette advance on the same physics tick.
@@ -191,10 +216,27 @@ func advance_pose(step: float, water_height: float, windup: float, singing: bool
 	for hitbox in _hulls:
 		hitbox.transform = whale.transform
 	whale.visible = breach_time>=0.0 or _sink<0.999
+	_sync_solid_body()
+
+func set_solid_collision(enabled: bool) -> void:
+	_solid_enabled = enabled
+	_sync_solid_body()
+
+func _solid_transform() -> Transform3D:
+	return Transform3D(Basis(Vector3.RIGHT,_pitch),whale.position)
+
+func _sync_solid_body() -> void:
+	if not is_instance_valid(solid_body):
+		return
+	solid_body.transform = _solid_transform()
+	var active := _solid_enabled and not _dead and whale.visible
+	solid_body.collision_layer = CollisionLayers.ENEMIES if active else CollisionLayers.NONE
 
 func die(point := Vector3.INF, direction := Vector3.FORWARD) -> void:
 	super.die(point,direction)
+	_solid_enabled = false
 	whale.hide()
+	_sync_solid_body()
 	if is_instance_valid(_extreme_aura):
 		_extreme_aura.hide()
 

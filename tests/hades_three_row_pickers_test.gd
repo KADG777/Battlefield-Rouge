@@ -163,7 +163,16 @@ func _test_glossary_coverage() -> void:
 	_check("pure-stat boon without special keywords returns empty payload", MechanicGlossary.build_boon_payload(stillness).is_empty())
 	var hammer_payload := MechanicGlossary.build_hammer_payload(WeaponHammerCatalog.get_spec("pistol_finale_six"))
 	_check("build_hammer_payload omits redundant detail_body", String(hammer_payload.get("detail_body", "")).is_empty())
-	_check("non-exclusive hammer omits redundant compatibility callout", String(hammer_payload.get("callout_body", "")).is_empty())
+	_check("MechanicGlossary removes player-facing hammer_exclusive term", not MechanicGlossary.TERMS.has(&"hammer_exclusive"))
+	var any_hammer_excl_callout := false
+	for spec in all_hammers:
+		var hp := MechanicGlossary.build_hammer_payload(spec)
+		if not String(hp.get("callout_title", "")).is_empty() or not String(hp.get("callout_body", "")).is_empty():
+			any_hammer_excl_callout = true
+		for t in hp.get("terms", []):
+			if StringName(t.get("id", &"")) == &"hammer_exclusive":
+				any_hammer_excl_callout = true
+	_check("all 30 hammer glossary payloads omit exclusivity callout and hammer_exclusive term", not any_hammer_excl_callout)
 	var rift_payload := MechanicGlossary.build_rift_payload({"curse_id": "stagnant_pulse", "blessing_id": "runaway_pulse", "rooms_left": 3, "tier": RiftManager.TIER_EPIC})
 	_check("build_rift_payload omits redundant full-contract callout repeat", String(rift_payload.get("callout_body", "")).is_empty())
 
@@ -378,20 +387,43 @@ func _test_hammer_picker_hades_rows_and_panel() -> void:
 	picker._clear_inspect(true)
 	await _frames(1)
 
-	# Hover row 0 (pistol_wild_fan, mutually exclusive with pistol_rail_hammer)
+	# Hover row 0 (pistol_wild_fan, internally mutually exclusive with pistol_rail_hammer)
 	picker._buttons[0].mouse_entered.emit()
 	await _frames(3)
 	_check("HammerPicker hover shows right mechanic panel", picker.is_mechanic_panel_visible())
 	var excl_terms := picker.mechanic_panel().current_term_ids()
 	_check(
-		"HammerPicker exclusive hammer displays hammer_reforge + hammer_exclusive",
-		excl_terms.has("hammer_reforge") and excl_terms.has("hammer_exclusive")
+		"HammerPicker exclusive hammer displays hammer_reforge without hammer_exclusive",
+		excl_terms.has("hammer_reforge") and not excl_terms.has("hammer_exclusive")
 	)
+	var picker_text := _collect_ui_text(picker)
+	var forbidden_words := ["互斥", "自由混搭", "互斥锁死", "不可共存", "重铸冲突"]
+	var picker_clean := true
+	for word in forbidden_words:
+		if picker_text.contains(word):
+			picker_clean = false
+	_check("HammerPicker and right glossary contain no player-facing exclusivity copy", picker_clean)
+	_check("HammerPicker cards omit ExclusivityTag node", picker.find_child("ExclusivityTag", true, false) == null)
 	_check(
 		"HammerPicker right panel never overlaps ActionBar on exclusive hammer",
 		hammer_bar != null and picker.mechanic_panel().get_global_rect().end.y <= hammer_bar.get_global_rect().position.y
 	)
 	_assert_centered_and_aligned("HammerPicker (hover)", picker._buttons, hammer_bar, hammer_header, picker.mechanic_panel())
+
+	# Silent pool filtering: equipping either side of any exclusive pair excludes its partner from subsequent offers.
+	var pool_rng := RandomNumberGenerator.new()
+	pool_rng.seed = 20261222
+	var silent_excl_ok := true
+	for pair in WeaponHammerCatalog.exclusive_pairs():
+		for pair_idx in 2:
+			var picked_id := String(pair[pair_idx])
+			var blocked_id := String(pair[1 - pair_idx])
+			var wid := WeaponHammerCatalog.weapon_of(picked_id)
+			for _draw in 30:
+				for offer in WeaponHammerCatalog.pick_offers(pool_rng, wid, [picked_id], 3):
+					if offer.id == picked_id or offer.id == blocked_id:
+						silent_excl_ok = false
+	_check("WeaponHammerCatalog.pick_offers silently excludes mutually exclusive partner across all 5 pairs", silent_excl_ok)
 
 	picker._buttons[0].mouse_exited.emit()
 	await _frames(2)
@@ -543,3 +575,19 @@ func _assert_multires_fit(prefix: String, buttons: Array[Button], action_bar: Co
 		and p_rect.position.y >= 12.0
 		and p_rect.end.y <= vp.y - 12.0
 	)
+
+
+func _collect_ui_text(root: Node) -> String:
+	var parts: PackedStringArray = []
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var cur := stack.pop_back() as Node
+		if cur is Label:
+			parts.append((cur as Label).text)
+		elif cur is RichTextLabel:
+			parts.append((cur as RichTextLabel).text)
+		elif cur is Button:
+			parts.append((cur as Button).text)
+		for child in cur.get_children():
+			stack.append(child)
+	return "\n".join(parts)

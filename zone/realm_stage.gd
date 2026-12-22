@@ -40,6 +40,10 @@ signal keepsake_swap_requested(stage: RealmStage, new_keepsake_id: String)
 @export_range(0,3) var realm: int = 0
 @export var room_index: int = 0
 @export var boss_room := false
+## 首领房入场侧：0 正面门扉，1 侧翼（「首领侧门」从竞技场侧后方入场并面向首领）。
+@export var boss_entry_side := 0
+## 「直闯首领」跳过休息房：击败首领并拾取碎片后额外给一次心智共振升级机会（每次检查点只发一次）。
+@export var boss_direct_bonus := false
 ## The pre-boss sanctuary: no enemies, an open boss gate and a single full heal.
 @export var rest_room := false
 ## Crown Supply Shop room: quiet sanctuary with 3 interactive supply pedestals and open exits.
@@ -457,6 +461,8 @@ func _ready() -> void:
 		add_child(player)
 	if geometry.has_method("player_spawn"):
 		player.position = geometry.call("player_spawn") + Vector3.UP*0.1
+	if boss_room and boss_entry_side > 0:
+		_apply_boss_side_entry.call_deferred()
 	if geometry.has_method("set_player"):
 		geometry.call("set_player",player)
 	if geometry is SorrowRealm:
@@ -1348,8 +1354,13 @@ func _on_shard_collected(value: int) -> void:
 	if value != realm or cleared or fallen:
 		return
 	cleared = true
-	_reward_context = "shard"
-	_finish_reward()
+	if boss_room and boss_direct_bonus:
+		# 「直闯首领」补偿在击败首领并拾取碎片后发放：升级完才解开首领房出口门扉。
+		boss_direct_bonus = false
+		_offer_resonance_reward("%s · 直闯首领 · 额外心智共振（Lv+1）" % TITLES[realm], 1, "boss_direct_bonus")
+	else:
+		_reward_context = "shard"
+		_finish_reward()
 	stage_cleared.emit(self)
 
 func offer_entry_reward() -> void:
@@ -2084,6 +2095,32 @@ func trigger_resonance_reward() -> void:
 	_offer_resonance_reward(res_title, delta, "resonance")
 
 
+## 「首领侧门」：从竞技场侧翼（+X 一侧）入场并面向首领；找不到可站地面则退回正门出生点。
+func _apply_boss_side_entry() -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().physics_frame
+	if not is_inside_tree() or not is_instance_valid(player) or fallen or boss_defeated:
+		return
+	var base_local := to_local(player.position - Vector3.UP * 0.1)
+	if geometry != null and geometry.has_method("player_spawn"):
+		base_local = to_local(geometry.to_global(geometry.call("player_spawn") as Vector3))
+	var candidates: Array[Vector3] = []
+	for dx: float in [5.5, 4.5, 6.5, 3.5, 7.5, 2.5]:
+		candidates.append(Vector3(base_local.x + dx, base_local.y, base_local.z))
+		candidates.append(Vector3(base_local.x + dx, base_local.y, base_local.z + 1.4))
+		candidates.append(Vector3(base_local.x + dx, base_local.y, base_local.z - 1.4))
+	var spot := _probe_walkable_floor(candidates, base_local, 0.55, 0.55, 0.45)
+	if spot.distance_to(base_local) > 0.05:
+		player.position = spot + Vector3.UP * 0.1
+	var look := to_global(Vector3(0.0, spot.y + 1.2, -8.0))
+	if player.has_method("aim_at"):
+		player.call("aim_at", look)
+	else:
+		var to := look - player.global_position
+		player.rotation.y = atan2(-to.x, -to.z)
+
+
 func _offer_resonance_reward(custom_title := "", upgrade_delta := 1, context := "resonance") -> void:
 	_reward_context = context
 	pending_resonance_delta = maxi(upgrade_delta, 1)
@@ -2439,6 +2476,11 @@ func _finish_reward() -> void:
 		return
 	if completed.begins_with("shop_"):
 		shop_transaction_settled.emit(self)
+		return
+	if completed == "boss_direct_bonus":
+		# 击败首领后的额外升级：升级完才解开首领房出口门扉。
+		if cleared:
+			_unlock_gate()
 		return
 	_unlock_gate()
 

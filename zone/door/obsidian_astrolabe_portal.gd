@@ -22,6 +22,7 @@ const VEIL_SHADER: Shader = preload("res://assets/shaders/obsidian_astrolabe_vei
 
 ## Clear half-width of the COMBAT_DOOR footprint (diameter 4.48m -> 1.12m gap at 5.6m 3-door spacing).
 const COMBAT_FOOTPRINT_RADIUS := 2.24
+const COLLIDER_HALF_DEPTH := 0.32
 
 class _MeshPack extends RefCounted:
 	var data: Dictionary
@@ -61,6 +62,8 @@ var _trim_targets: Array[MeshInstance3D] = []
 var _outer_ring_mesh_node: MeshInstance3D
 var _inner_ring_mesh_node: MeshInstance3D
 var _anchor_spikes_node: MeshInstance3D
+var _collider: StaticBody3D
+var _collider_shape: CollisionShape3D
 var _mesh_pack: _MeshPack
 var _built := false
 
@@ -111,6 +114,15 @@ func footprint_radius() -> float:
 	return COMBAT_FOOTPRINT_RADIUS
 
 
+func collider_rid() -> RID:
+	return _collider.get_rid() if is_instance_valid(_collider) else RID()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and _built:
+		_sync_collider_state()
+
+
 func set_accent(new_accent: Color) -> void:
 	accent_color = new_accent
 	if not _built:
@@ -131,6 +143,7 @@ func set_state(new_state: PortalState, instant := false) -> void:
 		_focused = false
 	if not _built:
 		return
+	_sync_collider_state()
 	if instant:
 		_lock_blend = 1.0 if state == PortalState.LOCKED else 0.0
 		_select_blend = 1.0 if state == PortalState.SELECTED else 0.0
@@ -311,7 +324,46 @@ func _build() -> void:
 	_light.position = ring_center + Vector3(0.0, 0.0, 1.0)
 	add_child(_light)
 
+	_build_collider(cfg)
 	_apply_visual_blend()
+
+
+func _should_block_collision() -> bool:
+	if not is_visible_in_tree():
+		return false
+	if preset == Preset.HUB_THRESHOLD:
+		return state == PortalState.LOCKED
+	return true
+
+
+func _build_collider(cfg: Dictionary) -> void:
+	var active := _should_block_collision()
+	var body := StaticBody3D.new()
+	body.name = "PortalCollider"
+	body.position = Vector3.ZERO
+	body.collision_layer = CollisionLayers.BOUNDARY if active else CollisionLayers.NONE
+	body.collision_mask = CollisionLayers.NONE
+
+	var shape := CollisionShape3D.new()
+	shape.name = "PortalColliderShape"
+	var box := BoxShape3D.new()
+	box.size = cfg["collider_size"]
+	shape.shape = box
+	shape.position = cfg["collider_offset"]
+	shape.disabled = not active
+
+	body.add_child(shape)
+	add_child(body)
+	_collider = body
+	_collider_shape = shape
+
+
+func _sync_collider_state() -> void:
+	if not is_instance_valid(_collider) or not is_instance_valid(_collider_shape):
+		return
+	var active := _should_block_collision()
+	_collider_shape.disabled = not active
+	_collider.collision_layer = CollisionLayers.BOUNDARY if active else CollisionLayers.NONE
 
 
 func _add_mi(node_name: String, mesh: Mesh, mat: Material) -> MeshInstance3D:
@@ -340,6 +392,8 @@ static func _preset_dims(p: Preset) -> Dictionary:
 			"iris_r": 1.04,
 			"stab_x": 2.58,
 			"has_crest_base": false,
+			"collider_size": Vector3(5.68, 5.40, COLLIDER_HALF_DEPTH * 2.0),
+			"collider_offset": Vector3(0.0, 2.70, 0.0),
 		}
 	# COMBAT_DOOR: tuned to 4.48m outer diameter for clean >=1.1m gap at 5.6m 3-door spacing.
 	return {
@@ -357,6 +411,8 @@ static func _preset_dims(p: Preset) -> Dictionary:
 		"iris_r": 0.80,
 		"stab_x": 2.14,
 		"has_crest_base": true,
+		"collider_size": Vector3(3.64, 4.44, COLLIDER_HALF_DEPTH * 2.0),
+		"collider_offset": Vector3(0.0, 2.22, 0.0),
 	}
 
 

@@ -225,8 +225,11 @@ func _query_targets() -> Dictionary:
 func _sync_slows(inside: Dictionary) -> void:
 	var active_ids: Dictionary = {}
 	for hid in inside:
-		var hitbox := inside[hid] as Hitbox
-		if not is_instance_valid(hitbox) or hitbox.health == null:
+		var raw_hitbox: Variant = inside[hid]
+		if not is_instance_valid(raw_hitbox) or not (raw_hitbox is Hitbox):
+			continue
+		var hitbox := raw_hitbox as Hitbox
+		if hitbox.health == null:
 			continue
 		var actor := hitbox.health.get_parent()
 		if actor != null and actor.has_method("set_external_slow"):
@@ -271,12 +274,16 @@ func _apply_tick_damage(inside: Dictionary, dt: float) -> void:
 	var tick_dmg := dps * dt
 	if tick_dmg <= 0.0:
 		return
+	var src: Node = owner_actor if is_instance_valid(owner_actor) else null
 	for hid in inside:
 		if _dedup_owner != null and _dedup_owner.has_method("claim_scorch_damage_tick"):
 			if not bool(_dedup_owner.call("claim_scorch_damage_tick", self, hid)):
 				continue
-		var hitbox := inside[hid] as Hitbox
-		if not is_instance_valid(hitbox) or hitbox.health == null or hitbox.health.is_dead():
+		var raw_hitbox: Variant = inside[hid]
+		if not is_instance_valid(raw_hitbox) or not (raw_hitbox is Hitbox):
+			continue
+		var hitbox := raw_hitbox as Hitbox
+		if hitbox.health == null or hitbox.health.is_dead():
 			continue
 		var target_node := hitbox.health.get_parent()
 		var hit_pos := hitbox.global_position
@@ -284,7 +291,7 @@ func _apply_tick_damage(inside: Dictionary, dt: float) -> void:
 			"kind": &"gun",
 			"tag": &"laser_scorch_trail",
 			"proc_depth": 1,
-			"source": owner_actor,
+			"source": src,
 			"target": target_node,
 			"health": hitbox.health,
 			"hitbox": hitbox,
@@ -302,8 +309,9 @@ func _apply_tick_damage(inside: Dictionary, dt: float) -> void:
 		if boon_hook.is_valid():
 			boon_hook.call(&"hit_before", ctx)
 		var hp_before := hitbox.health.health
-		var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), owner_actor, hit_pos, surface_normal, false, ctx)
+		var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), src, hit_pos, surface_normal, false, ctx)
+		var health_valid := is_instance_valid(hitbox) and is_instance_valid(hitbox.health)
 		ctx.dealt = minf(dealt, hp_before)
-		ctx.killed = hitbox.health != null and hitbox.health.is_dead()
+		ctx.killed = (not health_valid and hp_before > 0.0 and dealt > 0.0) or (health_valid and hitbox.health.is_dead())
 		if boon_hook.is_valid():
 			boon_hook.call(&"hit_after", ctx)

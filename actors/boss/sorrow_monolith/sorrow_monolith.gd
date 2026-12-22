@@ -100,6 +100,10 @@ func _enter_tree() -> void:
 	super._enter_tree()
 func _ready() -> void:
 	super._ready()
+	var figure := visual as SorrowMonolithVisual
+	if is_instance_valid(figure) and is_instance_valid(figure.solid_body):
+		add_collision_exception_with(figure.solid_body)
+	_set_solid_collision(collision_layer != CollisionLayers.NONE)
 	health.max_health = BASE_HEALTH
 	health.health = BASE_HEALTH
 	health.headshot_multiplier = 1.25
@@ -740,7 +744,7 @@ func start_submerge() -> void:
 	(visual as SorrowMonolithVisual).tail_strike = 0.0
 	visual.set_cast(0.0)
 	visual.set_submerged(true)
-	collision_layer = CollisionLayers.NONE
+	_set_solid_collision(false)
 	_set_hitboxes_layer(CollisionLayers.NONE)
 	if warnings_enabled and is_instance_valid(arena):
 		arena.add_ripple(global_position,1.8)
@@ -839,15 +843,15 @@ func _release_breach() -> void:
 		)
 	var offset := target.global_position-global_position
 	var flat := Vector2(offset.x,offset.z)
-	if flat.length_squared() > BREACH_RADIUS*BREACH_RADIUS or target.global_position.y > raised_water+BREACH_HEIGHT:
-		return
-	if not _line_clear(target.global_position+Vector3.UP*0.85):
-		return
-	var hp := target.get_node("Health") as Health
-	var dealt := hp.apply_damage(BREACH_DAMAGE*realm_damage_scale,Hitbox.BodyPart.BODY,self,{"tag":&"sorrow_breach"})
-	if dealt > 0 and target is Player:
-		var outward := Vector3(flat.x,0.0,flat.y).normalized()
-		(target as Player).apply_external_impulse(outward+Vector3.UP*0.34,12.0,0.29)
+	if flat.length_squared() <= BREACH_RADIUS*BREACH_RADIUS and target.global_position.y <= raised_water+BREACH_HEIGHT \
+			and _line_clear(target.global_position+Vector3.UP*0.85):
+		var hp := target.get_node("Health") as Health
+		var dealt := hp.apply_damage(BREACH_DAMAGE*realm_damage_scale,Hitbox.BodyPart.BODY,self,{"tag":&"sorrow_breach"})
+		if dealt > 0 and target is Player:
+			var outward := Vector3(flat.x,0.0,flat.y).normalized()
+			(target as Player).apply_external_impulse(outward+Vector3.UP*0.34,12.0,0.29)
+	_set_solid_collision(true)
+	_eject_overlapping_player()
 
 func _finish_breach() -> void:
 	_clear_tell()
@@ -856,10 +860,66 @@ func _finish_breach() -> void:
 	_breach_point = Vector3.INF
 	_breach_elapsed = -1.0
 	visual.set_submerged(false)
-	collision_layer = CollisionLayers.ENEMIES
+	_set_solid_collision(true)
 	_set_hitboxes_layer(CollisionLayers.HITBOXES)
+	_eject_overlapping_player()
 	action = 3
 	action_left = RECOVER_PHASE_TWO if boss_phase>=2 else RECOVER_QUICK
+
+func _set_solid_collision(enabled: bool) -> void:
+	collision_layer = CollisionLayers.ENEMIES if enabled else CollisionLayers.NONE
+	var figure := visual as SorrowMonolithVisual
+	if is_instance_valid(figure):
+		figure.set_solid_collision(enabled)
+
+func _eject_overlapping_player() -> void:
+	if not (target is Player):
+		return
+	var player := target as Player
+	var figure := visual as SorrowMonolithVisual
+	if not is_instance_valid(figure) or not is_instance_valid(figure.solid_body):
+		return
+	var space := get_world_3d().direct_space_state
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.35
+	shape.height = 1.8
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.collision_mask = CollisionLayers.ENEMIES
+	query.transform = Transform3D(Basis.IDENTITY, player.global_position + Vector3.UP * 0.9)
+	var overlaps := space.intersect_shape(query, 8)
+	var trapped := false
+	for hit in overlaps:
+		var col: Object = hit.get("collider", null)
+		if col == self or col == figure.solid_body:
+			trapped = true
+			break
+	if not trapped:
+		return
+	var local_pos := to_local(player.global_position)
+	var preferred := -1.0 if local_pos.x < 0.0 else 1.0
+	query.collision_mask = CollisionLayers.WORLD | CollisionLayers.ENEMIES
+	for side: float in [preferred, -preferred]:
+		for lateral: float in [2.6, 3.3, 4.0]:
+			var candidate := to_global(Vector3(side * lateral, local_pos.y, local_pos.z))
+			candidate = _clamp_to_arena_xz(candidate, 1.2)
+			var wall_hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(
+				player.global_position + Vector3.UP * 0.9,
+				candidate + Vector3.UP * 0.9,
+				CollisionLayers.WORLD
+			))
+			if not wall_hit.is_empty():
+				continue
+			query.transform = Transform3D(Basis.IDENTITY, candidate + Vector3.UP * 0.9)
+			if space.intersect_shape(query, 1).is_empty():
+				player.global_position = candidate
+				player.reset_physics_interpolation()
+				return
+	var lifted := player.global_position + Vector3.UP * 3.8
+	query.transform = Transform3D(Basis.IDENTITY, lifted + Vector3.UP * 0.9)
+	if space.intersect_shape(query, 1).is_empty():
+		player.global_position = lifted
+		player.reset_physics_interpolation()
 
 ## Directly locks onto the player's XZ position (with small velocity lead),
 ## clamped to valid arena bounds so camping corners or dry platforms never breaks targeting.
@@ -1054,6 +1114,7 @@ func _on_died(source: Node) -> void:
 	_breach_point = Vector3.INF
 	_clear_tell()
 	visual.set_submerged(false)
+	_set_solid_collision(false)
 	super._on_died(source)
 	if is_instance_valid(arena):
 		arena.clear_whirlpools()

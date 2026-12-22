@@ -224,10 +224,14 @@ func detonate() -> int:
 		return 0
 	detonated = true
 	var hit_count := 0
+	var src: Node = owner_actor if is_instance_valid(owner_actor) else null
 	var targets := _collect_enemy_hitboxes(BLAST_RADIUS)
 	for hid in targets:
-		var hitbox := targets[hid] as Hitbox
-		if not is_instance_valid(hitbox) or hitbox.health == null or hitbox.health.is_dead():
+		var raw_hitbox: Variant = targets[hid]
+		if not is_instance_valid(raw_hitbox) or not (raw_hitbox is Hitbox):
+			continue
+		var hitbox := raw_hitbox as Hitbox
+		if hitbox.health == null or hitbox.health.is_dead():
 			continue
 		var target_node := hitbox.health.get_parent()
 		var hit_pos := hitbox.global_position
@@ -240,7 +244,7 @@ func detonate() -> int:
 			"kind": &"gun",
 			"tag": &"gatling_casing_mine",
 			"proc_depth": 1,
-			"source": owner_actor,
+			"source": src,
 			"target": target_node,
 			"health": hitbox.health,
 			"hitbox": hitbox,
@@ -257,9 +261,10 @@ func detonate() -> int:
 		if boon_hook.is_valid():
 			boon_hook.call(&"hit_before", ctx)
 		var hp_before := hitbox.health.health
-		var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), owner_actor, hit_pos, push_dir, false, ctx)
+		var dealt := 0.0 if ctx.cancelled else hitbox.apply_hit_at(maxf(ctx.damage, 0.0), src, hit_pos, push_dir, false, ctx)
+		var health_valid := is_instance_valid(hitbox) and is_instance_valid(hitbox.health)
 		ctx.dealt = minf(dealt, hp_before)
-		ctx.killed = hitbox.health != null and hitbox.health.is_dead()
+		ctx.killed = (not health_valid and hp_before > 0.0 and dealt > 0.0) or (health_valid and hitbox.health.is_dead())
 		if boon_hook.is_valid():
 			boon_hook.call(&"hit_after", ctx)
 		if dealt > 0.0:

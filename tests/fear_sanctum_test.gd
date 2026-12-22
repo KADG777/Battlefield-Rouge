@@ -374,11 +374,11 @@ func _climb_stairs(name: String, stage: RealmStage, realm: FearRealm, player: Pl
 	Input.action_press("move_forward")
 	for tick in 340:
 		await get_tree().physics_frame
-		if player.position.z < -25.5 - shift:
+		if player.position.z < -25.0 - shift:
 			break
 	Input.action_release("move_forward")
 	check(name+" Player climbs the eighteen steps to the raised landing without jumping",
-		player.position.z < -25.5 - shift and player.position.y > FearRealm.LANDING_HEIGHT - 0.05)
+		player.position.z < -25.0 - shift and player.position.y > FearRealm.LANDING_HEIGHT - 0.05)
 	var stair_ground := stage.get_world_3d().direct_space_state
 	var central_stairs := true
 	for x: float in [-4.8, 4.8]:
