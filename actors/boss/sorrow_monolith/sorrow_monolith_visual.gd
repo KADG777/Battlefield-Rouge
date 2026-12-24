@@ -13,9 +13,17 @@ const SECTIONS := [
 const SIDES := 72
 const SUBDIV := 6
 const WHALE_SCALE := 1.30
+const EYE_U_START := 0.197
+const EYE_U_SPAN := 0.086
+const TEAR_EYE_T := 0.82
+const TEAR_FLANK_DROP := 0.022
+const TEAR_SHADER := preload("res://actors/boss/sorrow_monolith/sorrow_tear.gdshader")
 var whale := Node3D.new()
 var solid_body: AnimatableBody3D
 var hide_mat := ShaderMaterial.new()
+var tear_mat := ShaderMaterial.new()
+var left_tear_anchor: Marker3D
+var right_tear_anchor: Marker3D
 var flippers: Array[Node3D] = []
 var flukes := Node3D.new()
 var slam := 0.0
@@ -50,19 +58,14 @@ func _build() -> void:
 	var barrel: Array[PackedVector3Array] = []
 	var last := SECTIONS.size()-1
 	for i in last*SUBDIV+1:
-		var section := mini(floori(float(i)/SUBDIV),last-1)
-		var a: Vector4 = SECTIONS[section]
-		var b: Vector4 = SECTIONS[section+1]
-		var shape := a.cubic_interpolate(b, SECTIONS[maxi(0,section-1)], SECTIONS[mini(last,section+2)], float(i)/SUBDIV-section)
-		var ring := PackedVector3Array()
 		var u := float(i)/(last*SUBDIV)
+		var ring := PackedVector3Array()
 		for j in SIDES:
 			var angle := TAU*j/SIDES
-			var flank := sin(angle)
-			var orbital := _eyelid_relief(u,flank)
-			ring.append(Vector3((shape.x+orbital)*cos(angle),shape.z+shape.y*flank,shape.w))
+			ring.append(_hull_point(u,angle))
 		barrel.append(ring)
 	_piece(whale,_loft(barrel,false),hide_mat)
+	_build_tears()
 	# Split the curved silhouette so a shot under the peduncle passes through.
 	var head_rings := barrel.slice(0,3*SUBDIV+1)
 	var torso_rings := barrel.slice(3*SUBDIV,9*SUBDIV+1)
@@ -109,15 +112,106 @@ func _build() -> void:
 	model.transform = Transform3D(Basis(Vector3.RIGHT,PI*0.5).scaled(Vector3(1.5,1.5,4.0)),Vector3(0,1.35,-3.4))
 
 ## A socket hollow behind the snout and a fleshy shelf over its closed outer corner.
+func _eyelid_line(t: float) -> float:
+	return lerpf(0.235,0.105,t)-0.056*sin(PI*t)
+
 func _eyelid_relief(u: float, flank: float) -> float:
-	var t := (u-0.197)/0.086
+	var t := (u-EYE_U_START)/EYE_U_SPAN
 	if t<=0.0 or t>=1.0:
 		return 0.0
 	var envelope := sin(PI*t)
-	var line := lerpf(0.235,0.105,t)-0.056*envelope
+	var line := _eyelid_line(t)
 	var lid := exp(-pow((flank-line-0.066)/0.064,2.0))
 	var socket := exp(-pow((flank-line)/0.056,2.0))
 	return envelope*(0.061*lid-0.070*socket)
+
+func _hull_point(u: float, angle: float) -> Vector3:
+	var last := SECTIONS.size()-1
+	var scaled := clampf(u,0.0,1.0)*float(last)
+	var section := mini(floori(scaled),last-1)
+	var frac := scaled-float(section)
+	var a: Vector4 = SECTIONS[section]
+	var b: Vector4 = SECTIONS[section+1]
+	var shape := a.cubic_interpolate(b, SECTIONS[maxi(0,section-1)], SECTIONS[mini(last,section+2)], frac)
+	var flank := sin(angle)
+	var orbital := _eyelid_relief(u,flank)
+	return Vector3((shape.x+orbital)*cos(angle),shape.z+shape.y*flank,shape.w)
+
+func _hull_normal(u: float, angle: float, side_sign: float) -> Vector3:
+	var du := 0.0025
+	var da := 0.015
+	var pu := _hull_point(u+du,angle)-_hull_point(u-du,angle)
+	var pa := _hull_point(u,angle+da)-_hull_point(u,angle-da)
+	var normal := pu.cross(pa).normalized()
+	if normal.x*side_sign < 0.0:
+		normal = -normal
+	return normal
+
+func _build_tears() -> void:
+	tear_mat.shader = TEAR_SHADER
+	var u_tear := EYE_U_START+EYE_U_SPAN*TEAR_EYE_T
+	var flank_tear := clampf(_eyelid_line(TEAR_EYE_T)-TEAR_FLANK_DROP,-0.95,0.95)
+	var base_angle := asin(flank_tear)
+	var drop_mesh := _pendant_tear_mesh(0.32,0.092)
+	for side_sign: float in [-1.0,1.0]:
+		var angle := base_angle if side_sign > 0.0 else PI-base_angle
+		var surface_pos := _hull_point(u_tear,angle)
+		var out_normal := _hull_normal(u_tear,angle,side_sign)
+		# Project whale-down (-Y) onto cheek tangent so the tear drapes naturally down the flank.
+		var up_axis := (Vector3.UP-out_normal*Vector3.UP.dot(out_normal)).normalized()
+		if up_axis.length_squared() < 0.001:
+			up_axis = Vector3.UP
+		var fwd_axis := out_normal.cross(up_axis).normalized()
+		var anchor := Marker3D.new()
+		anchor.name = "LeftTearAnchor" if side_sign < 0.0 else "RightTearAnchor"
+		anchor.transform = Transform3D(Basis(out_normal,up_axis,fwd_axis),surface_pos)
+		whale.add_child(anchor)
+		if side_sign < 0.0:
+			left_tear_anchor = anchor
+		else:
+			right_tear_anchor = anchor
+		var tear := _piece(anchor,drop_mesh,tear_mat)
+		tear.name = "PendantTear"
+		tear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _pendant_tear_mesh(drop_length: float, max_radius: float) -> ArrayMesh:
+	# High-resolution analytic surface-tension pendant drop (26 rings x 32 segs):
+	# upper meniscus tucks smoothly inside the closed eyelid crease, slender neck
+	# stretches gently downward, plump gravity-weighted hemispherical bulb at bottom.
+	var rings: Array[PackedVector3Array] = []
+	var steps := 26
+	var segs := 32
+	for i in steps + 1:
+		var t := float(i) / float(steps)
+		var py := lerpf(0.032, -drop_length, t)
+		# Analytic pendant silhouette: gentle upper meniscus -> slender neck -> plump bulb -> smooth round bottom.
+		var r_norm: float
+		if t < 0.06:
+			# Smoothly cap the top meniscus tucked inside the eyelid fold.
+			r_norm = lerpf(0.02, 0.24, sin((t / 0.06) * PI * 0.5))
+		elif t < 0.78:
+			var s := (t - 0.06) / 0.72
+			var neck := 0.24 * pow(1.0 - s, 1.35)
+			var bulb := pow(sin(s * PI * 0.5), 1.65)
+			r_norm = maxf(0.20, neck + bulb * 0.96)
+		else:
+			var b := (t - 0.78) / 0.22
+			r_norm = maxf(0.015, sqrt(maxf(0.0, 1.0 - b * b)) * 0.96)
+		var r := max_radius * r_norm
+		# Outward cheek bulge smoothly emerges from tucked meniscus (-0.018) to heavy bulb (+0.072).
+		var bulge := max_radius * lerpf(-0.22, 0.74, smoothstep(0.0, 0.74, t))
+		if t > 0.78:
+			var b2 := (t - 0.78) / 0.22
+			bulge -= max_radius * 0.16 * b2 * b2
+		var ring := PackedVector3Array()
+		for j in segs:
+			var a := TAU * float(j) / float(segs)
+			var c := cos(a)
+			# Gently flatten the cheek-contact back (-X) so surface tension hugs the whale hide.
+			var x_off := bulge + r * (c * 0.58 if c < 0.0 else c * 0.96)
+			ring.append(Vector3(x_off, py, sin(a) * r))
+		rings.append(ring)
+	return _loft(rings, false, true)
 
 func _loft(rings: Array[PackedVector3Array], flip: bool, smooth := true) -> ArrayMesh:
 	var mesh_builder := SurfaceTool.new()
@@ -197,6 +291,7 @@ func advance_pose(step: float, water_height: float, windup: float, singing: bool
 	_sink = move_toward(_sink,1.0 if submerged else 0.0,step*3.4)
 	_song = move_toward(_song,windup if singing else 0.0,step*3.8)
 	hide_mat.set_shader_parameter("song",_song)
+	tear_mat.set_shader_parameter("song",_song)
 	_pitch = _song*0.23 - sin(PI*_sink)*0.38
 	whale.position.y = water_height-0.71 + sin(_phase*1.35)*0.065 - _sink*7.0
 	if breach_time >= 0.0:

@@ -4,6 +4,7 @@ extends WrathVisual
 
 const PORCELAIN := preload("res://actors/boss/wrath_spire/spire_surface.gdshader")
 const FIRE := preload("res://actors/boss/wrath_spire/spire_flame.gdshader")
+const EMBER := preload("res://actors/boss/wrath_spire/spire_ember.gdshader")
 const WAIST_HEIGHT := 2.08
 const GUN_COUNT := 4
 const GUN_RETRACT_SECONDS := 0.18
@@ -27,12 +28,15 @@ var _waist: Node3D
 var _crown: Node3D
 var _ceramic: ShaderMaterial
 var _fire: ShaderMaterial
+var _ember_mat: ShaderMaterial
 var _iron: StandardMaterial3D
 var _edge_iron: StandardMaterial3D
 var _muzzle_light: StandardMaterial3D
 var _plates: Array[Node3D] = []
 var _teeth: Array[Node3D] = []
 var _pods: Array[GunPod] = []
+var _flame_emitters: Array[GPUParticles3D] = []
+var _ember_particles: GPUParticles3D
 var _extreme_aura: ExtremeCrownAura
 var _extreme_active := false
 var _sparks: GPUParticles3D
@@ -58,6 +62,9 @@ func _build() -> void:
 	_muzzle_light.emission_energy_multiplier = 3.2
 	_fire = ShaderMaterial.new()
 	_fire.shader = FIRE
+	_ember_mat = ShaderMaterial.new()
+	_ember_mat.shader = EMBER
+	_ember_mat.set_shader_parameter("energy", 3.2)
 
 	var crystal_cut := _profile_mesh(PackedVector2Array([
 		Vector2(0.025, -0.50), Vector2(0.74, -0.31), Vector2(1.0, -0.08),
@@ -69,6 +76,7 @@ func _build() -> void:
 	_waist = _pivot(_hull, "RotatingWaist", Vector3.UP * WAIST_HEIGHT)
 	_build_waist(crystal_cut)
 	_build_guns()
+	_build_fire_vfx()
 	_build_sparks()
 
 func _build_spindle() -> void:
@@ -116,7 +124,6 @@ func _build_waist(crystal_cut: Mesh) -> void:
 	])
 	var shell := _profile_mesh(profile, 3, -0.485, 0.97, Vector3(0, -0.38, -1.23))
 	var tooth := _cylinder(0.012, 0.24, 0.64, 4)
-	var flame := _flame_mesh()
 	_piece(_waist, _cylinder(1.63, 1.55, 0.18, 12), _iron, Vector3.DOWN * 0.38)
 	_piece(_waist, _cylinder(1.28, 1.40, 0.86, 12), _iron, Vector3.ZERO)
 	for i in 6:
@@ -151,10 +158,6 @@ func _build_waist(crystal_cut: Mesh) -> void:
 		tooth_node.rotation = Vector3(-PI * 0.5, 0, PI * 0.25)
 		tooth_node.hide()
 		_teeth.append(tooth_node)
-		var tongue := _piece(socket, flame, _fire, Vector3(-0.23, 0.31, -1.81))
-		tongue.rotation.y = 0.42 * float(i % 3)
-		tongue.scale = Vector3.ONE * (0.88 + 0.12 * float(i % 3))
-		tongue.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _build_guns() -> void:
 	var barrel_mesh := _cylinder(0.132, 0.155, 0.49, 8)
@@ -187,27 +190,232 @@ func _build_guns() -> void:
 		pod.aim.hide()
 		_pods.append(pod)
 
+func _build_fire_vfx() -> void:
+	# Multi-layer GPU fire: 6 waist furnace vent plumes + 1 central crown plume + rising turbulent embers.
+	var flame_quad := QuadMesh.new()
+	flame_quad.size = Vector2(0.74, 1.12)
+	flame_quad.material = _fire
+
+	var flame_scale_curve := Curve.new()
+	flame_scale_curve.add_point(Vector2(0.0, 0.48))
+	flame_scale_curve.add_point(Vector2(0.28, 1.05))
+	flame_scale_curve.add_point(Vector2(0.75, 0.92))
+	flame_scale_curve.add_point(Vector2(1.0, 0.36))
+	var flame_scale_tex := CurveTexture.new()
+	flame_scale_tex.curve = flame_scale_curve
+
+	var vent_proc := ParticleProcessMaterial.new()
+	vent_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	vent_proc.emission_box_extents = Vector3(0.14, 0.06, 0.14)
+	vent_proc.direction = Vector3(0.0, 1.0, -0.14).normalized()
+	vent_proc.spread = 16.0
+	vent_proc.initial_velocity_min = 0.85
+	vent_proc.initial_velocity_max = 1.65
+	vent_proc.gravity = Vector3(0.0, 0.95, 0.0)
+	vent_proc.damping_min = 0.45
+	vent_proc.damping_max = 0.90
+	vent_proc.angle_min = -14.0
+	vent_proc.angle_max = 14.0
+	vent_proc.scale_min = 0.72
+	vent_proc.scale_max = 1.16
+	vent_proc.scale_curve = flame_scale_tex
+	vent_proc.turbulence_enabled = true
+	vent_proc.turbulence_noise_strength = 0.55
+	vent_proc.turbulence_noise_scale = 2.6
+	vent_proc.turbulence_influence_min = 0.08
+	vent_proc.turbulence_influence_max = 0.24
+
+	for i in 6:
+		var socket := _waist.get_node_or_null("Armor%d" % i) as Node3D
+		if socket == null:
+			continue
+		var emitter := GPUParticles3D.new()
+		emitter.name = "VentFlame%d" % i
+		emitter.position = Vector3(-0.23, 0.42, -1.76)
+		emitter.amount = 10
+		emitter.lifetime = 0.76
+		emitter.preprocess = 0.9
+		emitter.fixed_fps = 30
+		emitter.local_coords = true
+		emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		emitter.process_material = vent_proc
+		emitter.draw_pass_1 = flame_quad
+		emitter.emitting = true
+		socket.add_child(emitter)
+		_flame_emitters.append(emitter)
+
+	# Subtle furnace core flame rising around the broken crown crystals.
+	var crown_proc := vent_proc.duplicate() as ParticleProcessMaterial
+	crown_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	crown_proc.emission_ring_axis = Vector3.UP
+	crown_proc.emission_ring_height = 0.16
+	crown_proc.emission_ring_radius = 0.62
+	crown_proc.emission_ring_inner_radius = 0.22
+	crown_proc.initial_velocity_min = 0.65
+	crown_proc.initial_velocity_max = 1.35
+	crown_proc.scale_min = 0.68
+	crown_proc.scale_max = 1.08
+
+	var crown_flame := GPUParticles3D.new()
+	crown_flame.name = "CrownCoreFlame"
+	crown_flame.position = Vector3(0.0, 0.26, 0.0)
+	crown_flame.amount = 10
+	crown_flame.lifetime = 0.80
+	crown_flame.preprocess = 0.9
+	crown_flame.fixed_fps = 30
+	crown_flame.local_coords = true
+	crown_flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	crown_flame.process_material = crown_proc
+	crown_flame.draw_pass_1 = flame_quad
+	crown_flame.emitting = true
+	_crown.add_child(crown_flame)
+	_flame_emitters.append(crown_flame)
+
+	# Additive turbulent rising embers with blackbody color ramp & smooth scale taper.
+	var ember_grad := Gradient.new()
+	ember_grad.offsets = PackedFloat32Array([0.0, 0.18, 0.56, 0.85, 1.0])
+	ember_grad.colors = PackedColorArray([
+		Color(1.0, 0.95, 0.78, 0.0),
+		Color(1.0, 0.78, 0.34, 1.0),
+		Color(1.0, 0.34, 0.06, 0.92),
+		Color(0.65, 0.08, 0.02, 0.45),
+		Color(0.20, 0.02, 0.01, 0.0),
+	])
+	var ember_ramp := GradientTexture1D.new()
+	ember_ramp.gradient = ember_grad
+
+	var ember_scale_curve := Curve.new()
+	ember_scale_curve.add_point(Vector2(0.0, 0.35))
+	ember_scale_curve.add_point(Vector2(0.18, 1.0))
+	ember_scale_curve.add_point(Vector2(0.75, 0.62))
+	ember_scale_curve.add_point(Vector2(1.0, 0.0))
+	var ember_scale_tex := CurveTexture.new()
+	ember_scale_tex.curve = ember_scale_curve
+
+	var ember_proc := ParticleProcessMaterial.new()
+	ember_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	ember_proc.emission_ring_axis = Vector3.UP
+	ember_proc.emission_ring_height = 0.46
+	ember_proc.emission_ring_radius = 1.88
+	ember_proc.emission_ring_inner_radius = 0.95
+	ember_proc.direction = Vector3(0.0, 1.0, 0.0)
+	ember_proc.spread = 32.0
+	ember_proc.initial_velocity_min = 1.45
+	ember_proc.initial_velocity_max = 3.25
+	ember_proc.gravity = Vector3(0.0, 0.85, 0.0)
+	ember_proc.damping_min = 0.55
+	ember_proc.damping_max = 1.10
+	ember_proc.angle_min = -180.0
+	ember_proc.angle_max = 180.0
+	ember_proc.scale_min = 0.68
+	ember_proc.scale_max = 1.68
+	ember_proc.scale_curve = ember_scale_tex
+	ember_proc.color_ramp = ember_ramp
+	ember_proc.turbulence_enabled = true
+	ember_proc.turbulence_noise_strength = 1.85
+	ember_proc.turbulence_noise_scale = 2.0
+	ember_proc.turbulence_noise_speed_random = 0.65
+	ember_proc.turbulence_influence_min = 0.26
+	ember_proc.turbulence_influence_max = 0.68
+
+	var ember_quad := QuadMesh.new()
+	ember_quad.size = Vector2(0.10, 0.16)
+	ember_quad.material = _ember_mat
+
+	_ember_particles = GPUParticles3D.new()
+	_ember_particles.name = "TurbulentEmbers"
+	_ember_particles.position = Vector3(0.0, 0.48, 0.0)
+	_ember_particles.amount = 84
+	_ember_particles.lifetime = 1.85
+	_ember_particles.preprocess = 1.4
+	_ember_particles.fixed_fps = 30
+	_ember_particles.local_coords = true
+	_ember_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ember_particles.process_material = ember_proc
+	_ember_particles.draw_pass_1 = ember_quad
+	_ember_particles.emitting = true
+	_waist.add_child(_ember_particles)
+
 func _build_sparks() -> void:
 	_sparks = GPUParticles3D.new()
 	_sparks.name = "SpindleSparks"
-	_sparks.position.y = 0.16
-	_sparks.amount = 22
-	_sparks.lifetime = 0.23
+	_sparks.position.y = 0.24
+	_sparks.amount = 24
+	_sparks.lifetime = 0.52
+	_sparks.fixed_fps = 30
+	_sparks.local_coords = true
 	_sparks.emitting = false
 	_sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var spark_grad := Gradient.new()
+	spark_grad.offsets = PackedFloat32Array([0.0, 0.25, 0.72, 1.0])
+	spark_grad.colors = PackedColorArray([
+		Color(1.0, 0.92, 0.68, 1.0),
+		Color(1.0, 0.56, 0.16, 0.95),
+		Color(0.82, 0.14, 0.03, 0.55),
+		Color(0.25, 0.03, 0.01, 0.0),
+	])
+	var spark_ramp := GradientTexture1D.new()
+	spark_ramp.gradient = spark_grad
+
+	var spark_scale := Curve.new()
+	spark_scale.add_point(Vector2(0.0, 0.85))
+	spark_scale.add_point(Vector2(0.45, 0.95))
+	spark_scale.add_point(Vector2(1.0, 0.0))
+	var spark_scale_tex := CurveTexture.new()
+	spark_scale_tex.curve = spark_scale
+
 	var motion := ParticleProcessMaterial.new()
-	motion.direction = Vector3(0, 0.43, 1)
-	motion.spread = 28.0
-	motion.initial_velocity_min = 3.0
-	motion.initial_velocity_max = 7.0
-	motion.gravity = Vector3(0, -14, 0)
-	motion.scale_min = 0.40
+	motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	motion.emission_ring_axis = Vector3.UP
+	motion.emission_ring_height = 0.14
+	motion.emission_ring_radius = 0.58
+	motion.emission_ring_inner_radius = 0.18
+	motion.direction = Vector3(0.0, 0.72, 0.68).normalized()
+	motion.spread = 46.0
+	motion.initial_velocity_min = 1.6
+	motion.initial_velocity_max = 3.8
+	motion.gravity = Vector3(0.0, -3.2, 0.0)
+	motion.damping_min = 0.8
+	motion.damping_max = 1.4
+	motion.scale_min = 0.48
+	motion.scale_max = 1.05
+	motion.scale_curve = spark_scale_tex
+	motion.color_ramp = spark_ramp
+	motion.turbulence_enabled = true
+	motion.turbulence_noise_strength = 1.15
+	motion.turbulence_noise_scale = 2.8
+	motion.turbulence_influence_min = 0.16
+	motion.turbulence_influence_max = 0.42
 	_sparks.process_material = motion
-	var streak := BoxMesh.new()
-	streak.size = Vector3(0.032, 0.034, 0.14)
-	streak.material = _muzzle_light
-	_sparks.draw_pass_1 = streak
+
+	var spark_quad := QuadMesh.new()
+	spark_quad.size = Vector2(0.09, 0.18)
+	spark_quad.material = _ember_mat
+	_sparks.draw_pass_1 = spark_quad
 	add_child(_sparks)
+
+func configure_preview_particles(preprocess_sec: float, include_spindle_sparks := true) -> void:
+	for emitter in _flame_emitters:
+		if is_instance_valid(emitter):
+			emitter.preprocess = preprocess_sec
+			emitter.fixed_fps = 30
+			emitter.visible = true
+			emitter.emitting = true
+			emitter.restart()
+	if is_instance_valid(_ember_particles):
+		_ember_particles.preprocess = preprocess_sec
+		_ember_particles.fixed_fps = 30
+		_ember_particles.visible = true
+		_ember_particles.emitting = true
+		_ember_particles.restart()
+	if is_instance_valid(_sparks):
+		_sparks.preprocess = preprocess_sec * 0.75
+		_sparks.fixed_fps = 30
+		_sparks.visible = include_spindle_sparks
+		_sparks.emitting = include_spindle_sparks
+		if include_spindle_sparks:
+			_sparks.restart()
 
 func drive_combat_pose(delta: float, charge: float, rushing: bool, direction: Vector3,
 		guns: float, aim_point: Vector3) -> void:
@@ -283,8 +491,15 @@ func _process(delta: float) -> void:
 	if _dead:
 		return
 	var actor := get_parent() as Enemy
-	var time_scale := 0.0 if actor.boon_stunned else actor.boon_time_scale
+	var time_scale := 1.0
+	if actor != null:
+		time_scale = 0.0 if actor.boon_stunned else actor.boon_time_scale
 	_sparks.speed_scale = time_scale
+	if is_instance_valid(_ember_particles):
+		_ember_particles.speed_scale = time_scale
+	for emitter in _flame_emitters:
+		if is_instance_valid(emitter):
+			emitter.speed_scale = time_scale
 	_time += delta * time_scale
 	var heat := clampf(molten + _charge * 0.46, 0.0, 1.0)
 	_ceramic.set_shader_parameter("heat", heat)
@@ -299,6 +514,13 @@ func die(point := Vector3.INF, direction := Vector3.FORWARD) -> void:
 	super.die(point, direction)
 	_sparks.emitting = false
 	_sparks.hide()
+	if is_instance_valid(_ember_particles):
+		_ember_particles.emitting = false
+		_ember_particles.hide()
+	for emitter in _flame_emitters:
+		if is_instance_valid(emitter):
+			emitter.emitting = false
+			emitter.hide()
 	_hull.hide()
 	if is_instance_valid(_extreme_aura):
 		_extreme_aura.hide()
@@ -381,26 +603,6 @@ func _profile_mesh(profile: PackedVector2Array, segments: int, start := 0.0, swe
 
 func _profile_vertex(point: Vector2, angle: float) -> Vector3:
 	return Vector3(sin(angle) * point.x, point.y, -cos(angle) * point.x)
-
-func _flame_mesh() -> ArrayMesh:
-	var outline := PackedVector2Array([
-		Vector2(-0.15, 0.00), Vector2(-0.20, 0.13), Vector2(-0.17, 0.28),
-		Vector2(-0.13, 0.34), Vector2(-0.11, 0.51), Vector2(-0.06, 0.39),
-		Vector2(-0.06, 0.27), Vector2(0.00, 0.34), Vector2(0.04, 0.52),
-		Vector2(0.15, 0.69), Vector2(0.09, 0.51), Vector2(0.10, 0.36),
-		Vector2(0.16, 0.29), Vector2(0.22, 0.37), Vector2(0.20, 0.18),
-		Vector2(0.16, 0.08), Vector2(0.11, 0.00),
-	])
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var edges := Geometry2D.triangulate_polygon(outline)
-	for plane in 2:
-		for index in edges:
-			var point := outline[index]
-			surface.set_uv(Vector2(point.x + 0.5, point.y / 0.69))
-			var vertex := Vector3(point.x, point.y, 0).rotated(Vector3.UP, plane * PI * 0.5)
-			surface.add_vertex(vertex)
-	return surface.commit()
 
 func _flash_mesh() -> ArrayMesh:
 	var surface := SurfaceTool.new()
