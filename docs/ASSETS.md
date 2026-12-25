@@ -2,12 +2,12 @@
 
 ## 标题页 · 四境裂晶（2026-12-25，#521）
 
-两张图均由团队为本项目设计，使用 ChatGPT 内置图像生成工具辅助制作，沿用项目许可。未引入外部字体或其他游戏资源。[原生画面与测试](proof/title-four-crystals/README.md)
+字标由团队使用 ChatGPT 内置图像生成工具辅助制作。头像为团队提供并选定的项目美术原图。两者均沿用项目许可，未引入外部字体或其他游戏资源。[原生画面与测试](proof/title-four-crystals/README.md)
 
 | 文件 | 来源与用途 | SHA-256 |
 | --- | --- | --- |
 | `assets/ui/title/logo_mindfreak.png` | 依据团队选定的 B 版海报生成的单行透明字标，2172×724。保留 M 的红晶、D 的紫晶、R 的蓝鳍和 K 的金刻度。 | `36fb74c33ee3c52afdb62b98814de7171672a2ed7b7a8dea0564d30fe7ab1450` |
-| `assets/ui/title/crowned_self.png` | 团队提供的皇冠裂面头像原图，1254×1254。仅作标题上方的独立徽记，导入尺寸上限 512。 | `b3c4967b65809b150f3d8e47859b4caad3bc912dd362d4dc637fc8a276f77c96` |
+| `assets/ui/title/crowned_self.png` | 金冠白晶头像原图，1024×1024，保留深色斜切口。仅作标题上方的独立徽记，导入尺寸上限 512。 | `b766b5408b940ad360aeff0a7cdf11e7b885bf5486aa079f5c1d5463716efe94` |
 
 `assets/ui/title/wordmark.tres` 取字标的有效区域，`ui/title_screen/crown_mark.gdshader` 在显示时隐去头像的深色底。旧版字标的生成记录保留在下方。
 

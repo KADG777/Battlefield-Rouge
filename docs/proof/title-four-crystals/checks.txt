@@ -6,7 +6,7 @@ WARNING: Property border_size is ceiled to cell_size voxel units and loses preci
 WARNING: Property agent_radius is ceiled to cell_size voxel units and loses precision.
 TITLE SCREEN: 24 checks, 1 failures
 
-[after/native]
+[final/native]
 Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
 Vulkan 1.4.351 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce RTX 4060 Laptop GPU
 PASS standalone settings persist and reduce portrait movement
@@ -14,7 +14,7 @@ WARNING: Property border_size is ceiled to cell_size voxel units and loses preci
 WARNING: Property agent_radius is ceiled to cell_size voxel units and loses precision.
 TITLE SCREEN: 25 checks, 0 failures
 
-[narrow/native]
+[final-narrow/native]
 Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
 Vulkan 1.4.351 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce RTX 4060 Laptop GPU
 PASS standalone settings persist and reduce portrait movement
