@@ -71,6 +71,8 @@ var _abyss_body: ProtagonistBody
 var _abyss_body_rest_xf := Transform3D.IDENTITY
 var _abyss_body_materials: Array[ShaderMaterial] = []
 var _seam_materials: Array[ShaderMaterial] = []
+var _piece_meshes: Array[MeshInstance3D] = []
+var _piece_rests: Array[Transform3D] = []
 var _micro_shards: Array[Dictionary] = []
 var _flash_light: OmniLight3D
 var _stress_light: OmniLight3D
@@ -336,7 +338,7 @@ func _spawn_body_shards(fracture: BodyFracture) -> void:
 		rigid.transform = ortho_xf
 
 		var mesh := MeshInstance3D.new()
-		mesh.mesh = (fragment.node as MeshInstance3D).mesh
+		mesh.mesh = fragment.original_mesh
 		for shape_idx in mesh.get_blend_shape_count():
 			mesh.set_blend_shape_value(shape_idx, (fragment.node as MeshInstance3D).get_blend_shape_value(shape_idx))
 		var mat := ShaderMaterial.new()
@@ -348,13 +350,11 @@ func _spawn_body_shards(fracture: BodyFracture) -> void:
 			mat.set_shader_parameter("emission_color", Color(0.68, 0.42, 1.0, 1.0))
 			mat.set_shader_parameter("rim_color", Color(0.92, 0.86, 1.0, 1.0))
 			mat.set_shader_parameter("accent", ABYSS_SHATTER_ACCENTS[idx % ABYSS_SHATTER_ACCENTS.size()])
-			mat.set_shader_parameter("seam_width", 0.0052)
 		else:
 			mat.set_shader_parameter("base_color", Color(0.14, 0.17, 0.23, 1.0))
 			mat.set_shader_parameter("emission_color", Color(0.24, 0.32, 0.42, 1.0))
 			mat.set_shader_parameter("rim_color", Color(0.84, 0.92, 1.0, 1.0))
 			mat.set_shader_parameter("accent", SHATTER_ACCENTS[idx % SHATTER_ACCENTS.size()])
-			mat.set_shader_parameter("seam_width", 0.0028)
 		mat.set_shader_parameter("restored", 0.95)
 		mat.set_shader_parameter("visual_time", 0.0)
 		mat.set_shader_parameter("reduced_motion", _reduced_motion)
@@ -368,6 +368,8 @@ func _spawn_body_shards(fracture: BodyFracture) -> void:
 		rigid.add_child(collision)
 
 		add_child(rigid)
+		var rest_xf: Transform3D = fragment.rest
+		mat.set_shader_parameter("rest_from_world", rest_xf * mesh.global_transform.affine_inverse())
 
 		var radial := ortho_xf.origin - _focus
 		if radial.length_squared() < 0.0004:
@@ -398,6 +400,8 @@ func _spawn_body_shards(fracture: BodyFracture) -> void:
 		) * ((4.6 + float(idx % 4) * 1.4) * spin_scale)
 
 		pieces.append(rigid)
+		_piece_meshes.append(mesh)
+		_piece_rests.append(rest_xf)
 		_seam_materials.append(mat)
 
 
@@ -456,9 +460,12 @@ func _update_seam_materials() -> void:
 		seam_strength = lerpf(0.95, 0.38, clampf(elapsed / shatter_dur, 0.0, 1.0))
 	elif phase == Phase.AFTERMATH:
 		seam_strength = lerpf(0.38, 0.14, clampf(elapsed / aftermath_dur, 0.0, 1.0))
-	for mat in _seam_materials:
+	for idx in _seam_materials.size():
+		var mat := _seam_materials[idx]
 		mat.set_shader_parameter("visual_time", visual_time * 1.6)
 		mat.set_shader_parameter("restored", seam_strength)
+		if idx < _piece_meshes.size() and is_instance_valid(_piece_meshes[idx]):
+			mat.set_shader_parameter("rest_from_world", _piece_rests[idx] * _piece_meshes[idx].global_transform.affine_inverse())
 
 
 func _update_micro_shards(delta: float) -> void:
@@ -616,6 +623,8 @@ func _exit_tree() -> void:
 		if is_instance_valid(piece):
 			piece.queue_free()
 	pieces.clear()
+	_piece_meshes.clear()
+	_piece_rests.clear()
 	_seam_materials.clear()
 	_abyss_body_materials.clear()
 	_micro_shards.clear()

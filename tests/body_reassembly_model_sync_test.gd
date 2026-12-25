@@ -107,12 +107,39 @@ func _ready() -> void:
 		"all 11 reassembled body parts sync canonical crystal optics",
 		_all_parts_kintsugi(frac)
 	)
+	var kintsugi_src := KintsugiFlow.SHADER.code
+	var fracture_src := BodyFracture.FRACTURE_SHADER.code
+	var uses_voronoi_not_wireframe := (
+		kintsugi_src.contains("crystal_fissure.gdshaderinc")
+		and fracture_src.contains("crystal_fissure.gdshaderinc")
+		and kintsugi_src.contains("eval_crystal_fissure")
+		and not kintsugi_src.contains("CUSTOM0")
+	)
+	var all_original_meshes := true
+	var all_rest_matrices_match := true
+	for part: String in frac.source_meshes:
+		var entry: Dictionary = frac.source_meshes[part]
+		var mesh_node := entry.node as MeshInstance3D
+		if mesh_node.mesh != entry.original_mesh or mesh_node.mesh.resource_name.contains("_FacetSeams"):
+			all_original_meshes = false
+		var mat := mesh_node.material_override as ShaderMaterial
+		var expected_xf := (entry.material as ShaderMaterial).get_shader_parameter("rest_from_world") as Transform3D
+		var actual_xf := mat.get_shader_parameter("rest_from_world") as Transform3D
+		if not is_equal_approx(float(mat.get_shader_parameter("crack_level")), KintsugiFlow.CRACK_LEVEL) \
+				or not is_equal_approx(float(mat.get_shader_parameter("restored")), 1.0) \
+				or not actual_xf.is_equal_approx(expected_xf):
+			all_rest_matrices_match = false
 	_check(
-		"forearms keep authored protagonist_hands meshes, refined seam width, and rifle grip blendshape",
+		"reassembled kintsugi uses shared Voronoi fracture fissures in rest space instead of triangle-edge seam_mesh wireframe",
+		uses_voronoi_not_wireframe and all_original_meshes and all_rest_matrices_match,
+		"voronoi=%s orig_mesh=%s rest_xf=%s" % [str(uses_voronoi_not_wireframe), str(all_original_meshes), str(all_rest_matrices_match)]
+	)
+	_check(
+		"forearms keep authored protagonist_hands meshes and rifle grip blendshape without FacetSeams expansion",
 		forearm_l.mesh.resource_name.contains("protagonist_hands")
 			and forearm_r.mesh.resource_name.contains("protagonist_hands")
-			and is_equal_approx(float((forearm_l.material_override as ShaderMaterial).get_shader_parameter("seam_width")), KintsugiFlow.FOREARM_SEAM_WIDTH)
-			and is_equal_approx(float((forearm_r.material_override as ShaderMaterial).get_shader_parameter("seam_width")), KintsugiFlow.FOREARM_SEAM_WIDTH)
+			and not forearm_l.mesh.resource_name.contains("_FacetSeams")
+			and not forearm_r.mesh.resource_name.contains("_FacetSeams")
 			and is_equal_approx(_blend_weight(forearm_l, &"FitRifle"), 1.0)
 			and is_equal_approx(_blend_weight(forearm_r, &"FitRifle"), 1.0),
 		"l=%s r=%s fitL=%.2f fitR=%.2f" % [forearm_l.mesh.resource_name, forearm_r.mesh.resource_name, _blend_weight(forearm_l, &"FitRifle"), _blend_weight(forearm_r, &"FitRifle")]

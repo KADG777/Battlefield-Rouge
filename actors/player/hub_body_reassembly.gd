@@ -39,6 +39,7 @@ var _cam_fps_xf := Transform3D.IDENTITY
 var _cam_fps_fov := 75.0
 var _origins: Array[Transform3D] = []
 var _targets: Array[Transform3D] = []
+var _piece_rests: Array[Transform3D] = []
 var _scales: Array[Vector3] = []
 var _staggers: Array[float] = []
 var _seam_materials: Array[ShaderMaterial] = []
@@ -311,18 +312,20 @@ func _spawn_scattered_shards(fracture: BodyFracture) -> void:
 			origin_xf = Transform3D(scatter_basis, scatter_origin)
 
 		var mesh := MeshInstance3D.new()
-		mesh.mesh = (fragment.node as MeshInstance3D).mesh
+		mesh.mesh = fragment.original_mesh
 		for shape_idx in mesh.get_blend_shape_count():
 			mesh.set_blend_shape_value(shape_idx, (fragment.node as MeshInstance3D).get_blend_shape_value(shape_idx))
-		var seam_w := KintsugiFlow.FOREARM_SEAM_WIDTH if String(fragment.part).begins_with("forearm_") else 0.0022
-		var mat := KintsugiFlow.make_material(REASSEMBLY_ACCENTS[idx % REASSEMBLY_ACCENTS.size()], 0.15, seam_w)
+		var mat := KintsugiFlow.make_material(REASSEMBLY_ACCENTS[idx % REASSEMBLY_ACCENTS.size()], 0.15)
 		mesh.material_override = mat
 		mesh.transform = Transform3D(origin_xf.basis.scaled(shard_scale), origin_xf.origin)
 		add_child(mesh)
+		var rest_xf: Transform3D = fragment.rest
+		mat.set_shader_parameter("rest_from_world", rest_xf * mesh.global_transform.affine_inverse())
 
 		pieces.append(mesh)
 		_origins.append(origin_xf)
 		_targets.append(target_xf)
+		_piece_rests.append(rest_xf)
 		_scales.append(shard_scale)
 		# Feet/legs lock in slightly earlier, torso and head snap cleanly at the climax.
 		_staggers.append(rel_y * 0.24)
@@ -467,6 +470,7 @@ func _update_scattered_float(t: float) -> void:
 			pieces[idx].global_transform = Transform3D(basis, origin_xf.origin + Vector3(0.0, hover, 0.0))
 		_seam_materials[idx].set_shader_parameter("visual_time", visual_time)
 		_seam_materials[idx].set_shader_parameter("restored", lerpf(0.15, 0.42, t))
+		_seam_materials[idx].set_shader_parameter("rest_from_world", _piece_rests[idx] * pieces[idx].global_transform.affine_inverse())
 	_update_dust(0.0)
 
 
@@ -489,6 +493,7 @@ func _update_converge(t: float) -> void:
 		pieces[idx].global_transform = Transform3D(piece_basis.scaled(_scales[idx]), piece_origin)
 		_seam_materials[idx].set_shader_parameter("visual_time", visual_time * 1.4)
 		_seam_materials[idx].set_shader_parameter("restored", lerpf(0.42, 1.0, ease_t))
+		_seam_materials[idx].set_shader_parameter("rest_from_world", _piece_rests[idx] * pieces[idx].global_transform.affine_inverse())
 
 	for i in _lights.size():
 		var light := _lights[i]
@@ -589,6 +594,7 @@ func _cleanup_visuals() -> void:
 		if is_instance_valid(piece):
 			piece.queue_free()
 	pieces.clear()
+	_piece_rests.clear()
 	_seam_materials.clear()
 	for entry in _dust_shards:
 		var node := entry.node as MeshInstance3D

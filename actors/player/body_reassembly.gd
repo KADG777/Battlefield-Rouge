@@ -14,6 +14,8 @@ var phase := Phase.IDLE
 var elapsed := 0.0
 var visual_time := 0.0
 var pieces: Array[RigidBody3D] = []
+var piece_meshes: Array[MeshInstance3D] = []
+var piece_rests: Array[Transform3D] = []
 var targets: Array[Transform3D] = []
 var rebuild_origins: Array[Transform3D] = []
 var spoken: Array[int] = []
@@ -110,11 +112,10 @@ func begin()->bool:
 		rigid.linear_damp=0.7
 		rigid.angular_damp=1.2
 		var mesh:=MeshInstance3D.new()
-		mesh.mesh=fragment.node.mesh
+		mesh.mesh=fragment.original_mesh
 		for shape in mesh.get_blend_shape_count():
 			mesh.set_blend_shape_value(shape,fragment.node.get_blend_shape_value(shape))
-		var width:=KintsugiFlow.FOREARM_SEAM_WIDTH if String(fragment.part).begins_with("forearm_") else KintsugiFlow.BODY_SEAM_WIDTH
-		var material:=KintsugiFlow.make_material(COLORS[pieces.size()%4],0.0,width)
+		var material:=KintsugiFlow.make_material(COLORS[pieces.size()%4],0.0)
 		mesh.material_override=material
 		mesh.scale=transform_value.basis.get_scale()
 		rigid.add_child(mesh)
@@ -124,10 +125,14 @@ func begin()->bool:
 		rigid.add_child(collision)
 		add_child(rigid)
 		rigid.global_transform=Transform3D(transform_value.basis.orthonormalized(),transform_value.origin)
+		var rest_xf:Transform3D=fragment.rest
+		material.set_shader_parameter("rest_from_world",rest_xf*mesh.global_transform.affine_inverse())
 		var index:=pieces.size()
 		rigid.linear_velocity=Vector3(sin(index*2.4)*2.1,1.8+float(index%4)*0.25,cos(index*2.4)*2.1)
 		rigid.angular_velocity=Vector3(cos(index),sin(index*1.7),0.5)*3.5
 		pieces.append(rigid)
+		piece_meshes.append(mesh)
+		piece_rests.append(rest_xf)
 		targets.append(rigid.global_transform)
 		seam_materials.append(material)
 	body.hide()
@@ -163,9 +168,12 @@ func _process(delta:float)->void:
 	elapsed+=delta
 	visual_time+=delta
 	var crown:=player.get_node_or_null("CrownVoiceSystem") as CrownVoiceSystem
-	for material in seam_materials:
+	for index in seam_materials.size():
+		var material:=seam_materials[index]
 		material.set_shader_parameter("visual_time",visual_time)
 		material.set_shader_parameter("reduced_motion",is_instance_valid(crown) and crown.reduced_motion)
+		if index<piece_meshes.size() and is_instance_valid(piece_meshes[index]):
+			material.set_shader_parameter("rest_from_world",piece_rests[index]*piece_meshes[index].global_transform.affine_inverse())
 	if phase==Phase.COMPLETE:
 		_subtitle.modulate.a=1.0-smoothstep(0.0,2.5,elapsed)
 		if elapsed>=2.5:_subtitle.text=""
@@ -187,6 +195,8 @@ func _process(delta:float)->void:
 				current.origin.y+=sin(progress*PI)*0.3
 				pieces[index].global_transform=current
 				seam_materials[index].set_shader_parameter("restored",progress)
+				if index<piece_meshes.size() and is_instance_valid(piece_meshes[index]):
+					seam_materials[index].set_shader_parameter("rest_from_world",piece_rests[index]*piece_meshes[index].global_transform.affine_inverse())
 			for index in _lights.size():
 				_lights[index].position=player.position+Vector3(sin(elapsed*2+index*PI*0.5)*(1-progress),0.2+progress*1.5,cos(elapsed*2+index*PI*0.5)*(1-progress))
 			if elapsed>=3.2:
@@ -211,6 +221,8 @@ func _finish()->void:
 	for piece in pieces:
 		if is_instance_valid(piece):piece.queue_free()
 	pieces.clear()
+	piece_meshes.clear()
+	piece_rests.clear()
 	rebuild_origins.clear()
 	seam_materials.clear()
 	for light in _lights:

@@ -175,8 +175,11 @@ func _update_pose() -> void:
 			continue
 		var rest := _skeleton.get_bone_global_rest(entry.bone)
 		var pose := _skeleton.get_bone_global_pose(entry.bone)
-		(entry.material as ShaderMaterial).set_shader_parameter("rest_from_world",
-			rest * pose.affine_inverse() * skeleton_from_world)
+		var rest_from_world := rest * pose.affine_inverse() * skeleton_from_world
+		(entry.material as ShaderMaterial).set_shader_parameter("rest_from_world", rest_from_world)
+		var active_mat := (entry.node as MeshInstance3D).material_override as ShaderMaterial
+		if active_mat != null and active_mat != entry.material:
+			active_mat.set_shader_parameter("rest_from_world", rest_from_world)
 	for fragment in fragments:
 		var piece := fragment.node as MeshInstance3D
 		if not is_instance_valid(piece) or not piece.is_inside_tree():
