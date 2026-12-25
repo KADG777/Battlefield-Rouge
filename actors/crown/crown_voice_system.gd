@@ -28,6 +28,7 @@ var elapsed := 0.0
 var _pending_history := false
 var _dead := false
 var _announce_entry := true
+var _last_settlement_key := ""
 
 func _ready() -> void:
 	player = get_parent() as Player
@@ -86,14 +87,34 @@ func _play_pending_history() -> void:
 	_pending_history = false
 	play_line(DATABASE.history_key(run_count, last_depth, death_cause))
 
-func enter_floor(depth: int) -> void:
+func _play_settlement_key(key: String) -> bool:
+	if _dead or not _announce_entry or key.is_empty() or key == _last_settlement_key:
+		return false
+	_pending_history = false
+	_last_settlement_key = key
+	return play_line(key)
+
+func play_defeated_boss(boss_id: String, all_cleared := false) -> bool:
+	return _play_settlement_key(DATABASE.defeated_boss_key(boss_id, all_cleared))
+
+func enter_floor_after_boss(depth: int, defeated_boss_id := "", all_cleared := false) -> bool:
+	if floor_depth == depth or _dead or not _announce_entry:
+		return false
+	floor_depth = depth
+	if depth <= 1:
+		return false # Initial entry uses the injected historical response.
+	_pending_history = false
+	return _play_settlement_key(DATABASE.defeated_boss_key(defeated_boss_id, all_cleared or depth >= 5))
+
+func enter_floor(depth: int, defeated_boss_id := "", all_cleared := false) -> void:
+	if not defeated_boss_id.is_empty() or all_cleared or depth >= 5 or depth <= 1:
+		enter_floor_after_boss(depth, defeated_boss_id, all_cleared)
+		return
 	if floor_depth == depth or _dead or not _announce_entry:
 		return
 	floor_depth = depth
-	if depth <= 1:
-		return # Initial entry uses the injected historical response.
 	_pending_history = false
-	play_line("floor%d" % clampi(depth, 2, 5))
+	_play_settlement_key(DATABASE.legacy_floor_key(depth))
 
 func play_line(key: String) -> bool:
 	if _dead or not DATABASE.lines.has(key):

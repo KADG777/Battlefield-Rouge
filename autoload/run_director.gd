@@ -1645,6 +1645,14 @@ func scene_path() -> String:
 		suffix = "2"
 	return "res://maps/realms/%s_%s.tscn" % [REALMS[current_realm()],suffix]
 
+func last_defeated_boss_id() -> String:
+	if defeated.is_empty():
+		return ""
+	var realm_id := int(defeated[defeated.size() - 1])
+	if realm_id < 0 or realm_id >= REALMS.size():
+		return ""
+	return REALMS[realm_id]
+
 func defeat_realm(realm: int) -> bool:
 	if not active or _dead or room_index != ROOM_BOSS or realm != current_realm() or defeated.has(realm):
 		return false
@@ -1747,9 +1755,10 @@ func restore_player(player: Player) -> void:
 		body.set_fracture_level(defeated.size())
 	var crown := player.get_node_or_null("CrownVoiceSystem")
 	if crown != null:
-		crown.configure_history(run_count,last_death_depth,str(last_death_cause),room_index == 0 and not suppress_entry_history_voice)
+		var allow_entry_voice := room_index == 0 and current_room_type != ROOM_TYPE_RIFT and not suppress_entry_history_voice
+		crown.configure_history(run_count,last_death_depth,str(last_death_cause),allow_entry_voice)
 		crown.set_fracture_level(defeated.size())
-		crown.enter_floor(mini(floor_index+1,5))
+		crown.enter_floor_after_boss(mini(floor_index+1,5),last_defeated_boss_id(),floor_index >= 4 or defeated.size() >= REALMS.size())
 	else:
 		var radiance := player.get_node_or_null("CrownRadiance") as CrownRadiance
 		if radiance == null:

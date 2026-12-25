@@ -712,3 +712,12 @@ Boss复用已登记原始24骨晶体人形、手枪/短刃与56预切碎片，�
 ## 2026-12-13 悲伤敌人试作
 
 `actors/enemy/sorrow/vigil_regalia.gd` 与 `vigil_finish.gdshader` 为项目原创几何、动画与材质，挂在现有晶体骨架上。包含负钟人的丧钟、肩轭、手钟和送灯人的莲灯、折翼、礼服及两者的泪面。沿用项目许可，没有引入外部素材。[实机截图](proof/sorrow-vigil/README.md) 来自本项目 Godot 渲染。
+
+## 2026-12-24 皇冠按刚击败 Boss 动态结算语音补录
+
+为适配四域随机顺序，皇冠层间语音改为按上一层刚击败 Boss ID 动态触发（恐惧复用 `floor2.wav`、悲伤复用 `floor4.wav`、四域全清进返程走廊复用 `floor5.wav`，移除固定顺序预告句 `floor3.wav`）。新增 2 条结算台词由同一开源模型 **`openbmb/VoxCPM2`**（Apache-2.0 许可）离线克隆同源原创母带 `quiet_01`（seed `107`，非任何真人或商业角色克隆；母带 SHA-256：`25e3b63eeb9bc918e1bd7bc0c28032019171b5e5284266f60777cad02e363a77`）合成，无损降采导出 `24 kHz / 单声道 / PCM16 WAV`（峰值归一化 `0.92`、0 削波、首尾 `120/180 ms` 静音留白），参数与校验信息同步登记于 [`tools/cinematic/voice_assets_manifest.json`](../tools/cinematic/voice_assets_manifest.json)。仅分发生成 WAV，不分发模型权重，不标为 CC0。
+
+| 文件 | 对应 Boss | 时长 | SHA-256 |
+| --- | --- | :---: | --- |
+| `assets/audio/crown/dynamic/defeated_sloth.wav` | Sloth（怠惰） | 5.580s | `f05d736ea097a8a41e6e6b141f469aa990b0ff1d8c625290c51ba4a965f0ef9e` |
+| `assets/audio/crown/dynamic/defeated_wrath.wav` | Wrath（暴怒） | 5.420s | `6a128f448aaeede4239d35abd374bff7fe6ea83e89c0d65b3a8ba58aaae3bc3a` |

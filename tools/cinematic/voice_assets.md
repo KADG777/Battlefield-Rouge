@@ -1,7 +1,7 @@
 # Offline Mandarin voice assets
 
-The 23 WAV files are synthesized offline from this project's original dialogue:
-- **17 Crown (Pride) clips** (`opening/{wake,care,obstacle,better,invitation}`, `dynamic/*`, `climax/crown_breakdown`): synthesized with unmodified `openbmb/VoxCPM2` (Apache-2.0) using an original Voice Design anchor (`quiet_01`, seed `107`, not a clone of any named person) and stage-specific style instructions, resampled to 24 kHz mono PCM16 WAV (peak `0.92`, `120/180 ms` clean ends), and human-auditioned line by line.
+The 24 WAV files are synthesized offline from this project's original dialogue:
+- **18 Crown (Pride) clips** (`opening/{wake,care,obstacle,better,invitation}`, `dynamic/*` including per-boss settlement clips `defeated_sloth`/`defeated_wrath`, `climax/crown_breakdown`): synthesized with unmodified `openbmb/VoxCPM2` (Apache-2.0) using an original Voice Design anchor (`quiet_01`, seed `107`, not a clone of any named person) and stage-specific style instructions, resampled to 24 kHz mono PCM16 WAV (peak `0.92`, `120/180 ms` clean ends).
 - **6 non-Crown clips** (`opening/interview` and the 5 player inner-voice climax lines): retained from the unmodified official `hexgrad/Kokoro-82M-v1.1-zh` model (`zm_010`, Apache-2.0).
 
 ## Sources and rights
@@ -49,7 +49,7 @@ phonemes, durations, peak/RMS, clipped samples and SHA-256 are in the manifest.
 
 ## Godot verification by issue
 
-Import the current checkout first. The default verifies all 23 clips after the
+Import the current checkout first. The default verifies all 24 clips after the
 complete Epic 4 stack is assembled. Individual issue prefixes can load only the
 clips belonging to that issue, so future PR assets need not exist yet:
 
@@ -63,10 +63,10 @@ godot --headless --path <repo> --script res://tools/cinematic/verify_voice_asset
 godot --headless --path <repo> --script res://tools/cinematic/verify_voice_assets.gd
 ```
 
-The manifest's `issue` field selects 6 / 11 / 5 / 1 clips respectively. Every
+The manifest's `issue` field selects 6 / 12 / 5 / 1 clips respectively. Every
 selected clip must import, match its declared format and duration, advance, and
 emit `finished`; missing selected files fail verification. Unknown or repeated
-selectors exit with status 2. Omitting the selector retains the full 23-clip check.
+selectors exit with status 2. Omitting the selector retains the full 24-clip check.
 
 ## Verification boundary
 

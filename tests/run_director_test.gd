@@ -290,6 +290,84 @@ func _ready()->void:
 	check("resumed 0:0 stage skips the spent opening offer",is_instance_valid(first_stage) and first_stage.skip_entry_reward and not is_instance_valid(first_stage.selection))
 	check("resumed stage does not replay the historical entry voice",is_instance_valid(first_stage) and first_stage.player.get_node("CrownVoiceSystem").played_keys.is_empty())
 	check("resumed stage restores the claimed opening card and health",is_instance_valid(first_stage) and first_stage.player.boons.has(resume_card.id) and is_equal_approx(first_stage.player.health.health,37.0))
+	# --- Multi-order dynamic boss-settlement Crown voice regression ---
+	var boss_orders := [
+		[0,2,3,1], # sloth -> wrath -> sorrow -> fear -> return corridor
+		[3,1,0,2], # sorrow -> fear -> sloth -> wrath -> return corridor
+		[2,0,1,3], # wrath -> sloth -> fear -> sorrow -> return corridor
+	]
+	for order_idx in boss_orders.size():
+		var route: Array = boss_orders[order_idx]
+		var rd = load("res://autoload/run_director.gd").new()
+		add_child(rd)
+		rd.begin_run(6100 + order_idx)
+		rd.order.assign(route)
+		rd.run_count = 3
+		rd.last_death_depth = 1
+		rd.last_death_cause = &"combat"
+		rd.suppress_entry_history_voice = false
+		var p0 := preload("res://actors/player/player.tscn").instantiate() as Player
+		add_child(p0)
+		p0.set_physics_process(false)
+		rd.restore_player(p0)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var c0 := p0.get_node("CrownVoiceSystem") as CrownVoiceSystem
+		check("order %d floor 1 room 0 speaks history line only" % order_idx, c0.played_keys == ["early"] and c0.current_key == "early")
+		p0.queue_free()
+		# Rift room at slot 0 must not replay entry voice.
+		rd.current_room_type = RunDirector.ROOM_TYPE_RIFT
+		var p_rift := preload("res://actors/player/player.tscn").instantiate() as Player
+		add_child(p_rift)
+		p_rift.set_physics_process(false)
+		rd.restore_player(p_rift)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		check("order %d rift room at slot 0 suppresses entry voice" % order_idx, (p_rift.get_node("CrownVoiceSystem") as CrownVoiceSystem).played_keys.is_empty())
+		p_rift.queue_free()
+		rd.current_room_type = RunDirector.ROOM_TYPE_COMBAT
+		for depth in 4:
+			rd.room_index = RunDirector.ROOM_BOSS
+			var boss_realm: int = rd.current_realm()
+			var boss_id: String = RunDirector.REALMS[boss_realm]
+			check("order %d depth %d records boss defeat" % [order_idx, depth], rd.defeat_realm(boss_realm))
+			rd.shards.append(boss_realm)
+			check("order %d depth %d advances to next floor" % [order_idx, depth], rd.advance_room())
+			var expected_key := "floor5" if depth == 3 else ("defeated_" + boss_id)
+			var p_next := preload("res://actors/player/player.tscn").instantiate() as Player
+			add_child(p_next)
+			p_next.set_physics_process(false)
+			rd.restore_player(p_next)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var c_next := p_next.get_node("CrownVoiceSystem") as CrownVoiceSystem
+			check("order %d floor %d speaks exact settlement %s without history overlap" % [order_idx, depth + 2, expected_key],
+				c_next.current_key == expected_key and c_next.played_keys == [expected_key] and c_next.audio.stream == c_next.DATABASE.lines[expected_key].clip)
+			p_next.queue_free()
+			# Resuming the same room must stay silent.
+			rd.suppress_entry_history_voice = true
+			var p_resume := preload("res://actors/player/player.tscn").instantiate() as Player
+			add_child(p_resume)
+			p_resume.set_physics_process(false)
+			rd.restore_player(p_resume)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			check("order %d floor %d suppressed resume stays silent" % [order_idx, depth + 2], (p_resume.get_node("CrownVoiceSystem") as CrownVoiceSystem).played_keys.is_empty())
+			p_resume.queue_free()
+			rd.suppress_entry_history_voice = false
+			if depth < 3:
+				# Advancing to room 1 inside the same floor must not replay settlement voice.
+				check("order %d floor %d advances to room 1" % [order_idx, depth + 2], rd.advance_room() and rd.room_index == RunDirector.ROOM_COMBAT_2)
+				var p_room2 := preload("res://actors/player/player.tscn").instantiate() as Player
+				add_child(p_room2)
+				p_room2.set_physics_process(false)
+				rd.restore_player(p_room2)
+				await get_tree().process_frame
+				await get_tree().process_frame
+				check("order %d floor %d room 1 does not replay settlement voice" % [order_idx, depth + 2], (p_room2.get_node("CrownVoiceSystem") as CrownVoiceSystem).played_keys.is_empty())
+				p_room2.queue_free()
+		rd.queue_free()
+		await get_tree().process_frame
 	RunDirector.run_failed.disconnect(on_failure)
 	Events.sin_defeated.disconnect(listener)
 	player.free()

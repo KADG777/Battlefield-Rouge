@@ -92,6 +92,13 @@
   },
   {
     "issue": 148,
+    "path": "assets/audio/crown/dynamic/defeated_sloth.wav",
+    "text": "别再沉溺于那份停滞了。你看，你还是站起来往前走了。",
+    "voice": "voxcpm2:pride:quiet_01",
+    "speed": 0.92
+  },
+  {
+    "issue": 148,
     "path": "assets/audio/crown/dynamic/floor2.wav",
     "text": "安静下来了，对吗？现在，不必再被恐惧拖慢。",
     "voice": "zf_001",
@@ -99,9 +106,9 @@
   },
   {
     "issue": 148,
-    "path": "assets/audio/crown/dynamic/floor3.wav",
-    "text": "你已经不再犹豫。继续，把那些愤怒也清理干净。",
-    "voice": "zf_001",
+    "path": "assets/audio/crown/dynamic/defeated_wrath.wav",
+    "text": "那些嘈杂的怒火终于熄了。现在，你的手够稳了。",
+    "voice": "voxcpm2:pride:quiet_01",
     "speed": 1.0
   },
   {

@@ -13,7 +13,7 @@ func _ready() -> void:
 	player.set_physics_process(false)
 	var crown := player.get_node("CrownVoiceSystem") as CrownVoiceSystem
 	check("production Player owns one real CrownVoiceSystem and no fallback crown", crown != null and player.get_node_or_null("CrownRadiance") == null)
-	check("database contains eleven real spoken audio clips", crown.DATABASE.lines.size() == 11 and crown.DATABASE.lines.values().all(func(row: Dictionary) -> bool: return (row.clip as AudioStream).get_length() > 1.0))
+	check("database contains twelve real spoken audio clips", crown.DATABASE.lines.size() == 12 and crown.DATABASE.lines.values().all(func(row: Dictionary) -> bool: return (row.clip as AudioStream).get_length() > 1.0))
 	for item in [[1,0,"","first"],[2,1,"combat","early"],[3,1,"abyss","early_abyss"],[3,3,"combat","deep"],[5,4,"abyss","deep_abyss"],[9,2,"combat","veteran"],[9,1,"environment","veteran_abyss"]]:
 		crown.configure_history(item[0],item[1],item[2])
 		await get_tree().process_frame
@@ -23,7 +23,7 @@ func _ready() -> void:
 	crown.configure_history(4,3,"combat")
 	crown.enter_floor(4)
 	await get_tree().process_frame
-	check("new floor replaces deferred history without overlapping speech", crown.current_key == "floor4" and crown.audio.stream == crown.DATABASE.lines.floor4.clip)
+	check("legacy enter_floor replaces deferred history without overlapping speech", crown.current_key == "defeated_sorrow" and crown.audio.stream == crown.DATABASE.lines.defeated_sorrow.clip)
 	var count := crown.played_keys.size()
 	crown.enter_floor(4)
 	check("duplicate floor notification does not restart a spoken line", crown.played_keys.size() == count)
@@ -78,6 +78,24 @@ func _ready() -> void:
 	await get_tree().process_frame
 	check("new living Player speaks the actual historical death response", returned.current_key == "deep_abyss" and returned.audio.playing)
 	replacement.queue_free()
+	await get_tree().process_frame
+	var dynamic_player := preload("res://actors/player/player.tscn").instantiate() as Player
+	add_child(dynamic_player)
+	dynamic_player.set_physics_process(false)
+	var dynamic_crown := dynamic_player.get_node("CrownVoiceSystem") as CrownVoiceSystem
+	for step in [[2,"sloth",false,"defeated_sloth"],[3,"wrath",false,"defeated_wrath"],[4,"sorrow",false,"defeated_sorrow"],[5,"fear",true,"floor5"]]:
+		dynamic_crown.configure_history(4,3,"combat",true)
+		var played_ok := dynamic_crown.enter_floor_after_boss(step[0],step[1],step[2])
+		await get_tree().process_frame
+		await get_tree().process_frame
+		check("boss settlement plays exact key " + step[3], played_ok and dynamic_crown.current_key == step[3] and dynamic_crown.audio.stream == dynamic_crown.DATABASE.lines[step[3]].clip and dynamic_crown.played_keys.back() == step[3])
+	check("boss settlement never overlaps with deferred history", dynamic_crown.played_keys == ["defeated_sloth","defeated_wrath","defeated_sorrow","floor5"])
+	var before_dup := dynamic_crown.played_keys.size()
+	check("duplicate boss settlement is ignored", not dynamic_crown.play_defeated_boss("fear",true) and dynamic_crown.played_keys.size() == before_dup)
+	check("unknown boss id does not guess a settlement line", not dynamic_crown.play_defeated_boss("unknown") and not dynamic_crown.play_defeated_boss(""))
+	dynamic_crown.configure_history(4,3,"combat",false)
+	check("suppressed transition ignores boss settlement", not dynamic_crown.play_defeated_boss("fear") and dynamic_crown.current_key.is_empty())
+	dynamic_player.queue_free()
 	await get_tree().process_frame
 	OS.delay_msec(250)
 	print("CROWN VOICE: %s (%d checks, %d failures)" % ["ALL PASSED" if failures == 0 else "FAIL", checks, failures])
