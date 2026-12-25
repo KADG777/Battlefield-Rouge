@@ -49,9 +49,13 @@ func _run() -> void:
 	var settings_menu := _title.get_node("PauseMenu") as PauseMenu
 	_check("title settings work standalone", settings_menu.is_open() and tree.paused
 		and settings_menu._player == null and not settings_menu._title_exit.visible)
+	await _capture("settings")
 	settings_menu._sliders.mouse.value = 1.45
 	settings_menu._reduced_motion.button_pressed = true
 	settings_menu.close()
+	# With a display the close animation completes before the menu saves and unpauses.
+	if settings_menu.is_open():
+		await settings_menu.closed
 	var reloaded := GameSettings.new()
 	_check("standalone settings persist and reduce portrait movement", not tree.paused
 		and reloaded.load_from(GameSettings.settings_path) and is_equal_approx(reloaded.mouse_sensitivity, 1.45)

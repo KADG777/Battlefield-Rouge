@@ -1,0 +1,48 @@
+[before/native]
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.351 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce RTX 4060 Laptop GPU
+FAIL standalone settings persist and reduce portrait movement
+WARNING: Property border_size is ceiled to cell_size voxel units and loses precision.
+WARNING: Property agent_radius is ceiled to cell_size voxel units and loses precision.
+TITLE SCREEN: 24 checks, 1 failures
+
+[after/native]
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.351 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce RTX 4060 Laptop GPU
+PASS standalone settings persist and reduce portrait movement
+WARNING: Property border_size is ceiled to cell_size voxel units and loses precision.
+WARNING: Property agent_radius is ceiled to cell_size voxel units and loses precision.
+TITLE SCREEN: 25 checks, 0 failures
+
+[narrow/native]
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.351 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce RTX 4060 Laptop GPU
+PASS standalone settings persist and reduce portrait movement
+WARNING: Property border_size is ceiled to cell_size voxel units and loses precision.
+WARNING: Property agent_radius is ceiled to cell_size voxel units and loses precision.
+TITLE SCREEN: 25 checks, 0 failures
+
+[title_and_modal_ornaments_test]
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+[ok] poster logo exists
+[ok] poster logo loads as Texture2D
+[ok] poster logo image readable
+[ok] poster logo is wide high-res render
+[ok] poster logo 4 corners are transparent
+[ok] poster logo has crisp opaque letter body & clean alpha cutout
+[ok] one-line wordmark uses the poster PNG without the empty top and bottom margins
+[ok] crowned self sits above the wordmark, clear of the buttons
+TITLE_AND_MODAL_ORNAMENTS_TEST ALL PASSED (43 checks, 0 failed)
+
+[title_screen_test]
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+PASS standalone settings persist and reduce portrait movement
+WARNING: Property border_size is ceiled to cell_size voxel units and loses precision.
+WARNING: Property agent_radius is ceiled to cell_size voxel units and loses precision.
+TITLE SCREEN: 21 checks, 0 failures
+
+[title_hub_resume_test]
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+WARNING: Property border_size is ceiled to cell_size voxel units and loses precision.
+WARNING: Property agent_radius is ceiled to cell_size voxel units and loses precision.
+TITLE HUB RESUME: 73 checks, 0 failures

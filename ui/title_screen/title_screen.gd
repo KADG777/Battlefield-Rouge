@@ -5,7 +5,9 @@ signal action_requested(action: Action)
 
 enum Action { START, RESET, RESUME, HUB, ABANDON }
 
-const LOGO_TEXTURE: Texture2D = preload("res://assets/ui/title/logo_mindfreak.png")
+const LOGO_TEXTURE: Texture2D = preload("res://assets/ui/title/wordmark.tres")
+const CROWN_MARK := preload("res://assets/ui/title/crowned_self.png")
+const CROWN_SHADER := preload("res://ui/title_screen/crown_mark.gdshader")
 const TAGLINE := "在停摆的那一刻，醒来。"
 const RECONCILED_TAGLINE := "不再完美，但终于完整。"
 const REALM_NAMES := ["怠惰", "恐惧", "愤怒", "悲伤"]
@@ -235,6 +237,32 @@ func _stone(center: Vector3, dimensions: Vector3, material: Material) -> void:
 	_gallery.add_child(block)
 
 
+func _brand_image(id: String, asset: Texture2D, height: float) -> TextureRect:
+	var rect := TextureRect.new()
+	rect.name = id
+	rect.texture = asset
+	rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rect.custom_minimum_size.y = height
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return rect
+
+
+func _draw_emblem_rules(emblem: TextureRect) -> void:
+	var center := emblem.size * 0.5
+	for side in [-1.0, 1.0]:
+		var inner := center + Vector2(side * 60.0, 0.0)
+		var outer := center + Vector2(side * center.x * 0.80, 0.0)
+		var tint := Color(MENU_ACCENT_GOLD, 0.54)
+		emblem.draw_primitive(
+			PackedVector2Array([inner + Vector2.UP, inner + Vector2.DOWN, outer]),
+			PackedColorArray([tint, tint, Color(tint, 0.0)]), PackedVector2Array())
+		emblem.draw_colored_polygon(PackedVector2Array([
+			inner + Vector2.UP * 3, inner + Vector2.RIGHT * 6,
+			inner + Vector2.DOWN * 3, inner + Vector2.LEFT * 6]), MENU_ACCENT_GOLD)
+
+
 func _build_menu() -> void:
 	# Subtle left-edge darkening wash so the floating crystal logo and minimal menu read effortlessly
 	var gradient := Gradient.new()
@@ -259,7 +287,7 @@ func _build_menu() -> void:
 
 	CrystalStyle.ensure_back_buffer_copy(self, get_child_count())
 
-	# Frameless minimalist left column: stacked 3D crystal logo + clean vertical options only
+	# Keep the freestanding emblem and single-line poster title clear of the live portrait.
 	var column := Control.new()
 	column.name = "MinimalMenuColumn"
 	column.anchor_left = 0.048
@@ -275,15 +303,20 @@ func _build_menu() -> void:
 	_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	column.add_child(_menu)
 
-	_logo_rect = TextureRect.new()
-	_logo_rect.name = "TitleLogo"
-	_logo_rect.texture = LOGO_TEXTURE
-	_logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
-	_logo_rect.custom_minimum_size = Vector2(560.0, 306.0)
-	_logo_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_logo_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu.add_child(_logo_rect)
+	var brand := VBoxContainer.new()
+	brand.name = "TitleBrand"
+	brand.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	brand.add_theme_constant_override("separation", 4)
+	_menu.add_child(brand)
+
+	var emblem := _brand_image("CrownedSelf", CROWN_MARK, 152.0)
+	var cutout := ShaderMaterial.new()
+	cutout.shader = CROWN_SHADER
+	emblem.material = cutout
+	emblem.draw.connect(_draw_emblem_rules.bind(emblem))
+	brand.add_child(emblem)
+	_logo_rect = _brand_image("TitleLogo", LOGO_TEXTURE, 150.0)
+	brand.add_child(_logo_rect)
 
 	var options_indent := MarginContainer.new()
 	options_indent.name = "OptionsIndent"

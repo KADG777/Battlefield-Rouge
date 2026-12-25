@@ -1,9 +1,9 @@
 extends Node
 ## Headless regression test for:
-## 1) Blender-rendered crystal logo PNG alpha integrity & complete removal of old AI ornament PNGs
+## 1) Four-crystal poster logo PNG alpha integrity & removal of old ornament PNGs
 ## 2) Restored minimalist TitleScreen (orthogonal bright white faceted 3D crystal protagonist,
 ##    glowing 6-peak Pride crown, dark charcoal pillar gallery, frameless left column with only
-##    Blender crystal logo + clean vertical options; zero redundant slogans/badges/AI bars)
+##    crowned self, one-line wordmark and clean vertical options)
 ## 3) Restrained pure-code geometric CrystalModalOrnaments across core modals
 ##    (MOUSE_FILTER_IGNORE, zero textured baroque clusters, idempotency, CrystalModalMotion sync).
 
@@ -98,23 +98,23 @@ func _test_logo_alpha_and_ai_asset_cleanup() -> void:
 	for old_path in REMOVED_AI_ASSETS:
 		_check("removed AI ornament asset: " + old_path.get_file(), not ResourceLoader.exists(old_path))
 
-	_check("Blender crystal logo exists", ResourceLoader.exists(LOGO_ASSET))
+	_check("poster logo exists", ResourceLoader.exists(LOGO_ASSET))
 	var tex := load(LOGO_ASSET) as Texture2D
-	_check("Blender crystal logo loads as Texture2D", tex != null)
+	_check("poster logo loads as Texture2D", tex != null)
 	if tex == null:
 		return
 	var img := tex.get_image()
-	_check("Blender crystal logo image readable", img != null)
+	_check("poster logo image readable", img != null)
 	if img == null:
 		return
 	var w := img.get_width()
 	var h := img.get_height()
-	_check("Blender crystal logo is wide high-res render", w >= 1200 and h >= 300, "%dx%d" % [w, h])
+	_check("poster logo is wide high-res render", w >= 1200 and h >= 300, "%dx%d" % [w, h])
 	var c0 := img.get_pixel(0, 0).a
 	var c1 := img.get_pixel(w - 1, 0).a
 	var c2 := img.get_pixel(0, h - 1).a
 	var c3 := img.get_pixel(w - 1, h - 1).a
-	_check("Blender crystal logo 4 corners are transparent",
+	_check("poster logo 4 corners are transparent",
 		c0 < 0.05 and c1 < 0.05 and c2 < 0.05 and c3 < 0.05,
 		"corners=[%.2f, %.2f, %.2f, %.2f]" % [c0, c1, c2, c3])
 
@@ -133,7 +133,7 @@ func _test_logo_alpha_and_ai_asset_cleanup() -> void:
 				clear += 1
 	var opaque_ratio := float(opaque) / maxf(float(total), 1.0)
 	var clear_ratio := float(clear) / maxf(float(total), 1.0)
-	_check("Blender crystal logo has crisp opaque letter body & clean alpha cutout",
+	_check("poster logo has crisp opaque letter body & clean alpha cutout",
 		opaque_ratio >= 0.14 and clear_ratio >= 0.35,
 		"opaque=%.2f clear=%.2f" % [opaque_ratio, clear_ratio])
 
@@ -158,8 +158,19 @@ func _test_minimal_title_screen_and_3d_portrait() -> void:
 	_check("title removes ornate warm rim and floating dust motes",
 		title.find_child("WarmGoldRim", true, false) == null
 		and title.find_child("KintsugiDustMotes", true, false) == null)
-	_check("title mounts Blender crystal logo texture",
-		title.get_logo_texture() == TitleScreen.LOGO_TEXTURE)
+	var wordmark := title.get_logo_texture() as AtlasTexture
+	_check("one-line wordmark uses the poster PNG without the empty top and bottom margins",
+		wordmark != null and wordmark == TitleScreen.LOGO_TEXTURE
+		and wordmark.atlas == load(LOGO_ASSET)
+		and wordmark.get_width() > 5 * wordmark.get_height()
+		and Rect2(Vector2.ZERO, wordmark.atlas.get_size()).encloses(wordmark.region))
+	var emblem := title.find_child("CrownedSelf", true, false) as TextureRect
+	var logo := title.find_child("TitleLogo", true, false) as TextureRect
+	_check("crowned self sits above the wordmark, clear of the buttons",
+		emblem != null and emblem.texture == TitleScreen.CROWN_MARK and emblem.is_visible_in_tree()
+		and logo != null and logo.is_visible_in_tree() and _all_ignore_mouse(logo.get_parent())
+		and emblem.get_global_rect().end.y <= logo.global_position.y
+		and logo.get_global_rect().end.y <= title._primary.global_position.y)
 
 	var visible_labels: Array[String] = []
 	_collect_visible_label_texts(title, visible_labels)

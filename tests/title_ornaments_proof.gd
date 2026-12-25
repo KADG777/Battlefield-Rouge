@@ -1,6 +1,6 @@
 extends Node
 ## Real GPU Forward+ screenshot proof for:
-## 1) 02_title_screen_minimal.png  (Restored bright faceted crystal protagonist + Pride crown + charcoal gallery + Blender crystal logo + minimal menu)
+## 1) 02_title_screen_minimal.png  (Crystal protagonist + Pride crown + charcoal gallery + poster logo and emblem + minimal menu)
 ## 2) 03_pause_modal_minimal.png   (PauseMenu with restrained pure-code geometric frame accents + footer hint)
 ## 3) 04_armory_modal_minimal.png  (StasisHub WeaponArmory with restrained pure-code geometric frame accents)
 

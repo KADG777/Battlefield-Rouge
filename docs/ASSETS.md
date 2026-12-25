@@ -1,5 +1,16 @@
 # 素材登记
 
+## 标题页 · 四境裂晶（2026-12-25，#521）
+
+两张图均由团队为本项目设计，使用 ChatGPT 内置图像生成工具辅助制作，沿用项目许可。未引入外部字体或其他游戏资源。[原生画面与测试](proof/title-four-crystals/README.md)
+
+| 文件 | 来源与用途 | SHA-256 |
+| --- | --- | --- |
+| `assets/ui/title/logo_mindfreak.png` | 依据团队选定的 B 版海报生成的单行透明字标，2172×724。保留 M 的红晶、D 的紫晶、R 的蓝鳍和 K 的金刻度。 | `36fb74c33ee3c52afdb62b98814de7171672a2ed7b7a8dea0564d30fe7ab1450` |
+| `assets/ui/title/crowned_self.png` | 团队提供的皇冠裂面头像原图，1254×1254。仅作标题上方的独立徽记，导入尺寸上限 512。 | `b3c4967b65809b150f3d8e47859b4caad3bc912dd362d4dc637fc8a276f77c96` |
+
+`assets/ui/title/wordmark.tres` 取字标的有效区域，`ui/title_screen/crown_mark.gdshader` 在显示时隐去头像的深色底。旧版字标的生成记录保留在下方。
+
 ## 恐惧 Boss 房 · 蚀月审判庭（2026-12-21，#507）
 
 `environments/fear/tribunal.gd` 在原有古堡结构上生成执剑石像、旁听席、吊冠、桥面镶纹和深井。侧窗、月蚀和井底星云由 `tribunal_glass.gdshader` 与 `tribunal_abyss.gdshader` 绘制。复用项目的石材、金属、幽灵和灯光。新增程序化几何、着色器与 [Godot 原生截图](proof/fear-tribunal/README.md) 均为项目原创，沿用仓库许可，没有引入第三方素材。
@@ -34,7 +45,7 @@
 - **256×256 透明底 3D PBR 烘焙 2D 图标**（`assets/ui/icons/orb_*.png`，共 9 枚）：
   `orb_sloth.png`、`orb_fear.png`、`orb_wrath.png`、`orb_sorrow.png`、`orb_pride.png`、`orb_resonance_fruit.png`、`orb_hammer.png`、`orb_vitality.png`、`orb_heal.png`。
 
-## 无头 Blender 5.2 低面晶体标题字标（2026-12-16）
+## 历史版本 · 无头 Blender 5.2 低面晶体标题字标（2026-12-16）
 
 由本项目原创无头 Blender 5.2 确定性建模与 Cycles AgX 烘焙脚本 `tools/gen_crystal_title_logo.py` 生成，与封面右侧亮白低面切面 3D 晶体主角同源材质语言，全部为项目原创几何与着色器，沿用仓库许可：
 

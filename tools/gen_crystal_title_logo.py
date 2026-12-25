@@ -5,7 +5,10 @@ razor-thin dark geometric Voronoi crystal seams, silver-beveled architectural ed
 dark obsidian flanks, and a restrained FPS crystal-bullet puncture with faceted shards
 and a fine ballistic filament. Matches the live 3D white faceted crystal protagonist.
 
-Note (2026-12-22): The active production `assets/ui/title/logo_mindfreak.png`
+The current one-line four-crystal wordmark (#521) comes from poster B. This script
+is an archived baseline. Use --out outside assets/ to avoid replacing the live art.
+
+History (2026-12-22): The previous `assets/ui/title/logo_mindfreak.png`
 (stacked 2-row chiseled white crystal + warm-gold axis + foreshortened obsidian/gold
 bullet strike, variant D1-b) was upgraded via Google AI Studio `gemini-nano-banana-3`
 native RGBA generation. This Blender Cycles AgX script is retained as the archived
