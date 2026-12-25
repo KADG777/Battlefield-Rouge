@@ -185,12 +185,15 @@ func _restore_player_fallback() -> void:
 		return
 	var body := _player.get_node_or_null("ShadowBody") as ProtagonistBody
 	if is_instance_valid(body):
+		if _player.get_meta("kintsugi_complete", false):
+			BodyReassembly.apply_kintsugi(_player)
 		body.settle_to_idle()
 		body.set_third_person_visible(false)
 		body.show()
+	var keep_crown_hidden := bool(_player.get_meta("kintsugi_complete", false))
 	var crown := _player.get_node_or_null("CrownVoiceSystem")
 	if is_instance_valid(crown) and crown.has_method("set_cinematic_hidden"):
-		crown.call("set_cinematic_hidden", false)
+		crown.call("set_cinematic_hidden", keep_crown_hidden)
 	if is_instance_valid(_player.view_camera):
 		_player.view_camera.fov = _player.base_fov
 		_player.view_camera.transform = Transform3D.IDENTITY

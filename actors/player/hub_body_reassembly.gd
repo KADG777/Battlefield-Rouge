@@ -273,9 +273,6 @@ func _spawn_scattered_shards(fracture: BodyFracture) -> void:
 	if not is_instance_valid(skeleton):
 		return
 	var base_y := _player.global_position.y
-	var base_color: Variant = BodyFracture.CRYSTAL.get_shader_parameter("base_color")
-	var emission_color: Variant = BodyFracture.CRYSTAL.get_shader_parameter("emission_color")
-	var rim_color: Variant = BodyFracture.CRYSTAL.get_shader_parameter("rim_color")
 
 	for idx in fracture.fragments.size():
 		var fragment: Dictionary = fracture.fragments[idx]
@@ -317,18 +314,8 @@ func _spawn_scattered_shards(fracture: BodyFracture) -> void:
 		mesh.mesh = (fragment.node as MeshInstance3D).mesh
 		for shape_idx in mesh.get_blend_shape_count():
 			mesh.set_blend_shape_value(shape_idx, (fragment.node as MeshInstance3D).get_blend_shape_value(shape_idx))
-		var mat := ShaderMaterial.new()
-		mat.shader = KINTSUGI
-		if base_color != null:
-			mat.set_shader_parameter("base_color", base_color)
-		if emission_color != null:
-			mat.set_shader_parameter("emission_color", emission_color)
-		if rim_color != null:
-			mat.set_shader_parameter("rim_color", rim_color)
-		mat.set_shader_parameter("accent", REASSEMBLY_ACCENTS[idx % REASSEMBLY_ACCENTS.size()])
-		mat.set_shader_parameter("seam_width", 0.0022)
-		mat.set_shader_parameter("restored", 0.15)
-		mat.set_shader_parameter("visual_time", 0.0)
+		var seam_w := KintsugiFlow.FOREARM_SEAM_WIDTH if String(fragment.part).begins_with("forearm_") else 0.0022
+		var mat := KintsugiFlow.make_material(REASSEMBLY_ACCENTS[idx % REASSEMBLY_ACCENTS.size()], 0.15, seam_w)
 		mesh.material_override = mat
 		mesh.transform = Transform3D(origin_xf.basis.scaled(shard_scale), origin_xf.origin)
 		add_child(mesh)
@@ -535,12 +522,15 @@ func _update_dust(progress: float) -> void:
 
 
 func _enter_solidify() -> void:
+	if is_instance_valid(_player) and _player.get_meta("kintsugi_complete", false):
+		BodyReassembly.apply_kintsugi(_player)
 	if is_instance_valid(_body):
 		_body.set_third_person_visible(true)
 		_body.show()
+	var keep_crown_hidden := is_instance_valid(_player) and bool(_player.get_meta("kintsugi_complete", false))
 	var crown := _player.get_node_or_null("CrownVoiceSystem")
 	if is_instance_valid(crown) and crown.has_method("set_cinematic_hidden"):
-		crown.call("set_cinematic_hidden", false)
+		crown.call("set_cinematic_hidden", keep_crown_hidden)
 	for piece in pieces:
 		if is_instance_valid(piece):
 			piece.hide()
@@ -565,13 +555,18 @@ func _finish() -> void:
 
 
 func _restore_player_state() -> void:
+	if is_instance_valid(_player) and _player.get_meta("kintsugi_complete", false) and is_instance_valid(_body):
+		var fracture := _body.fracture as BodyFracture
+		if not (_body.get_node_or_null("KintsugiFlow") is KintsugiFlow) or (fracture != null and fracture.fracture_level != 0):
+			BodyReassembly.apply_kintsugi(_player)
 	if is_instance_valid(_body):
 		_body.set_third_person_visible(false)
 		_body.show()
 	if is_instance_valid(_player):
+		var keep_crown_hidden := bool(_player.get_meta("kintsugi_complete", false))
 		var crown := _player.get_node_or_null("CrownVoiceSystem")
 		if is_instance_valid(crown) and crown.has_method("set_cinematic_hidden"):
-			crown.call("set_cinematic_hidden", false)
+			crown.call("set_cinematic_hidden", keep_crown_hidden)
 		if is_instance_valid(_player.view_camera):
 			_player.view_camera.fov = _player.base_fov
 			_player.view_camera.transform = Transform3D.IDENTITY

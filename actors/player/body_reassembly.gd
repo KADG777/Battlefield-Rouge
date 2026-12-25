@@ -29,6 +29,10 @@ var _lights: Array[OmniLight3D] = []
 ## 「跳过对话」按钮：独白播放期间可点，点了立刻进入 56 片躯体重组。
 var skip_button: Button
 var _mouse_released := false
+var _body_pose: SkeletonModifier3D
+var _body_pose_active := true
+var _head_restored := false
+var _controls_locked := false
 
 func _init()->void:
 	process_mode=Node.PROCESS_MODE_PAUSABLE
@@ -69,17 +73,31 @@ func _ready()->void:
 func begin()->bool:
 	if phase!=Phase.IDLE or not is_instance_valid(player) or player.health.is_dead():return false
 	_old_mode=player.process_mode
+	_controls_locked=true
+	_head_restored=false
 	player.cancel_forced_movement()
 	player.process_mode=Node.PROCESS_MODE_DISABLED
-	player.weapon.hide()
-	player.melee.hide()
+	if is_instance_valid(player.weapon):player.weapon.hide()
+	if is_instance_valid(player.melee):player.melee.hide()
 	_camera_start=player.view_camera.global_transform
 	_camera_low=_camera_start
 	_camera_low.origin=player.global_position+Vector3(0.45,0.22,1.25)
 	_camera_low=_camera_low.looking_at(player.global_position+Vector3(0,0.75,0),Vector3.UP)
 	_camera_low.basis=_camera_low.basis*Basis(Vector3.FORWARD,0.23)
-	var body:=player.get_node("ShadowBody")
+	var body:=player.get_node("ShadowBody") as ProtagonistBody
 	var fracture:=body.fracture as BodyFracture
+	_body_pose=body._skeleton.get_node_or_null("BodyPose") as SkeletonModifier3D if is_instance_valid(body._skeleton) else null
+	if is_instance_valid(_body_pose):
+		_body_pose_active=_body_pose.active
+		_body_pose.active=false
+	body.settle_to_idle()
+	fracture.set_blade_grip(0.0,fracture._hand_pose)
+	if body._tree!=null:
+		body._tree.set("parameters/upper/blend_amount",0.0)
+		body._tree.advance(0.0)
+	if is_instance_valid(body._skeleton):
+		body._skeleton.force_update_all_bone_transforms()
+	body.set_third_person_visible(true)
 	fracture._update_pose()
 	for fragment in fracture.fragments:
 		var skeleton:=fracture._skeleton
@@ -95,10 +113,8 @@ func begin()->bool:
 		mesh.mesh=fragment.node.mesh
 		for shape in mesh.get_blend_shape_count():
 			mesh.set_blend_shape_value(shape,fragment.node.get_blend_shape_value(shape))
-		var material:=ShaderMaterial.new()
-		material.shader=KINTSUGI
-		material.set_shader_parameter("restored",0.0)
-		material.set_shader_parameter("accent",COLORS[pieces.size()%4])
+		var width:=KintsugiFlow.FOREARM_SEAM_WIDTH if String(fragment.part).begins_with("forearm_") else KintsugiFlow.BODY_SEAM_WIDTH
+		var material:=KintsugiFlow.make_material(COLORS[pieces.size()%4],0.0,width)
 		mesh.material_override=material
 		mesh.scale=transform_value.basis.get_scale()
 		rigid.add_child(mesh)
@@ -175,11 +191,20 @@ func _process(delta:float)->void:
 				_lights[index].position=player.position+Vector3(sin(elapsed*2+index*PI*0.5)*(1-progress),0.2+progress*1.5,cos(elapsed*2+index*PI*0.5)*(1-progress))
 			if elapsed>=3.2:
 				apply_kintsugi(player)
-				player.get_node("ShadowBody").show()
+				var body:=player.get_node_or_null("ShadowBody") as ProtagonistBody
+				if is_instance_valid(body):
+					body.set_third_person_visible(true)
+					body.show()
 				for piece in pieces:piece.hide()
 				_set_phase(Phase.STAND)
 		Phase.STAND:
-			player.view_camera.global_transform=_camera_low.interpolate_with(_camera_start,smoothstep(0.0,1.6,elapsed))
+			var t:=clampf(elapsed/1.6,0.0,1.0)
+			player.view_camera.global_transform=_camera_low.interpolate_with(_camera_start,smoothstep(0.0,1.0,t))
+			if t>=0.78 and not _head_restored:
+				_head_restored=true
+				var body:=player.get_node_or_null("ShadowBody") as ProtagonistBody
+				if is_instance_valid(body):
+					body.set_third_person_visible(false)
 			if elapsed>=1.6:_finish()
 
 func _finish()->void:
@@ -192,9 +217,7 @@ func _finish()->void:
 		if is_instance_valid(light):light.queue_free()
 	_lights.clear()
 	_subtitle.text="不再完美，但终于完整。"
-	player.weapon.show()
-	player.melee.hide()
-	player.process_mode=_old_mode
+	_restore_player_presentation()
 	player.set_meta("kintsugi_complete",true)
 	if _mouse_released:
 		_mouse_released=false
@@ -202,7 +225,29 @@ func _finish()->void:
 	_set_phase(Phase.COMPLETE)
 	completed.emit()
 
+func _restore_player_presentation()->void:
+	if not _controls_locked:return
+	_controls_locked=false
+	if is_instance_valid(_body_pose):
+		_body_pose.active=_body_pose_active
+		_body_pose=null
+	if not is_instance_valid(player):return
+	var body:=player.get_node_or_null("ShadowBody") as ProtagonistBody
+	if is_instance_valid(body):
+		body.set_third_person_visible(false)
+		body.settle_to_idle()
+		body.show()
+	if is_instance_valid(player.view_camera):
+		player.view_camera.transform=Transform3D.IDENTITY
+	if player.is_weapon_held() and is_instance_valid(player.weapon):
+		player.weapon.show()
+	if player.combat_enabled and is_instance_valid(player.melee):
+		player.melee.show()
+	player.process_mode=_old_mode
+
 func _begin_rebuild()->void:
+	if is_instance_valid(player) and is_instance_valid(player.view_camera):
+		player.view_camera.global_transform=_camera_low
 	for piece in pieces:
 		piece.freeze=true
 		piece.collision_mask=CollisionLayers.NONE
@@ -227,6 +272,7 @@ func _next_line()->void:
 	line_started.emit(_line_index,LINES[_line_index])
 
 func _exit_tree()->void:
+	_restore_player_presentation()
 	if _mouse_released:
 		_mouse_released=false
 		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED

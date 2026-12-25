@@ -5,7 +5,14 @@ render_mode depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
 uniform vec4 base_color : source_color = vec4(0.8, 0.81, 0.83, 1.0);
 uniform vec4 emission_color : source_color = vec4(0.3, 0.31, 0.33, 1.0);
+uniform float emission_strength = 0.16;
 uniform vec4 rim_color : source_color = vec4(0.92, 0.95, 1.0, 1.0);
+uniform float rim_strength = 0.45;
+uniform float rim_power = 2.6;
+uniform vec4 spec_color : source_color = vec4(1.0);
+uniform float specular_amount = 0.95;
+uniform float roughness_value = 0.06;
+uniform float inner_glow = 0.12;
 uniform vec4 accent : source_color = vec4(1.0, 0.62, 0.12, 1.0);
 uniform float seam_width = 0.0016;
 uniform float restored : hint_range(0.0, 1.0) = 1.0;
@@ -22,8 +29,9 @@ void vertex() {
 void fragment() {
 	CrystalSurface crystal = evaluate_crystal(
 		VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, rest_position,
-		base_color.rgb, emission_color.rgb, 0.16,
-		rim_color.rgb, 0.45, 2.6, vec3(1.0), 0.95, 0.06, 0.12, 1.0
+		base_color.rgb, emission_color.rgb, emission_strength,
+		rim_color.rgb, rim_strength, rim_power, spec_color.rgb,
+		specular_amount, roughness_value, inner_glow, 1.0
 	);
 	float d = 100.0;
 	if ((edges & 1) != 0) { d = min(d, distances.x); }
